@@ -5,8 +5,111 @@
   "decision_owner": "proje yöneticisi",
   "status": "reviewed",
   "policy": "Kaynak ve amaç bazında fail-closed: gerekli kanıt veya ilgili izin eksikse o işlem yapılmaz. Halka açık olmak eğitim, aktarım veya dağıtım hakkını kendiliğinden kanıtlamaz.",
-  "selected_external_artifacts": [],
-  "selection_state": "Henüz dış veri, model veya ağırlık seçilmedi, indirilmedi, kullanılmadı veya yayımlanmadı. Adaylar kullanım izni değildir.",
+  "selected_external_artifacts": [
+    {
+      "id": "temurin-21.0.13+9",
+      "type": "tool",
+      "owner": "Eclipse Adoptium",
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz",
+      "access_date": "2026-11-13",
+      "immutable_revision": "jdk-21.0.13+9",
+      "artifact_file_sha256": {
+        "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz": "bf036b35b071bfb2f54f2c0af8ee8d88afa95ee6eb3dce02c0f94cfc2524d04a"
+      },
+      "license_spdx": "GPL-2.0-only WITH Classpath-exception-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz (arşiv içindeki LICENSE)",
+        "sha256": "4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726"
+      },
+      "copyright_notice_and_conditions": "Dağıtıma dahil ayrı modül lisansları/istisnaları vardır; yayın veya yeniden dağıtım değerlendirilmedi.",
+      "privacy_class": "public tool; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02; yeniden üretilebilir indirme iş bitiminde temizlenir",
+      "derivation_and_provenance": "Resmi dağıtım arşivi; sağlayıcı checksum doğrulandı. https://adoptium.net/docs/faq",
+      "reviewer_date_and_evidence": "integration agent, 2026-11-13; https://adoptium.net/docs/faq",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        }
+      }
+    },
+    {
+      "id": "apache-maven-3.9.11",
+      "type": "tool",
+      "owner": "Apache Software Foundation",
+      "url": "https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz",
+      "access_date": "2026-11-13",
+      "immutable_revision": "3.9.11",
+      "artifact_file_sha256": {
+        "apache-maven-3.9.11-bin.tar.gz": "4b7195b6a4f5c81af4c0212677a32ee8143643401bc6e1e8412e6b06ea82beac"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz (arşiv içindeki LICENSE)",
+        "sha256": "34ad6c700586294f56b50a7cf7120d5f031a6f68099d86c7de6e860dbe8523ad"
+      },
+      "copyright_notice_and_conditions": "Paket LICENSE ve NOTICE içerir; transitif artefaktlar ayrı incelenir.",
+      "privacy_class": "public tool; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02; yeniden üretilebilir indirme iş bitiminde temizlenir",
+      "derivation_and_provenance": "Resmi dağıtım arşivi; sağlayıcı checksum doğrulandı. https://maven.apache.org/download.cgi",
+      "reviewer_date_and_evidence": "integration agent, 2026-11-13; https://maven.apache.org/download.cgi",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "bu işte kullanılmaz; ayrıca değerlendirilecek"
+        }
+      }
+    }
+  ],
+  "selection_state": "F01-T02 için JDK ve Maven indirildi; JDK, ayrıca kaynak/lisans ve yerel hashleri incelenen 41 JAR ile sentetik araştırma yapıldı. Diğer yedi indirilmiş aday classpath dışında. Maven çalıştırılmadı. Dış model veya veri seçilmedi.",
   "source_record_required_fields": [
     "id",
     "type",
@@ -65,5 +168,7 @@
   ],
   "candidate_caveat": "Karttaki lisans beyanı sabit revision, dosya, tüm koşullar ve amaç bazında inceleme tamamlanmadan hukuki temizlik veya kullanım izni değildir.",
   "pre_use": "G00 ve ilgili görev önkoşulları, kaynak hakları, veri izolasyonu, sıfır yeni harcama, yerel ortam ve 16 GiB göreve ait disk sınırı doğrulanır. Gerekli ücret veya yetki yoksa ilgili iş/kapı açık kalır.",
-  "future_data_gate": "F07'de lisanslı dönüşüm, veri split/provenans ve sızıntı denetimi ayrıca uygulanır; bu politika G07 kanıtı değildir."
+  "future_data_gate": "F07'de lisanslı dönüşüm, veri split/provenans ve sızıntı denetimi ayrıca uygulanır; bu politika G07 kanıtı değildir.",
+  "ordering_incident": "JDK arşivi checksum doğrulandıktan sonra java -version ve ilk javac deneyi çalıştırıldı; lisans ve kullanım koşulu incelemesi ancak sonrasında yapıldı. Bu sıra önceki kaynak-öncesi inceleme politikasını ihlal etti; daha sonraki doğrulama geçmiş sırayı değiştirmez. Maven indirildi ve checksum doğrulandı; çalıştırılmadan önce lisans kontrol edildi.",
+  "downloaded_tool_candidates_manifest": "docs/evidence/F01-T02/dependencies.json"
 }

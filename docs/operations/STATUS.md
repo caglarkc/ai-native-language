@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 sözleşme kapısı tamamlandı. F01-T01 araştırma deneyi bağımsız incelemeden geçti, PR #12 son metadata/CI ve merge bekliyor; F01-T02 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 sözleşme kapısı tamamlandı; F01-T01 main üzerinde tamamlandı. F01-T02 araştırması incelemede; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -65,3 +65,10 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Main `22b3a965f41564bca6a19dc67f7dea2f27d13502`; [G00 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/10#issuecomment-6837749174). [F01-T01 issue #11](https://github.com/caglarkc/ai-native-language/issues/11), [PR #12](https://github.com/caglarkc/ai-native-language/pull/12) bağımsız incelemeden geçti; son metadata/CI ve merge bekliyor. G01–G15 not_run.
 - Yerel CPU mikro deneyleri `F01-T01-local-001`–`006` ve altı test yapıldı; ilk üç yöntem eksikleri nedeniyle karşılaştırma kanıtı değil, son byte sonuçları küçük ve temsile yanlı corpus içindir, ürün veya öğrenme/GPU üstünlüğü değil. Tam yöntem ve sınırlar `docs/evidence/F01-T01-representation.md`. Ürün uygulaması/eğitim yapılmadı, dış artefakt indirilmedi, yeni harcama 0.
 - Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam kapasite yönetici dahil 4. Sonraki iş son metadata incelemesi, CI ve yetkili merge; sonra F01-T02 Java frontend araştırması.
+
+## F01-T02 çalışma kaydı — 2026-11-13
+
+- Main `f24f5e2237c7719a34e4a4345f9531aef97e00fb`; [T01 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/12#issuecomment-6837835092). [F01-T02 issue #13](https://github.com/caglarkc/ai-native-language/issues/13) `research/F01-T02-java-frontends` dalında sürüyor; G01 not_run.
+- Temurin JDK ilk kez lisans koşulları incelenmeden çalıştırıldı; sıra ihlali ve ilk koşunun kanıt dışı tutulması `docs/evidence/F01-T02/source-review.md` dosyasında kayıtlı. Sonraki hak incelemesinden sonra javac bağlama, çalışma davranışı, eksik bağımlılık ve bozuk kaynak kontrolü sekiz adımda geçti. Bu AST kaynak çıktısı veya OpenRewrite kanıtı değildir.
+- 48 indirilen OpenRewrite transitif adayların kaynak ve hash envanteri `docs/evidence/F01-T02/dependencies.json`; 41 tek-sürüm manuel classpath ile gerçek LST parse/print ve tip deneyleri çalıştı; effective tree doğrulanmadı. JDK/Maven `.agent-local/f01-t02` içindedir, toplam iş alanı yaklaşık 570 MiB; yeni ücret yok.
+- Tek yazıcı entegrasyon ajanı; Terra/high alt ajanlar, Fast doğrulanmadı, toplam kapasite yönetici dahil 4. Sonraki iş: F01-T02 sabit head bağımsız inceleme ve CI.

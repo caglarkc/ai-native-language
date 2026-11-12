@@ -408,8 +408,8 @@
       "phase": "F01",
       "title": "Derleyici ve kaynak koruma seçeneklerini dene",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "in_review",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T01"
@@ -417,9 +417,14 @@
       "deliverables": "D03 D04 karar dosyaları; parser spike",
       "acceptance": "Tip çözümü ve kaynak koruma gerçek Java örnekleriyle incelenmiş",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F01-T02-java-frontends.md"
+      ],
       "commit": null,
-      "run_ids": [],
+      "run_ids": [
+        "F01-T02-javac-postcheck",
+        "F01-T02-rewrite-postcheck"
+      ],
       "estimated_effort": null,
       "actual_effort": null
     },

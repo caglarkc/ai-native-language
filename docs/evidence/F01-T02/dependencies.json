@@ -1,0 +1,3039 @@
+{
+  "entries": [
+    {
+      "id": "org.openrewrite:rewrite-java:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java/8.90.4/rewrite-java-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-java-8.90.4.jar": "c18f5b86a2401f64d82d036460e15937dfd87d41e3b9772757cadee89b89c5bb"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java/8.90.4/rewrite-java-8.90.4.jar#META-INF/rewrite/apache-license-header.yml",
+        "sha256": "1b96b7dbacd5840600d123c9e822fa9a1a363bd3e3210be720030c02d13c2228"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java/8.90.4/rewrite-java-8.90.4.pom",
+        "pom_sha256": "af5c9b8d9b10622406d878974563dd11c3903b4071ee65db3895bbc5e98ba478",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/rewrite/apache-license-header.yml": "1b96b7dbacd5840600d123c9e822fa9a1a363bd3e3210be720030c02d13c2228"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-java-21:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java-21/8.90.4/rewrite-java-21-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-java-21-8.90.4.jar": "099c9ba2ce7248b34482e33885ce7cf7154c717748f1e909c26fa32a48feae9a"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java-21/8.90.4/rewrite-java-21-8.90.4.pom",
+        "pom_sha256": "bc4d73115e7799a0aefacedb97e286717d913f392be76d0ef66118aa2690e356",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-core:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-core/8.90.4/rewrite-core-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-core-8.90.4.jar": "12168e8045fb62c1b3f3ad3f3ef8895db84e2791d8c811aefda410e262266503"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-core/8.90.4/rewrite-core-8.90.4.pom",
+        "pom_sha256": "d0f4c5fd9453ca42c84f49da7d0e445a53dae82f9594833bd6d0b756f6395a6f",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-yaml:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-yaml/8.90.4/rewrite-yaml-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-yaml-8.90.4.jar": "4a13a672601e40180c2ddc234edbfcf4dab139ffb0b8ce7ec25f4e7fccf9552d"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-yaml/8.90.4/rewrite-yaml-8.90.4.pom",
+        "pom_sha256": "ed31088a3e2763cc648e753cff1cba8b1879dccecfa23286daf4ae717161b814",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "io.micrometer:micrometer-core:1.9.17",
+      "type": "tool-library",
+      "owner": "io.micrometer",
+      "url": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.9.17/micrometer-core-1.9.17.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.9.17",
+      "artifact_file_sha256": {
+        "io.micrometer-micrometer-core-1.9.17.jar": "c350cfdc76c08356f12a60e840f2dbeaeea7540712d58b54becd6c302a86147a"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.9.17/micrometer-core-1.9.17.jar#META-INF/LICENSE",
+        "sha256": "62fb8a3a9621dc2388174caaabe9c2317b694bb9a1d46c98bcf5655b68f51be3"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/io/micrometer/micrometer-core/1.9.17/micrometer-core-1.9.17.pom",
+        "pom_sha256": "03969200ba58af48f173abf5ece20bc0af08735045fbfe33025f4fd9a886ab16",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "62fb8a3a9621dc2388174caaabe9c2317b694bb9a1d46c98bcf5655b68f51be3",
+          "META-INF/NOTICE": "df207ca1a2ea3794caf112d7c1f024c87b4ddfe91d3f243977ad1d3cd085d538"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.jetbrains:annotations:26.1.0",
+      "type": "tool-library",
+      "owner": "org.jetbrains",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.1.0/annotations-26.1.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "26.1.0",
+      "artifact_file_sha256": {
+        "org.jetbrains-annotations-26.1.0.jar": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.1.0/annotations-26.1.0.pom",
+        "pom_sha256": "f8dc50cf3aac4bcec740a90955f2800e41251e9c403630b75b752d3b6ef5bee2",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.core:jackson-annotations:2.21",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.core",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.core-jackson-annotations-2.21.jar": "53ca085f4a150f703f49e1aabd935bd03b43e1ea3d55d135438292af22cef56b"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.jar#META-INF/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.21/jackson-annotations-2.21.pom",
+        "pom_sha256": "71cac5392151e2a528cc9a09179f0a334179f05c52f8e596cf58ddf12bb27f2b",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "META-INF/NOTICE": "612b14bc77c944ce229cbba0d14919162cfea8ed802cbf06a8e865e032d03201"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.antlr:antlr4-runtime:4.13.2",
+      "type": "tool-library",
+      "owner": "org.antlr",
+      "url": "https://repo.maven.apache.org/maven2/org/antlr/antlr4-runtime/4.13.2/antlr4-runtime-4.13.2.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "4.13.2",
+      "artifact_file_sha256": {
+        "org.antlr-antlr4-runtime-4.13.2.jar": "dd3e8a13a2d669bf84fb8d834de35ce4875f27157698d206241ec8488aadcaf7"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/antlr/antlr4/4.13.2/LICENSE.txt",
+        "sha256": "3db1fb3ee79a4b4f9918fc4d0f6133bf18a3cf787f126cd22f8aa9b862281c0c"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/antlr/antlr4-runtime/4.13.2/antlr4-runtime-4.13.2.pom",
+        "pom_sha256": "03ce07a2796c511b0c94dc14fd86ccdd6e3828c57967ad2383de304e0d11ba79",
+        "declared_licenses": [],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.apache.commons:commons-text:1.15.0",
+      "type": "tool-library",
+      "owner": "org.apache.commons",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-text/1.15.0/commons-text-1.15.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.15.0",
+      "artifact_file_sha256": {
+        "org.apache.commons-commons-text-1.15.0.jar": "58d2da30f058512a1e7f914e39241deca4dff5c27a085b4ed2faa9e7208067f6"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-text/1.15.0/commons-text-1.15.0.jar#META-INF/LICENSE.txt",
+        "sha256": "b1d2870f1a00e4d7f56576e5f0870cba109e041f8af66866cf5b499478e654e7"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-text/1.15.0/commons-text-1.15.0.pom",
+        "pom_sha256": "5e5168687bcedaea2aa8556b8b32f5afa08efcbc31d11b947c8676987bc9d239",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE.txt": "b1d2870f1a00e4d7f56576e5f0870cba109e041f8af66866cf5b499478e654e7",
+          "META-INF/NOTICE.txt": "26ebc5e05468959b3ae5010f10e0c3fb0cbf8d7d2f1242005bf5656c1348c69f"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "io.github.classgraph:classgraph:4.8.193",
+      "type": "tool-library",
+      "owner": "io.github.classgraph",
+      "url": "https://repo.maven.apache.org/maven2/io/github/classgraph/classgraph/4.8.193/classgraph-4.8.193.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "4.8.193",
+      "artifact_file_sha256": {
+        "io.github.classgraph-classgraph-4.8.193.jar": "e95ab7083d025b7f6a4fb7c0e608a9ff1ddc0ea91b4cd757c9c3a0650e61b34b"
+      },
+      "license_spdx": "MIT",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/classgraph/classgraph/classgraph-4.8.193/LICENSE-ClassGraph.txt",
+        "sha256": "141fef8921b2f38a9d610168c98c31d89fd8c4f3fca018621e5e36d8be23e276"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/io/github/classgraph/classgraph/4.8.193/classgraph-4.8.193.pom",
+        "pom_sha256": "27e3f015c305b6299574a732d30cfbd2ba09b86aaeaa3619e591bf702cbe0d3a",
+        "declared_licenses": [
+          [
+            "The MIT License (MIT)",
+            "http://opensource.org/licenses/MIT"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm:9.10.1",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.10.1",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-9.10.1.jar": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.10.1/asm-9.10.1.pom",
+        "pom_sha256": "e1b1c3832ca3ac0a9e563c405f4c760118b5556a4920daee14058886197e094d",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-util:9.10.1",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.10.1",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-util-9.10.1.jar": "1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.pom",
+        "pom_sha256": "fcea2bad7868ed18949a2e71c40cf26de1516d16440e63f585c3e05d285c0d2b",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-properties:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-properties/8.90.4/rewrite-properties-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-properties-8.90.4.jar": "fd6d276c91cfd69fd34aa52dd67e5896cd86bbbd3c1a38d8206a36d1bdeb2b83"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-properties/8.90.4/rewrite-properties-8.90.4.pom",
+        "pom_sha256": "6ba8cfa5b52f2601c4fa40368e9b01b56de4d275e2a2ee8a20ea0ab2b79d15ee",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-xml:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-xml/8.90.4/rewrite-xml-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-xml-8.90.4.jar": "6652d97b0ecc8801bbd17158c83f445f60904d41466e3807363f2a87f77d2d2e"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-xml/8.90.4/rewrite-xml-8.90.4.pom",
+        "pom_sha256": "39f323a9a4b93157b965deab7f3392e43da952144551e828531abf33d29416f5",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite:rewrite-java-lombok:8.90.4",
+      "type": "tool-library",
+      "owner": "org.openrewrite",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java-lombok/8.90.4/rewrite-java-lombok-8.90.4.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "8.90.4",
+      "artifact_file_sha256": {
+        "org.openrewrite-rewrite-java-lombok-8.90.4.jar": "db47834696d127a836b4ac51225bbe1a5b2dbab155c9f44f1b0c5cd582a6f741"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/rewrite-java-lombok/8.90.4/rewrite-java-lombok-8.90.4.pom",
+        "pom_sha256": "db4511f09bff9a05df5232062d2134881b4c6ec7625332e541777d9233e5b1c0",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite.tools:jgit:1.5.0",
+      "type": "tool-library",
+      "owner": "org.openrewrite.tools",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/tools/jgit/1.5.0/jgit-1.5.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.5.0",
+      "artifact_file_sha256": {
+        "org.openrewrite.tools-jgit-1.5.0.jar": "50c68d603cb8d7f2585d3d98824dc509fdfd95812adb4ac93d6cec4db095b29c"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/tools/jgit/1.5.0/jgit-1.5.0.pom",
+        "pom_sha256": "793ccc776d74650b0e91c007d681740fa7236670657136747ae9dfb15d337a2e",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.core:jackson-core:2.21.6",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.core",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.21.6/jackson-core-2.21.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.6",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.core-jackson-core-2.21.6.jar": "36111c3a4372cd5c2be6f4ec44a050382487920f3fc38ca3015c9c1678bd7c56"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.21.6/jackson-core-2.21.6.jar#META-INF/FastDoubleParser-LICENSE",
+        "sha256": "59067508e44346bf93dc9c5e4d673a67ecd77988c2020bb5e0f8667eb199f396"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-core/2.21.6/jackson-core-2.21.6.pom",
+        "pom_sha256": "e23418096b02abd1cc829100f4195b07b88dbdf5e17d51440e900ae335073052",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/FastDoubleParser-LICENSE": "59067508e44346bf93dc9c5e4d673a67ecd77988c2020bb5e0f8667eb199f396",
+          "META-INF/FastDoubleParser-ThirdParty-LICENSE": "dbc36f9422a40d58d1a214080583667cfd37d61c2fae1657d981edda2a60727f",
+          "META-INF/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "META-INF/Schubfach-LICENSE": "12d39a6615219d73202300715e365bec2b958f858d1e837c8f2dace57f905969",
+          "META-INF/NOTICE": "e6aef1c0f4cf5b0f802c16b31fce309b3c3737450b93c40d6291bf6540aae3d1"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.core:jackson-databind:2.21.6",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.core",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.21.6/jackson-databind-2.21.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.6",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.core-jackson-databind-2.21.6.jar": "62134a98de12d0a421cd2f5b9854c8e63f10f524b0341e66cfd31a4326f6a329"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.21.6/jackson-databind-2.21.6.jar#META-INF/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.21.6/jackson-databind-2.21.6.pom",
+        "pom_sha256": "18205190a800163548cecfd817b3f330bb6b9522fa826bdc9b1db9fade997d32",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "META-INF/NOTICE": "612b14bc77c944ce229cbba0d14919162cfea8ed802cbf06a8e865e032d03201"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.dataformat:jackson-dataformat-smile:2.21.6",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.dataformat",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-smile/2.21.6/jackson-dataformat-smile-2.21.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.6",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.dataformat-jackson-dataformat-smile-2.21.6.jar": "735ea360294ced091cb623cb9370604bfba89187d24b0934267475d2921f2309"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-smile/2.21.6/jackson-dataformat-smile-2.21.6.jar#META-INF/LICENSE",
+        "sha256": "ea1a8d852d6882b5e12da586aba6eb22ad0b6063d60c6c41ad9c2656f7b9ab51"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-smile/2.21.6/jackson-dataformat-smile-2.21.6.pom",
+        "pom_sha256": "aa6851edbdf4837a80e211fdf2fd8b9dc7ffc3eb1c97ff51e43e5e9083c18666",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "ea1a8d852d6882b5e12da586aba6eb22ad0b6063d60c6c41ad9c2656f7b9ab51",
+          "META-INF/NOTICE": "5828ffe74ea0ee4bf896654026f05fed1ead1d22acd577cc1eec9be0bc0de1ed"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.module:jackson-module-parameter-names:2.21.6",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.module",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.6/jackson-module-parameter-names-2.21.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.6",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.module-jackson-module-parameter-names-2.21.6.jar": "24f5c6f75fad85d7e2e3f600ef4832a839def8a2bf1e6f2fc5a0577cef54e01d"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.6/jackson-module-parameter-names-2.21.6.jar#META-INF/LICENSE",
+        "sha256": "a09ba3adcfdcac2d7e31b89e8e7799cec96d7303dc82c0bb3d38d8a352d41d19"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.6/jackson-module-parameter-names-2.21.6.pom",
+        "pom_sha256": "9ff8d526768fad3b82494a6012e6a0721c9bd646eacd58574210b5026ec4d8fc",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE": "a09ba3adcfdcac2d7e31b89e8e7799cec96d7303dc82c0bb3d38d8a352d41d19",
+          "META-INF/NOTICE": "7347397a0665f6898b32894a1869a514251abef7da7620902b0e57c5026cf1ed"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.6",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.datatype",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.6/jackson-datatype-jsr310-2.21.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.6",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.datatype-jackson-datatype-jsr310-2.21.6.jar": "1d82027afe574c63e24df72eb109f98de02dff3bb5adf81f0174b27088490067"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.6/jackson-datatype-jsr310-2.21.6.jar#META-INF/LICENSE",
+        "sha256": "66ea9c8987b1674aababbcc24f61c83ab4fb7baf3af1d701caf0a3aaea97fa92"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.6/jackson-datatype-jsr310-2.21.6.pom",
+        "pom_sha256": "4fe1e9d01a748463fa8e9247ac29c124fd60e4d748abec8bcfe54e7ee7da2792",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE": "66ea9c8987b1674aababbcc24f61c83ab4fb7baf3af1d701caf0a3aaea97fa92",
+          "META-INF/NOTICE": "7347397a0665f6898b32894a1869a514251abef7da7620902b0e57c5026cf1ed"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.jspecify:jspecify:1.0.1",
+      "type": "tool-library",
+      "owner": "org.jspecify",
+      "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.0.1",
+      "artifact_file_sha256": {
+        "org.jspecify-jspecify-1.0.1.jar": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.pom",
+        "pom_sha256": "55b38bf1a7b1d8ea518cf2f4f3ae9aaa236e61bbf0b6bd31ffb49753a059dd5e",
+        "declared_licenses": [
+          [
+            "The Apache License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.openrewrite.tools:java-object-diff:1.0.2",
+      "type": "tool-library",
+      "owner": "org.openrewrite.tools",
+      "url": "https://repo.maven.apache.org/maven2/org/openrewrite/tools/java-object-diff/1.0.2/java-object-diff-1.0.2.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.0.2",
+      "artifact_file_sha256": {
+        "org.openrewrite.tools-java-object-diff-1.0.2.jar": "86c5e72942bb12143f2c283bb2d44c9f022e52d44361751ead8c11f3ebde2596"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/openrewrite/tools/java-object-diff/1.0.2/java-object-diff-1.0.2.pom",
+        "pom_sha256": "722ae39507bbd16553b132cabbc25127c793f5876981878c3a24b70fc6281446",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "io.quarkus.gizmo:gizmo:1.0.11.Final",
+      "type": "tool-library",
+      "owner": "io.quarkus.gizmo",
+      "url": "https://repo.maven.apache.org/maven2/io/quarkus/gizmo/gizmo/1.0.11.Final/gizmo-1.0.11.Final.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.0.11.Final",
+      "artifact_file_sha256": {
+        "io.quarkus.gizmo-gizmo-1.0.11.Final.jar": "a54bfbb6dcce9298134595b3cd1df961bc732468825f26ee5296f2b5f88c0b99"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/io/quarkus/gizmo/gizmo/1.0.11.Final/gizmo-1.0.11.Final.pom",
+        "pom_sha256": "ffdc392086cec2db81d26e2ebd36034711e8929c28435b9476919608536b38fd",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-tree:9.10.1",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.10.1",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-tree-9.10.1.jar": "3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.pom",
+        "pom_sha256": "963eebdea6e2e1ff25c9068b64a238e1585c99f8acd455595ac159a7f52b6c41",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-analysis:9.10.1",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.10.1",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-analysis-9.10.1.jar": "dede75a21306b65974ecd8f87114ff6970f09fb794157a4ca09ab25c888c2bfc"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.pom",
+        "pom_sha256": "534fbb85f643c2330691e92652ec40dd497b4f279ef13d829d85858905d33ba3",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "net.java.dev.jna:jna-platform:5.19.1",
+      "type": "tool-library",
+      "owner": "net.java.dev.jna",
+      "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.19.1/jna-platform-5.19.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "5.19.1",
+      "artifact_file_sha256": {
+        "net.java.dev.jna-jna-platform-5.19.1.jar": "3b3864f5b449e9c3c24b16861524b622b086563f44e0cd8384c8efc5a6052f82"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.19.1/jna-platform-5.19.1.jar#META-INF/LICENSE",
+        "sha256": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna-platform/5.19.1/jna-platform-5.19.1.pom",
+        "pom_sha256": "3e9603f6f0e7a49c88378d2a82bcaf53e33ad67dbc90a8d5a27e09a9736fce50",
+        "declared_licenses": [
+          [
+            "LGPL-2.1-or-later",
+            "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+          ],
+          [
+            "Apache-2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.univocity:univocity-parsers:2.9.1",
+      "type": "tool-library",
+      "owner": "com.univocity",
+      "url": "https://repo.maven.apache.org/maven2/com/univocity/univocity-parsers/2.9.1/univocity-parsers-2.9.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.9.1",
+      "artifact_file_sha256": {
+        "com.univocity-univocity-parsers-2.9.1.jar": "31685122d5e392e98672ed6009a95a4c1623ca1185567bd44ee94527d454e5c3"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/univocity/univocity-parsers/2.9.1/univocity-parsers-2.9.1.pom",
+        "pom_sha256": "52177d22cd08b25571135be471198be757fcc8cfbe71b70481d01a3dc216eddb",
+        "declared_licenses": [
+          [
+            "Apache 2",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.github.ben-manes.caffeine:caffeine:2.9.3",
+      "type": "tool-library",
+      "owner": "com.github.ben-manes.caffeine",
+      "url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/2.9.3/caffeine-2.9.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.9.3",
+      "artifact_file_sha256": {
+        "com.github.ben-manes.caffeine-caffeine-2.9.3.jar": "1e0a7bbef1dd791653143f3f05d0e489934bf5481e58a87c9e619cd46b68729b"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/2.9.3/caffeine-2.9.3.jar#META-INF/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/github/ben-manes/caffeine/caffeine/2.9.3/caffeine-2.9.3.pom",
+        "pom_sha256": "6fa4f1c10192806f8ef05b5d4be7bd9f5ce58b876f64364d4e90c3fc092323dc",
+        "declared_licenses": [
+          [
+            "Apache License, Version 2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.yaml:snakeyaml:2.6",
+      "type": "tool-library",
+      "owner": "org.yaml",
+      "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.6/snakeyaml-2.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.6",
+      "artifact_file_sha256": {
+        "org.yaml-snakeyaml-2.6.jar": "c8f7a98e7394adda02f6317249710e4d1b4c7a25aa8c7eace0c2eea52eb8bf85"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.6/snakeyaml-2.6.pom",
+        "pom_sha256": "2773b0e948964d21e37b0e1dcf39025e627b873e0ce6aa2a47e23c374303e0c4",
+        "declared_licenses": [
+          [
+            "Apache License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "io.moderne:jsonrpc:1.0.12",
+      "type": "tool-library",
+      "owner": "io.moderne",
+      "url": "https://repo.maven.apache.org/maven2/io/moderne/jsonrpc/1.0.12/jsonrpc-1.0.12.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.0.12",
+      "artifact_file_sha256": {
+        "io.moderne-jsonrpc-1.0.12.jar": "20225ec918f60137496b0596993b04d21ae35db464d67e02f8b93aa4543c4b66"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/io/moderne/jsonrpc/1.0.12/jsonrpc-1.0.12.pom",
+        "pom_sha256": "7a3678d0a7124cc9a66f9d38017c3c3450a417186d304e6329f83c56bceaa2e3",
+        "declared_licenses": [
+          [
+            "The Apache Software License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.objenesis:objenesis:3.6",
+      "type": "tool-library",
+      "owner": "org.objenesis",
+      "url": "https://repo.maven.apache.org/maven2/org/objenesis/objenesis/3.6/objenesis-3.6.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "3.6",
+      "artifact_file_sha256": {
+        "org.objenesis-objenesis-3.6.jar": "6ecc0fc776af04e2bfd2bf42d618ab5161440dcb8a0e7dff9e84c065c7cec3dd"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/org/objenesis/objenesis/3.6/objenesis-3.6.jar#META-INF/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/objenesis/objenesis/3.6/objenesis-3.6.pom",
+        "pom_sha256": "2934b7416a8d567a9878399ab59663a73f1b071886e5cf84243959f385b95abd",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "META-INF/NOTICE": "967023e218f593c95260cc5db46a46145a8fca6573d842285689f589a6830c9f"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.hdrhistogram:HdrHistogram:2.1.12",
+      "type": "tool-library",
+      "owner": "org.hdrhistogram",
+      "url": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.1.12/HdrHistogram-2.1.12.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.1.12",
+      "artifact_file_sha256": {
+        "org.hdrhistogram-HdrHistogram-2.1.12.jar": "9b47fbae444feaac4b7e04f0ea294569e4bc282bc69d8c2ce2ac3f23577281e2"
+      },
+      "license_spdx": "CC0-1.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/HdrHistogram/HdrHistogram/HdrHistogram-2.1.12/COPYING.txt",
+        "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.1.12/HdrHistogram-2.1.12.pom",
+        "pom_sha256": "7fb3e790c154d1b5e23170bb8cbf7f70ef0809af17229f1dcb010d7799651080",
+        "declared_licenses": [
+          [
+            "Public Domain, per Creative Commons CC0",
+            "http://creativecommons.org/publicdomain/zero/1.0/"
+          ],
+          [
+            "BSD-2-Clause",
+            "https://opensource.org/licenses/BSD-2-Clause"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.latencyutils:LatencyUtils:2.0.3",
+      "type": "tool-library",
+      "owner": "org.latencyutils",
+      "url": "https://repo.maven.apache.org/maven2/org/latencyutils/LatencyUtils/2.0.3/LatencyUtils-2.0.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.0.3",
+      "artifact_file_sha256": {
+        "org.latencyutils-LatencyUtils-2.0.3.jar": "a32a9ffa06b2f4e01c5360f8f9df7bc5d9454a5d373cd8f361347fa5a57165ec"
+      },
+      "license_spdx": "CC0-1.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/LatencyUtils/LatencyUtils/LatencyUtils-2.0.3/LICENSE",
+        "sha256": "50b43424ea5a8855c49f89e4d3a00fd55fb572ecd0c872f4215f63f654983c6c"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/latencyutils/LatencyUtils/2.0.3/LatencyUtils-2.0.3.pom",
+        "pom_sha256": "8f0c0153790b84af6c09316d569bd106ee0f008b9393e80ba478f5bf65738a28",
+        "declared_licenses": [
+          [
+            "Public Domain, per Creative Commons CC0",
+            "http://creativecommons.org/publicdomain/zero/1.0/"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.apache.commons:commons-lang3:3.20.0",
+      "type": "tool-library",
+      "owner": "org.apache.commons",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "3.20.0",
+      "artifact_file_sha256": {
+        "org.apache.commons-commons-lang3-3.20.0.jar": "69e5c9fa35da7a51a5fd2099dfe56a2d8d32cf233e2f6d770e796146440263f4"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.jar#META-INF/LICENSE.txt",
+        "sha256": "b1d2870f1a00e4d7f56576e5f0870cba109e041f8af66866cf5b499478e654e7"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.20.0/commons-lang3-3.20.0.pom",
+        "pom_sha256": "7ca83b2709c1e7a9e03b576cd41422190379489a80866e542f8c8b955411a2aa",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE.txt": "b1d2870f1a00e4d7f56576e5f0870cba109e041f8af66866cf5b499478e654e7",
+          "META-INF/NOTICE.txt": "64bc8696af3f6c770521412b85d3a733fa44b2ef5b0f4bd739e0c4d02eca492a"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.projectlombok:lombok:1.18.46",
+      "type": "tool-library",
+      "owner": "org.projectlombok",
+      "url": "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.18.46",
+      "artifact_file_sha256": {
+        "org.projectlombok-lombok-1.18.46.jar": "01f7b1a015e33e2b62d5f5f37053306357ab1415fd181fcba7794f5d198c1126"
+      },
+      "license_spdx": "MIT",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/projectlombok/lombok/v1.18.46/LICENSE",
+        "sha256": "76479448741d7a7a3a97b6afd9ab9699d95621faafc65a1b8e9149342ea00feb"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/projectlombok/lombok/1.18.46/lombok-1.18.46.pom",
+        "pom_sha256": "294e987cf26b37ed9de1b97d32039090d27c587d0e04cea2ae47766fa7038995",
+        "declared_licenses": [
+          [
+            "The MIT License",
+            "https://projectlombok.org/LICENSE"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.googlecode.javaewah:JavaEWAH:1.1.13",
+      "type": "tool-library",
+      "owner": "com.googlecode.javaewah",
+      "url": "https://repo.maven.apache.org/maven2/com/googlecode/javaewah/JavaEWAH/1.1.13/JavaEWAH-1.1.13.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "1.1.13",
+      "artifact_file_sha256": {
+        "com.googlecode.javaewah-JavaEWAH-1.1.13.jar": "4c0fda2b1d317750d7ea324e36c70b2bc48310c0aaae67b98df0915d696d7111"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/googlecode/javaewah/JavaEWAH/1.1.13/JavaEWAH-1.1.13.pom",
+        "pom_sha256": "9725b1fe9c6810d977750bb84415ea1082c4b488d4a839f9704bb4f5e8fc17f4",
+        "declared_licenses": [
+          [
+            "Apache 2",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm:9.3",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.3/asm-9.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.3",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-9.3.jar": "1263369b59e29c943918de11d6d6152e2ec6085ce63e5710516f8c67d368e4bc"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.3/asm-9.3.pom",
+        "pom_sha256": "8eac07e29f8aea83a8156d7b29fa368f6ebf3becfb209c9a1ac36abd906123e0",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-util:9.3",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.3/asm-util-9.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.3",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-util-9.3.jar": "70f78f291ca0298afdb567fa85c5667869bc3da3914784816413853994962192"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-util/9.3/asm-util-9.3.pom",
+        "pom_sha256": "b8fe7815d2a0b5d5ac12ce67bbceeef172567f6743b7db7bd47cd99f123d9939",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.jboss:jandex:2.4.2.Final",
+      "type": "tool-library",
+      "owner": "org.jboss",
+      "url": "https://repo.maven.apache.org/maven2/org/jboss/jandex/2.4.2.Final/jandex-2.4.2.Final.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.4.2.Final",
+      "artifact_file_sha256": {
+        "org.jboss-jandex-2.4.2.Final.jar": "3f2ce55c7d71e744581488dc5105806aa8084c08e6e916a019bab8f8698994f0"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/jboss/jandex/2.4.2.Final/jandex-2.4.2.Final.pom",
+        "pom_sha256": "ea5e01cbb750f95d7e0e447d3cb93435a74281953d95d6532b3c84807c28d747",
+        "declared_licenses": [
+          [
+            "Apache License, Version 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "net.java.dev.jna:jna:5.19.1",
+      "type": "tool-library",
+      "owner": "net.java.dev.jna",
+      "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "5.19.1",
+      "artifact_file_sha256": {
+        "net.java.dev.jna-jna-5.19.1.jar": "4fb141dd8ef6b0585ffceea4bc49602fbc6312fa977e2c488794ea3e6aafecae"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.jar#META-INF/LICENSE",
+        "sha256": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.pom",
+        "pom_sha256": "911b754a03b66af0fed2bbdfdc3a86807360dd036ad3b481ef5162c685e456bf",
+        "declared_licenses": [
+          [
+            "LGPL-2.1-or-later",
+            "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+          ],
+          [
+            "Apache-2.0",
+            "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.checkerframework:checker-qual:3.19.0",
+      "type": "tool-library",
+      "owner": "org.checkerframework",
+      "url": "https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.19.0/checker-qual-3.19.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "3.19.0",
+      "artifact_file_sha256": {
+        "org.checkerframework-checker-qual-3.19.0.jar": "a827c49183f3a632277d27a0a4673686cb341507447b9d570261094bd748aa68"
+      },
+      "license_spdx": "MIT",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.19.0/checker-qual-3.19.0.jar#META-INF/LICENSE.txt",
+        "sha256": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/checkerframework/checker-qual/3.19.0/checker-qual-3.19.0.pom",
+        "pom_sha256": "29ba9c5ce1a94b700bd823c4ed612f5827b590f19a49775fd7eb8f997f8aa371",
+        "declared_licenses": [
+          [
+            "The MIT License",
+            "http://opensource.org/licenses/MIT"
+          ]
+        ],
+        "embedded_legal": {
+          "META-INF/LICENSE.txt": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.google.errorprone:error_prone_annotations:2.10.0",
+      "type": "tool-library",
+      "owner": "com.google.errorprone",
+      "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.10.0/error_prone_annotations-2.10.0.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.10.0",
+      "artifact_file_sha256": {
+        "com.google.errorprone-error_prone_annotations-2.10.0.jar": "a249d4d25dfb86d41e6c82fc335df580189f0c9feeabdc53233fc1e5060724a1"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.10.0/error_prone_annotations-2.10.0.pom",
+        "pom_sha256": "d680dc9f578a77a6dcd992b2c3250eb168a7214cf27f8f0cac1f06526710c0cc",
+        "declared_licenses": [
+          [
+            "Apache 2.0",
+            "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.5",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.datatype",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.5/jackson-datatype-jsr310-2.21.5.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.5",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.datatype-jackson-datatype-jsr310-2.21.5.jar": "e941f9718d16a649614cb06711de06da34722afff9cee0b7725fc5318638304c"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.5/jackson-datatype-jsr310-2.21.5.jar#META-INF/LICENSE",
+        "sha256": "66ea9c8987b1674aababbcc24f61c83ab4fb7baf3af1d701caf0a3aaea97fa92"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.21.5/jackson-datatype-jsr310-2.21.5.pom",
+        "pom_sha256": "8c5be66c8bf205b94ed0f4534d92a5986fe88a0fd3aed12126655730100dff1a",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE": "66ea9c8987b1674aababbcc24f61c83ab4fb7baf3af1d701caf0a3aaea97fa92",
+          "META-INF/NOTICE": "7347397a0665f6898b32894a1869a514251abef7da7620902b0e57c5026cf1ed"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "com.fasterxml.jackson.module:jackson-module-parameter-names:2.21.5",
+      "type": "tool-library",
+      "owner": "com.fasterxml.jackson.module",
+      "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.5/jackson-module-parameter-names-2.21.5.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.21.5",
+      "artifact_file_sha256": {
+        "com.fasterxml.jackson.module-jackson-module-parameter-names-2.21.5.jar": "87da1f76d23865f87df740658e96e906fd429e5df3a8f949551955d6dbb5129c"
+      },
+      "license_spdx": "Apache-2.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.5/jackson-module-parameter-names-2.21.5.jar#META-INF/LICENSE",
+        "sha256": "a09ba3adcfdcac2d7e31b89e8e7799cec96d7303dc82c0bb3d38d8a352d41d19"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/com/fasterxml/jackson/module/jackson-module-parameter-names/2.21.5/jackson-module-parameter-names-2.21.5.pom",
+        "pom_sha256": "d92117b1b294b16ae5d6384d99ba998f50a7023d3cc584e0852866c2b9903cc1",
+        "declared_licenses": [],
+        "embedded_legal": {
+          "META-INF/LICENSE": "a09ba3adcfdcac2d7e31b89e8e7799cec96d7303dc82c0bb3d38d8a352d41d19",
+          "META-INF/NOTICE": "7347397a0665f6898b32894a1869a514251abef7da7620902b0e57c5026cf1ed"
+        },
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.hdrhistogram:HdrHistogram:2.1.8",
+      "type": "tool-library",
+      "owner": "org.hdrhistogram",
+      "url": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.1.8/HdrHistogram-2.1.8.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "2.1.8",
+      "artifact_file_sha256": {
+        "org.hdrhistogram-HdrHistogram-2.1.8.jar": "2776b755bafe3ddc8b4d7e7b64bff1635d37e480c84e3337f4d05b62a0055299"
+      },
+      "license_spdx": "CC0-1.0",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://raw.githubusercontent.com/HdrHistogram/HdrHistogram/HdrHistogram-2.1.8/COPYING.txt",
+        "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/hdrhistogram/HdrHistogram/2.1.8/HdrHistogram-2.1.8.pom",
+        "pom_sha256": "62b64f778a6d10a73477295f0a6bc787bc57a8eb988d3bf18df74abbd95a53e9",
+        "declared_licenses": [
+          [
+            "Public Domain, per Creative Commons CC0",
+            "http://creativecommons.org/publicdomain/zero/1.0/"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; classpath doğrulaması ayrıca gerekir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-tree:9.3",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.3/asm-tree-9.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.3",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-tree-9.3.jar": "ae629c2609f39681ef8d140a42a23800464a94f2d23e36d8f25cd10d5e4caff4"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-tree/9.3/asm-tree-9.3.pom",
+        "pom_sha256": "c799cae423fb2f85e47ebe18d69d1b9e1fbb11d8e2730f3546870a771f0012c4",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    },
+    {
+      "id": "org.ow2.asm:asm-analysis:9.3",
+      "type": "tool-library",
+      "owner": "org.ow2.asm",
+      "url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.3/asm-analysis-9.3.jar",
+      "access_date": "2026-11-13",
+      "immutable_revision": "9.3",
+      "artifact_file_sha256": {
+        "org.ow2.asm-asm-analysis-9.3.jar": "37fd5392bb2cf4c15f202ffefd46d0e92bb34ff848c549f30d426a60d6b29495"
+      },
+      "license_spdx": "BSD-3-Clause",
+      "same_revision_license_url_and_sha256": {
+        "url": "https://asm.ow2.io/license.html",
+        "sha256": "5feb76d8adda38acdeeba4e4301d0d8633bb0f40e1e802948b13cee21e68610e",
+        "note": "Sabit sürüm POM lisans beyanı ve referans metin; POM hash copyright_notice_and_conditions içinde."
+      },
+      "copyright_notice_and_conditions": {
+        "pom_url": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm-analysis/9.3/asm-analysis-9.3.pom",
+        "pom_sha256": "1e06851b797c372a11cd242ffb8c9781061519209a00e07654ecfae7efaf42af",
+        "declared_licenses": [
+          [
+            "BSD-3-Clause",
+            "https://asm.ow2.io/license.html"
+          ]
+        ],
+        "embedded_legal": {},
+        "note": "Yerel inceleme ve sentetik deney; üçüncü taraf dağıtımı ayrı değerlendirilir."
+      },
+      "privacy_class": "public library; synthetic data only",
+      "location_and_retention": ".agent-local/f01-t02/m2; işin yeniden üretilebilir indirimi",
+      "derivation_and_provenance": "Maven Central yayınlanan POM ve JAR; SHA-256 indirme sonrası yerelde hesaplandı, sağlayıcı özeti olarak sunulmaz.",
+      "reviewer_date_and_evidence": "integration agent 2026-11-13; POM ve paket NOTICE/lisans kayıtları; çözümlenmeyen transitif kenarlar ayrıca bekliyor",
+      "permissions": {
+        "local_download": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney"
+        },
+        "local_inference": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "train": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "evaluate": {
+          "status": "allowed",
+          "scope": "yalnız F01-T02 yerel sentetik deney; resolved classpath doğrulaması ayrıca gereklidir"
+        },
+        "third_party_transfer": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "redistribution": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        },
+        "weight_publication": {
+          "status": "pending",
+          "scope": "ayrıca değerlendirilmedi"
+        }
+      }
+    }
+  ],
+  "resolution_unresolved": [
+    "com.fasterxml.jackson.dataformat:jackson-dataformat-smile:2.21.6 -> com.fasterxml.jackson.core:jackson-core no version",
+    "com.fasterxml.jackson.dataformat:jackson-dataformat-smile:2.21.6 -> com.fasterxml.jackson.core:jackson-databind no version",
+    "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.6 -> com.fasterxml.jackson.core:jackson-annotations no version",
+    "com.fasterxml.jackson.core:jackson-annotations:${jackson.version.annotations}",
+    "com.fasterxml.jackson.core:jackson-core:${jackson.version.core}",
+    "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.5 -> com.fasterxml.jackson.core:jackson-annotations no version"
+  ],
+  "note": "İndirilen 48 aday: kaydedilen SHA-256 indirme sonrası yerel ölçüm, kaynağın yayımladığı checksum değildir. Bileşenlerin bir kısmında lisans beyanı POM üzerinde, kesin metin veya transitif çözümleme henüz pending. Hiçbiri çalıştırılmadı; eksikler çözülmeden classpath kullanımı yok.",
+  "independent_research": "Jackson BOM 2.21.6 core/databind 2.21.6 ve annotations 2.21; 2.21.5 BOM annotations 2.21. POM edge ve nearest-wins henüz Maven effective tree ile doğrulanmadı. Jackson core paketinde Apache ana lisansına ek MIT ve Boost lisansları bulunur; embedded_legal hashleri korunur.",
+  "license_review_note": "Sabit sürüm POM beyanları, varsa aynı JAR içi lisans/NOTICE metinleri; yoksa POM lisans türünün resmi referans metni kontrol edildi. Kütüphane içindeki ek üçüncü taraf bildirimleri ayrıca hash ile korunur. Yalnız yerel kullanım değerlendirmesidir.",
+  "runtime_classpath": "docs/evidence/F01-T02/classpath.json",
+  "selection_note": "Aynı group/artifact için ilk en yakın inceleme sırasındaki sürüm seçildi, 41 JAR ve 0 yinelenen sınıf. Bu Maven effective tree veya eksiksiz transitive closure kanıtı değildir; gerçek deney sonucu ayrıca kaydedilir."
+}
