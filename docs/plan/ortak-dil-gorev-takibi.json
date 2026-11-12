@@ -382,7 +382,7 @@
       "title": "Temsil ve tokenizer adaylarını araştır",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": "integration agent",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [],
       "deliverables": "D01 D02 karar dosyaları; minimal kodlama deneyleri",
@@ -391,7 +391,7 @@
       "evidence": [
         "docs/evidence/F01-T01-representation.md"
       ],
-      "commit": null,
+      "commit": "28139c6a78f763d4c9488a215caa5227798185cb",
       "run_ids": [
         "F01-T01-local-001",
         "F01-T01-local-002",
@@ -409,7 +409,7 @@
       "title": "Derleyici ve kaynak koruma seçeneklerini dene",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T01"
