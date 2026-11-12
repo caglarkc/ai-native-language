@@ -1,0 +1,172 @@
+{
+  "schema_version": "1.0",
+  "task": "F00-T01",
+  "status": "scope_contract_reviewed",
+  "source": "docs/plan/ortak-dil-tam-proje-plani.md",
+  "deployment": "Ürünün çalıştığı host için yerel öncelikli Linux x86-64 ve macOS arm64 adaydır; CLI/SDK/API ve inceleme UI hedeflenir. Ücretli hosting varsayılmaz. Üretilen programın hedef platformu her dil profilinde ayrı belirlenir ve host ile aynı olmak zorunda değildir; OS sürümleri F02 öncesi adaydır.",
+  "fixture_candidate": "Sentetik kullanıcı verili Java 21, Spring Boot 4.0.9, Thymeleaf ve dosya tabanlı H2 spor uygulaması; kalıcılık/yeniden başlatma ve bağımlılık uyumu F01/F02 kapsamında doğrulanır. Java backend mevcut kullanıcının uygulama diline dair varsayım değildir.",
+  "scenarios": [
+    {
+      "id": "S01",
+      "name": "Mevcut spor projesine beslenme takibi",
+      "acceptance": "Öğün adı/zamanı, miktar/birim, enerji ve makro besin, ekle/düzelt/sil, günlük toplam ve hedef; kullanıcı izolasyonu, migration ve eski egzersiz regresyonu. Yuvarlama, gün sınırı ve saat dilimi uygulamadan önce tanımlanır.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T03",
+        "F10-T04"
+      ]
+    },
+    {
+      "id": "S02",
+      "name": "Sıfırdan yeni algoritma",
+      "acceptance": "Eğitim şablonlarında bulunmayan algoritma ve modül bağımsız davranış oracleı ile sınanır.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01",
+        "F10-T04"
+      ]
+    },
+    {
+      "id": "S03",
+      "name": "Birden çok dosyada API değişikliği",
+      "acceptance": "API ve bağımlı çağıranlar değişir; gerçek build ve davranış testleri birlikte geçer.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01",
+        "F10-T04"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "statement": "Türkçe isteği yorumla ve mevcut projeden içeri alınmış kalıcı P programını bağlamıyla oku ve düzenle.",
+      "future_tasks": [
+        "F06-T01",
+        "F08-T01"
+      ],
+      "future_tests": [
+        "T11"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-02",
+      "statement": "Yeni modül, veri modeli, kontrol akışı ve daha önce görülmemiş algoritma üretebil; şablon değişikliğiyle sınırlı olma.",
+      "future_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01"
+      ],
+      "future_tests": [
+        "T12",
+        "T24"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-03",
+      "statement": "Desteklenen P, bildirilen bağımlılıklarıyla R olmadan hedef kaynak üretebilmeli; R yalnız kaynak kökeni ve biçimidir.",
+      "future_tasks": [
+        "F05-T02"
+      ],
+      "future_tests": [
+        "T05"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-04",
+      "statement": "Beslenme senaryosunda mevcut kullanıcı ve egzersiz akışı korunarak veri, hesaplama, migration, yetkilendirme, API ve UI bütünleşir.",
+      "future_tasks": [
+        "F09-T03"
+      ],
+      "future_tests": [
+        "T13"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-05",
+      "statement": "Birden çok dosyada API değişikliği ve bağlı çağıranlar gerçek build ve testlerle doğrulanır.",
+      "future_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01"
+      ],
+      "future_tests": [
+        "T06",
+        "T24"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-06",
+      "statement": "17 hedefin import, edit, emit ve transfer yetenekleri ayrı profil ve kanıtlarla değerlendirilir; desteklenmeyen yapı sessizce yaklaşık çevrilmez.",
+      "future_tasks": [
+        "F01-T04",
+        "F12-T05"
+      ],
+      "future_tests": [
+        "T16"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-07",
+      "statement": "Başarı, güçlü baseline ile aynı doğruluk düzeyinde toplam süre ve maliyet dahil ölçülür; kaynak fallback saf P başarısı sayılmaz.",
+      "future_tasks": [
+        "F00-T02",
+        "F10-T01"
+      ],
+      "future_tests": [
+        "T22",
+        "T24"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-08",
+      "statement": "CLI, SDK, API, inceleme UI, Git, kurulum ve kurtarma tam ürün kapsamındadır; başlangıç dağıtımı yerel odaklıdır.",
+      "future_tasks": [
+        "F13-T01",
+        "F13-T02"
+      ],
+      "future_tests": [
+        "T20",
+        "T21"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-09",
+      "statement": "Semantik profil değerler, türler, isimler, kontrol, nesne, bellek, etkiler, eşzamanlılık, metaprogramlama ve build sınırlarını açıklar.",
+      "future_tasks": [
+        "F01-T04",
+        "F04-T01"
+      ],
+      "future_tests": [
+        "T04",
+        "T16"
+      ],
+      "evidence_status": "not_run"
+    },
+    {
+      "id": "REQ-10",
+      "statement": "Düzenlemeler revizyon kontrollü transaction olarak doğrulanır; hata, iptal ve çakışmada güvenli geri alma ve tanı sağlanır.",
+      "future_tasks": [
+        "F04-T04",
+        "F06-T04"
+      ],
+      "future_tests": [
+        "T09",
+        "T15"
+      ],
+      "evidence_status": "not_run"
+    }
+  ],
+  "fixture_source": "https://docs.spring.io/spring-boot/4.0/system-requirements.html",
+  "scenario_ownership_note": "F09-T01 gerçek değişiklik zincirini, F09-T02 parçalı iş ve bağlamı, F09-T03 beslenme uygulamasını, F10-T01 senaryo çeşitliliği olan pilotu ve F10-T04 bağımsız kabul kararını üstlenir. Bu bağlama görev başlıklarını genişleterek yeni uygulama iddiası oluşturmaz."
+}

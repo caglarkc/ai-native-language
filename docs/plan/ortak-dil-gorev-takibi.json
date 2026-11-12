@@ -36,7 +36,7 @@
       "id": "F00",
       "title": "Kapsam ve başarı sözleşmesi",
       "owner_role": "Ürün sorumlusu",
-      "status": "planned",
+      "status": "in_progress",
       "depends_on": [],
       "gate": {
         "id": "G00",
@@ -293,15 +293,17 @@
       "phase": "F00",
       "title": "Hedef kullanım ve kapsamı sabitle",
       "owner_role": "Ürün sorumlusu",
-      "assignee": null,
-      "status": "planned",
+      "assignee": "integration agent",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [],
       "deliverables": "requirements.json; 17 dil ve platform sürüm matrisi",
       "acceptance": "Beslenme özelliği dahil mevcut proje ve sıfırdan algoritma senaryoları kapsamda",
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F00-T01-scope.md"
+      ],
+      "commit": "bdce0471f2fe0537f63d1803e23c94d180566708",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -312,7 +314,7 @@
       "title": "Başarı eşikleri ve deney bütçesini kilitle",
       "owner_role": "Ürün sorumlusu",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T01"
