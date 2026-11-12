@@ -52,7 +52,7 @@
       "id": "F01",
       "title": "Araştırma ve ayırt edici deneyler",
       "owner_role": "Dil ve model araştırmacısı",
-      "status": "ready",
+      "status": "in_progress",
       "depends_on": [
         "F00"
       ],
@@ -381,16 +381,25 @@
       "phase": "F01",
       "title": "Temsil ve tokenizer adaylarını araştır",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [],
       "deliverables": "D01 D02 karar dosyaları; minimal kodlama deneyleri",
       "acceptance": "BPE 16 bit ve koşullu alanlar aynı program üzerinde karşılaştırılmış",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
-      "commit": null,
-      "run_ids": [],
+      "evidence": [
+        "docs/evidence/F01-T01-representation.md"
+      ],
+      "commit": "28139c6a78f763d4c9488a215caa5227798185cb",
+      "run_ids": [
+        "F01-T01-local-001",
+        "F01-T01-local-002",
+        "F01-T01-local-003",
+        "F01-T01-local-004",
+        "F01-T01-local-005",
+        "F01-T01-local-006"
+      ],
       "estimated_effort": null,
       "actual_effort": null
     },
@@ -400,7 +409,7 @@
       "title": "Derleyici ve kaynak koruma seçeneklerini dene",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T01"

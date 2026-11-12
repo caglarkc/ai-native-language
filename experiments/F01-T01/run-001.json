@@ -1,0 +1,51 @@
+{
+  "run_id": "F01-T01-local-001",
+  "utc_start": "2026-11-12T22:33:00Z",
+  "wall_seconds": 0.045568,
+  "hardware": "Apple M4, 16 GiB RAM; CPU only",
+  "python": "3.14.4",
+  "external_artifacts": [],
+  "monetary_spend": 0,
+  "gpu_seconds": 0,
+  "seed": 42,
+  "command": "python3 experiments/F01-T01/experiment.py",
+  "experiment_sha256": "e476517e1a497d2888885e0b76c12bb249cf0ba7f265807947482e8e55651964",
+  "fixtures_sha256": "a6036497799557ebdc1cadd038fa8b3740b55b69e54ab5be5f73a6365b2e4ca5",
+  "attempts": 1,
+  "failed_attempts": 0,
+  "results": {
+    "seed": 42,
+    "fixtures": [
+      {
+        "fixture": "arithmetic",
+        "canonical_bytes": 61,
+        "bpe_payload_with_length": 68,
+        "atomic16": 116,
+        "conditional": 74
+      },
+      {
+        "fixture": "unicode",
+        "canonical_bytes": 54,
+        "bpe_payload_with_length": 78,
+        "atomic16": 100,
+        "conditional": 66
+      },
+      {
+        "fixture": "negative",
+        "canonical_bytes": 62,
+        "bpe_payload_with_length": 68,
+        "atomic16": 118,
+        "conditional": 75
+      }
+    ],
+    "bpe_codebook_bytes": 1551,
+    "bpe_codebook_sha256": "cdd27e09197d5b2be1c95b7c63fcbde8281c0bbd3a7054f740a195da94041d24",
+    "bpe_shared_codebook_amortization": "one complete codebook charged once for this corpus",
+    "atomic16_codebook_bytes": 49,
+    "conditional_codebook_bytes": 28,
+    "scope": "In-corpus toy BPE; literal bytes and all framing counted; encoding comparisons only, no speed, learning or product claim.",
+    "bpe_total_bytes": 1765,
+    "atomic16_total_bytes": 383,
+    "conditional_total_bytes": 243
+  }
+}

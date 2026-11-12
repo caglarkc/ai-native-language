@@ -1,0 +1,127 @@
+[
+  {
+    "name": "arithmetic",
+    "program": [
+      [
+        "const",
+        1,
+        7
+      ],
+      [
+        "const",
+        2,
+        5
+      ],
+      [
+        "add",
+        3,
+        [
+          1,
+          2
+        ]
+      ],
+      [
+        "emit",
+        3,
+        null
+      ]
+    ],
+    "expected_trace": [
+      12
+    ]
+  },
+  {
+    "name": "unicode",
+    "program": [
+      [
+        "const",
+        70000,
+        "İstanbul 🐈"
+      ],
+      [
+        "emit",
+        70000,
+        null
+      ]
+    ],
+    "expected_trace": [
+      "İstanbul 🐈"
+    ]
+  },
+  {
+    "name": "negative",
+    "program": [
+      [
+        "const",
+        3,
+        -9
+      ],
+      [
+        "const",
+        4,
+        2
+      ],
+      [
+        "add",
+        5,
+        [
+          3,
+          4
+        ]
+      ],
+      [
+        "emit",
+        5,
+        null
+      ]
+    ],
+    "expected_trace": [
+      -7
+    ]
+  },
+  {
+    "name": "chained",
+    "program": [
+      [
+        "const",
+        65536,
+        3
+      ],
+      [
+        "const",
+        9,
+        4
+      ],
+      [
+        "add",
+        10,
+        [
+          65536,
+          9
+        ]
+      ],
+      [
+        "add",
+        11,
+        [
+          10,
+          9
+        ]
+      ],
+      [
+        "emit",
+        11,
+        null
+      ],
+      [
+        "emit",
+        10,
+        null
+      ]
+    ],
+    "expected_trace": [
+      11,
+      7
+    ]
+  }
+]
