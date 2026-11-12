@@ -1,0 +1,6 @@
+[
+ [["const",10,11],["const",11,6],["add",12,[10,11]],["emit",12,null]],
+ [["const",20,"merhaba"],["emit",20,null]],
+ [["const",30,100],["const",31,-3],["add",32,[30,31]],["emit",32,null]],
+ [["const",40,"dünya"],["emit",40,null]]
+]

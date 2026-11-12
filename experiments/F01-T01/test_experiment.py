@@ -1,0 +1,32 @@
+import json
+import struct
+import unittest
+from pathlib import Path
+import experiment as e
+
+class RepresentationChecks(unittest.TestCase):
+    def test_fixtures_and_expected_traces(self):
+        fixtures=json.loads((Path(__file__).parent/'fixtures.json').read_text())
+        training=json.loads((Path(__file__).parent/'training.json').read_text())
+        vocab, merges=e.train_bpe([e.canonical(p) for p in training])
+        seqs=[e.encode_bpe(e.canonical(f['program']),merges) for f in fixtures]
+        self.assertNotIn('İstanbul 🐈', json.dumps(training,ensure_ascii=False))
+        for fixture, seq in zip(fixtures,seqs):
+            program=fixture['program']; self.assertEqual(e.evaluate(program),fixture['expected_trace'])
+            self.assertEqual(e.unpack_atomic(e.pack_atomic(program)),program)
+            self.assertEqual(e.unpack_fields(e.pack_fields(program,False),False),program)
+            self.assertEqual(e.unpack_bpe(e.pack_bpe(seq,vocab),vocab),e.canonical(program))
+    def test_invalid_and_unknown_ids(self):
+        for call in (lambda:e.unpack_atomic(struct.pack('>HH',1,999)), lambda:e.unpack_bpe(struct.pack('>IH',1,999),[b'a']), lambda:e.unpack_fields(struct.pack('>IB',1,255),False)):
+            with self.assertRaises(ValueError): call()
+    def test_truncation_and_mismatch(self):
+        p=[['const',70000,'İ 🐈'],['emit',70000,None]]
+        for blob,decode in ((e.pack_atomic(p),e.unpack_atomic),(e.pack_fields(p,False),lambda b:e.unpack_fields(b,False))):
+            with self.assertRaises(ValueError): decode(blob[:-1])
+        with self.assertRaises(ValueError): e.unframe(e.frame(b'payload',b'book-a'),b'book-b')
+        with self.assertRaises(ValueError): e.unpack_bpe(b'\x00', [b'a'])
+    def test_out_of_range_encode_rejected(self):
+        with self.assertRaises(ValueError): e.pack_fields([['const',2**32,1]],False)
+        with self.assertRaises(ValueError): e.pack_fields([['unknown',1,None]],False)
+
+if __name__ == '__main__': unittest.main()

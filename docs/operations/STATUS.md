@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00-T01–T03 main üzerinde tamamlandı; T04 ve G00 bağımsız incelemeden geçti, PR #10 son metadata/CI ve merge bekliyor. F01-T01 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 sözleşme kapısı tamamlandı. F01-T01 araştırma deneyi incelemede; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -59,3 +59,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Doğrulanmış main `44be97a412efebff98f11e67f3cd52b13d205af3`; [T03 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/8#issuecomment-6837700972). [T04 issue #9](https://github.com/caglarkc/ai-native-language/issues/9), `docs/F00-T04-risks-gate` dalında; T04 ve G00 bağımsız incelemeden geçti; son metadata/CI ve merge bekleniyor. G01–G15 not_run.
 - Açık riskler, D01–D12 sahiplikleri ve F02 split/F07 dönüşüm sınırı `docs/contracts/risk-register.json`; `docs/evidence/G00-review.md` bağımsız incelenmiş sözleşme kapısı kanıtı.
 - Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Yeni harcama 0; eğitim, ürün testi veya başarısız deney yok. Sonraki iş T04/G00 metadata kontrolü ve CI, yetkili merge, sonra F01-T01 araştırma sözleşmesi.
+
+## F01-T01 çalışma kaydı — 2026-11-13
+
+- Main `22b3a965f41564bca6a19dc67f7dea2f27d13502`; [G00 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/10#issuecomment-6837749174). [F01-T01 issue #11](https://github.com/caglarkc/ai-native-language/issues/11), `research/F01-T01-representations` dalı incelemede. G01–G15 not_run.
+- Yerel CPU mikro deneyleri `F01-T01-local-001`–`003` ve dört test yapıldı; ilk iki yöntem eksikleri nedeniyle geçersiz, son byte sonuçları küçük ve temsile yanlı corpus içindir, ürün veya öğrenme/GPU üstünlüğü değil. Tam yöntem ve sınırlar `docs/evidence/F01-T01-representation.md`. Ürün uygulaması/eğitim yapılmadı, dış artefakt indirilmedi, yeni harcama 0.
+- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam kapasite yönetici dahil 4. Sonraki iş sabit head bağımsız inceleme ve CI.

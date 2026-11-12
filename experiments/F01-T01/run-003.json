@@ -1,0 +1,70 @@
+{
+  "run_id": "F01-T01-local-003",
+  "utc_start": "2026-11-12T22:33:18Z",
+  "wall_seconds": 0.049794,
+  "hardware": "Apple M4, 16 GiB RAM; CPU only",
+  "python": "3.14.4",
+  "external_artifacts": [],
+  "monetary_spend": 0,
+  "gpu_seconds": 0,
+  "seed": 42,
+  "command": "python3 experiments/F01-T01/experiment.py",
+  "sha256": {
+    "experiment.py": "6e26bbc5340fad71da98b30d9f456ca455dbd0fff01c5ccf3286447c6b390915",
+    "fixtures.json": "3f3557f948caf0ada28a62cbf6872a197b09d4370c789be8ea1692b13e1fb7aa",
+    "training.json": "37f9b053bcae197d7928bac0c288b391a3ac964e97a51cd0d20281f4114e3201"
+  },
+  "attempts": 1,
+  "failed_attempts": 0,
+  "results": {
+    "seed": 42,
+    "fixtures": [
+      {
+        "fixture": "arithmetic",
+        "canonical_bytes": 61,
+        "bpe_payload_with_length": 82,
+        "bpe_positions": 23,
+        "atomic16_positions": 23,
+        "atomic16": 78,
+        "conditional": 74
+      },
+      {
+        "fixture": "unicode",
+        "canonical_bytes": 54,
+        "bpe_payload_with_length": 92,
+        "bpe_positions": 28,
+        "atomic16_positions": 25,
+        "atomic16": 82,
+        "conditional": 66
+      },
+      {
+        "fixture": "negative",
+        "canonical_bytes": 62,
+        "bpe_payload_with_length": 86,
+        "bpe_positions": 25,
+        "atomic16_positions": 24,
+        "atomic16": 80,
+        "conditional": 75
+      },
+      {
+        "fixture": "chained",
+        "canonical_bytes": 106,
+        "bpe_payload_with_length": 128,
+        "bpe_positions": 46,
+        "atomic16_positions": 33,
+        "atomic16": 98,
+        "conditional": 92
+      }
+    ],
+    "bpe_codebook_bytes": 1664,
+    "bpe_merge_count": 32,
+    "bpe_codebook_sha256": "8f5f674c19c0a8042839f519c47a9cad1c862663eee5e9b1716adfa7298c11cd",
+    "bpe_shared_codebook_amortization": "one complete codebook charged once for held-out corpus",
+    "atomic16_codebook_bytes": 74,
+    "conditional_codebook_bytes": 28,
+    "scope": "Toy BPE trained on separate synthetic programs and evaluated on held-out programs; atomic16 uses opcode tokens and typed fields, not tuned vocabulary. Literal bytes and all framing counted; no speed, learning or product claim.",
+    "bpe_total_bytes": 2052,
+    "atomic16_total_bytes": 412,
+    "conditional_total_bytes": 335
+  }
+}
