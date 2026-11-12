@@ -63,5 +63,5 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 ## F01-T01 çalışma kaydı — 2026-11-13
 
 - Main `22b3a965f41564bca6a19dc67f7dea2f27d13502`; [G00 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/10#issuecomment-6837749174). [F01-T01 issue #11](https://github.com/caglarkc/ai-native-language/issues/11), `research/F01-T01-representations` dalı incelemede. G01–G15 not_run.
-- Yerel CPU mikro deneyleri `F01-T01-local-001`–`005` ve altı test yapıldı; ilk üç yöntem eksikleri nedeniyle karşılaştırma kanıtı değil, son byte sonuçları küçük ve temsile yanlı corpus içindir, ürün veya öğrenme/GPU üstünlüğü değil. Tam yöntem ve sınırlar `docs/evidence/F01-T01-representation.md`. Ürün uygulaması/eğitim yapılmadı, dış artefakt indirilmedi, yeni harcama 0.
+- Yerel CPU mikro deneyleri `F01-T01-local-001`–`006` ve altı test yapıldı; ilk üç yöntem eksikleri nedeniyle karşılaştırma kanıtı değil, son byte sonuçları küçük ve temsile yanlı corpus içindir, ürün veya öğrenme/GPU üstünlüğü değil. Tam yöntem ve sınırlar `docs/evidence/F01-T01-representation.md`. Ürün uygulaması/eğitim yapılmadı, dış artefakt indirilmedi, yeni harcama 0.
 - Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam kapasite yönetici dahil 4. Sonraki iş sabit head bağımsız inceleme ve CI.

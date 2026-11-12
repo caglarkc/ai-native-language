@@ -180,6 +180,10 @@ def unpack_atomic(data):
 def field_breakdown(program):
     return {'count':4, 'opcode':len(program), 'id':4*len(program), 'length':4*sum(op=='const' for op,_,_ in program), 'literal':sum(len(json.dumps(v,ensure_ascii=False,separators=(',',':')).encode()) for op,_,v in program if op=='const'), 'references':8*sum(op=='add' for op,_,_ in program), 'fingerprint':32}
 
+def field_counts(program):
+    consts=sum(op=='const' for op,_,_ in program)
+    return {'program_count':1, 'opcode':len(program), 'id':len(program), 'length':consts, 'literal_payload':consts, 'references':2*sum(op=='add' for op,_,_ in program), 'literal_byte_count':field_breakdown(program)['literal']}
+
 def main():
     random.seed(SEED)
     fixtures=json.loads((ROOT/'fixtures.json').read_text())
@@ -206,7 +210,7 @@ def main():
             assert decoded == program and evaluate(decoded)==f['expected_trace']
             sizes[name]=len(blob)
         assert evaluate(json.loads(unpack_bpe(unframe(bpe,book),vocab)))==f['expected_trace']
-        results.append({'fixture':f['name'],'canonical_bytes':len(payload),'bpe_payload_with_length':len(bpe),'bpe_serialized_token_count':len(seq),'atomic16_serialized_token_count':(sizes['atomic16']-32)//2,'conditional_serialized_fields':field_breakdown(program),**sizes})
+        results.append({'fixture':f['name'],'canonical_bytes':len(payload),'bpe_payload_with_length':len(bpe),'bpe_serialized_token_count':len(seq),'atomic16_serialized_token_count':(sizes['atomic16']-32)//2,'conditional_field_bytes':field_breakdown(program),'conditional_field_counts':field_counts(program),**sizes})
     report={'seed':SEED,'fixtures':results,'bpe_codebook_bytes':len(book),'bpe_merge_count':len(merges),'bpe_codebook_sha256':book_hash,'bpe_shared_codebook_amortization':'one complete codebook charged once for held-out corpus','atomic16_codebook_bytes':len(schema_bytes('atomic16')),'conditional_codebook_bytes':len(schema_bytes('conditional')),'model_positions_and_head_predictions':'not_measured; no model used','shared_decoder_implementation_bytes':'excluded equally for all arms','scope':'Toy BPE trained on separate synthetic programs and evaluated on held-out programs; atomic16 uses opcode tokens and typed fields, not tuned vocabulary. Literal bytes and all framing counted; no speed, learning or product claim.'}
     for name in ('bpe','atomic16','conditional'):
         report[name+'_total_bytes']=sum(row['bpe_payload_with_length' if name=='bpe' else name] for row in results)+report[name+'_codebook_bytes']

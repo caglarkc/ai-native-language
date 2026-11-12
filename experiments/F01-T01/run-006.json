@@ -1,0 +1,144 @@
+{
+  "run_id": "F01-T01-local-006",
+  "utc_start": "2026-11-12T22:35:11Z",
+  "wall_seconds": 0.083922,
+  "hardware": "Apple M4, 16 GiB RAM; CPU only",
+  "python": "3.14.4",
+  "external_artifacts": [],
+  "monetary_spend": 0,
+  "gpu_seconds": 0,
+  "seed": 42,
+  "command": "python3 experiments/F01-T01/experiment.py",
+  "sha256": {
+    "experiment.py": "5779521e09513813a686967ab7c756e3269b41ba332979d3d9b8d57e0f66b141",
+    "fixtures.json": "3f3557f948caf0ada28a62cbf6872a197b09d4370c789be8ea1692b13e1fb7aa",
+    "training.json": "37f9b053bcae197d7928bac0c288b391a3ac964e97a51cd0d20281f4114e3201"
+  },
+  "attempts": 1,
+  "failed_attempts": 0,
+  "results": {
+    "seed": 42,
+    "fixtures": [
+      {
+        "fixture": "arithmetic",
+        "canonical_bytes": 61,
+        "bpe_payload_with_length": 82,
+        "bpe_serialized_token_count": 23,
+        "atomic16_serialized_token_count": 23,
+        "conditional_field_bytes": {
+          "count": 4,
+          "opcode": 4,
+          "id": 16,
+          "length": 8,
+          "literal": 2,
+          "references": 8,
+          "fingerprint": 32
+        },
+        "conditional_field_counts": {
+          "program_count": 1,
+          "opcode": 4,
+          "id": 4,
+          "length": 2,
+          "literal_payload": 2,
+          "references": 2,
+          "literal_byte_count": 2
+        },
+        "atomic16": 78,
+        "conditional": 74
+      },
+      {
+        "fixture": "unicode",
+        "canonical_bytes": 54,
+        "bpe_payload_with_length": 92,
+        "bpe_serialized_token_count": 28,
+        "atomic16_serialized_token_count": 25,
+        "conditional_field_bytes": {
+          "count": 4,
+          "opcode": 2,
+          "id": 8,
+          "length": 4,
+          "literal": 16,
+          "references": 0,
+          "fingerprint": 32
+        },
+        "conditional_field_counts": {
+          "program_count": 1,
+          "opcode": 2,
+          "id": 2,
+          "length": 1,
+          "literal_payload": 1,
+          "references": 0,
+          "literal_byte_count": 16
+        },
+        "atomic16": 82,
+        "conditional": 66
+      },
+      {
+        "fixture": "negative",
+        "canonical_bytes": 62,
+        "bpe_payload_with_length": 86,
+        "bpe_serialized_token_count": 25,
+        "atomic16_serialized_token_count": 24,
+        "conditional_field_bytes": {
+          "count": 4,
+          "opcode": 4,
+          "id": 16,
+          "length": 8,
+          "literal": 3,
+          "references": 8,
+          "fingerprint": 32
+        },
+        "conditional_field_counts": {
+          "program_count": 1,
+          "opcode": 4,
+          "id": 4,
+          "length": 2,
+          "literal_payload": 2,
+          "references": 2,
+          "literal_byte_count": 3
+        },
+        "atomic16": 80,
+        "conditional": 75
+      },
+      {
+        "fixture": "chained",
+        "canonical_bytes": 106,
+        "bpe_payload_with_length": 128,
+        "bpe_serialized_token_count": 46,
+        "atomic16_serialized_token_count": 33,
+        "conditional_field_bytes": {
+          "count": 4,
+          "opcode": 6,
+          "id": 24,
+          "length": 8,
+          "literal": 2,
+          "references": 16,
+          "fingerprint": 32
+        },
+        "conditional_field_counts": {
+          "program_count": 1,
+          "opcode": 6,
+          "id": 6,
+          "length": 2,
+          "literal_payload": 2,
+          "references": 4,
+          "literal_byte_count": 2
+        },
+        "atomic16": 98,
+        "conditional": 92
+      }
+    ],
+    "bpe_codebook_bytes": 1832,
+    "bpe_merge_count": 32,
+    "bpe_codebook_sha256": "862e646fa8c916771b8bc4a53907304eb389d6e56b0f79fede23f7caf40d32e7",
+    "bpe_shared_codebook_amortization": "one complete codebook charged once for held-out corpus",
+    "atomic16_codebook_bytes": 169,
+    "conditional_codebook_bytes": 159,
+    "model_positions_and_head_predictions": "not_measured; no model used",
+    "shared_decoder_implementation_bytes": "excluded equally for all arms",
+    "scope": "Toy BPE trained on separate synthetic programs and evaluated on held-out programs; atomic16 uses opcode tokens and typed fields, not tuned vocabulary. Literal bytes and all framing counted; no speed, learning or product claim.",
+    "bpe_total_bytes": 2220,
+    "atomic16_total_bytes": 507,
+    "conditional_total_bytes": 466
+  }
+}
