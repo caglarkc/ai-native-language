@@ -4,7 +4,7 @@
   "decision_date": "2026-11-13",
   "decision_owner": "proje yöneticisi",
   "basis": "docs/plan/ortak-dil-tam-proje-plani.md §7; ölçüm öncesi F00 başlangıç kararı",
-  "status": "in_review",
+  "status": "reviewed",
   "result": "not_run",
   "decision_rules": {
     "pass": "Tüm zorunlu koşullar geçerli ve bağımsız kanıtla sağlanır.",

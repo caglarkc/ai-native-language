@@ -314,7 +314,7 @@
       "title": "Başarı eşikleri ve deney bütçesini kilitle",
       "owner_role": "Ürün sorumlusu",
       "assignee": "integration agent",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T01"
@@ -325,7 +325,7 @@
       "evidence": [
         "docs/evidence/F00-T02-policy.md"
       ],
-      "commit": null,
+      "commit": "b79ce64f2fb1524b32006bfc6a294961763a2aed",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -336,7 +336,7 @@
       "title": "Veri ve teslim haklarını belirle",
       "owner_role": "Ürün sorumlusu",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T02"
