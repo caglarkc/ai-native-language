@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "task": "F00-T04",
-  "status": "in_review",
+  "status": "reviewed",
   "as_of": "2026-11-13",
   "baseline": "Ürün uygulaması, model eğitimi ve prototip testleri başlamadı; F00 dışındaki ürün görevleri planned, G00–G15 not_run.",
   "risks": [

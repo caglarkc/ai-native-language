@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00-T01–T03 main üzerinde tamamlandı; T04 incelemede. G00–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00-T01–T03 main üzerinde tamamlandı; T04 ve G00 bağımsız incelemeden geçti, PR #10 son metadata/CI ve merge bekliyor. F01-T01 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -56,6 +56,6 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 ## F00-T04 çalışma kaydı — 2026-11-13
 
-- Doğrulanmış main `44be97a412efebff98f11e67f3cd52b13d205af3`; [T03 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/8#issuecomment-6837700972). [T04 issue #9](https://github.com/caglarkc/ai-native-language/issues/9), `docs/F00-T04-risks-gate` dalında; G00 bağımsız incelemesi bekliyor, tüm kapılar not_run.
+- Doğrulanmış main `44be97a412efebff98f11e67f3cd52b13d205af3`; [T03 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/8#issuecomment-6837700972). [T04 issue #9](https://github.com/caglarkc/ai-native-language/issues/9), `docs/F00-T04-risks-gate` dalında; T04 ve G00 bağımsız incelemeden geçti; son metadata/CI ve merge bekleniyor. G01–G15 not_run.
 - Açık riskler, D01–D12 sahiplikleri ve F02 split/F07 dönüşüm sınırı `docs/contracts/risk-register.json`; `docs/evidence/G00-review.md` geçiş iddiası olmayan değerlendirme paketi.
-- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Yeni harcama 0; eğitim, ürün testi veya başarısız deney yok. Sonraki iş T04 ve G00 bağımsız sabit head incelemesi ve CI.
+- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Yeni harcama 0; eğitim, ürün testi veya başarısız deney yok. Sonraki iş T04/G00 metadata kontrolü ve CI, yetkili merge, sonra F01-T01 araştırma sözleşmesi.
