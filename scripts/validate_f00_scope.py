@@ -23,6 +23,12 @@ def main():
     assert all(part in assembly['candidate_runtime_or_abi'] for part in ('System V', 'Linux', 'ELF', 'GNU as'))
     assert {s['id'] for s in scope['scenarios']} == {'S01', 'S02', 'S03'}
     tasks = {t['id'] for t in plan['tasks']}
+    for scenario in scope['scenarios']:
+        assert scenario['execution_and_acceptance_tasks']
+        assert set(scenario['execution_and_acceptance_tasks']) <= tasks
+    for req_id in ('REQ-02', 'REQ-05'):
+        req = next(r for r in scope['requirements'] if r['id'] == req_id)
+        assert {'F09-T01', 'F10-T01'} <= set(req['future_tasks'])
     tests = set(plan['test_group_ids'])
     requirements = scope['requirements']
     assert len({r['id'] for r in requirements}) == len(requirements)

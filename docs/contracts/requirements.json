@@ -3,23 +3,40 @@
   "task": "F00-T01",
   "status": "scope_contract_in_review",
   "source": "docs/plan/ortak-dil-tam-proje-plani.md",
-  "deployment": "Yerel öncelikli macOS ve Linux; CLI/SDK/API ve inceleme UI hedeflenir. Ücretli hosting varsayılmaz; platform sürümleri ayrıca doğrulanır.",
+  "deployment": "Ürünün çalıştığı host için yerel öncelikli Linux x86-64 ve macOS arm64 adaydır; CLI/SDK/API ve inceleme UI hedeflenir. Ücretli hosting varsayılmaz. Üretilen programın hedef platformu her dil profilinde ayrı belirlenir ve host ile aynı olmak zorunda değildir; OS sürümleri F02 öncesi adaydır.",
   "fixture_candidate": "Sentetik kullanıcı verili Java 21, Spring Boot 4.0.9, Thymeleaf ve dosya tabanlı H2 spor uygulaması; kalıcılık/yeniden başlatma ve bağımlılık uyumu F01/F02 kapsamında doğrulanır. Java backend mevcut kullanıcının uygulama diline dair varsayım değildir.",
   "scenarios": [
     {
       "id": "S01",
       "name": "Mevcut spor projesine beslenme takibi",
-      "acceptance": "Öğün adı/zamanı, miktar/birim, enerji ve makro besin, ekle/düzelt/sil, günlük toplam ve hedef; kullanıcı izolasyonu, migration ve eski egzersiz regresyonu. Yuvarlama, gün sınırı ve saat dilimi uygulamadan önce tanımlanır."
+      "acceptance": "Öğün adı/zamanı, miktar/birim, enerji ve makro besin, ekle/düzelt/sil, günlük toplam ve hedef; kullanıcı izolasyonu, migration ve eski egzersiz regresyonu. Yuvarlama, gün sınırı ve saat dilimi uygulamadan önce tanımlanır.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T03",
+        "F10-T04"
+      ]
     },
     {
       "id": "S02",
       "name": "Sıfırdan yeni algoritma",
-      "acceptance": "Eğitim şablonlarında bulunmayan algoritma ve modül bağımsız davranış oracleı ile sınanır."
+      "acceptance": "Eğitim şablonlarında bulunmayan algoritma ve modül bağımsız davranış oracleı ile sınanır.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01",
+        "F10-T04"
+      ]
     },
     {
       "id": "S03",
       "name": "Birden çok dosyada API değişikliği",
-      "acceptance": "API ve bağımlı çağıranlar değişir; gerçek build ve davranış testleri birlikte geçer."
+      "acceptance": "API ve bağımlı çağıranlar değişir; gerçek build ve davranış testleri birlikte geçer.",
+      "execution_and_acceptance_tasks": [
+        "F09-T01",
+        "F09-T02",
+        "F10-T01",
+        "F10-T04"
+      ]
     }
   ],
   "requirements": [
@@ -39,10 +56,13 @@
       "id": "REQ-02",
       "statement": "Yeni modül, veri modeli, kontrol akışı ve daha önce görülmemiş algoritma üretebil; şablon değişikliğiyle sınırlı olma.",
       "future_tasks": [
-        "F09-T02"
+        "F09-T01",
+        "F09-T02",
+        "F10-T01"
       ],
       "future_tests": [
-        "T12"
+        "T12",
+        "T24"
       ],
       "evidence_status": "not_run"
     },
@@ -72,7 +92,9 @@
       "id": "REQ-05",
       "statement": "Birden çok dosyada API değişikliği ve bağlı çağıranlar gerçek build ve testlerle doğrulanır.",
       "future_tasks": [
-        "F09-T04"
+        "F09-T01",
+        "F09-T02",
+        "F10-T01"
       ],
       "future_tests": [
         "T06",
@@ -145,5 +167,6 @@
       "evidence_status": "not_run"
     }
   ],
-  "fixture_source": "https://docs.spring.io/spring-boot/4.0/system-requirements.html"
+  "fixture_source": "https://docs.spring.io/spring-boot/4.0/system-requirements.html",
+  "scenario_ownership_note": "F09-T01 gerçek değişiklik zincirini, F09-T02 parçalı iş ve bağlamı, F09-T03 beslenme uygulamasını, F10-T01 senaryo çeşitliliği olan pilotu ve F10-T04 bağımsız kabul kararını üstlenir. Bu bağlama görev başlıklarını genişleterek yeni uygulama iddiası oluşturmaz."
 }

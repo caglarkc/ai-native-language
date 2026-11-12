@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "task": "F00-T01",
   "status": "candidate_unverified",
-  "platform_policy": "Linux x86-64 başlangıç hedefi; macOS arm64 ayrı doğrulanır. Assembly satırı yalnız belirtilen Linux profili adayıdır; macOS profili belirlenmedi. Araç zinciri ve platform uygunluğu F01/F02 kapsamında doğrulanır.",
+  "platform_policy": "Ürün host adayları Linux x86-64 ve macOS arm64 ayrı doğrulanır. Üretilen programların hedef platformları her profil için ayrıca belirlenir; host ve çıktı hedefi aynı varsayılmaz. Assembly satırı yalnız belirtilen Linux çıktı profili adayıdır; macOS profili belirlenmedi. OS sürümleri, araç zinciri ve platform uygunluğu F01/F02 kapsamında doğrulanır.",
   "capability_definitions": {
     "import": "kaynak projeyi P içine alma",
     "edit": "ilgili profilin yapılarını P üzerinde düzenleme",
