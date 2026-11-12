@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "task": "F00-T04",
+  "status": "reviewed",
+  "as_of": "2026-11-13",
+  "baseline": "Ürün uygulaması, model eğitimi ve prototip testleri başlamadı; F00 dışındaki ürün görevleri planned, G00–G15 not_run.",
+  "risks": [
+    {
+      "id": "R01",
+      "risk": "17 aday dil ve host/hedef platform uyumluluğu kanıtlanmadı.",
+      "owner_task": "F01-T04",
+      "mitigation": "Resmi kaynak ve ayırt edici deneyler; F02 profil sınırlarını dondurur; doğrulanmayan destek iddia edilmez.",
+      "status": "open"
+    },
+    {
+      "id": "R02",
+      "risk": "Temsilin davranış, öğrenilebilirlik veya toplam maliyet üstünlüğü bilinmiyor.",
+      "owner_task": "F01-T01",
+      "mitigation": "Adayları adil karşılaştır; sonuç başarısızsa fallback ve plan revizyonu.",
+      "status": "open"
+    },
+    {
+      "id": "R03",
+      "risk": "Model/veri lisans ve amaç bazlı hakları henüz değerlendirilmedi; özel veri ve yayın yetkisi yok.",
+      "owner_task": "F01-T03",
+      "mitigation": "Kaynak ve revision bazında F00 veri politikasını uygula; izin eksikse kullanım yok; veri kapısı F07'de ayrıca sınanır.",
+      "status": "open"
+    },
+    {
+      "id": "R04",
+      "risk": "Yeni parasal bütçe sıfır, mevcut yerel donanımın model deneyine uygunluğu ölçülmedi.",
+      "owner_task": "F01-T05",
+      "mitigation": "Sınırlı yerel ölçüm; ücretli kaynak gerektiği kanıtlanırsa kullanıcı kararı; CPU/GPU ölçümlerini ayır.",
+      "status": "open"
+    },
+    {
+      "id": "R05",
+      "risk": "Main koruması etkin değil; kurallar ve koruma ayrıntıları 403 nedeniyle okunamadı.",
+      "mitigation": "Operational PR, CI ve bağımsız ajan review disiplini; koruma varmış gibi raporlamama.",
+      "status": "open",
+      "owner_role": "proje yöneticisi"
+    },
+    {
+      "id": "R06",
+      "risk": "Final değerlendirmesinde repo/veri sızıntısı ve aynı oracle hatasının iki uçta tekrarı yanlış başarı verebilir.",
+      "owner_task": "F02-T04",
+      "mitigation": "F02 kaynak/repo/zaman split ve protokolü mühürler; F07 yalnız lisanslı dönüşüm yapar. Kontrollü manifest değişikliği ve kontaminasyon etkilenmiş sonuçları geçersizleştirir; bağımsız oracle kullanılır.",
+      "status": "open"
+    },
+    {
+      "id": "R07",
+      "risk": "F00 bütçe ve eşikler ön ölçüm kararlarıdır; başarı veya uygulanabilirlik kanıtı değildir.",
+      "owner_task": "F10-T04",
+      "mitigation": "Önceden kilitli eşikler ve bağımsız değerlendirme, başarısızlığı ve eksik ölçümü saklamama.",
+      "status": "open"
+    }
+  ],
+  "research_decision_ownership": {
+    "F01-T01": [
+      "D01",
+      "D02",
+      "D09"
+    ],
+    "F01-T02": [
+      "D03",
+      "D04"
+    ],
+    "F01-T03": [
+      "D05",
+      "D06",
+      "D07"
+    ],
+    "F01-T04": [
+      "D08",
+      "D11"
+    ],
+    "F01-T05": [
+      "D10",
+      "D12"
+    ]
+  },
+  "ownership_note": "Bu dağılım sorumluluk ve çapraz görev katkıları için koordinasyon kaydıdır; karar alınmış veya kanıt toplanmış anlamına gelmez. İlgili araştırmalar arası katkılar ayrıca kaydedilir; görevler yeniden numaralandırılmaz.",
+  "split_protocol": "F02-T04, F07 dönüşümünden önce kaynak/repo/zaman atamasını ve değerlendirme protokolünü mühürler. F07 lisanslı dönüşüm ve split/sızıntı denetimini yapar; manifest revizyonları kontrollüdür, kontamine sonuçlar geçersizdir."
+}

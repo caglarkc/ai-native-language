@@ -36,13 +36,15 @@
       "id": "F00",
       "title": "Kapsam ve başarı sözleşmesi",
       "owner_role": "Ürün sorumlusu",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [],
       "gate": {
         "id": "G00",
-        "status": "not_run",
+        "status": "passed",
         "criterion": "G00: Gereksinim, destek matrisi, değerlendirme ve bütçe sözleşmeleri sürümlü.",
-        "evidence": []
+        "evidence": [
+          "docs/evidence/G00-review.md"
+        ]
       },
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz."
     },
@@ -50,7 +52,7 @@
       "id": "F01",
       "title": "Araştırma ve ayırt edici deneyler",
       "owner_role": "Dil ve model araştırmacısı",
-      "status": "planned",
+      "status": "ready",
       "depends_on": [
         "F00"
       ],
@@ -357,8 +359,8 @@
       "phase": "F00",
       "title": "Mevcut durum ve risk kaydını aç",
       "owner_role": "Ürün sorumlusu",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T03"
@@ -366,8 +368,10 @@
       "deliverables": "risk-register.json; karar kaydı",
       "acceptance": "Tüm uygulama işleri planlandı; hiçbir prototip testi yapılmış sayılmıyor",
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F00-T04-risks.md"
+      ],
+      "commit": "2db0d31bdf142d57ad4982781f392e52ca435727",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -378,7 +382,7 @@
       "title": "Temsil ve tokenizer adaylarını araştır",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [],
       "deliverables": "D01 D02 karar dosyaları; minimal kodlama deneyleri",
