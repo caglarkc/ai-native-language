@@ -336,7 +336,7 @@
       "title": "Veri ve teslim haklarını belirle",
       "owner_role": "Ürün sorumlusu",
       "assignee": "integration agent",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T02"
@@ -347,7 +347,7 @@
       "evidence": [
         "docs/evidence/F00-T03-data-rights.md"
       ],
-      "commit": null,
+      "commit": "03b4823fdc9d9d3861fdbe1c742f0ee9771a210d",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -358,7 +358,7 @@
       "title": "Mevcut durum ve risk kaydını aç",
       "owner_role": "Ürün sorumlusu",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T03"

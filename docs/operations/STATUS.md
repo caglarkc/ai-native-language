@@ -1,5 +1,9 @@
 # Proje durumu ve devam kaydı
 
+Güncel durum: F00-T01 ve T02 main üzerinde tamamlandı; T03 bağımsız incelemeden geçti, PR #8 son metadata/CI ve merge bekliyor. T04 hazır; G00–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+
+## Tarihsel hazırlık anlık görüntüsü
+
 - Hazırlık tarihi: 2026-11-13.
 - Repo: https://github.com/caglarkc/ai-native-language (private).
 - Yerel yol: /Users/caglarkc/Desktop/GitHub/ai-native-language.
@@ -46,6 +50,6 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 ## F00-T03 çalışma kaydı — 2026-11-13
 
-- Doğrulanmış main `49ec2756a3d34790703d0046f6db52ceefa48144`; [F00-T02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/6#issuecomment-6837671885). F00-T01/T02 tamamlandı. [F00-T03 issue #7](https://github.com/caglarkc/ai-native-language/issues/7) `docs/F00-T03-data-rights` dalında incelemede; T04 planned, G00–G15 not_run.
+- Doğrulanmış main `49ec2756a3d34790703d0046f6db52ceefa48144`; [F00-T02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/6#issuecomment-6837671885). F00-T01/T02 tamamlandı. [F00-T03 issue #7](https://github.com/caglarkc/ai-native-language/issues/7), [PR #8](https://github.com/caglarkc/ai-native-language/pull/8) bağımsız incelemeden geçti; son metadata/CI ve merge bekliyor. T04 ready, G00–G15 not_run.
 - Hiçbir dış model/veri seçilmiş, indirilmiş, kullanılmış veya yayımlanmış değil. Özel veri eğitimi, üçüncü taraf aktarımı ve yayın için yetki varsayılmıyor. Yeni harcama 0; eğitim veya ürün testi yok.
-- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Sonraki iş T03 sabit head bağımsız inceleme ve CI.
+- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Sonraki iş T03 son metadata kontrolü ve CI, yetkili merge, ardından T04 risk ve karar kaydı.
