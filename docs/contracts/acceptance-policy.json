@@ -93,6 +93,8 @@
     "gpu_enforcement": "Kesin GPU süresi yoksa GPU tahsis/aktif koşu duvar süresi muhafazakâr üst sınırla 600 saniyede durdurulur; yöntem ve belirsizlik kayıtlıdır. Sınır uygulanamıyorsa ilgili GPU işi başlatılmaz.",
     "task_owned_reproducible_disk_gib_max": 16,
     "disk_scope": "Aynı anda göreve ait indirilmiş ağırlık, bağımlılık ve yeniden üretilebilir deney/checkpoint artefaktları; RAM limiti değildir. İndirmeden önce boş alan ve haklar doğrulanır; kullanıcı verisi silinmez.",
-    "stop": "Herhangi bir sınır dolmadan iş durdurulur, kısmi sonuç ve teşhis korunur; başarısızlık başarıya çevrilmez."
-  }
+    "stop": "Herhangi bir sınır dolmadan iş durdurulur, kısmi sonuç ve teşhis korunur; başarısızlık başarıya çevrilmez.",
+    "hypothesis_improvements": "Aynı hipotez için başlangıçta en fazla iki kontrollü iyileştirme turu. İlerleme yoksa üçüncü benzer deneme otomatik açılmaz; yeni hipotez veya daha ucuz ayırt edici deney değerlendirilir. Deterministik hata aynı ayarla tekrarlanmaz."
+  },
+  "decision_rationale": "%80 mutlak saf P eşiği, düşük başarılı baseline ile eşdeğerliği ürün başarısı saymayı önler. %5 timeout sınırı kullanılabilirliği korur. Yerel deney sınırları ölçülmemiş kaynak riskini sınırlar; bunlar ölçüm sonucu değildir."
 }
