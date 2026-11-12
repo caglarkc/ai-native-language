@@ -1,0 +1,14 @@
+{
+  "command": [
+    ".agent-local/f01-t03/venv/bin/python",
+    "experiments/f01-t03/spike.py",
+    ".agent-local/f01-t03/model-0.6b",
+    "docs/evidence/F01-T03/spike-v2-run.json",
+    ".agent-local/f01-t03/spike-v2.safetensors"
+  ],
+  "returncode": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "process_wall_seconds_upper_bound": 4.754506540999955
+}

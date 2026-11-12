@@ -434,8 +434,8 @@
       "phase": "F01",
       "title": "Temel model ve servis yolunu seç",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "model research agent",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T02"
@@ -443,9 +443,20 @@
       "deliverables": "D05 D06 karar dosyaları; bellek ve gecikme ölçümü",
       "acceptance": "Lisans Türkçe kodlama ve özel başlık desteği karşılaştırılmış",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
-      "commit": null,
-      "run_ids": [],
+      "evidence": [
+        "docs/evidence/F01-T03-model-serving.md",
+        "docs/decisions/F01-T03-model-serving.md"
+      ],
+      "commit": "783bc1fcb08ee9cfdd4f0ce48ac466a848885e3e",
+      "run_ids": [
+        "F01-T03-0.6b",
+        "F01-T03-1.7b",
+        "F01-T03-head-v1",
+        "F01-T03-head-v2",
+        "F01-T03-head-v3",
+        "F01-T03-head-v4-interrupted",
+        "F01-T03-1.7b-head-transfer"
+      ],
       "estimated_effort": null,
       "actual_effort": null
     },
@@ -455,7 +466,7 @@
       "title": "17 dil semantik envanterini çıkar",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T03"

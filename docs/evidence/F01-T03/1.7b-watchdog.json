@@ -1,0 +1,13 @@
+{
+  "command": [
+    ".agent-local/f01-t03/venv/bin/python",
+    "experiments/f01-t03/micro.py",
+    ".agent-local/f01-t03/model-1.7b",
+    "docs/evidence/F01-T03/1.7b-run.json"
+  ],
+  "returncode": 0,
+  "stdout": "",
+  "stderr": "",
+  "timeout": false,
+  "process_wall_seconds_upper_bound": 12.591119332999824
+}

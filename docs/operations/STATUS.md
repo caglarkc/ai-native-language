@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 sözleşme kapısı tamamlandı; F01-T01 main üzerinde tamamlandı. F01-T02 bağımsız incelemeden geçti, PR #14 son metadata/CI ve merge bekliyor; F01-T03 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02 main üzerinde tamamlandı. F01-T03 model araştırması bağımsız incelemeden geçti ve PR merge bekliyor; F01-T04 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -72,3 +72,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Temurin JDK ilk kez lisans koşulları incelenmeden çalıştırıldı; sıra ihlali ve ilk koşunun kanıt dışı tutulması `docs/evidence/F01-T02/source-review.md` dosyasında kayıtlı. Sonraki hak incelemesinden sonra javac bağlama, çalışma davranışı, eksik bağımlılık ve bozuk kaynak kontrolü sekiz adımda geçti. Bu AST kaynak çıktısı veya OpenRewrite kanıtı değildir.
 - 48 indirilen OpenRewrite transitif adayların kaynak ve hash envanteri `docs/evidence/F01-T02/dependencies.json`; 41 tek-sürüm manuel classpath ile gerçek LST parse/print ve tip deneyleri çalıştı; effective tree doğrulanmadı. JDK/Maven `.agent-local/f01-t02` içindedir, toplam iş alanı yaklaşık 570 MiB; yeni ücret yok.
 - Tek yazıcı entegrasyon ajanı; Terra/high alt ajanlar, Fast doğrulanmadı, toplam kapasite yönetici dahil 4. Sonraki iş: F01-T02 son metadata/CI ve yetkili merge; ardından F01-T03 model araştırması için yazıcı devri.
+
+## F01-T03 çalışma kaydı — 2026-11-13
+
+- Doğrulanan main `7fcde4474a1be5903176acd223fb6f6ce15d7a06`; [T02 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/14#issuecomment-6838023581). [F01-T03 issue #15](https://github.com/caglarkc/ai-native-language/issues/15); [PR #16](https://github.com/caglarkc/ai-native-language/pull/16), araştırma branch'i `research/F01-T03-model-serving`; bağımsız sabit-head inceleme geçti, son metadata/CI ve merge bekliyor. T04 ready, G01–G15 not_run.
+- İki model, aynı dört dar sentetik görev; 0.6B/1.7B exact 1/4. Yerel bellek/gecikme ve özel head aktarımı [kanıt](../evidence/F01-T03-model-serving.md); ürün başarısı değildir. Tek-token VJP hatası, başarısız yüksek hız ve iki değişkenli varyant ile yanlışlıkla başlatılıp kesilen üçüncü iyileştirme sınır ihlali kaydedildi. İlk pip hazırlıklarında cache/TMPDIR sapmaları ve ölçülmeyen süreler kaydedildi; genel önbellek silinmedi. Yeni ücret 0.
+- Tek yazıcı model research agent; inceleme sırasında bekleyecek. GPT-6.1 Terra/high, Fast araç arayüzünde doğrulanmadı. Yeni GPU kernel süresi ölçülmedi; watchdog duvar üst sınırı ayrı. 0.6B yerel ağırlık ve repo içi cache saklı; 1.7B ve sentetik checkpointler hash kaydı sonrası temizlendi. İnceleme [ajan raporu](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838258014) ve [takip incelemesi](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838275178); insan onayı değildir. Sonraki iş son metadata/CI kontrolü, yönetici merge kararı ve merge sonrası smoke; ardından T04 semantik envanteri.

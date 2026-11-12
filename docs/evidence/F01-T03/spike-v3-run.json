@@ -1,0 +1,59 @@
+{
+  "steps": [
+    {
+      "step": 0,
+      "loss": 0.8262644410133362
+    },
+    {
+      "step": 1,
+      "loss": 0.7555841207504272
+    },
+    {
+      "step": 2,
+      "loss": 0.7215474843978882
+    },
+    {
+      "step": 3,
+      "loss": 0.6930558085441589
+    },
+    {
+      "step": 4,
+      "loss": 0.6664688587188721
+    },
+    {
+      "step": 5,
+      "loss": 0.641161322593689
+    },
+    {
+      "step": 6,
+      "loss": 0.6169472932815552
+    },
+    {
+      "step": 7,
+      "loss": 0.5937156677246094
+    },
+    {
+      "step": 8,
+      "loss": 0.5713778734207153
+    },
+    {
+      "step": 9,
+      "loss": 0.5498694181442261
+    }
+  ],
+  "failure": null,
+  "changed": {
+    "embed.weight": true,
+    "head.weight": true,
+    "head.bias": true
+  },
+  "final_loss": 0.5291237235069275,
+  "checkpoint_equal": true,
+  "trainable_keys": [
+    "embed.weight",
+    "head.weight",
+    "head.bias"
+  ],
+  "allocator_peak_bytes": 3312016140,
+  "active_run_wall_seconds_upper_bound": 5.258716874999664
+}
