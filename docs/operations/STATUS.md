@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02 main üzerinde tamamlandı. F01-T03 model araştırması bağımsız incelemeden geçti ve PR merge bekliyor; F01-T04 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02/T03 main üzerinde tamamlandı. F01-T04 araştırması inceleme bekliyor; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -78,3 +78,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Doğrulanan main `7fcde4474a1be5903176acd223fb6f6ce15d7a06`; [T02 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/14#issuecomment-6838023581). [F01-T03 issue #15](https://github.com/caglarkc/ai-native-language/issues/15); [PR #16](https://github.com/caglarkc/ai-native-language/pull/16), araştırma branch'i `research/F01-T03-model-serving`; bağımsız sabit-head inceleme geçti, son metadata/CI ve merge bekliyor. T04 ready, G01–G15 not_run.
 - İki model, aynı dört dar sentetik görev; 0.6B/1.7B exact 1/4. Yerel bellek/gecikme ve özel head aktarımı [kanıt](../evidence/F01-T03-model-serving.md); ürün başarısı değildir. Tek-token VJP hatası, başarısız yüksek hız ve iki değişkenli varyant ile yanlışlıkla başlatılıp kesilen üçüncü iyileştirme sınır ihlali kaydedildi. İlk pip hazırlıklarında cache/TMPDIR sapmaları ve ölçülmeyen süreler kaydedildi; genel önbellek silinmedi. Yeni ücret 0.
 - Tek yazıcı model research agent; inceleme sırasında bekleyecek. GPT-6.1 Terra/high, Fast araç arayüzünde doğrulanmadı. Yeni GPU kernel süresi ölçülmedi; watchdog duvar üst sınırı ayrı. 0.6B yerel ağırlık ve repo içi cache saklı; 1.7B ve sentetik checkpointler hash kaydı sonrası temizlendi. İnceleme [ajan raporu](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838258014) ve [takip incelemesi](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838275178); insan onayı değildir. Sonraki iş son metadata/CI kontrolü, yönetici merge kararı ve merge sonrası smoke; ardından T04 semantik envanteri.
+
+## F01-T04 çalışma kaydı — 2026-11-13
+
+- Doğrulanmış başlangıç main `1a504994b7dce79d0b074b2e1cb2d43c4ad49123`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838294627). [F01-T04 issue #17](https://github.com/caglarkc/ai-native-language/issues/17), `research/F01-T04-semantic-inventory` dalı; sabit head bağımsız inceleme ve CI bekliyor. T04 `in_review`, T05 önkoşul bekliyor; G01–G15 `not_run`.
+- 17 × 12 kaynak temelli aday hücre ve 17 × 17 değerlendirilmemiş aktarım yönü; dört yetenek ayrı `unverified`. D08/D11 seçenekleri, kaynak sürümü sınırları ve sonraki deneyler araştırma kaydıdır; ürün semantiği veya mimari kararı değildir.
+- Tek yazıcı semantik araştırmacısı GPT-6.1 Terra/high; Fast araç şemasında yok, doğrulanmadı. Sabit head incelemesinde yazıcı bekler. İndirme, kurulum, model çalıştırması veya yeni ücret yok; önceki cache korunur. Sonraki iş: bağımsız inceleme ve CI, ardından uygun entegrasyon.
