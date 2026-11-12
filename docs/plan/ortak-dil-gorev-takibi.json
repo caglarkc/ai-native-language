@@ -294,7 +294,7 @@
       "title": "Hedef kullanım ve kapsamı sabitle",
       "owner_role": "Ürün sorumlusu",
       "assignee": "integration agent",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [],
       "deliverables": "requirements.json; 17 dil ve platform sürüm matrisi",
@@ -303,7 +303,7 @@
       "evidence": [
         "docs/evidence/F00-T01-scope.md"
       ],
-      "commit": null,
+      "commit": "bdce0471f2fe0537f63d1803e23c94d180566708",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -314,7 +314,7 @@
       "title": "Başarı eşikleri ve deney bütçesini kilitle",
       "owner_role": "Ürün sorumlusu",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T01"

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "task": "F00-T01",
-  "status": "scope_contract_in_review",
+  "status": "scope_contract_reviewed",
   "source": "docs/plan/ortak-dil-tam-proje-plani.md",
   "deployment": "Ürünün çalıştığı host için yerel öncelikli Linux x86-64 ve macOS arm64 adaydır; CLI/SDK/API ve inceleme UI hedeflenir. Ücretli hosting varsayılmaz. Üretilen programın hedef platformu her dil profilinde ayrı belirlenir ve host ile aynı olmak zorunda değildir; OS sürümleri F02 öncesi adaydır.",
   "fixture_candidate": "Sentetik kullanıcı verili Java 21, Spring Boot 4.0.9, Thymeleaf ve dosya tabanlı H2 spor uygulaması; kalıcılık/yeniden başlatma ve bağımlılık uyumu F01/F02 kapsamında doğrulanır. Java backend mevcut kullanıcının uygulama diline dair varsayım değildir.",
