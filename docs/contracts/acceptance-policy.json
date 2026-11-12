@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "task": "F00-T02",
+  "decision_date": "2026-11-13",
+  "decision_owner": "proje yöneticisi",
+  "basis": "docs/plan/ortak-dil-tam-proje-plani.md §7; ölçüm öncesi F00 başlangıç kararı",
+  "status": "in_review",
+  "result": "not_run",
+  "decision_rules": {
+    "pass": "Tüm zorunlu koşullar geçerli ve bağımsız kanıtla sağlanır.",
+    "fail": "Geçerli kanıt en az bir zorunlu koşulun sağlanmadığını gösterir.",
+    "inconclusive": "Ölçüm, güven aralığı veya karşılaştırma geçerli karar için yetersizdir; geçiş değildir.",
+    "not_run": "Koşul henüz ölçülmedi; geçiş değildir.",
+    "change_control": "Eşik değişiklikleri ölçümden önce gerekçeli sürümlenir; sonuç görüldükten sonra başarı ilanı için gevşetilmez."
+  },
+  "mandatory_thresholds": {
+    "deterministic_pass_fraction": 1.0,
+    "known_data_loss_or_silent_corruption_count": 0,
+    "pure_p_success_fraction_min": 0.80,
+    "success_denominator": "Atanmış tüm görevler; iptal, timeout, başarısızlık ve kaynak fallback saf P başarısı değildir.",
+    "paired_success_difference_95ci_lower_min_percentage_points": -2,
+    "gpu_seconds_per_success_ratio_95ci_upper_max": 0.85,
+    "wall_time_per_success_ratio_95ci_upper_max": 0.85,
+    "completed_task_p95_time_ratio_max": 1.05,
+    "timeout_fraction_max_each_arm": 0.05,
+    "timeout_denominator": "Her kolda atanmış tüm görevler",
+    "turkish_and_general_coding": "Önceden ayrılmış regresyon paketinde aynı başarı noninferiority sınırı; olumsuzlama ve yeni algoritma paketleri zorunlu.",
+    "full_product": "17 taahhüt profili ve zorunlu ürün kabul testleri geçmeli; açık kritik veya yüksek hata olmamalı.",
+    "zero_success": "Başarı başına oran tanımsızdır; koşul geçemez. Eksik ölçüm veya yetersiz güven aralığı inconclusive ya da not_run olur."
+  },
+  "secondary_metric": "Sayılabilir ortak konumlarda %20 azalma başlangıç hedefidir; input/output ve alan tahminleri ile raporlanır, tek başına go değildir.",
+  "comparison": {
+    "arms": {"A":"güçlü Java metin/diff ajanı", "B":"aynı bağlam ve araçlarla Java LST ajanı", "C":"ortak program BPE", "D":"aynı semantikte 16 bit", "E":"aynı semantikte koşullu alan ve dinamik pointer"},
+    "fairness": "Aynı bilgi, retrieval, test/onarım bütçesi ve uygun hızlandırmalar; eşit eğitim örneği ve eşit eğitim hesabı ayrı deneyler. Gramer ve spekülasyon açık/kapalı etkileri ayrılır.",
+    "baseline": "En güçlü adil baseline ile eşleştirilmiş karşılaştırma; ücretli erişim varsayılmaz.",
+    "pilot": "96 görev: 32 yerel davranış, 32 çok dosyalı özellik/API, 32 yeni algoritma/modül. Kapsam, repo ve zorluk önceden kilitlenir; 96 tek başına final eşdeğerlik kanıtı değildir.",
+    "final": "Repo/zaman ayrımı, eşleştirilmiş tekrarlı koşu ve repo düzeyinde bootstrap; final örneklemi pilot varyansı, repo korelasyonu ve güç analiziyle belirlenir. Final mühürlü ve bağımsızdır; ayar için açılırsa yeni kör paket gerekir."
+  },
+  "accounting": {
+    "per_success": "Tüm atanmış denemelerin başarılı ve başarısız maliyet toplamı / bağımsız kabul edilen saf P başarıları; iptal, fallback, retrieval, test, onarım ve küçük/taslak modeller dahil.",
+    "run_manifest": "Görev/repo/veri, model/adapter, codebook/profil, compiler/runtime, donanım, precision, batching, cache, seed, başlangıç/bitiş, denemeler, fallback, test sonuçları ve artefakt özetleri.",
+    "separate_metrics": "CPU zamanı, GPU-saniye, prefill/decode, tepe bellek, retrieval, dönüştürme, test, onarım, büyük/küçük model, reddedilen üretim ve uçtan uca süre ayrı raporlanır.",
+    "gpu_measurement": "Gerçek GPU süresi ve yöntem raporlanır. Kullanılabilir değilse GPU ayrılmış/aktif koşu duvar aralığı ölçülmüş muhafazakâr üst sınır olarak ayrı adlandırılabilir; çekirdek kullanım süresi diye sunulmaz. Ekonomik kapı için geçerli karşılaştırılabilir ölçüm gerekir; CPU veya duvar süresi GPU başarısı değildir."
+  },
+  "budget": {
+    "new_monetary_spend": 0,
+    "scope": "Mevcut yetkili ortam; ücretli API, yeni bulut veya GPU kiralama yok. Gerekirse kullanıcıdan ayrı karar alınır.",
+    "per_feature_per_arm_wall_seconds_max": 1800,
+    "per_feature_per_arm_gpu_seconds_max": 600,
+    "per_feature_per_arm_tool_calls_max": 100,
+    "after_initial_generation_repair_attempts_max": 3,
+    "transient_infrastructure_retries_max": 2,
+    "limit_scope": "İlk üretim, tüm alt görevler, testler, onarımlar, fallback ve yeniden denemeler toplamdır; iş bölünmesi sayacı sıfırlamaz. Altyapı tekrarı yalnız geçici hata için ve toplam limit içinde.",
+    "single_local_experiment_wall_seconds_max": 1800,
+    "single_local_experiment_gpu_seconds_max": 600,
+    "gpu_enforcement": "Kesin GPU süresi yoksa GPU tahsis/aktif koşu duvar süresi muhafazakâr üst sınırla 600 saniyede durdurulur; yöntem ve belirsizlik kayıtlıdır. Sınır uygulanamıyorsa ilgili GPU işi başlatılmaz.",
+    "task_owned_reproducible_disk_gib_max": 16,
+    "disk_scope": "Aynı anda göreve ait indirilmiş ağırlık, bağımlılık ve yeniden üretilebilir deney/checkpoint artefaktları; RAM limiti değildir. İndirmeden önce boş alan ve haklar doğrulanır; kullanıcı verisi silinmez.",
+    "stop": "Herhangi bir sınır dolmadan iş durdurulur, kısmi sonuç ve teşhis korunur; başarısızlık başarıya çevrilmez."
+  }
+}

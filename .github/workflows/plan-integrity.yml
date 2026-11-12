@@ -19,3 +19,5 @@ jobs:
         run: python3 scripts/validate_plan.py
       - name: Validate F00 scope contract
         run: python3 scripts/validate_f00_scope.py
+      - name: Validate F00 acceptance and budget contract
+        run: python3 scripts/validate_f00_acceptance.py
