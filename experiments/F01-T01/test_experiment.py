@@ -25,6 +25,17 @@ class RepresentationChecks(unittest.TestCase):
             with self.assertRaises(ValueError): decode(blob[:-1])
         with self.assertRaises(ValueError): e.unframe(e.frame(b'payload',b'book-a'),b'book-b')
         with self.assertRaises(ValueError): e.unpack_bpe(b'\x00', [b'a'])
+    def test_breakdown_and_schema(self):
+        p=[['const',1,7],['const',2,5],['add',3,[1,2]],['emit',3,None]]
+        self.assertEqual(sum(e.field_breakdown(p).values()),len(e.pack_fields(p,False))+32)
+        for name in ('bpe','atomic16','conditional'):
+            self.assertTrue(e.schema_bytes(name))
+
+    def test_type_and_reference_rejected(self):
+        for p in ([['const',1,True]],[['const',1,[]]],[['const',1,'x'],['add',2,[1,1]]],[['emit',99,None]],[['const',1,3],['const',1,4]]):
+            with self.assertRaises(ValueError): e.pack_fields(p,False)
+            with self.assertRaises(ValueError): e.pack_atomic(p)
+
     def test_out_of_range_encode_rejected(self):
         with self.assertRaises(ValueError): e.pack_fields([['const',2**32,1]],False)
         with self.assertRaises(ValueError): e.pack_fields([['unknown',1,None]],False)
