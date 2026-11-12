@@ -423,7 +423,8 @@
       "commit": null,
       "run_ids": [
         "F01-T02-javac-postcheck",
-        "F01-T02-rewrite-postcheck"
+        "F01-T02-rewrite-postcheck",
+        "F01-T02-rewrite-fixture-verdict"
       ],
       "estimated_effort": null,
       "actual_effort": null

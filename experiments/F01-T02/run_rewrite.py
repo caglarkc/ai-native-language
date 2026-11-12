@@ -8,16 +8,23 @@ def run(name,args,code):
  start=time.monotonic();p=subprocess.run([str(x) for x in args],capture_output=True,text=True,timeout=60);records.append({'name':name,'returncode':p.returncode,'expected_returncode':code,'wall_seconds':round(time.monotonic()-start,6),'stdout':p.stdout.replace(str(root),'<repo>'),'stderr':p.stderr.replace(str(root),'<repo>')})
  if p.returncode!=code:raise RuntimeError(name)
  return p.stdout,p.stderr
+def fixture_accepts(out):
+    """Bounded fixture verdict, not a general Java binding validator."""
+    required=('parameters=[java.lang.String]', 'parameters=[int]', 'return=java.lang.String,parameters=[java.util.List<java.lang.String>]')
+    return out.count('PRINT_EQUAL ') == 2 and all(value in out for value in required) and 'CALL choose => null' not in out
 try:
  run('compile_probe',[jdk/'bin/javac','--release','21','-encoding','UTF-8','-proc:none','-cp',cp,'-d',classes,exp/'RewriteProbe.java'],0)
  src=[exp/'fixture/src/demo/Main.java',exp/'fixture/src/demo/Helper.java'];base=[jdk/'bin/java','-cp',cp+os.pathsep+str(classes),'RewriteProbe',*src]
  out,_=run('parse_print_and_bind',[*base,work/'dependency.jar'],0)
  for value in ('parameters=[java.lang.String]','parameters=[int]','return=java.lang.String,parameters=[java.util.List<java.lang.String>]'):
   if value not in out:raise AssertionError('missing type oracle: '+value)
- if out.count('PRINT_EQUAL ') != 2: raise AssertionError('missing byte equality')
+ if not fixture_accepts(out): raise AssertionError('fixture acceptance rejects valid output')
+ records[-1]['fixture_acceptance']='accepted'
  out,_=run('missing_dependency',[*base,work/'missing.jar'],0)
  if out.count('CALL choose => null')!=2:raise AssertionError('missing unresolved binding signal')
- records[-1]['interpretation']='parser prints LST and exits zero; wrapper rejects unresolved choose bindings, not a parser rejection'
+ if fixture_accepts(out):raise AssertionError('fixture acceptance failed to reject unresolved bindings')
+ records[-1]['fixture_acceptance']='rejected'
+ records[-1]['interpretation']='parser prints LST and exits zero; fixture-specific acceptance rejects unresolved bindings, not a parser rejection'
  _,err=run('malformed',[jdk/'bin/java','-cp',cp+os.pathsep+str(classes),'RewriteProbe',work/'Broken.java',src[1],work/'dependency.jar'],1)
  if 'ParseError' not in err:raise AssertionError('missing ParseError')
 finally:
