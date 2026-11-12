@@ -1,0 +1,259 @@
+{
+  "schema_version": "1.0",
+  "task": "F00-T01",
+  "status": "candidate_unverified",
+  "platform_policy": "Linux x86-64 başlangıç hedefi; macOS arm64 ayrı doğrulanır. Assembly satırı yalnız belirtilen Linux profili adayıdır; macOS profili belirlenmedi. Araç zinciri ve platform uygunluğu F01/F02 kapsamında doğrulanır.",
+  "capability_definitions": {
+    "import": "kaynak projeyi P içine alma",
+    "edit": "ilgili profilin yapılarını P üzerinde düzenleme",
+    "emit": "P ve bildirilen bağımlılıklardan hedef kaynak üretme",
+    "transfer": "başka bir kaynak profilinden bu hedefe taşıma"
+  },
+  "transfer_policy": "17×17 yönün her biri F12 kapsamında ayrı beyan edilir; hiçbir yön doğrulanmış veya kayıpsız sayılmaz.",
+  "targets": [
+    {
+      "language": "JavaScript",
+      "candidate_version": "ES2026",
+      "candidate_runtime_or_abi": "Node.js 26.13.1",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://ecma-international.org/publications-and-standards/standards/ecma-262/",
+        "https://nodejs.org/en/blog/release"
+      ]
+    },
+    {
+      "language": "Python",
+      "candidate_version": "3.15.2",
+      "candidate_runtime_or_abi": "CPython",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://www.python.org/downloads/"
+      ]
+    },
+    {
+      "language": "TypeScript",
+      "candidate_version": "6.0",
+      "candidate_runtime_or_abi": "Node.js 26.13.1",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-6-0.html"
+      ]
+    },
+    {
+      "language": "Java",
+      "candidate_version": "21",
+      "candidate_runtime_or_abi": "JVM 21",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://docs.oracle.com/javase/specs/jls/se21/html/"
+      ]
+    },
+    {
+      "language": "C#",
+      "candidate_version": "14",
+      "candidate_runtime_or_abi": ".NET 10",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-14",
+        "https://learn.microsoft.com/en-us/lifecycle/products/microsoft-net-and-net-core"
+      ]
+    },
+    {
+      "language": "C++",
+      "candidate_version": "C++23",
+      "candidate_runtime_or_abi": "GCC 16.1",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
+        "https://gcc.gnu.org/projects/cxx-status.html"
+      ]
+    },
+    {
+      "language": "C",
+      "candidate_version": "C23",
+      "candidate_runtime_or_abi": "GCC 16.1",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
+        "https://gcc.gnu.org/projects/c-status.html"
+      ]
+    },
+    {
+      "language": "Rust",
+      "candidate_version": "1.100.0",
+      "candidate_runtime_or_abi": "native; edition F01/F02 belirleyecek",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/"
+      ]
+    },
+    {
+      "language": "PHP",
+      "candidate_version": "8.5",
+      "candidate_runtime_or_abi": "PHP runtime; patch F01 doğrular",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://www.php.net/supported-versions.php"
+      ]
+    },
+    {
+      "language": "Go",
+      "candidate_version": "1.27.4",
+      "candidate_runtime_or_abi": "native",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://go.dev/dl/"
+      ]
+    },
+    {
+      "language": "Kotlin",
+      "candidate_version": "2.4.21",
+      "candidate_runtime_or_abi": "JVM 21",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://kotlinlang.org/docs/releases.html"
+      ]
+    },
+    {
+      "language": "Lua",
+      "candidate_version": "5.5.1",
+      "candidate_runtime_or_abi": "Lua runtime",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://lua.org/versions.html"
+      ]
+    },
+    {
+      "language": "Assembly",
+      "candidate_version": "x86-64",
+      "candidate_runtime_or_abi": "System V ABI; Linux; ELF; GNU as 2.46 AT&T",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://sourceware.org/pipermail/binutils/2026-February/148149.html"
+      ]
+    },
+    {
+      "language": "Swift",
+      "candidate_version": "6.4",
+      "candidate_runtime_or_abi": "native",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://www.swift.org/blog/"
+      ]
+    },
+    {
+      "language": "Ruby",
+      "candidate_version": "4.0.9",
+      "candidate_runtime_or_abi": "Ruby runtime",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://www.ruby-lang.org/en/downloads/releases/"
+      ]
+    },
+    {
+      "language": "Dart",
+      "candidate_version": "3.14",
+      "candidate_runtime_or_abi": "Dart VM",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://dart.dev/changelog"
+      ]
+    },
+    {
+      "language": "R",
+      "candidate_version": "4.6.2",
+      "candidate_runtime_or_abi": "R runtime",
+      "capabilities": {
+        "import": "unverified",
+        "edit": "unverified",
+        "emit": "unverified",
+        "transfer": "unverified"
+      },
+      "sources": [
+        "https://cran.r-project.org/sources.html"
+      ]
+    }
+  ],
+  "source_date": "2026-11-13",
+  "source_limit": "Resmi sürüm kaynakları adayları belirlemeye yarar; kurulum, özellik kapsamı veya platform uyumluluğunu ispatlamaz. Özellikle ES2026 özelliklerinin Node üzerinde tam uygulanması varsayılmaz."
+}
