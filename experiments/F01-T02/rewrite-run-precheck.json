@@ -1,0 +1,37 @@
+{
+  "records": [
+    {
+      "name": "compile_probe",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.657409,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "parse_print_and_bind",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.98072,
+      "stdout": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[java.lang.String]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[int]}\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+      "stderr": ""
+    },
+    {
+      "name": "missing_dependency",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 1.023028,
+      "stdout": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => null\nCALL choose => null\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+      "stderr": "",
+      "interpretation": "parser prints LST and exits zero; wrapper rejects unresolved choose bindings, not a parser rejection"
+    },
+    {
+      "name": "malformed",
+      "returncode": 1,
+      "expected_returncode": 1,
+      "wall_seconds": 0.978013,
+      "stdout": "",
+      "stderr": "Exception in thread \"main\" java.lang.IllegalStateException: not Java LST: class org.openrewrite.tree.ParseError\n\tat RewriteProbe.main(RewriteProbe.java:15)\n"
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "records": [
+    {
+      "name": "compile_dependency",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/javac",
+        "--release",
+        "21",
+        "-encoding",
+        "UTF-8",
+        "-d",
+        "<repo>/.agent-local/f01-t02/run-javac/dep",
+        "<repo>/experiments/F01-T02/fixture/dependency/lib/Picker.java"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.603212,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "jar",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/jar",
+        "--create",
+        "--file",
+        "<repo>/.agent-local/f01-t02/run-javac/dependency.jar",
+        "-C",
+        "<repo>/.agent-local/f01-t02/run-javac/dep",
+        "."
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.137418,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "compile_probe",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/javac",
+        "--release",
+        "21",
+        "-encoding",
+        "UTF-8",
+        "-d",
+        "<repo>/.agent-local/f01-t02/run-javac/classes",
+        "<repo>/experiments/F01-T02/JavacProbe.java"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.630311,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "bindings",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/java",
+        "-cp",
+        "<repo>/.agent-local/f01-t02/run-javac/classes",
+        "JavacProbe",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Main.java",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Helper.java",
+        "<repo>/.agent-local/f01-t02/run-javac/dependency.jar"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.505459,
+      "stdout": "SHADOW shadow => LOCAL_VARIABLE\nSHADOW Main.shadow => FIELD\nCALL Picker.choose(Helper.first(List.of(value))) => choose(java.lang.String) :: java.lang.String\nCALL Helper.first(List.of(value)) => <T>first(java.util.List<T>) :: java.lang.String\nCALL Picker.choose(7) => choose(int) :: java.lang.String\n",
+      "stderr": ""
+    },
+    {
+      "name": "compile_fixture",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/javac",
+        "--release",
+        "21",
+        "-encoding",
+        "UTF-8",
+        "-cp",
+        "<repo>/.agent-local/f01-t02/run-javac/dependency.jar",
+        "-d",
+        "<repo>/.agent-local/f01-t02/run-javac/compiled",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Main.java",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Helper.java"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.512454,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/java",
+        "-cp",
+        "<repo>/.agent-local/f01-t02/run-javac/compiled:<repo>/.agent-local/f01-t02/run-javac/dependency.jar",
+        "demo.Main"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.077276,
+      "stdout": "s:İstanbul/i:7\n",
+      "stderr": ""
+    },
+    {
+      "name": "missing_dependency",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/java",
+        "-cp",
+        "<repo>/.agent-local/f01-t02/run-javac/classes",
+        "JavacProbe",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Main.java",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Helper.java",
+        "<repo>/.agent-local/f01-t02/run-javac/missing.jar"
+      ],
+      "returncode": 2,
+      "expected_returncode": 2,
+      "wall_seconds": 0.44818,
+      "stdout": "SHADOW shadow => LOCAL_VARIABLE\nSHADOW Main.shadow => FIELD\nCALL Picker.choose(Helper.first(List.of(value))) => Picker.choose :: Picker.choose\nCALL Helper.first(List.of(value)) => <T>first(java.util.List<T>) :: java.lang.String\nCALL Picker.choose(7) => Picker.choose :: Picker.choose\n",
+      "stderr": "ERROR compiler.err.doesnt.exist package lib does not exist\nERROR compiler.err.cant.resolve.location cannot find symbol\n  symbol:   variable Picker\n  location: class demo.Main\nERROR compiler.err.cant.resolve.location cannot find symbol\n  symbol:   variable Picker\n  location: class demo.Main\n"
+    },
+    {
+      "name": "malformed",
+      "command": [
+        "<repo>/.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/java",
+        "-cp",
+        "<repo>/.agent-local/f01-t02/run-javac/classes",
+        "JavacProbe",
+        "<repo>/.agent-local/f01-t02/run-javac/Broken.java",
+        "<repo>/experiments/F01-T02/fixture/src/demo/Helper.java",
+        "<repo>/.agent-local/f01-t02/run-javac/dependency.jar"
+      ],
+      "returncode": 2,
+      "expected_returncode": 2,
+      "wall_seconds": 0.385501,
+      "stdout": "",
+      "stderr": "ERROR compiler.err.illegal.start.of.type illegal start of type\nERROR compiler.err.missing.meth.body.or.decl.abstract missing method body, or declare abstract\n"
+    }
+  ],
+  "run_id": "F01-T02-javac-run-postcheck",
+  "source_sha256": {
+    "experiments/F01-T02/JavacProbe.java": "2ecab3d6d4beda69043ee0405681bba646dfc7ec0179f5bc57faf9630526447a",
+    "experiments/F01-T02/RewriteProbe.java": "e9f778f89e1fd880b64730f07e5d518d1632ae31f9d0d18e6497efaabde5e148",
+    "experiments/F01-T02/run_javac.py": "f130ff9e106003c557a9719cdbf73de06035caebf696a6bc035b1dc7f10b7de3",
+    "experiments/F01-T02/run_rewrite.py": "ea92bfc8a8135e0cf1a82c546ef4bf8aa27dd84e8044133e524e1ce596175de5",
+    "experiments/F01-T02/check_rights.py": "a10af64a7f61755b7afea9b5d49d7ccffc5497adb3a1bcf06cd884fdf6222528",
+    "experiments/F01-T02/fixture/dependency/lib/Picker.java": "3fafedd71c46666943aaf82e712dbe3d66d613fdd8d029ef75979f8aa8dbc4c2",
+    "experiments/F01-T02/fixture/src/demo/Helper.java": "955473fcb5b7b5310486ef5363e5789651a55a086780934e326425cbb07a495b",
+    "experiments/F01-T02/fixture/src/demo/Main.java": "307f02466ce4f1bb8738ec8b7fb94549438834243e9704c04c1d6c14fa223e40"
+  }
+}

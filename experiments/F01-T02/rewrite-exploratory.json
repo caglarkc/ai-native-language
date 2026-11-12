@@ -1,0 +1,8 @@
+{
+  "note": "İlk probe derlenirken otomatik annotation processing uyarısı vardı; sonraki kontrollü derlemede -proc:none kullanıldı. Eksik bağımlılıkta parser exit 0 ile null tip döndürdü; kontrolcü sonradan bu durumu reddetti. İlk koşular yürütme gözlemleridir, son bağımsız kabul kanıtı değildir.",
+  "logs": {
+    "rewrite-first.log": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[java.lang.String]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[int]}\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+    "rewrite-missing-first.log": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => null\nCALL choose => null\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+    "rewrite-malformed-first.log": "Exception in thread \"main\" java.lang.IllegalStateException: not Java LST: class org.openrewrite.tree.ParseError\n\tat RewriteProbe.main(RewriteProbe.java:15)\n"
+  }
+}

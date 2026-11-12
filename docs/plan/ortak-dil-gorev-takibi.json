@@ -408,8 +408,8 @@
       "phase": "F01",
       "title": "Derleyici ve kaynak koruma seçeneklerini dene",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T01"
@@ -417,9 +417,15 @@
       "deliverables": "D03 D04 karar dosyaları; parser spike",
       "acceptance": "Tip çözümü ve kaynak koruma gerçek Java örnekleriyle incelenmiş",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
-      "commit": null,
-      "run_ids": [],
+      "evidence": [
+        "docs/evidence/F01-T02-java-frontends.md"
+      ],
+      "commit": "5855fb5f6af1b2bca9ad3af2f4f9095ce9f6cfb8",
+      "run_ids": [
+        "F01-T02-javac-postcheck",
+        "F01-T02-rewrite-postcheck",
+        "F01-T02-rewrite-fixture-verdict"
+      ],
       "estimated_effort": null,
       "actual_effort": null
     },
@@ -429,7 +435,7 @@
       "title": "Temel model ve servis yolunu seç",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T02"

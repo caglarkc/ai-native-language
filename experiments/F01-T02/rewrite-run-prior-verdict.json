@@ -1,0 +1,49 @@
+{
+  "records": [
+    {
+      "name": "compile_probe",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.715562,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "parse_print_and_bind",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 1.067707,
+      "stdout": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[java.lang.String]}\nCALL choose => lib.Picker{name=choose,return=java.lang.String,parameters=[int]}\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+      "stderr": ""
+    },
+    {
+      "name": "missing_dependency",
+      "returncode": 0,
+      "expected_returncode": 0,
+      "wall_seconds": 0.925129,
+      "stdout": "PRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Main.java\nCALL first => demo.Helper{name=first,return=java.lang.String,parameters=[java.util.List<java.lang.String>]}\nCALL choose => null\nCALL choose => null\nPRINT_EQUAL <repo>/experiments/F01-T02/fixture/src/demo/Helper.java\n",
+      "stderr": "",
+      "interpretation": "parser prints LST and exits zero; wrapper rejects unresolved choose bindings, not a parser rejection"
+    },
+    {
+      "name": "malformed",
+      "returncode": 1,
+      "expected_returncode": 1,
+      "wall_seconds": 1.02939,
+      "stdout": "",
+      "stderr": "Exception in thread \"main\" java.lang.IllegalStateException: not Java LST: class org.openrewrite.tree.ParseError\n\tat RewriteProbe.main(RewriteProbe.java:15)\n"
+    }
+  ],
+  "run_id": "F01-T02-rewrite-run-postcheck",
+  "source_sha256": {
+    "experiments/F01-T02/JavacProbe.java": "2ecab3d6d4beda69043ee0405681bba646dfc7ec0179f5bc57faf9630526447a",
+    "experiments/F01-T02/RewriteProbe.java": "e9f778f89e1fd880b64730f07e5d518d1632ae31f9d0d18e6497efaabde5e148",
+    "experiments/F01-T02/run_javac.py": "f130ff9e106003c557a9719cdbf73de06035caebf696a6bc035b1dc7f10b7de3",
+    "experiments/F01-T02/run_rewrite.py": "ea92bfc8a8135e0cf1a82c546ef4bf8aa27dd84e8044133e524e1ce596175de5",
+    "experiments/F01-T02/check_rights.py": "a10af64a7f61755b7afea9b5d49d7ccffc5497adb3a1bcf06cd884fdf6222528",
+    "experiments/F01-T02/fixture/dependency/lib/Picker.java": "3fafedd71c46666943aaf82e712dbe3d66d613fdd8d029ef75979f8aa8dbc4c2",
+    "experiments/F01-T02/fixture/src/demo/Helper.java": "955473fcb5b7b5310486ef5363e5789651a55a086780934e326425cbb07a495b",
+    "experiments/F01-T02/fixture/src/demo/Main.java": "307f02466ce4f1bb8738ec8b7fb94549438834243e9704c04c1d6c14fa223e40"
+  },
+  "clarification": "Bu eski kayıt wrapper reddi dedi, ancak kod yalnız null sayısını test etti; süreç bulgusu doğru, kabul reddi iddiası yanlıştı. Yeni koşuda fixture-specific verdict açıkça uygulanır."
+}
