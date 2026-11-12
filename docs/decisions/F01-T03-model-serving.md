@@ -4,7 +4,7 @@ Durum: **öneri; ürün veya G01 kabulü değil**. [Deney ve sınırlar](../evid
 
 ## D05 — Açık ağırlıklı model
 
-Qwen3 ailesi içindeki 0.6B ve 1.7B Apache-2.0 adayları aynı özgün, kişisel olmayan dört kısa Türkçe/Java sorusunda, aynı greedy ayarla ölçülür. Bu küçük ve kolay örnek güçlü baseline veya genelleme ölçüsü değildir. Sonraki altyapı/özel başlık araştırması için geçici 0.6B önerilir: bu dört exact-yanıt görevinde iki aday 1/4 ile eşitken ölçülen bellek ve sonraki üç yanıt süreleri daha düşüktür. Bu son derece sınırlı veri kalite eşitliği kanıtlamaz; 1.7B korunmuş bir karşılaştırma adayıdır ve güçlü adil baseline gereği daha geniş testte yeniden incelenmelidir. Gerçek ürün kararı ayrılmış Türkçe/kod ve yeni algoritma görevleri, eşit hesap, yeterli örneklem ve maliyet ölçümü gerektirir. P'nin R olmadan üretimi ve 17 hedef şartı değişmez.
+Qwen3 ailesi içindeki 0.6B ve 1.7B Apache-2.0 adayları aynı özgün, kişisel olmayan dört kısa Türkçe/Java sorusunda, aynı greedy ayarla ölçülür. Bu keşif amaçlı geliştirme örneğinin soru/oracle zamanlaması bağımsız ön-kayıtla doğrulanmadı; güçlü baseline, genelleme ölçüsü veya kör final benchmark değildir. Sonraki altyapı/özel başlık araştırması için geçici 0.6B önerilir: bu dört exact-yanıt görevinde iki aday 1/4 ile eşitken ölçülen bellek ve sonraki üç yanıt süreleri daha düşüktür. Bu son derece sınırlı veri kalite eşitliği kanıtlamaz; 1.7B korunmuş bir karşılaştırma adayıdır ve güçlü adil baseline gereği daha geniş testte yeniden incelenmelidir. Gerçek ürün kararı ayrılmış Türkçe/kod ve yeni algoritma görevleri, eşit hesap, yeterli örneklem ve maliyet ölçümü gerektirir. P'nin R olmadan üretimi ve 17 hedef şartı değişmez.
 
 ## D06 — Uyarlama ve yerel serving
 

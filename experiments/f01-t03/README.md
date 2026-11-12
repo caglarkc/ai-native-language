@@ -1,6 +1,6 @@
 # Yeniden üretim ve sınırlar
 
-`docs/evidence/F01-T03/pre-download.md` kaynak hakları, pin ve ön-kayıt; `wheels.json` tam çözümlenmiş wheel/hash envanteridir. Önce ayni lisans/izinleri ve diski doğrulayın; internet/girdi kurallarını ihlal etmeyin. Ortam değişkenleri repo kökü altına sabitlenmelidir:
+`docs/evidence/F01-T03/pre-download.md` kaynak hakları, pin ve deney girdileri (bağımsız ön-kayıt zamanlaması doğrulanmadı); `wheels.json` tam çözümlenmiş wheel/hash envanteridir. Önce ayni lisans/izinleri ve diski doğrulayın; internet/girdi kurallarını ihlal etmeyin. Ortam değişkenleri repo kökü altına sabitlenmelidir:
 
 ```sh
 export PIP_CACHE_DIR="$PWD/.agent-local/f01-t03/pip-cache"
