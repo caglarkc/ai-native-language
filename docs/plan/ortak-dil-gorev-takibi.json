@@ -357,8 +357,8 @@
       "phase": "F00",
       "title": "Mevcut durum ve risk kaydını aç",
       "owner_role": "Ürün sorumlusu",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "in_review",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T03"
@@ -366,7 +366,9 @@
       "deliverables": "risk-register.json; karar kaydı",
       "acceptance": "Tüm uygulama işleri planlandı; hiçbir prototip testi yapılmış sayılmıyor",
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F00-T04-risks.md"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
