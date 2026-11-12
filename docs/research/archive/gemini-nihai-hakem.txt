@@ -1,0 +1,34 @@
+### 1. Beş Düzeltmenin Değerlendirilmesi ve Hakem Öz-Düzeltmesi
+
+V3’teki beş arayüz kuralı da mekanik olarak eksiksizdir ve kabul edilmiştir:
+
+* **Pointer Geri Beslemesi ve $O(1)$ Düzeltmesi:** Seçilen sembolün $x_i = W_{\text{ref}}e_i + b_{\text{mod}} + b_{\text{alan}} + b_{\text{rol}}$ ile yeniden gömülmesi ve ayrık olay kaydında gerçek kimlik ile bellek sürümünün saklanması geri besleme döngüsünü kapatmıştır. İkinci araştırmacının **“yeni değişken eklemenin bütün maliyeti $O(1)$ değildir”** daraltması haklıdır: tüm sembollerin yeniden kodlanması gerekmese de isim gölgeleme (shadowing), kullanım bağlamı değişimi, KV öneği geçersizleştirmesi ve aday maskesinin genişlemesi sabit zamanlı değildir. Sürümlü önbellek ve açık geçersizleştirme sözleşmesi doğru çözümdür.
+* **Opaque Sınırları:** Metot içi tam temsil şartına ek olarak, metot sınırının ötesindeki opaque kodların (alias, callback, reflection/FFI) açık etki sözleşmesi yoksa düzenlemenin reddedilmesi, önceki turda gözden kaçırdığım yan etki sızıntısını kapatmıştır. $R$ silindiğinde desteklenen $P$’nin çalışabilirliği güvence altındadır.
+* **Çıkış Modları ve Tek İleri Geçiş (Forward Pass) Düzeltmesi:** Sık sabitlerin tür etiketli adaylar (`i32` sıfır, `false`, profil izinli `null`) olarak ayrılması tip güvenliğini korur. İkinci araştırmacının **“farklı boyutlu başlıkların paralel doğrulamayı matematiksel olarak engellemediği”** itirazı doğrudur: ortak transformatör gövdesi tek geçişte gizli durumları ürettikten sonra, konumlar beklenen başlık türüne göre gruplanıp ilgili projeksiyonlara paralel yönlendirilebilir. İlk prototipte mühendislik karmaşıklığını sınırlamak için mod ve kapsam sınırında spekülatif bloğu kapatmak rasyonel bir tercihtir.
+* **Çoktan Çoğa İzleme ve Sürümlü Rollback:** MLIR benzeri çoktan çoğa düğüm–kaynak eşlemesi ve teşhisin aktif programa değil *başarısız P revizyonuna* sabitlenmesi, geri alma sonrası düğüm kimliği kaymasını (ID drift) önler.
+* **Giriş Paketi Simetrisi:** Sürümlü başlık, BPE sembol açıklamaları ve rol etiketli yapısal gövdeler; Türkçe doğal dil niyeti ile kalıcı ortak program $P$ arasındaki hizalamayı kurmaktadır.
+
+---
+
+### 2. Gerçek Blocker Kaldı mı?
+
+**Hayır, prototip inşasını durduracak hiçbir mekanik çelişki veya tanımsız arayüz kalmamıştır.** Kullanıcının kalıcı yürütülebilir ortak dil ($P$), Türkçe niyet anlama, 16-bit atomik / koşullu çarpanlı / BPE seçeneklerinin adil kıyaslanması ve Java 21 kapısından sonra diğer 16 hedefe (toplam 17 backend) genişleme hedefleri mimaride eksiksiz korunmuştur.
+
+---
+
+### 3. Deneysel Bilinmeyenler
+
+Tasarımın iç tutarlılığı, küresel en iyi olduğu veya kesin hız/maliyet kazancı sağlayacağı anlamına gelmez. Yalnızca deneyle bilinebilecek temel belirsizlikler şunlardır:
+
+1. Mod, kapsam ve aday belleği değişimlerinde spekülatif bloğu kapatmanın ortalama kabul edilen blok uzunluğunu ne kadar sınırlayacağı.
+2. Bağımlılık değişimlerinde sembol belleği ve KV öneği geçersizleştirme sıklığının toplam duvar saati süresine net etkisi.
+3. 16-bit atomik token, koşullu çarpanlı başlıklar ve dinamik pointer kombinasyonunun; sıfır eğitimli `BPE + PLD + XGrammar` ve eşlenmiş `Java LST` baseline’larını **“kabul edilen değişiklik başına toplam GPU-saniye ve uçtan uca maliyet”** ölçütünde geçip geçemeyeceği.
+4. Ortak dil uyarlamasının yeni algoritma sentezinde ve Türkçe ince anlam ayrımlarında genel kodlama yeteneğini koruyup koruyamayacağı.
+
+---
+
+### 4. Nihai Hüküm
+
+**Hüküm: V3 spesifikasyonu PROTOTİP ARAŞTIRMASINA HAZIRDIR.**
+
+Yeni bir tasarım veya hakem turuna gerek yoktur; doğrudan Java 21 üzerinde 1. Kapı (Şema, Kimlik ve Kayıpsız Dönüşüm) ve 2. Kapı (Sembol Bağlama ve Bellek Geçersizleştirme) uygulamasına geçilebilir.

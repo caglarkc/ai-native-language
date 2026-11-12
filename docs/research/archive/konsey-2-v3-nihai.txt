@@ -1,0 +1,81 @@
+**V3 prototip spesifikasyonu:** Proje, açık yürütme semantiği bulunan kalıcı ortak programda **P** yaşar. **R**, özgün kaynak yazımını koruyan yardımcı pakettir. Hedef model Türkçe istekten P üzerinde değişiklik üretir; deterministik araçlar kaynak kodu oluşturur. İlk prototip Java 21 ile sınırlıdır. Diğer 16 hedefe genişleme, bu kapılar geçildikten sonra değerlendirilecektir.
+
+| Açık | Karar | V3 kuralı |
+|---|---|---|
+| Pointer geri beslemesi ve kapsam güncellemesi | **Kısmen kabul** | Seçilen sembol yeniden gömülür; artımlı bellek kullanılır. O(1) güncelleme garantisi verilmez. |
+| Opaque bölgeler | **Kısmen kabul** | Düzenlenen gövde tamamen temsil edilir; metot sınırının ötesindeki semantik bağımlılıklar da denetlenir. |
+| Çıkış modu değişimleri | **Kısmen kabul** | Farklı başlıklar paralel doğrulamayı matematiksel olarak engellemez. İlk prototip mod sınırında blok kapatır. |
+| Hata–düğüm eşlemesi | **Kısmen kabul** | Eşleme çoktan çoğa olabilir. Özgün hata, başarısız sürüm ve belirsizlik korunur. |
+| Yapısal giriş şeması | **Kabul** | BPE sembol açıklamaları ile yapısal gövdeler, sürümlenmiş ortak şemada birlikte verilir. |
+
+**1. Pointer çıktısının geri beslemesi ve önbellek sözleşmesi**
+
+Her sembol; geçici aday sıra numarasından bağımsız bir kimlik, bildirim kapsamı, tür, ad ve ilgili kullanım bilgisi taşır. Kodlayıcı bu açıklamadan \(e_i\) temsilini üretir. Seçilen sembolün sonraki model girdisi:
+
+\[
+x_i=W_{\text{ref}}e_i+b_{\text{mod}}+b_{\text{alan}}+b_{\text{rol}}
+\]
+
+olur; modelin normal konumlandırması ayrıca uygulanır. Ayrık olay kaydında gerçek sembol kimliği ve bellek sürümü de saklanır. Böylece embedding, programdaki kesin referansın yerine geçmez. Taslakçı ve hedef model kendi projeksiyonlarını kullanabilir; adayların kimlikleri ve geçerli sürümleri ortak olmalıdır. Dinamik çıktı sözlüğünün pointer ile seçilmesi literatürde yerleşik bir mekanizmadır; bu projedeki bağlama başarısı ayrıca ölçülecektir. [Pointer Networks](https://arxiv.org/abs/1506.03134)
+
+Bellek, proje bildirimleri ile işlem sırasında oluşan yerel bildirimler olarak ayrılır. Aktif kapsam ayrı bir görünürlük maskesidir. Yeni kapsam açılması, bütün sembollerin yeniden kodlanmasını zorunlu kılmaz.
+
+Önbellek anahtarı şunları kapsar: sembol açıklamasının içerik özeti, encoder ağırlık sürümü, codebook ve normalizasyon sürümleri, dil profili, tür/bağlama bağımlılıkları ve ilgili kapsam sürümleri. İstekle ilişkiyi hesaplayan sorgu her istek için yenilenir; istekten bağımsız sembol temsilleri koşullar uygunsa tekrar kullanılır.
+
+Bir değişiklik isim çözümünü, türü veya kodlayıcının kullandığı kullanım bağlamını etkilerse bağımlı kayıtlar geçersizleşir. Önceden verilmiş giriş embedding’i değişiyorsa ilgili KV öneği de yeniden oluşturulur. **Yeni değişken eklemenin bütün maliyeti O(1) değildir.** Güncelleme, maskeleme ve yeniden kodlama süreleri ayrı ölçülür. Sürümü uyuşmayan referans sessizce kullanılmaz.
+
+**2. Opaque bölgelerin sınırı**
+
+Düzenlenen metot gövdesindeki bütün işlemler, ortak çekirdek veya Java profilinde açıkça temsil edilmelidir. Desteklenen ifadelerin arasına yürütme anlamı bilinmeyen opaque parçalar yerleştirilmez.
+
+Ancak metot sınırı tek başına yeterli değildir. Opaque kod; ortak alanları, nesne alias’larını, callback’leri, reflection veya FFI üzerinden düzenlenen davranışı etkileyebilir. Bir düzenleme ancak şu koşullardan biriyle kabul edilir:
+
+- İlgili semantik bağımlılıklar desteklenen altkümede temsil ediliyordur.
+- Dış bağımlılığın sürümlenmiş imza ve etki sözleşmesi, düzenlemenin gerektirdiği varsayımları açıkça kapsıyordur.
+- Bu koşullar sağlanmıyorsa düzenleme reddedilir.
+
+Yalnızca parametre ve dönüş türü yeterli sözleşme değildir. Bellek etkileri, istisnalar ve ilgili dış etkileşimler gerektiği ölçüde belirtilmelidir. Bilinmeyen etkiler “yan etkisiz” kabul edilmez.
+
+**R olmadan üretilebilirlik şartı**, desteklenen P ve açıkça bildirilen dış bağımlılıkları için geçerlidir. Desteklenmeyen kaynakların saklanması, tam ortak dil desteği olarak raporlanmaz. R, desteklenen programın gizli uygulama gövdesini taşıyamaz.
+
+**3. Üretim modları, sabitler ve spekülasyon**
+
+Üretim durum makinesi üç ana çıkış alanını ayırır: işlem/şema seçimleri, dinamik referanslar ve BPE metin üretimi. Her konumun beklediği alan türü ile geçerli adayları gramer durumundan belirlenir. Yeni isim ve ham literal üretimine açık bir mod geçişiyle girilir.
+
+Sık sabitler, referans belleğinde **tür etiketli değer adayları** olarak bulunabilir. `i32` sıfır, mantıksal yanlış ve Java null farklı kayıtlardır. Null yalnız ilgili profilin izin verdiği referans bağlamlarında geçerlidir; genel tür parametreleri için evrensel “varsayılan değer” varsayılmaz. Havuzda bulunmayan değerler metin yoluyla üretilip deterministik olarak ayrıştırılır.
+
+Farklı boyutlu başlıklar, konumlara göre gruplandırılmış projeksiyonlarla aynı gövde geçişinin sonuçlarından hesaplanabilir. Dolayısıyla Gemini’nin “tek forward mümkün değildir” gerekçesini kabul etmiyorum. Bununla birlikte **ilk prototip**, mühendislik karmaşıklığını azaltmak için mod değişiminde, kapsam güncellemesinde ve aday belleği değişiminde spekülatif bloğu kapatır. Bu sınırların ortalama blok uzunluğuna etkisi ölçülür.
+
+Her blok; program, bellek ve gramer sürümüne sabitlenir. Taslakçı ile hedef aynı etiket uzayında normalize edilmiş dağılımlar kullanır. Kabul hedef dağılımını korur; kullanıcı niyetini doğrulamaz. [Spekülatif çözümleme](https://proceedings.mlr.press/v202/leviathan23a.html)
+
+16 bit atomik token, koşullu çarpanlı gösterim ve BPE karşılaştırmaları korunur. Depolama sözcüğü ile üretim adımı aynı kavram sayılmaz.
+
+**4. Teşhis, izleme tablosu ve rollback**
+
+Java üreticisi, düğüm anahtarları ile üretilen kaynak aralıkları arasında bir **ilişki tablosu** oluşturur. Düğüm anahtarı modül, program revizyonu ve düğüm kimliğini içerir. Kaynak tarafı dosya özeti, üretici sürümü ve başlangıç–bitiş konumlarıyla tanımlanır; sütun/offset birimleri belirtilir.
+
+Bir düğüm birden fazla kaynak bölgesine, bir kaynak bölgesi birden fazla düğüme karşılık gelebilir. Eşlenemeyen konum açıkça “bilinmiyor” kalır. Çoklu kaynak konumları ve bilinmeyen konumlar, MLIR’ın da açıkça temsil ettiği durumlardır. [MLIR konum türleri](https://mlir.llvm.org/docs/Dialects/Builtin/#fusedloc)
+
+Teşhis paketi; özgün derleyici/test mesajını, başarısız girdiyi ve beklenen/gerçekleşen sonucu mevcut oldukları ölçüde içerir. İlgili düğüm adayları, eşleme gerekçeleriyle eklenir. Kaynak konumu, hatanın nedenini kanıtlayan tek “suçlu düğüm” olarak sunulmaz.
+
+Rollback yalnız aktif programı geri alır. Başarısız P sürümü, üretilmiş Java, izleme tablosu ve teşhis kaydı inceleme için korunur. Eski düğüm kimliği yeni sürümde otomatik olarak geçerli sayılmaz. Onarım isteği, aktif başlangıç durumu ile açıkça başarısız olarak etiketlenmiş öneriyi birlikte taşır.
+
+**5. Modelin giriş paketi**
+
+Her giriş paketinin başlığı; program revizyonu, dil profili, bağımlılık manifesti, codebook, normalizasyon ve model adaptör sürümlerini belirtir. İçerik rolleri birbirinden ayrılır: kullanıcı isteği, sembol açıklamaları, mevcut program, yardımcı bağlam, teşhisler ve üretilecek değişiklik.
+
+Sembol açıklamaları isimleri ve türlerin okunabilir karşılıklarını mevcut BPE tokenizer’ıyla verir. Bağlama kimliği, kapsam ve etki bilgisi yapısal alanlardadır. Gerekli metot gövdeleri çıkışla aynı işlem şemaları ve referans gömme mekanizmasıyla kodlanır; giriş/çıkış rolleri farklı etiketlenir.
+
+İmportlar, dokümantasyon ve dış API açıklamaları gerektiğinde yardımcı bağlam olarak getirilir. Eksik bilgi için ek getirme mümkündür; bütün projeyi her istekte sunmak gerekmez. Getirme, sembol kodlama, gövde kodlama ve prefill maliyetleri toplam hesaba dahildir. Girişte sıkıştırma avantajı elde edildiği önceden varsayılmaz.
+
+Bu mimaride hedef model operatör, sembol, sınır değeri ve davranış seçer. Deterministik tamamlama yalnız bu seçimlerden zorunlu çıkan alanları oluşturur. Tam değişiklik geçici P sürümüne uygulanır; Java üretilir, derlenir ve bağımsız testlerden geçirilir. Örneğin negatif/sıfır adet koşullarında dış çağrının yapılmaması, yalnız dönüş değerinden değil çağrı izi üzerinden de denetlenir.
+
+Prototipin kabul kapıları şunlardır:
+
+1. **Şema ve kimlik:** Kodlama–çözme referansları korur; sürüm uyuşmazlıkları reddedilir. Aday numaralarının değişmesi gerçek bağlamayı değiştirmez.
+2. **Dönüşüm:** Desteklenen örneklerde değişikliksiz kaynak baytları korunur; R kaldırıldığında P yine üretilebilir. Davranış karşılaştırması ayrıca yapılır.
+3. **Bellek:** Kapsam, tür ve kullanım değişiklikleri stale embedding veya geçersiz KV kullanımına yol açmaz; geçersizleştirme maliyeti ölçülür.
+4. **Üretim ve teşhis:** Spekülatif kabulün greedy referansla uyumu sınanır; rollback sonrasında hatalar doğru başarısız revizyona bağlı kalır.
+5. **Görev ve maliyet:** Java pilotu, hızlandırılmış BPE ve eşlenmiş LST baseline’larına karşı değerlendirilir. Başarısız denemeler, taslaklar, yeniden kodlama, CPU tamamlama ve eğitim amortismanı dahil edilir.
+
+Bu eklerle, prototipi başlatmayı engelleyen **bilinen belirgin bir mekanik arayüz boşluğu görmüyorum**. Bu, uygulamanın doğru veya ekonomik olduğunun kanıtı değildir. Bağlama doğruluğu, Türkçe ve genel kodlama yeterliliği, en iyi kodlama biçimi ve başarı başına gerçek token/GPU/süre kazancı deneyle belirlenecektir.

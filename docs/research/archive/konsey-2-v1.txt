@@ -1,0 +1,135 @@
+**V1 önerim: Projenin kalıcı ortak dili ile modelin karar üretme birimini ayrı tasarlayalım.** Proje; açık semantiği, tipleri ve hedef profilleri bulunan ortak dilde yaşasın. Model bu programı yapısal işlemlerle düzenlesin. Hesaplama tasarrufu için sınayacağımız esas yenilik ise **büyük modelin bir yapı seçmesi, küçük bir üretim bileşeninin bu yapının alanlarını doldurması** olsun. Binary dosya biçimi bu iki tasarımın depolama katmanı olarak kalsın.
+
+Bu, henüz ölçülmemiş bir araştırma önerisidir. İlk rapordaki yapısal düzenleme yaklaşımını koruyorum; ancak bunun tek başına yeni dilin üstünlüğünü kanıtlayamayacağını daha güçlü biçimde vurguluyorum.
+
+| Fikir | Koruyacağım taraf | V1 kararı |
+|---|---|---|
+| 1. Yapısal değişiklik dili | Bağlanmış semboller, kesin düzenleme noktaları, mevcut yapıyı tekrar kullanma | Temel düzenleme protokolü |
+| 2. Öğrenilen soyutlamalar | Çok sayıda ayrıntıyı parametreli yapılarla ifade etme | Önce küçük, sabit ve açılabilir yapı kümesi; sözlük öğrenimi sonraki deney |
+| 3. Sözleşmeden sentez | Dar alanlarda uygulama ayrıntısını araçlara devretme | İlk pilot dışında; genel sentez maliyeti belirsiz |
+| 4. Kısmi sıralı üretim | Pahalı seri model adımlarını azaltma | İlk aşamada grafik difüzyonu yerine yerel alan üretimi |
+| 5. Kalıcı binary dil | Ortak program deposu, tablolar ve referanslar | Korunur; 16 bit sözcük ile model tokenı zorunlu olarak eşitlenmez |
+
+Araştırmada bulduğum **CodeStruct**, karşılaştırma çıtasını yükseltiyor: yeni bir programlama dili oluşturmadan, AST üzerinden okuma ve düzenlemeyle birçok modelde token tüketimini azaltıyor. Ancak sonuçlar tek yönlü değil: SWE-bench tablosunda Qwen3-Coder’ın giriş tokenları azalırken çıktı tokenları %44,6 artıyor. Dolayısıyla yapısal araçlar bile “daha kısa çıktı” garantisi vermiyor; model davranışı ve yeniden denemeler birlikte ölçülmeli. Çalışmanın hata düzeltme değerlendirmesi ağırlıkla Python; sonuçlarını Java özellik geliştirmeye doğrudan taşımıyorum. [CodeStruct, deneyler ve sınırlılıklar](https://arxiv.org/html/2604.05407v1)
+
+**Ortak dilin semantiği, dosya kodlamasından bağımsız tanımlanmalı.** Bildirimler, fonksiyonlar, kontrol bölgeleri, nesne işlemleri, sabitler ve etki sırası açık yapılardır. `add.i32.wrap`, matematiksel tamsayı toplama ve dinamik toplama ayrı işlemlerdir. Genel program üretmek için döngü, özyineleme, çağrı ve veri yapısı oluşturma bulunur; dil yalnızca hazır değişiklik kalıplarından oluşmaz.
+
+Yüksek seviyeli yapılar mümkün olduğunca korunur. Her şeyi makine seviyesine indirmek, modelin zaten bildiği “filtrele”, “kaynağı kapat”, “koşullu dön” kavramlarını uzun işlem dizilerine çevirebilir. MLIR’ın işlem, bölge ve dialect ayrımı yararlı bir altyapı örneğidir; fakat MLIR semantik doğruluğu kendiliğinden sağlamaz, işlemlerin anlamını ilgili dialect tanımlar. [MLIR dil tanımı](https://mlir.llvm.org/docs/LangRef/)
+
+Kalıcı paket dört bölüm içerir: yürütülebilir program, sembol ve tür tabloları, kaynak görünümü bilgileri, bağımlılık ve profil sürümleri. Binary biçim 16 bit sözcük kullanabilir; geniş referanslar ve uzun metinler uzatma kayıtlarıyla taşınır. `4+12` ayrımı ilk prototipte deneysel seçenek olabilir, dilin büyümesini sınırlayan anayasa olmamalıdır. Dosya sürümüyle işlem semantiği sürümü ayrı yönetilmelidir; MLIR bytecode belgeleri de bu ayrımın gerekliliğini gösteriyor. [MLIR bytecode biçimi](https://mlir.llvm.org/docs/BytecodeFormat/)
+
+**Sayısal token kimliği ile bileşimsel kodlama farklıdır.** Normal embedding tablosunda `0x3127`, yalnızca bir satır seçer. Model buradan “kategori 3, işlem 295” bilgisine veya bit işlemlerine otomatik erişmez. Doğal dil sözlüğü korunacaksa yeni kod tokenları ayrı kimlik aralığına eklenmelidir.
+
+65.536 yeni token ve 4.096 boyut için tek ek embedding matrisi yaklaşık **268 milyon parametre**, BF16 biçiminde **512 MiB** eder. Giriş ve çıkış ağırlıkları paylaşılmıyorsa iki matris gerekir; eğitim durumları ayrıca yer kaplar. Bütün ek sınıfların logitlerini her adımda hesaplamak da maliyetlidir. Bunlar varsayılan boyutlardan yapılan aritmetik hesaplarıdır, hız ölçümü değildir.
+
+Kategori, işlem ve tür embedding’lerini birleştirmek parametre paylaşımı sağlar; ancak bağımsız tahmin edilen alanlar geçersiz veya yanlış birleşimler oluşturabilir. Bu nedenle önerim, anlamlı işlem şemaları ve **koşullu alan üretimi** kullanmaktır:
+
+\[
+P(\text{kayıt}\mid H)
+=
+P(\text{işlem}\mid H)
+\prod_j P(\text{alan}_j\mid H,\text{işlem},\text{önceki alanlar})
+\]
+
+Büyük model işlem seçimini yapar. Küçük, nedensel bir çözücü; hedef düğüm, tür, sembol referansı ve literal gibi alanları doldurur. Alanlar arasındaki bağımlılık korunur; hepsinin bağımsız olduğu varsayılmaz. Tamamlanan kayıt sonraki büyük model adımına geri beslenir. İç içe veya zor kararlar gerektiğinde kayıt bölünür ve büyük modele yeniden başvurulur.
+
+Küçük çözücü de öğrenilmiş bir bileşendir; **yalnızca ortak dil kayıtları üretir**. Java kaynak üreticisi deterministiktir. Kayıt geçersizse uygulanmaz. Yeni algoritmalar, daha ayrıntılı ortak dil işlemleriyle üretilebilir; hazır kalıpların dışına çıkmak yasaklanmaz.
+
+Bu fikrin dayanağı, BLT’nin pahalı genel modeli daha büyük parçalar üzerinde, küçük bileşenleri ayrıntılar üzerinde çalıştırmasıdır. Benim çıkarımım, parça sınırlarını programın tipli yapılarına bağlamanın araştırılmaya değer olduğudur; BLT bunu kanıtlamıyor. [BLT](https://arxiv.org/html/2412.09871v1)
+
+Bolmo ayrıca mevcut modellerin yeni giriş/çıkış temsiline uyarlanabileceğini gösteriyor. Ancak “az ek eğitim”, küçük proje bütçesi anlamına gelmiyor: yayımlanan çalışma toplam 49,1 milyar tokenlık uyarlama bildiriyor. Bu nedenle önerdiğim bileşenin birkaç LoRA eğitimiyle başarıya ulaşacağını varsaymıyorum. [Retrofitting language models to operate over bytes](https://www.nature.com/articles/s41586-026-11111-4)
+
+Somut Java örneğinde mevcut metot şöyle olsun:
+
+```java
+int reserve(int stock, int requested) {
+    return warehouse.reserve(stock, requested);
+}
+```
+
+Türkçe istek:
+
+> “İstenen adet negatifse IllegalArgumentException fırlat. Sıfırsa depoya çağrı yapmadan sıfır dön. Pozitif adetlerde mevcut davranış kalsın.”
+
+Ortak dildeki düzenlemenin okunabilir görünümü:
+
+```text
+profile java21
+
+edit @reserve.body at revision H {
+  prepend [
+    guard lt.i32(%requested, 0) {
+      throw java.new(IllegalArgumentException)
+    },
+    guard eq.i32(%requested, 0) {
+      return i32(0)
+    }
+  ]
+}
+```
+
+Buradaki `@reserve` ve `%requested` çözülmüş bağlamalardır. Model isim, tip ve kullanım bilgisini görür; çıktıdaki referans ilgili tablo kaydını seçer. `H`, eski sürüme yanlışlıkla yama uygulanmasını engeller. Uygulanan değişiklikten sonra kalıcı program güncellenir; proje yalnızca düzenleme geçmişinden ibaret kalmaz.
+
+Deterministik çıktı:
+
+```java
+int reserve(int stock, int requested) {
+    if (requested < 0) {
+        throw new IllegalArgumentException();
+    }
+    if (requested == 0) {
+        return 0;
+    }
+    return warehouse.reserve(stock, requested);
+}
+```
+
+Uçtan uca zincir; Türkçe isteği anlama, ilgili sembolleri getirme, tipli değişiklik üretme, sürüm/bağlama/etki denetimi, atomik uygulama, Java üretimi, derleme ve bağımsız özellik testleridir. Hata geri bildirimi ortak dil düğümlerine eşlenir; bütün dosyanın yeniden üretilmesi gerekmez.
+
+Testler `MIN_VALUE`, `-1`, `0`, `1` ve `MAX_VALUE` değerlerini; depo çağrı sayısını; pozitif durumda dönüş ve istisna aktarımını kapsar. Negatif ve sıfır durumunda davranışın değişmesi amaçlandığından, **eski ve yeni programların bütün girdilerde eşdeğerliği yanlış doğrulama hedefidir**. Korunacak bölge için eşdeğerlik, değiştirilecek bölge için yeni davranış koşulları aranır. Tip doğruluğu veya modelin kendi yazdığı testler, kullanıcının niyetinin doğru anlaşıldığını kanıtlamaz.
+
+**Kayıpsız dönüşüm üç ayrı yükümlülüktür.** Değişiklik yapılmadığında özgün kaynak baytlarını yeniden elde etmek; desteklenen programların davranışını korumak; değişiklikten sonra dokunulmayan kaynak bölgelerini korumak. Yorumlar, biçim, annotation’lar ve kaynak konumları silinmemelidir. OpenRewrite’ın tip bilgisi taşıyan ve biçimi koruyan ağaçları, güçlü Java baseline’ı ve dönüşüm altyapısı için uygun örnektir. [OpenRewrite LST](https://docs.openrewrite.org/concepts-and-explanations/lossless-semantic-trees)
+
+Dışarıda düzenlenen üretilmiş Java yeniden içeri alınabilir; belirsiz kimlik eşlemeleri sessizce tahmin edilmez. Java çağrı değerlendirme sırası ve istisna davranışı korunur. Anlamı desteklenmeyen parçalar dokunulmadan saklanabilir, fakat düzenlenebilir dil desteği olarak sayılmaz. [Java değerlendirme sırası](https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.7)
+
+**Eğitimi aşamalı kurarım.** Önce aynı programın Java, ortak dil ve yapısal kayıt görünümleriyle temsil hizalaması yapılır. Ardından gerçek önce/sonra değişiklikleri, Türkçe istekler ve araç geri bildirimleriyle düzenleme eğitimi gelir. Başlangıçta ana model dondurularak yeni bileşenler denenir; yetersizse sınırlı uyarlama açılır. Özgün dil ve kod görevleri eğitim karışımında tutulur.
+
+Sembol kimlikleri eğitim sırasında tutarlı biçimde yeniden numaralandırılır. Model numarayı ezberleyerek kazanamaz; isim, tip, kapsam ve kullanım üzerinden bağlama yapmalıdır. İşlem şemalarının anlamları ise sabittir. Görülmemiş proje, isim, işlem birleşimi ve algoritmalar ayrı değerlendirilir.
+
+Kısa gösterim uğruna isim anlamını silmem. Sembol açıklamaları seçilmiş bağlamda bulunur; ayrıntılı gövde gerektiğinde açılır. Bu getirme, kodlama ve açma maliyetleri ölçülür. Türkçe değerlendirme, otomatik çeviriler yanında insan yazımı “yalnızca”, “hariç”, “çağırma”, “aynı kalsın” karşıtlıklarını içerir. Genel kodlama yeterliliği, hazır yapıların yeterli olmadığı yeni algoritma görevleriyle sınanır.
+
+İlk deney **yalnızca Java 21** kullanır. Önce model olmadan dönüşüm kapısı geçilir. Ardından 96 görevlik eleme pilotu; yerel davranış değişiklikleri, dosyalar arası API değişiklikleri ve yeni algoritmalar arasında dengelenir. Bu sayı kesin eşdeğerlik iddiası için yeterli kabul edilmez.
+
+| Deney kolu | Ayırdığı etki |
+|---|---|
+| Güçlü Java diff ajanı | Pratik başlangıç |
+| Java LST + büyük modelle alan üretimi | Yapısal araç katkısı |
+| Ortak dil + büyük modelle alan üretimi | Temsil farkı |
+| Java LST + küçük alan çözücüsü | Yeni üretim mimarisinin bağımsız katkısı |
+| Ortak dil + küçük alan çözücüsü | Önerilen birleşim |
+| Ortak dil + 65.536 atomik kod tokenı | Kullanıcının doğrudan token eşleme hipotezi |
+
+LST baseline’ına da aynı bağlam seçimi, sembol referansları ve yüksek seviyeli düzenlemeler verilir. Eğitim örnekleri eşlenir; ayrıca eşit eğitim hesaplaması karşılaştırması yapılır. Repo ve zaman ayrımı, sözlük öğrenimine de uygulanır.
+
+**Tek Java deneyinde ortak dilin zorunluluğu kanıtlanamaz.** Aynı bilgi ve işlemler Java AST’sinde temsil edilebiliyorsa, kazanç üretim protokolünden gelebilir. Böyle bir sonuçta başarıyı yeni dile yazmayız. Ortak dilin ek katkısı için sonraki aşamada diller arası eğitim aktarımı ve aynı özelliğin farklı hedeflerde gerçekleştirilmesi sınanmalıdır.
+
+Ölçüm defteri; önbellekten karşılanmayan giriş tokenlarını, büyük model adımlarını, küçük çözücü adımlarını, bütün çıktı tokenlarını, onarımları ve araç çağrılarını ayrı tutar. Küçük çözücünün üretimini saklayıp yalnızca büyük model adımlarına “toplam token” demek kabul edilmez.
+
+Ana ölçüt:
+
+\[
+\text{Başarı başına maliyet}
+=
+\frac{\text{Başarılı ve başarısız bütün denemelerin maliyeti}}
+{\text{Bağımsız değerlendirmede kabul edilen değişiklikler}}
+\]
+
+Aynı donanım, hassasiyet ve batching koşullarında GPU-saniye, CPU-saniye, bellek, medyan ve kuyruk gecikmesi raporlanır. Başarı düzeyi eşlenmiş maliyet eğrileri gerekir. İlk dönüşüm, eğitim ve sonraki kullanım maliyetleri ayrıca gösterilir.
+
+Soyutlama açılması, dinamik sembol seçimi ve gramer denetimi ücretsiz değildir. Paralel üretimde yeniden işlenen alanlar; sentezde arama, timeout ve fallback; büyük sözlükte matris erişimleri hesaba katılır. Bolmo’nun ölçümleri de FLOP azalmasının doğrudan duvar saati hızına çevrilemediğini gösteriyor. [Bolmo, çıkarım değerlendirmesi](https://arxiv.org/html/2512.15586#S6.SS3)
+
+**17 hedefe genişleme, destek matrisiyle yürütülür.** Önce ortak çekirdek Python, TypeScript ve Rust’a açılır; ardından JavaScript, C#, C++, C, PHP, Go, Kotlin, Lua, Swift, Ruby, Dart ve R backend’leri geliştirilir. Assembly hedefi belirli ISA/ABI ile, örneğin x86-64/System V/Linux olarak tanımlanır.
+
+Her profil için içeri alma, düzenleme, kaynak üretme ve başka profile taşıma ayrı yeteneklerdir. Ortak çekirdeğin 17 hedefe üretilmesi, bütün Java projelerinin 17 dilde doğal karşılığı bulunduğu anlamına gelmez. Gerekli yerde çalışma zamanı kitaplığı kullanılır; hedef uygulamanın hız ve bellek bedeli ayrıca ölçülür. Sahiplik, nesne kimliği, dinamik çağrı ve eşzamanlılık farkları silinmez. Rust’ın drop kuralları ve Go’nun senkronizasyon kuralları bu ayrımların somut örnekleridir. [Rust](https://doc.rust-lang.org/reference/destructors.html), [Go](https://go.dev/ref/mem)
+
+V1’in reddedilebilir iddiası şudur: **Tipli karar kayıtlarını küçük bir çözücüyle tamamlamak, güçlü yapısal baseline’a göre aynı başarı düzeyinde toplam üretim işini ve teslim maliyetini azaltabilir.** Token azalırken GPU maliyeti yükselirse, kısa temsil isim bilgisini kaybettirirse veya yeni algoritmalarda doğruluk düşerse öneri bu haliyle başarısızdır. Bugün bu tasarım için ölçülmüş kazanç oranı bulunmuyor.

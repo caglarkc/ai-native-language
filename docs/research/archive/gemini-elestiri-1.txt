@@ -1,0 +1,104 @@
+V1 raporu; problemi dosya boyutu fetişizminden çıkarıp **“kabul edilen değişiklik başına toplam GPU/süre maliyeti”** eksenine oturtması, depolama biçimi ile modelin karar birimini ayırması ve CodeStruct ile Bolmo verilerini dürüstçe masaya koyması açısından sağlam bir bilimsel zemin kuruyor. Ancak V1’in kalbindeki temel mekanizma —**büyük modelin ($M_{\text{büyük}}$) yapı/işlem seçmesi, küçük nedensel çözücünün ($M_{\text{küçük}}$) ise bu yapının alanlarını doldurması**— derleyici teorisi, bilgi darboğazı (information bottleneck) ve otoregresif hata yayılımı açısından incelendiğinde kritik bir mimari çelişki barındırıyor.
+
+V1, Byte Latent Transformer (BLT) mimarisindeki “büyük model yama (patch) üretir, küçük model baytları açar” fikrini program sentezine tercüme ederken **ortografik açılım ile semantik karar vermeyi birbirine karıştırıyor.** Doğal dilde `"reserve"` kelimesinin gizli vektöründen `r-e-s-e-r-v-e` harflerini üretmek düşük entropili, mekanik bir işlemdir. Oysa kod düzenlemede bir `guard` yapısının içindeki karşılaştırma operatörünü (`lt.i32` mi, `le.i32` mi?), hangi değişkenin seçileceğini (`%requested` mi, `%stock` mu?) veya sabit değeri (`0` mı, `-1` mi?) doldurmak "ayrıntı" değil, **kullanıcı niyetinin ta kendisidir.**
+
+Aşağıda V1’i zorlayan 8 somut eleştiriyi, öncelik sınıflarını, her biri için mekanik düzeltme veya yanlışlanabilir ayırt edici deney tasarımlarını ve V1’in yerini alacak revize mimariyi sunuyorum. *(Not: Bu analizde harici arama aracı kullanılmamış; çıkarımlar V1’deki veriler, derleyici/tip kuramı ve bilinen LLM mimari prensipleri üzerinden yapılmıştır.)*
+
+---
+
+## V1 Üzerine 8 Temel Eleştiri, Düzeltmeler ve Deneyler
+
+### 1. [Öncelik: P0 - Kritik] Gizli Anlam Kararının Küçük Çözücüye Sızması ve “Tip-Geçerli Semantik Hata” Tuzağı
+
+* **Sorun:** V1’in olasılık ayrıştırması $P(\text{kayıt} \mid H) = P(\text{işlem} \mid H) \prod_j P(\text{alan}_j \mid H, \text{işlem}, \text{önceki alanlar})$ şeklindedir. V1’in kendi `reserve(int stock, int requested)` örneğine bakalım. Türkçe istek *"İstenen adet negatifse..."* diyor. Eğer $M_{\text{büyük}}$ yalnızca `guard` veya `lt.i32` işlemini seçip, argüman alanlarını (`alan_1`, `alan_2`) doldurmayı $M_{\text{küçük}}$’e bırakırsa; aynı kapsamda (scope) bulunan ve **ikisi de `i32` tipinde olan** `%stock` ile `%requested` arasında seçim yapma yükü $M_{\text{küçük}}$’e biner. Dahası, `%stock` seçilirse veya `< 0` yerine `<= 0` (`le.i32`) üretilirse, **bu hatalı kayıt tüm statik tip, sürüm ve etki denetimlerinden %100 başarıyla geçer.** Derleyici ve tip denetleyicisi tip eşbiçimliliği (type isomorphism) olan değişkenler arasındaki semantik karışıklığı yakalayamaz.
+* **Ucuz (Easy) ve Zor (Hard) Alan Ayrımı Eksikliği:** Bir kaydın alanları homojen değildir:
+* **Ucuz/Mekanik Alanlar (Düşük Koşullu Entropi):** Hedef AST düğümünün ebeveyn işaretçisi, işlem imzasından zorunlu çıkan dönüş tipi, tekil kapsamda tipi eşleşen tek değişken.
+* **Zor/Semantik Alanlar (Yüksek Koşullu Entropi):** Aynı tipteki birden fazla yerel değişken/parametre arasından seçim, sınır değer sabitleri (`0`, `1`, `-1`), sınır operatörleri (`lt` vs `le`), çağrılacak aşırı yüklenmiş (overloaded) metot seçimi.
+
+
+* **Düzeltme:** Zor/semantik alanlar asla $M_{\text{küçük}}$’ün bağımsız muhakemesine bırakılamaz. Ya $M_{\text{büyük}}$ bu alanları doğrudan (çarpanlı başlıklarla) üretmeli ya da $M_{\text{küçük}}$ yalnızca deterministik/kısıtlı tamamlama yapıp semantik dallanmada kontrolü $M_{\text{büyük}}$’e devretmelidir.
+* **Ayırt Edici Deney (Entropi ve Eşbiçimli Değişken Testi):** Mevcut 96 görevlik pilottaki metotların parametre listelerine, aynı tipte (`int`, `String`) yanıltıcı (distractor) değişkenler ekleyin. $M_{\text{büyük}}$ gizli durumu $H$ sabit tutulduğunda, $M_{\text{küçük}}$’ün argüman seçimi doğruluğunu; kapsamdaki aynı tipli değişken sayısı $k=1$ iken ve $k \ge 3$ iken ayrı ayrı ölçün. Eğer $k \ge 3$ durumunda doğruluk anlamlı biçimde düşüyorsa, $H$ vektörü semantik bağlamayı tek adımda taşıyamıyor ve $M_{\text{küçük}}$ semantik darboğaz yaratıyor demektir.
+
+### 2. [Öncelik: P0 - Kritik] Büyük Modelin Körlüğü: Hata Geri Beslemesi (Exposure Bias) ve Doğrulamasız Üretim
+
+* **Sorun:** V1, *"Tamamlanan kayıt sonraki büyük model adımına geri beslenir"* diyor, ancak $M_{\text{küçük}}$’ün ürettiği tip-geçerli fakat anlamsal olarak yanlış bir kaydı $M_{\text{büyük}}$’ün **nasıl fark edip düzelteceğini** açıklamıyor. Standart nedensel (causal) modellerde, geçmiş bağlama eklenen her kayıt model tarafından "kesin doğru önek (ground-truth prefix)" olarak kabul edilir. $M_{\text{küçük}}$ birinci kayıtta `%requested` yerine `%stock` koyduğunda, $M_{\text{büyük}}$ ikinci adımda bunu düzeltmez; aksine hatanın üzerine tutarlı bir devam inşa eder (snowballing/exposure bias). Ayrıca "zor kararlarda kaydın bölünüp büyük modele yeniden başvurulması", iç içe ifadelerde (`guard -> lt.i32 -> %requested, 0`) neredeyse her AST düğümünde $M_{\text{büyük}}$’e geri dönülmesi demektir ki bu da beklenen hızlanmayı sıfırlar.
+* **Düzeltme (Spekülatif Doğrulama Protokolü):** $M_{\text{küçük}}$’ü bağımsız karar veren bir "üretici" olmaktan çıkarıp, **Spekülatif Çözümleme (Speculative Decoding) taslakçısı (drafter)** konumuna getirin. $M_{\text{küçük}}$ bir kaydın (veya ardışık birkaç kaydın) alanlarını doldursun; ancak bu alanlar kalıcı hale gelmeden önce $M_{\text{büyük}}$’ün bir sonraki ileri besleme (forward pass) adımında paralel olarak $M_{\text{büyük}}$’ün kendi olasılık dağılımı altında doğrulansın (rejection sampling). Yanlış alan ilk adımda reddedilip $M_{\text{büyük}}$’ün kendi dağılımından düzeltilsin.
+* **Ayırt Edici Deney:** Aynı görev kümesinde (A) $M_{\text{küçük}}$ çıktılarının doğrudan kabul edilip geri beslendiği V1 mimarisini ve (B) $M_{\text{küçük}}$ çıktılarının $M_{\text{büyük}}$ tarafından paralel doğrulama kapısından geçirildiği mimariyi çalıştırın. Kabul oranı (acceptance rate), ilk denemede test geçme oranı (pass@1) ve duvar saati süresini karşılaştırın.
+
+### 3. [Öncelik: P0 - Kritik] Doğal Dil Niyetinin Yeniden Numaralandırılmış Sembollere Bağlanması (Indirection Bottleneck)
+
+* **Sorun:** V1 eğitim sırasında sembol kimliklerinin yeniden numaralandırılacağını (`SYM_01`, `SYM_02` vb.) ve modelin isim/tip/kapsam üzerinden bağlama yapacağını söylüyor. Türkçe istekteki *"istenen adet"* ifadesini Java’daki `requested` parametresine, oradan da o çalıştırmada rastgele atanmış `SYM_14` kimliğine bağlamak **iki aşamalı dolaylı adresleme (two-hop pointer indirection)** gerektirir. Eğer $M_{\text{küçük}}$, sabit bir sınıflandırıcı çıkış katmanından `SYM_14` indeksini tahmin etmeye çalışırsa ve bunu yaparken yalnızca $M_{\text{büyük}}$’ün özet vektörü $H$’ye bakarsa (bağlamdaki sembol tablosu tokenlarına doğrudan çapraz dikkat / cross-attention yapmazsa), rastgele numaralandırılmış sembolleri çözmesi matematiksel olarak aşırı zordur.
+* **Düzeltme (İşaretçi Ağı / Pointer Network Mekanizması):** Sembol referansı alanları sözlükten bir "kimlik tokenı" seçmemelidir. Bunun yerine, alan çözücü bir sorgu vektörü $q = W_q H_{\text{alan}}$ üretmeli ve bu vektörü doğrudan $M_{\text{büyük}}$’ün KV-önbelleğinde (KV-cache) yer alan **sembol tablosu girdilerinin bağlamsal anahtar vektörleriyle ($K_{\text{sembol}}$) iç çarpıma (dot-product attention) sokmalıdır:**
+
+$$P(\text{sembol}_i \mid H_{\text{alan}}) = \text{Softmax}\left(\frac{q \cdot K_{\text{sembol}_i}^T}{\sqrt{d}} + M_{\text{tip\_kapsam}}(i)\right)$$
+
+
+
+Burada $M_{\text{tip\_kapsam}}(i)$, tipi veya kapsamı uymayan sembollere $-\infty$ maskesi uygular. Böylece model keyfi tablo numarasını değil, doğrudan `"requested : i32"` sembolünün anlamsal temsilini hedefler.
+* **Ayırt Edici Deney:** Sembol seçimi başarısını (1) Sabit/yeniden numaralandırılmış indeks sınıflandırması (`SYM_0`..`SYM_N`) ve (2) KV-önbellek üzerinden tip maskeli Pointer Attention ile 500+ sembollü gerçek sınıf bağlamlarında karşılaştırın.
+
+### 4. [Öncelik: P1 - Yüksek] Dondurulmuş Ana Model Yanılgısı ve Tek Vektörlü Bilgi Darboğazı
+
+* **Sorun:** V1, *"Başlangıçta ana model dondurularak yeni bileşenler denenir"* diyor. Ancak standart BPE tokenları üzerinde eğitilmiş ve dondurulmuş bir $M_{\text{büyük}}$ modelinin $t$ adımındaki son gizli durumu $H_t$, yalnızca **bir sonraki BPE tokenını** (örneğin `if` veya `(`) tahmin etmek üzere optimize edilmiştir. V1 ise dondurulmuş $H_t$ vektörünün içinde tüm bir yapısal kaydın (`guard` + `lt.i32` + `%requested` + `0`) bilgisinin hazır bulunduğunu varsayıyor. Bolmo makalesinin bile sadece karakter/bayt sınırlarını öğrenmek için 49,1 milyar tokenlık uyarlama gerektirdiği yerde, dondurulmuş bir BPE modelinin tek bir gizli durumundan çok alanlı AST kaydı çıkarmaya çalışmak bilgi kuramı açısından darboğaza (lookahead starvation) çarpar.
+* **Düzeltme:** Ana model tamamen dondurulamaz; en azından üst $L$ transformatör katmanı **Çoklu Token / Çoklu Alan Tahmini (Multi-Token Prediction - MTP)** hedefiyle uyarlanmalıdır ki $H_t$ vektörü ileriye dönük tüm kayıt şemasının bilgisini (future horizon) yoğunlaştırabilsin. Eğitim bütçesi olarak da sıfırdan yeni bir dil öğretmek yerine, mevcut Java AST’lerinden deterministik dönüştürülmüş (sentetik ikiz) 5–10 milyar tokenlık hizalama bütçesi baştan hesaba katılmalıdır.
+* **Ayırt Edici Deney (Doğrusal Sonda / Probing Deneyi):** Pahalı eğitime girmeden önce, dondurulmuş açık ağırlıklı modelin (örn. Qwen2.5-Coder) Java kodu üretirken `if (` noktasındaki $H_t$ vektörünü kaydedin. Bu tek vektör üzerinden küçük bir MLP/çözücü eğiterek, 4 token sonra gelecek olan değişkeni (`requested`) ve sabiti (`0`) tahmin ettirin. Doğruluk %90’ın altındaysa dondurulmuş ana model hipotezi ilk günden reddedilir.
+
+### 5. [Öncelik: P1 - Yüksek] 65.536 Atomik Tokena Karşı Yanlış İkilem: Çarpanlı Paralel Başlıklar (Factorized Parallel Heads)
+
+* **Sorun:** V1, kullanıcının 16-bit (65.536) token fikrini 512 MiB matris ve ağır softmax maliyeti nedeniyle haklı olarak eleştiriyor; ancak alternatif olarak **seri çalışan nedensel bir küçük çözücü** öneriyor. Seri çalışan her küçük çözücü adımı, GPU üzerinde ayrı bir çekirdek başlatma (kernel launch) ve bellek bant genişliği gecikmesi yaratır.
+* **Düzeltme:** 65.536 kombinasyonu ne tek bir dev matrisle ne de seri adımlarla çözün. 16 bitlik sözcüğü (veya kayıt şemasını) **Çarpanlı Hiyerarşik / Paralel Başlıklar (Factorized Action Heads)** olarak modelleyin:
+* 16 bitlik sözcük $[4\text{ bit kategori} : 12\text{ bit işlem}]$ yerine $[6\text{ bit İşlem Kodu (64 sınıf)} + 4\text{ bit Tip Kodu (16 sınıf)} + 6\text{ bit Yerel Argüman/Ofset (64 sınıf)}]$ olarak bölündüğünde, toplam parametre sayısı $65.536 \times d$ yerine yalnızca $(64 + 16 + 64) \times d = 144 \times d$ olur (parametrelerde **455 kat küçülme**, ~1.1 MiB!).
+* İşlem kodu seçildikten sonra, birbirinden bağımsız olan veya statik şemayla kısıtlanan alanlar (ör. işlem tipi ve hedef düğüm) seri değil, **tek bir ileri adımda paralel başlıklarla** tahmin edilir.
+
+
+* **Ayırt Edici Deney:** Aynı kayıt kümesini (1) 65.536’lık düz softmax, (2) V1’in otoregresif küçük çözücüsü ve (3) Çarpanlı Paralel Başlıklar + İşaretçi Ağı ile GPU-milisaniye/kayıt ve VRAM tüketimi açısından kıyaslayın.
+
+### 6. [Öncelik: P1 - Yüksek] Kayıpsız Kaynak Dönüşümü (LST) ile Ortak Yürütme Semantiği (IR) Arasındaki Şizofreni
+
+* **Sorun:** V1 bir yandan ortak dilin *"dosya kodlamasından bağımsız açık yürütme semantiği"* (`add.i32.wrap`, açık etki sırası) olmasını istiyor, diğer yandan OpenRewrite gibi *"yorumları, biçimi, annotation’ları ve dokunulmayan kaynak baytlarını kayıpsız koruma"* (roundtrip) sözü veriyor. Derleyici tasarımında bu iki hedef taban tabana zıttır:
+* Semantik soyutlama (IR), dilin yüzeysel şekerlemelerini (Java stream zincirleri, `try-with-resources`, ternary operatörler, yerel biçimlendirme) kanonik döngü ve kontrol bloklarına indirger (lowering). İndirgeme yaptığınız anda kayıpsız kaynak görünümünü (exact byte roundtrip) kaybedersiniz.
+* Kayıpsız görünümü korumak için her dilin kendi yüzey yapısını (`java.new`, `java.try_with_resources`) ortak dile eklediğinizde ise V1’in örneğinde olduğu gibi ortak dil, **üzerine önek yapıştırılmış bir Java AST’sine** dönüşür.
+
+
+* **Düzeltme:** "Yürütülebilir Ortak IR" iddiasından vazgeçip **İki Katmanlı Homoikonik LST (Dual-Layer Lossless Semantic Graph)** tanımına geçin. Model yalnızca değişen metot gövdesini yüksek seviyeli yapısal lehçede (dialect) düzenlesin; dosyanın geri kalanı ortak dil semantiğine çevrilmeye çalışılmasın, yalnızca sembol/tip tablosuna indeks veren değiştirilemez (immutable) CST/LST zarfları olarak saklansın.
+* **Ayırt Edici Deney:** Gerçek dünyadan 10 karmaşık Java 21 dosyasını (lambda, stream, record, pattern matching switch ve satır içi yorumlar içeren) V1’in ortak diline çevirip geri Java’ya üretin. Semantik indirgeme yapılan düğümlerde `git diff` sıfır bayt fark veriyor mu, yoksa biçim/yapı bozuluyor mu test edin.
+
+### 7. [Öncelik: P2 - Orta] 17 Hedef Dilde “Ortak Dil” İllüzyonu
+
+* **Sorun:** V1 uzun vadede R, Rust, Assembly, Prolog/Lua, C++ ve Java’yı kapsayan 17 hedef dil için "ortak çekirdek" öneriyor. Oysa R’ın vektörel ve kopya-üzerinde-değiştir (copy-on-modify) semantiği, Rust’ın afin tip sistemi ve yaşam süresi (borrow checker) kuralları, x86-64 Assembly’nin yazmaç (register) ve bayrak (flag) semantiği ile Java’nın çöp toplayıcılı nesne modeli arasında **anlamlı bir kesişim kümesi (ortak çekirdek) yoktur.** Ortak çekirdeği en küçük ortak paydaya (C/WebAssembly seviyesi) indirirseniz model yüksek seviyeli niyeti kaybeder; birleşim kümesini alırsanız 17 ayrı dil lehçesini tek dosyaya tıkmış olursunuz.
+* **Düzeltme:** 17 dil arasında ortak olan şeyin "programlama dili semantiği" değil, **“Yapısal Düzenleme ve Bağlama Protokolü (Universal Edit & Symbol Protocol)”** olduğunu açıkça kabul edin. `edit @hedef`, `guard`, `prepend`, `replace_node`, sembol tablosu ve tip maskeli işaretçi mekanizması 17 dilde %100 ortaktır; ancak yaprak işlemler (`java.throw`, `rust.match_option`, `r.vec_filter`) dile özgü lehçe (dialect) olarak kalmalıdır.
+* **Ayırt Edici Deney:** Aynı algoritma değişikliğini Java, Python ve Rust üzerinde (A) Zoraki ortak semantik işlemlerle ve (B) Ortak düzenleme zarfı + dile özgü AST lehçesiyle ifade edin; üretilen kodun deyimselliğini (idiomaticity) ve modelin token/adım sayısını ölçün.
+
+### 8. [Öncelik: P2 - Orta] Eksik En Güçlü Baseline: Gramer Kısıtlı BPE + Prompt Lookup / Spekülatif Düzenleme
+
+* **Sorun:** V1’in deney tablosundaki baseline’lar (standart diff ajanı ve büyük modelli LST) günümüzün en hızlı çıkarım tekniğini atlıyor: **Standart BPE Modeli + Prompt Lookup Decoding (PLD) / Gramer Kısıtlı Spekülatif Çözümleme (XGrammar/Outlines).** Kod düzenlemede çıktı tokenlarının büyük çoğunluğu (`warehouse.reserve(stock, requested)`, `throw new IllegalArgumentException()`) zaten giriş bağlamında veya standart dilbilgisi şablonlarında mevcuttur. PLD ve spekülatif çözümleme, hiçbir model eğitimi ve yeni dil icadı gerektirmeden standart Java üretimini 3–5 kat hızlandırabilmektedir.
+* **Düzeltme:** Deney tablosuna 0 eğitim maliyetli **"BPE Diff/AST + Prompt Lookup + Gramer Kısıtlaması"** kolunu en güçlü mühendislik baseline’ı olarak ekleyin. Yeni ortak dil bu baseline’ı "Başarı başına GPU-saniye" ölçütünde geçemiyorsa, yeni dilin karmaşıklığı ekonomik olarak savunulamaz.
+
+---
+
+## Kısa Yeniden Tasarım: V1.5 (Doğrulamalı Çarpanlı Yapı ve İşaretçi Mimarisi)
+
+V1’in tümünü çöpe atmak yerine, onu yanlışlanabilir ve yüksek hızlı bir mimariye (V1.5) şöyle dönüştürmeliyiz:
+
+1. **Ortak Dil Yerine "Ortak İkili Düzenleme Protokolü + Lehçeli LST":** Proje kalıcı olarak 16-bit hizalı ikili bir **Üst-LST (Meta-LST)** konteynerinde yaşar. Konteyner; (a) Kayıpsız kaynak/CST dilimlerini, (b) Evrensel Sembol ve Tip Tablosunu, (c) Yapısal Düzenleme Kayıtlarını tutar. 17 dil aynı düzenleme zarfını ve sembol bağlama mekanizmasını paylaşır, fakat kendi semantik lehçesini (dialect) korur.
+2. **16-Bit Sözcüklerin Çarpanlı Temsili:** 65.536 atomik token yerine her yapısal kayıt; `[İşlem/Şema Kodu (8 bit)] + [Tip/Alt-Mod (8 bit)]` başlığı ve ardından gelen **Tip-Maskeli Sembol İşaretçileri (Pointer Queries)** ile temsil edilir.
+3. **Kör Küçük Çözücü Yerine "Spekülatif Yapısal Taslakçı":**
+* **Ucuz/Deterministik Alanlar:** Tekil tip eşleşmeleri, kapanış blokları ve zorunlu sözdizimi derleyici/gramer motoru tarafından **0 GPU maliyetiyle (CPU’da deterministik)** doldurulur.
+* **Orta/Kalıp Alanlar:** Küçük kafa ($M_{\text{taslak}}$) tarafından paralel/çarpanlı olarak taslaklanır ve $M_{\text{büyük}}$’ün bir sonraki adımında **Spekülatif Doğrulama** ile tek geçişte onaylanır.
+* **Zor/Semantik Alanlar (Operatör, Sabit, Eşbiçimli Değişken Seçimi):** Doğrudan $M_{\text{büyük}}$’ün MTP (Çoklu Token Tahmini) uyarlanmış üst katmanları ve KV-önbellek üzeri **Pointer Attention** başlığı tarafından seçilir.
+
+
+
+---
+
+## İkinci Araştırmacıya Yanıtlaması Gereken Net Sorular
+
+Revizyonunda (V2) şu 7 soruya kaçamaksız, mekanik yanıt vermeni bekliyorum:
+
+1. **Eşbiçimli Değişken Tuzağı:** Aynı kapsamda ikisi de `i32` olan `%stock` ve `%requested` varken, küçük çözücü yanlışlıkla `%stock` seçerse tip denetleyicisi bunu yakalayamaz. Büyük modelin gizli durumu $H$, tek bir vektör içinde iç içe geçmiş birden fazla işlemin hangi değişkene bağlanacağını kayıpsız nasıl kodlayacak?
+2. **Hata Düzeltme Mekanizması:** Küçük çözücünün ürettiği tip-geçerli ama semantik olarak hatalı bir kayıt büyük modele "tamamlanmış önek" olarak geri beslendiğinde, büyük modelin bu kaydı **reddetme veya geri alma (backtrack)** mekanizması nedir? Spekülatif doğrulama kullanacak mısın?
+3. **Sembol Bağlama Matematiği:** Eğitimde sürekli yeniden numaralandırılan sembol kimliklerini (`%requested` -> `SYM_k`) küçük çözücü sabit bir kelime dağarcığı üzerinden mi tahmin ediyor, yoksa KV-önbellekteki sembol tablosu temsillerine doğrudan **Pointer/Cross-Attention** mı yapıyor?
+4. **Dondurulmuş Model Darboğazı:** Standart BPE ile eğitilmiş ve dondurulmuş bir ana modelin $t$ adımındaki tek bir $H_t$ vektörünün, gelecekteki 5–8 BPE tokenına karşılık gelen tam bir yapısal kaydı taşıyabildiğini hangi bilgi kuramsal kanıta dayandırıyorsun?
+5. **Kayıpsız Dönüşüm Çelişkisi:** Ortak dil hem `add.i32.wrap` seviyesinde kanonik yürütme semantiğine sahip olup hem de Java’nın yüzeysel şekerlemelerini (stream, lambda, biçimlendirme) kayıpsız (byte-exact roundtrip) nasıl koruyacak?
+6. **16-Bit Çarpanlama:** 65.536 atomik tokenı reddederken neden seri çalışan nedensel çözücüye geçtin? 16 biti çarpanlı paralel başlıklara (örn. $256 + 256$) bölmek hem 512 MiB matris yükünü hem de seri adım gecikmesini aynı anda çözmez mi?
+7. **Baseline Adaleti:** Deney tablosuna sıfır eğitim maliyetli **"BPE + Prompt Lookup Decoding + Gramer Kısıtlı Üretim"** baseline’ını eklemeyi kabul ediyor musun? Ediyorsan, önerdiğin mimarinin bu baseline’ı hangi görev tipinde ve neden geçeceğini öngörüyorsun?
