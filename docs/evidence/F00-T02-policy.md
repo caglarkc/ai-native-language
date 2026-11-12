@@ -5,3 +5,4 @@
 - `python3 scripts/validate_f00_acceptance.py`: PASS; kaydedilen eşikler ve kaynak sınırları kontrol edildi.
 - `python3 scripts/validate_f00_scope.py` ve `python3 scripts/validate_plan.py`: PASS; 16 faz, 76 görev, 16 kapı ve 17 hedef.
 - Politika ölçüm öncesi karardır; hiçbir araştırma veya ürün sonucu çalıştırılmış sayılmaz. G00 not_run; bağımsız inceleme ve PR CI bekleniyor.
+- İlk bağımsız inceleme, A/B kaynak tabanlı kolların saf P paydasına yanlış bağlanmasını engelleyici bulgu olarak belirledi. Her kolun kendi bağımsız kabul edilen başarıları payda yapılacak şekilde düzeltildi; ürün fallback maliyeti sayılır ama saf P başarısı sayılmaz. A/B, fallback ve sıfır başarı örnekleri eklendi; son head yeniden inceleme bekler.

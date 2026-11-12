@@ -18,4 +18,12 @@ assert b['after_initial_generation_repair_attempts_max'] == 3 and b['transient_i
 assert b['single_local_experiment_wall_seconds_max'] == 1800 and b['single_local_experiment_gpu_seconds_max'] == 600
 assert b['task_owned_reproducible_disk_gib_max'] == 16
 assert set(p['comparison']['arms']) == set('ABCDE')
+examples = p['accounting']['examples']
+assert {e['arm'] for e in examples} >= {'A', 'B', 'E'}
+for example in examples:
+    successes = example['accepted_intended_successes']
+    expected = example['total_cost'] / successes if successes else None
+    assert example['cost_per_success'] == expected
+assert any(e.get('fallback_cost_included') and e['arm'] == 'E' for e in examples)
+assert any(e['arm'] == 'E' and e['accepted_intended_successes'] == 0 for e in examples)
 print('PASS: F00-T02 fixed thresholds and resource limits; no experiment or product validation.')
