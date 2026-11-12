@@ -1,0 +1,64 @@
+V2, ilk turdaki en ağır mimari kusurları doğru teşhis edip temizlemiş; ayrıca ilk turdaki bazı eleştirilerimin sınırlarını haklı olarak düzeltmiştir.
+
+### V2’de Çözülmüş Meseleler ve Hakem Öz-Düzeltmesi
+
+1. **Semantik Sorumluluk ve Spekülatif Sınır:** Küçük çözücünün bağımsız semantik karar verme yetkisinin kaldırılıp operatör, değişken, sabit ve çağrı seçimlerinin hedef modele ($M_{\text{hedef}}$) bağlanması V1’deki temel kırılmayı çözmüştür. İkinci araştırmacının **spekülatif kabulün ($\min(1, p(x)/q(x))$) bir semantik doğrulama olmadığı** tespiti tamamen doğrudur: Spekülatif çözümleme yalnızca taslakçının hedef model dağılımından sapmasını engeller; hedef modelin kendisi yanlış değişkeni (`stock`) tercih ediyorsa bu hatayı ancak derleme ve test geri bildirimi yakalayabilir.
+2. **Bağımsız Çarpanların Korelasyon Kaybı:** İlk turda önerdiğim tam bağımsız paralel başlıkların ($P(a \mid H)P(b \mid H)$) alanlar arası güçlü korelasyonları (örneğin yalnızca `00` ve `11` geçerliyken `01` üretilmesi) temsil edemeyeceği itirazı matematiksel olarak haklıdır. Koşullu çarpanlama ($P(a \mid H)P(b \mid a, H)$) ifade gücü için zorunludur.
+3. **Dondurulmuş Gövde ve Eğitim Bütçesi:** İlk turda öne sürdüğüm "%90 sonda eşiği" ve "5–10 milyar token bütçesi" teorik zorunluluk değil, sezgisel tahminlerdi. V2’nin Medusa-1 örneğiyle dondurulmuş gövde, adapter ve kısmi uyarlamayı görev başarısı ve öğrenme eğrisi üzerinden deneysel olarak yarıştırması metodolojik açıdan daha sağlamdır.
+4. **Kalıcı Yürütülebilir Program ($P$) ve Kaynak Kökeni ($R$) Ayrımı:** İlk turda ortak dili yalnızca bir düzenleme protokolüne indirgeme önerim, kullanıcının kalıcı yürütülebilir ortak dil hedefinden sapıyordu. V2’nin içeri almada yürütülebilir ortak program $P$ ile kaynak köken paketi $R$’yi ayırması ve **"$R$ silindiğinde dahi $P$’nin derlenip çalışabilir Java kodu üretebilmesi"** şartını koyması, hem yürütülebilir IR hem de kayıpsız kaynak dönüşümü (roundtrip) ikilemini mimari olarak çözen doğru yaklaşımdır.
+
+---
+
+### Kalan 5 Önemli Tasarım Açığı ve Somut Düzeltmeler
+
+#### 1. Dinamik Pointer Seçimlerinin Otoregresif Geri Besleme (Re-embedding) ve Kapsam Güncelleme Darboğazı
+
+* **Mekanik Açık:** V2’de sembol seçimi, değişken büyüklükteki aday belleği $M$ üzerinden dinamik pointer başlığıyla ($P(i \mid h, a_{\lt j}, M)$) yapılıyor. Ancak iki mekanik adım tanımsızdır:
+1. Pointer başlığı sabit sözlükte olmayan $i$-inci aday sembolü seçtiğinde, bir sonraki alan seçimi ($a_{j+1}$) için modele **giriş vektörü olarak ne beslenecektir?**
+2. V2, *"yeni bildirim veya kapsam değişiminde spekülatif blok kapanır; sembol belleği güncellenir"* diyor. Yapısal kod düzenlemede her `guard`, döngü veya yerel tanımda kapsam değiştiği için spekülatif bloklar 1–2 adımda bir kesilecek ve $\operatorname{Enc}(\text{sembol})$ kodlayıcısını baştan çalıştırmak ağır gecikme yaratacaktır.
+
+
+* **Somut Düzeltme:**
+* Seçilen $i$-inci sembol, bir sonraki otoregresif adıma aday belleğindeki kendi temsilinin doğrusal bir projeksiyonu ($W_{\text{giriş}} e_i + b_{\text{alan\_türü}}$) olarak doğrudan gömme (embedding) katmanından beslenmelidir.
+* Sembol belleği $M$, her kapsamda yeniden hesaplanmak yerine **Kalıcı Tablo ($M_{\text{statik}}$) + Artımlı Kapsam Yığını ($M_{\text{yerel}}$)** olarak ayrılmalıdır. Yeni bir yerel değişken tanımlandığında mevcut $e_i$ vektörlerine dokunulmamalı; yığına yalnızca tek bir $e_{\text{yeni}}$ eklenip ($O(1)$ güncelleme) yalnız kapsam maskesi $m_i$ bit düzeyinde güncellenmelidir.
+
+
+
+#### 2. $P$ (Yürütülebilir Program) İçi Opaque Bölgelerin Semantik İzolasyonu
+
+* **Mekanik Açık:** V2, desteklenmeyen dil yapılarının dokunulmadan (opaque) saklanabileceğini söylüyor. Ancak düzenlenen bir metodun gövdesi içinde desteklenen $P$ işlemleri ile opaque bırakılmış bir ifade aynı kontrol veya veri akışını paylaşıyorsa (örneğin opaque bir ifadenin kullandığı yerel değişkenin $P$’de değiştirilmesi), ne etki/bağlama denetimi yapılabilir ne de $R$ silindiğinde $P$ tek başına derlenebilir kod üretebilir.
+* **Somut Düzeltme:** Opaque saklama birimi rastgele alt-ifadeler olamaz; **en az metot veya bildirim (declaration) sınırında** kısıtlanmalıdır. Bir metot ortak dilde düzenlenecekse, gövdesindeki tüm yapılar $P$ (çekirdek + Java 21 profil uzantısı) tarafından eksiksiz temsil edilmelidir. $R$ yalnızca yüzeysel sözdizimi şekerlemelerini (örneğin kanonik döngünün özgün kodda `for-each` olduğu bilgisini), yorumları ve bayt konumlarını tutmalıdır.
+
+#### 3. Çıkış Uzayı Değişimlerinin (Mod Geçişi) Spekülatif Doğrulamayı Bozması
+
+* **Mekanik Açık:** Bir düzenleme kaydı üretilirken model; (a) ortak dil işlem/şema sözlüğü, (b) dinamik sembol pointer belleği $M$ ve (c) yeni isimler veya sabitler (literals) için BPE sözlüğü arasında geçiş yapmaktadır. Her adımda farklı boyutta bir çıkış projeksiyonu (logit matrisi) kullanmak, spekülatif taslağın hedef modelin tek bir ileri geçişinde (forward pass) paralel matris çarpımıyla doğrulanmasını engeller.
+* **Somut Düzeltme:** Sık kullanılan sabitler (`0`, `1`, `-1`, `true`, `false`, `null`, tip varsayılanları) $M$ belleğine **Sabit Sembol Adayları** olarak önceden eklenmelidir. Böylece model `0` veya `null` seçerken BPE sözlüğüne geçmez, aynı Pointer başlığını kullanır. BPE sözlüğüne kaçış yalnızca açık bir `OP_NEW_IDENT` veya `OP_RAW_LITERAL` işlemi seçildiğinde tetiklenmelidir.
+
+#### 4. Test/Derleme Karşı Örneklerinin (Counterexample) Ortak Dil Düğümlerine Eşlenmesi
+
+* **Mekanik Açık:** V2’de test veya derleme başarısızlığında başlangıç durumuna dönülüp karşı örnekle yeni değişiklik isteneceği belirtiliyor. Ancak derleyici ve test hataları **üretilen Java kaynak kodunun satır numaraları** üzerinde oluşur; model ise ortak programı ($P$) düzenlemektedir. Ham Java hata izini doğrudan modele vermek temsil uyumsuzluğu yaratır.
+* **Somut Düzeltme:** Deterministik Java üreticisi, kaynak üretirken çift yönlü bir **`P_Düğüm_ID <-> Java_Satır_Sütun` İzleme Tablosu (Trace Map)** çıkarmalıdır. Geri alma (rollback) sonrasında modele ham Java yığın izi değil; doğrudan hatanın oluştuğu ortak dil düğüm kimliği (`@reserve.body.node_4`), başarısız girdi değerleri ve beklenen/gerçekleşen çıktı yapısal olarak verilmelidir.
+
+#### 5. Kalıcı Ortak Programın ($P$) Giriş Bağlamına (Input Context) Simetrik Serileştirilmesi
+
+* **Mekanik Açık:** V2 modelin *çıktı* üretimini tanımlamış, ancak kalıcı olarak ortak dilde yaşayan mevcut program $P$’nin modelin **giriş bağlamına** nasıl besleneceğini açık bırakmıştır. Giriş metin (BPE) olarak verilirse ortak dilin kompaktlık avantajı girişte kaybolur; yalnız ham ikili kodlar verilirse modelin Türkçe istek ile mevcut semboller arasındaki önoğrenilmiş BPE hizalaması kopar.
+* **Somut Düzeltme:** Giriş bağlamı **Sembol Tablosu Öneki (BPE) + Yapısal Gövde Dizisi** olarak iki parçalı beslenmelidir. Sembol tablosu önekinde her sembolün adı ve tipi doğal BPE tokenlarıyla bir kez açıkça yazılmalı (Türkçe niyetle anlamsal eşleşme için), metot gövdeleri ise çıkışla aynı yapısal/çarpanlı gömme katmanından geçirilerek kompakt biçimde modele verilmelidir.
+
+---
+
+### Salt Deneyle Bilinebilecek Konular (Tasarım Tartışmasından Çıkarılanlar)
+
+Şu noktalar mimari çelişki değildir ve yalnızca V2’nin 5 aşamalı deney planıyla yanıtlanabilir:
+
+* Doğrudan 16-bit atomik token ile koşullu çarpanlı başlıkların gerçek duvar saati (kernel launch dahil) hızı.
+* Dondurulmuş gövde, LoRA/adapter veya üst katman uyarlamasının öğrenme eğrisi ve optimal eğitim token miktarı.
+* Spekülatif taslakçının ortalama kabul oranı ve `BPE + PLD + XGrammar` baseline’ına karşı net GPU-saniye kazancı.
+* Ortak çekirdeğin Python ve Rust’a aktarımda sağladığı gerçek örneklem verimliliği.
+
+---
+
+### Nihai Hakem Hükmü
+
+**Hüküm: Yukarıdaki 1, 2 ve 5 numaralı mekanik arayüz tanımları (pointer çıktısının otoregresif geri besleme projeksiyonu, metot içi opaque yasağı ve giriş bağlamı serileştirme şeması) V2 spesifikasyonuna birer paragrafla eklendiği anda TASARIM PROTOTİP DENEYİNE HAZIRDIR.**
+
+**Gerekçe:** V2; yürütülebilir ortak program ($P$) ile kaynak kökenini ($R$) ayırarak, semantik kararları hedef modele bağlayarak ve güçlü çıkarım baseline’larını kabul ederek bilimsel olarak yanlışlanabilir, sağlam bir omurga kurmuştur. Kalan eksikler temel mimariyi yıkan kavramsal çelişkiler değil, kodlamaya geçmeden önce veri yapılarını sabitleyecek dar mühendislik arayüzleridir. Bu üç arayüz kuralı sabitlendiğinde birinci deney kapısı (Dönüşüm ve Bağlama Kapısı) doğrudan inşa edilebilir.

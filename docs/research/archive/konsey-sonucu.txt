@@ -1,0 +1,61 @@
+AI İÇİN ORTAK PROGRAMLAMA DİLİ — KONSEY SONUCU
+6 Kasım 2026
+
+Hedef
+Türkçe bir özellik isteğini anlayan, projeyi kalıcı ortak programlama dilinde düzenleyen ve deterministik araçlarla Java veya başka hedefe üreten bir açık ağırlıklı model. Amaç eşdeğer başarı düzeyinde daha az toplam token, GPU maliyeti ve teslim süresi. Dosyanın küçük olması tek başına başarı değil.
+
+Yürütülen konsey
+1. Codex sohbeti: GPT-6 Astra, xhigh. Kullanıcının bit çözümü açıklanmadan problem verildi; dört bağımsız yaklaşım istendi.
+2. Codex sohbeti: GPT-6 Astra, xhigh. İlk dört yaklaşım ve kullanıcının 16-bit fikri birlikte değerlendirildi; V1, V2 ve V3 üretildi.
+3. Chrome'daki Gemini: arayüzde 4 Argon, düşünme Yüksek. V1 ve V2 eleştirileri ikinci sohbete aktarıldı; V3 son kontrolden geçti.
+Fast ayarı araç üzerinden doğrulanamadı. Gemini ilk eleştirisinde harici arama kullanmadığını açıkça belirtti; kaynak araştırması Codex araştırmacıları ve koordinatör tarafından yapıldı. Hakemlerin uzlaşması deneysel kanıt değildir.
+
+İlk dört bağımsız fikir
+1. Yapısal düzenleme dili: bütün kodu yeniden yazmak yerine bağlanmış program düğümlerini ekleme, değiştirme, taşıma ve yeniden kullanma. Gerçek proje düzenlemeleri için en doğrudan başlangıç; yeni dil olmadan güçlü AST araçları da benzer kazanım sağlayabilir.
+2. Açılabilir soyutlamalar: tekrarlanan program yapısını kısa parametreli işlemlerle ifade etme. Sözlük yalnız dosya sıkıştırmasını değil sonraki düzenleme maliyetini de gözetebilir. Öğrenilmiş büyük sözlük ilk prototipte zorunlu değil.
+3. Davranış sözleşmesi ve sınırlı sentez: model koşulları, araç uygulamayı üretir. Dar ve doğrulanabilir alanlarda yardımcı olabilir; genel arama maliyeti ve yanlış niyet sözleşmesi riski nedeniyle temel yol seçilmedi.
+4. Kısmi sıralı/paralel üretim: bağımlılığı olmayan yapıları birlikte üretme. Potansiyeli var, fakat model ve doğrulama karmaşıklığı yüksek; ilk prototipin zorunlu parçası değil.
+
+Beşinci aday, kullanıcının fikri
+16-bit sözcüklerle tanımlanan işlem/tür/kategori ve sembol referansları; bunların özel model tokenlarına eşlenmesi. Aday korunuyor. 4+12 bit ayrımı veya tek sözcük=tek model adımı henüz zorunlu karar değil. 65.536 ayrı token ile koşullu çarpanlı alan gösterimi aynı semantik üzerinde karşılaştırılacak.
+
+Önerilen birleşim
+- Kalıcı program P: tanımlı anlamı olan işlemler, fonksiyonlar, kontrol yapıları, veri yapıları, türler ve etkiler.
+- Kaynak köken paketi R: yorumlar, özgün biçim ve kaynak eşlemeleri. Desteklenen P, R kaldırıldığında da bildirilen bağımlılıklarıyla yeniden üretilebilmeli.
+- Kompakt kayıtlar: işlem/şema + gerekli tür/özellik alanları + sembol referansları + gerektiği kadar operand veya literal. Sabit genişlikli sözcükler kullanılabilir; bütün komutların aynı uzunlukta olması gerekmez.
+- Sembol belleği: isim, tür ve kullanım anlamı korunur; model bir tablo numarasını ezberlemek yerine ilgili sembolü dinamik pointer ile seçer. Gerçek kimliği deterministik araç yazar.
+- Yapısal değişiklikler: değişmeyen program parçaları yeniden üretilmez. Kurallardan zorunlu çıkan alanlar araç tarafından tamamlanır. Sık ve açık anlamlı yapılar kısa parametreli işlemler olabilir; yeni algoritmalar temel işlemlerle yazılabilmelidir.
+- Model girişi: Türkçe istek + gerekli sembollerin okunabilir açıklamaları + yapısal program gövdeleri. Çıkış ve giriş aynı sürümlü işlem şemasını kullanır.
+- İsteğe bağlı taslakçı: küçük model alan önerileri yapabilir, hedef modelin üretim dağılımıyla kabul edilir. Bu işlem semantik doğruluk garantisi değildir; ayrıca test ve derleme gerekir.
+- Hedefler: ortak çekirdek ve açık dil profilleri üzerinden 17 backend yönü korunur. Ortak alt dilin 17 hedefe üretilmesi ile herhangi bir projenin tüm davranışlarıyla 17 dile taşınması ayrı iddialardır.
+
+Eleştirilerle düzeltilen önemli noktalar
+Değişken, operatör ve sınır değeri seçimi mekanik ayrıntı sayılmadı. Bağımsız paralel başlıkların alan korelasyonlarını korumadığı kabul edildi. Sembolün sonraki modele geri beslemesi, sürümlü önbellek ve kapsam değişimi tanımlandı. Desteklenmeyen kodla etkileşim açık sözleşme gerektiriyor. Hatalar başarısız program revizyonuna bağlı, çoktan çoğa kaynak eşlemeleriyle taşınıyor. Özgün hata mesajı korunuyor. Dondurulmuş modelin kesin başarısız olacağı veya belirli milyarlarca token eğitimin zorunlu olduğu iddiaları kaldırıldı.
+
+Ne seçilmedi?
+16-bit, BPE veya koşullu çarpanlı gösterim için kazanan ilan edilmedi. Tam bit alanı şeması, bütün opcode listesi ve 17 dilin tamamının semantiği uygulanmış değil. V3 bir mimari prototip araştırma planıdır; tamamlanmış derleyici veya üretime hazır dil standardı değildir.
+
+İlk deney
+Java 21'de desteklenen bir altküme: önce model olmadan dönüşüm/kimlik kapıları, sonra sembol bağlama ve önbellek testleri. Ardından 96 görevlik eleme pilotu; güçlü Java diff/AST, eşlenmiş LST ve ortak dil karşılaştırılır. Aynı bağlam, araçlar ve çıkarım hızlandırmaları sağlanır. 96 görev kesin doğruluk eşdeğerliği kanıtı değildir. Veri ve eğitim hesaplaması ayrı ayrı eşlenir. Başarısız denemeler, taslak üretimi, CPU işlemleri, getirme, yeniden kodlama ve eğitim amortismanı sayılır. Sonraki diller Python ve Rust ile aktarım yararı sınanır.
+
+Son hüküm
+Gemini V3'ü prototip araştırmasına uygun buldu; koordinatör de tartışmada belirlenen önemli arayüz açıklarının ele alındığını değerlendiriyor. Bu, tüm sorunların keşfedildiği veya tasarımın küresel olarak en iyi olduğu anlamına gelmez. Yeni ortak dilin güçlü mevcut yöntemleri geçip geçmediği ve gerçek kazanç oranı deneysel olarak açık.
+
+Araştırma dayanakları
+CODESTRUCT — yapısal kod arayüzleri ve güçlü karşılaştırma:
+https://arxiv.org/abs/2604.05407
+BLT — farklı hesaplama büyüklüklerinde byte/parça işleme:
+https://arxiv.org/abs/2412.09871
+Bolmo — mevcut modellerin byte temsiline uyarlanması:
+https://arxiv.org/abs/2512.15586
+Pointer Networks — değişken büyüklükte aday kümesinden seçim:
+https://arxiv.org/abs/1506.03134
+Speculative Decoding — hedef dağılımı koruyan taslak kabulü:
+https://proceedings.mlr.press/v202/leviathan23a.html
+MLIR — çok seviyeli semantik temsiller:
+https://mlir.llvm.org/docs/LangRef/
+OpenRewrite — biçim ve tür bilgisi taşıyan kaynak ağaçları:
+https://docs.openrewrite.org/concepts-and-explanations/lossless-semantic-trees
+
+Bu kaynaklar önerilen birleşimin başarılı olduğunu kanıtlamaz; ayrı mekanizmalara dayanak sağlar.
+

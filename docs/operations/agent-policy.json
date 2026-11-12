@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "kind": "requested_policy_not_runtime_configuration",
+  "manager_role": "delegate_and_verify",
+  "subagent_model": "gpt-6.1-terra",
+  "subagent_reasoning_effort": "high",
+  "requested_speed_mode": "fast",
+  "observed_speed_mode": "unverified",
+  "total_subagent_limit": null,
+  "concurrency": "respect_runtime_capacity",
+  "fork_context": "none_when_overrides_require_it",
+  "shared_checkout_writers": 1,
+  "worktrees_without_explicit_user_request": false,
+  "model_fallback_without_user_instruction": false,
+  "paid_training_budget": "must_be_defined_in_F00"
+}

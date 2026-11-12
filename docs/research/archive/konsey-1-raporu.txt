@@ -1,0 +1,336 @@
+İlk yatırımı **yapısal değişiklik dili** üzerine yapardım. En yüksek uzun vadeli sıkıştırma potansiyelini **öğrenilen soyutlamalara sahip dilde**, en yüksek üretim paralelliği potansiyelini ise **kısmi sıralı program dilinde** görüyorum. **Sözleşmeden sentezlenen dil**, belirli alanlarda çok güçlü olabilir; genel özellik geliştirmede kapsamı daha sınırlı kalır.
+
+Aşağıda tam dört öneri var. Bunlar geliştirilmiş sistemler veya ölçülmüş sonuçlar değil, literatürden hareketle oluşturduğum araştırma tasarımlarıdır. Kaynakların yöntem, deney ve sınırlılık bölümlerini inceledim; hiçbirindeki token, doğruluk veya hız sonucunu doğrudan bu projeye taşımıyorum.
+
+Temel ayrım şöyle:
+
+| Öneri | Modelin verdiği kararın birimi | Tasarrufun asıl mekanizması |
+|---|---|---|
+| 1. Yapısal değişiklik dili | Tipli program üzerinde değişiklik | Mevcut yapıyı yeniden üretmemek; sembol ve konum seçimini doğrudan yapmak |
+| 2. Öğrenilen soyutlamalar dili | Parametreli program bileşeni | Sık kullanılan çok sayıda işlemi tek öğrenilmiş kavramla ifade etmek |
+| 3. Sözleşme ve gerçekleştirme dili | Davranış koşulu ve sınırlı uygulama iskeleti | Uygulama ayrıntılarını deterministik sentezleyiciye bırakmak |
+| 4. Kısmi sıralı program dili | Aynı anda doldurulabilen tipli program alanları | Üretimin seri bağımlılık derinliğini azaltmak |
+
+Dördünün de projesi ortak dilde kalıcı olarak yaşayabilir; Java ve diğer hedefler deterministik derleyicilerin çıktısı olur. Ortak derleyici altyapısı kullanmaları, aynı çözümün dört sözdizimi varyasyonu oldukları anlamına gelmez: deneylerde değiştirdikleri temel hesaplama mekanizması farklıdır.
+
+**Önce bütün önerilerin uyması gereken sınır:** “17 dili temsil edebilmek”, “17 hedefe kod üretebilmek” ve “her dildeki her projeyi diğer 16 dile aynı davranışla taşımak” farklı iddialardır. Sonuncusu dil sözdiziminin yanında çalışma zamanlarını, kütüphaneleri, işletim sistemi davranışlarını ve yabancı işlev arayüzlerini de kapsar.
+
+Bu nedenle ortak dil, küçük bir anlamsal çekirdek ile açıkça etiketlenmiş dil katmanlarından oluşmalıdır. Örneğin `add.i32.wrap`, `add.bigint` ve dinamik `add` farklı işlemlerdir. Java nesne kimliği, Rust sahipliği veya Python’un kullanıcı kodu çalıştırabilen özellik erişimi kaybolmamalıdır. MLIR’ın genişletilebilir işlem, bölge, tip ve dialect yaklaşımı bunun için yararlı bir altyapı örneğidir; MLIR’ın kendisi burada önerdiğim model dili değildir. [MLIR dil tanımı](https://mlir.llvm.org/docs/LangRef/)
+
+Dönüştürücü anlamını bilmediği kaynak parçalarını saklayabilir; fakat bunlar **düzenlenebilir tam dil desteği** olarak sayılmamalıdır. Desteklenmeyen bir dönüşümün açıkça reddedilmesi, sessizce yaklaşık Java üretilmesinden daha doğru bir sistem davranışıdır.
+
+1. **Yapısal değişiklik dili: modelin temel çıktısı yeni program metni değil, tipli program üzerindeki işlemler olsun.**
+
+   **Ana buluş.** Proje, kalıcı kimlikleri olan bildirimler, ifadeler, bağlamalar ve etki ilişkilerinden oluşan bir program olarak saklanır. Dilin iki birinci sınıf yapısı vardır: program tanımı ve program değişikliği.
+
+   Model `insert`, `replace`, `wrap`, `bind`, `copy-subtree` gibi işlemler üretir. Mevcut bir sembolü yazarken onun uzun adını tekrar oluşturmak yerine, bağlama uygun semboller arasından bir işaretçi seçer. Yeni isimler ve sabitler gerektiğinde normal metin olarak üretilebilir.
+
+   Asıl araştırma hipotezi, “diff yazmak daha kısa” değildir; güçlü baseline zaten diff yazmalıdır. Hipotez şudur: **bağlama, konumlandırma ve yapısal yeniden kullanım dilin içinde ifade edildiğinde model daha az belirsiz seçim ve daha az onarım turu yapar.** Ortak işlem anlamlarının farklı kaynak diller arasında paylaşılması da eğitim verisini birleştirebilir.
+
+   Türkçe istek:
+
+   > “Toplam en az 1000 kuruşsa eski kargo hesabını çağırmadan sıfır dön; diğer durumda mevcut davranış kalsın.”
+
+   Ortak dilin insan tarafından okunabilir görünümü:
+
+   ```text
+   profile java21
+
+   fn @shipping(t:i32) -> i32
+     return $b = call @legacyFee(t)
+
+   edit @shipping {
+     replace $b with
+       choose(ge.i32(t, 1000), 0, OLD)
+   }
+   ```
+
+   Burada `choose` yalnızca seçilen dalı değerlendirir; `OLD`, değiştirilen alt yapıya kesin referanstır. Deterministik Java çıktısı:
+
+   ```java
+   int shipping(int total) {
+       return total >= 1000 ? 0 : legacyFee(total);
+   }
+   ```
+
+   Derleyici, isimleri, importları, parantezleri ve kaynak konumlarını üretir. `legacyFee` çağrısının yeni koşulda atlanması modelin açık davranış değişikliğidir; derleyicinin kendiliğinden yaptığı bir optimizasyon değildir.
+
+   **Model ve genelleme.** Açık ağırlıklı modelin Türkçe giriş yolu korunur; kod çıkışına işlem, sembol işaretçisi ve yeni literal üretimi için ayrı çıkış başlıkları eklenir. Eğitim çiftleri, önceki ve sonraki kaynak sürümlerinin deterministik olarak ortak dile çevrilmesinden çıkarılır. Tek bir değişiklik birden fazla eşdeğer işlem dizisiyle yapılabiliyorsa eğitim yalnızca keyfî bir diziyi doğru kabul etmemelidir.
+
+   Kalıcı kimlikler anlam taşıyan sihirli tokenlar değildir. Model, kimliğin bağlı olduğu isim, tip, kapsam, kullanım ve etki bilgisini görür. Eğitim sırasında kimliklerin değiştirilmesi, modelin `@417` gibi numaraları ezberlemesini engeller. Bileşim testi, ayrı ayrı öğrenilmiş `wrap` ve `replace` işlemlerinin görülmemiş birlikte kullanımlarını ölçer.
+
+   Tip, nesne ve bellek farkları işlem şemasında kalır. Örneğin Java alan erişimi ile C adres üzerinden yükleme aynı düğüm değildir. Eşzamanlı kodda program sırası ve senkronizasyon ilişkileri korunur; bir düğümün taşınması yalnızca tipinin uymasıyla kabul edilmez. 17 hedefe geçişte dil katmanları değişir, değişiklik cebirinin büyük bölümü ortak kalabilir.
+
+   **Avantaj ve en güçlü itiraz.** Büyük mevcut gövdeleri sarmak, ifadeleri taşımak, API çağrılarını bağlamak ve çok sayıda referansı tutarlı değiştirmek için uygundur. Ancak Java AST’sine işaretçilerle değişiklik yapan iyi bir araç baseline’ı aynı kazancın çoğunu sağlayabilir. Ayrıca grafın kodlanması, kısa Java metnini okumaktan pahalı olabilir.
+
+   Bu nedenle ilk önerinin başarısızlık koşulu açıktır: **aynı bağlama bilgisi ve AST düzenleme yeteneği verilen Java baseline’ına karşı doğruluk başına maliyet avantajı kalmıyorsa, yeni dilin ek maliyeti gerekçelenmemiştir.** Özellikle küçük, zaten kısa metinsel yamalarda büyük hızlanma beklemem.
+
+   **En küçük ayırt edici deney.** Yaklaşık 48 Java görevi: yerel ifade değişiklikleri, mevcut gövdeyi koşulla sarma, sembol/API değişiklikleri ve birden fazla dosyayı etkileyen özellikler. Aynı model başlangıcıyla üç kol çalıştırılır: Java diff, Java AST işlemleri, ortak dil işlemleri. Yerelleştirme bilgisi ve test erişimi eşitlenir. Ölçümler; başarılı görev başına GPU-saniye, toplam süre, yanlış sembol seçimi, uygulanamayan yama ve yeniden deneme sayısıdır.
+
+   **Araştırmayla ilişkisi.** Graph2Diff, grafik girdiden token, kopyalama ve işaretçi içeren AST değişiklikleri üretmiştir. Çalışma gerçek derleme hataları üzerindedir; genel özellik ekleme veya bu tasarımın hız kazanımını kanıtlamaz. Buradaki ek araştırma konusu, değişikliğin çok dilli, kalıcı ve semantik olarak tanımlı bir program dilinin parçası olmasıdır. [Graph2Diff, yöntem ve deneyler](https://arxiv.org/pdf/1911.01205)
+
+2. **Öğrenilen soyutlamalar dili: yalnızca programları değil, gelecekteki değişiklikleri ucuzlatan dil yapılarını öğren.**
+
+   **Ana buluş.** Dilin sabit bir çekirdeği olur; bunun üzerinde parametreli, bileştirilebilir ve deterministik olarak açılabilen yeni yapılar öğrenilir. Bir yapı, yalnızca sık geçtiği veya uzun kodu kısalttığı için sözlüğe alınmaz. Seçim ölçütü, o yapıyla çalışmanın **gelecekteki başarılı değişiklik maliyetini** düşürmesidir.
+
+   Bu ayrım önemlidir. Çok sıkıştırılmış bir soyutlama, kullanıcının değiştirmek istediği ayrıntıyı gizliyorsa model sürekli onu açmak zorunda kalır. Önerdiğim dil, soyutlama ile açılım arasındaki kaynak eşlemesini saklar: model bir parametreyi değiştirebilir, belirli bir kullanımın içini açabilir veya ancak açıkça istediğinde bütün kullanımları etkileyen tanımı değiştirebilir.
+
+   Küçük örnekte öğrenilmiş yapı:
+
+   ```text
+   form M17(xs:Vec<i32>, p:(i32)->bool !pure) =
+     fold.left(xs, 0,
+       (s,x) => if p(x) then add.i32.wrap(s,x) else s)
+
+   before:
+     total(xs) = M17(xs, x => true)
+
+   after:
+     total(xs) = M17(xs, x => x >= 0)
+   ```
+
+   Türkçe istek:
+
+   > “Toplama negatif değerleri dahil etme; boş dizide sıfır dönmeye devam et.”
+
+   Deterministik Java çıktısı:
+
+   ```java
+   int total(int[] xs) {
+       int sum = 0;
+       for (int x : xs) {
+           if (x >= 0) sum += x;
+       }
+       return sum;
+   }
+   ```
+
+   Bu küçük örnek tek başına Java’daki iyi tasarlanmış bir yardımcı fonksiyonu yenmez. Araştırma fırsatı, çok sayıda projeden öğrenilen, iç içe bileşenler oluşturabilen ve farklı hedeflerde aynı anlamı koruyan soyutlamaların toplam etkisidir.
+
+   **Model ve genelleme.** Sık ve kararlı yapılar tokenizer’a özel tokenlar olarak eklenebilir. Projeye özgü her yeni yapı için model ağırlığı güncellemek yerine, yapı tanımını kodlayan bir bileşen üzerinden dinamik sembol seçimi yapılabilir. Bu tanımları kodlamanın maliyeti de hesaba katılmalıdır.
+
+   Eğitim; açık biçim, soyutlanmış biçim, Türkçe davranış açıklaması ve değişiklik çiftlerini birlikte içerir. Model yalnızca `M17` adını değil, parametrelerinin rolünü öğrenmelidir. Doğal dil adları yardımcıdır; gerçek anlamın kaynağı açılım ve semantik tanımdır.
+
+   Genelleme için iki test zorunludur: öğrenilmiş yapıların görülmemiş birleşimleri ve yapının içini açmayı gerektiren istisnalar. Yalnızca kalıbın argümanını değiştiren testler sonuçları olduğundan iyi gösterir.
+
+   Soyutlamalar tip ve etki açısından parametrelenir. Yukarıdaki `p`, yan etkisizdir; bu koşul olmadan döngüyü dönüştürmek çağrı sırasını değiştirebilir. Sayı taşması, nesne kimliği, kaynak kapatma ve istisna davranışı tanımın parçasıdır. Java `try-with-resources`, C++ yıkıcıları ve başka dillerin kaynak yönetimi yapıları, yüzeyde benziyor diye aynı soyutlamaya zorlanmaz.
+
+   17 hedefte ortak çekirdeğe dayanan yapılar yeniden kullanılabilir. Dile özgü yapılar kendi semantik katmanında kalır. Hedefte doğal karşılığı bulunmuyorsa açılım veya gerekli çalışma zamanı desteği kullanılır.
+
+   **Avantaj ve en güçlü itiraz.** Hem giriş hem çıkış maliyetini azaltabilir; proje dili zamanla kullanım alanına uyum sağlar. Fakat modelin önceden bildiği kod örüntülerini yabancı sembollerle değiştirmek doğruluğu düşürebilir. Büyük sözlük seçim maliyetini artırır; aşırı soyutlama yerel değişiklikleri zorlaştırır.
+
+   Bir başka güçlü itiraz da şudur: **kazanç yeni dilden değil, sıradan kütüphane tasarımından geliyor olabilir.** Bu yüzden aynı öğrenilmiş bileşenleri normal Java yardımcı fonksiyonları olarak sunan baseline mutlaka bulunmalıdır.
+
+   **Kazanç dayanağı.** Yakın öncül Token Sugar, Python kalıplarını geri açılabilir özel tokenlarla temsil ediyor. Yaklaşık 1–1,5B modellerin HumanEval çıktılarında %7,7–11,2 token tasarrufu raporluyor; değerlendirme yalnızca 164 görev ve uçtan uca proje geliştirme ölçümü değil. Bu sonuç onlarca kat kazanç beklentisini desteklemez. [Token Sugar, deneyler ve sınırlılıklar](https://arxiv.org/html/2512.08266)
+
+   **En küçük ayırt edici deney.** Eğitim projelerinden öğrenilen sözlük sabitlenir; yeni projelerde yaklaşık 60 özellik görevi denenir. Kollar: ham ortak dil, yalnızca kod uzunluğunu azaltan sözlük, değişiklik maliyetini azaltan sözlük ve aynı bileşenlere sahip Java. Görevlerin bir kısmı özellikle soyutlamayı bozmayı veya açmayı gerektirir. Test projelerinin çözüm yamaları sözlük öğreniminde kullanılmaz. Sözlük öğrenme ve dağıtım maliyeti ayrıca amorti edilir.
+
+   **Araştırmayla ilişkisi.** DreamCoder, kütüphane ile arama politikasının birlikte öğrenilmesini; Stitch, programlardan soyutlama çıkarmayı; LILO ise bu soyutlamaların dilsel olarak anlaşılır kılınmasının önemini araştırıyor. Bunlar önerinin bileşenlerini destekliyor. Özgün hipotez, **sıkıştırma hedefini düzenleme maliyetine çevirmek ve kontrollü açılmayı dilin temel işlemi yapmak**. [DreamCoder](https://people.csail.mit.edu/asolar/papers/EllisWNSMHCST21.pdf), [Stitch](https://mlb2251.github.io/stitch.pdf), [LILO](https://arxiv.org/html/2310.19791v2)
+
+3. **Sözleşme ve gerçekleştirme dili: model davranışı ve arama sınırını yazsın, ayrıntıyı sentezleyici bulsun.**
+
+   **Ana buluş.** Programın bir bölümü normal yürütülebilir kod, bir bölümü ise davranış sözleşmesi ve bunun nasıl gerçekleştirilebileceğini sınırlayan iskelettir. Modelin üretmesi gereken bilgi, uygulamanın bütün adımları yerine doğru sözleşme ve yeterince dar aday uzayıdır.
+
+   Buradaki kazanç, bilgiyi kısa bir sembolün içine saklamaktan farklıdır: **uygulama seçiminin bir kısmını modelden deterministik aramaya devretmektir.** Genel ve sınırsız sentez iddiası yoktur. Arama sınırı aşılırsa model daha belirli bir iskelet veya doğrudan çekirdek dil kodu üretir.
+
+   Türkçe istek:
+
+   > “İki sayının toplamı `int` sınırını aşarsa taşma yerine ilgili sınır değerini döndür.”
+
+   Temsil:
+
+   ```text
+   fn addBounded(a:i32, b:i32) -> i32 !pure
+
+   ensure
+     Z(result) =
+       min(MAX_I32, max(MIN_I32, Z(a) + Z(b)))
+
+   realize hole {
+     grammar = {a,b, widen64, add64, compare, choose, narrow32,
+                MIN_I32, MAX_I32}
+     bound = finite
+   }
+   ```
+
+   `Z`, matematiksel tamsayıya yorumlamadır. Sentezleyici adayları üretir, karşı örneklerle eler ve sözleşmeyi sağlayan bir uygulama seçer:
+
+   ```java
+   int addBounded(int a, int b) {
+       long sum = (long) a + b;
+       return sum > Integer.MAX_VALUE ? Integer.MAX_VALUE
+            : sum < Integer.MIN_VALUE ? Integer.MIN_VALUE
+            : (int) sum;
+   }
+   ```
+
+   Bu örnekte tüm 32 bit girdiler için doğrulama hedeflenebilir. Daha karmaşık döngülerde yalnızca sınırlı doğrulama yapıldıysa sistem bunu tam kanıttan ayırmalıdır.
+
+   **Model ve genelleme.** Eğitim hedefi, Türkçe istekten sözleşme, değiştirilecek bölge ve küçük gerçekleştirme grameri üretmektir. Aynı sözleşmeye uyan farklı doğru uygulamalar eğitimde kullanılabilir; tek referans yamaya aşırı bağlanılmaz. Model ayrıca çözücü karşı örneklerinden sözleşme veya iskelet düzeltmeyi öğrenir.
+
+   Genellemenin merkezi, tanıdık uygulama metnini hatırlamak yerine koşulları bileştirmektir. Buna karşılık “taşma olmasın” ifadesinin doyurma mı, hata mı, daha geniş tip mi istediğini yanlış anlamak hâlâ model hatasıdır. **Yanlış sözleşmenin kusursuz kanıtlanması, doğru özellik teslimi değildir.**
+
+   Tip ve bellek modeli sözleşme dilinde açık olmalıdır: bit genişliği, taşma, değiştirilebilen bellek bölgeleri, alias ilişkileri, kaynak sahipliği ve istisnalar. İlk pilotta saf işlevler ve küçük durum makineleri seçerdim. Genel paylaşımlı bellek eşzamanlılığı için yalnızca işlev giriş/çıkış koşulları yeterli olmaz; olay sırası, atomiklik veya lineerleştirilebilirlik gibi özellikler gerekir.
+
+   17 hedefe taşınabilirlik, sentezlenmiş ortak çekirdek kodunun hedeflere derlenmesiyle sağlanır. Çözücüye 17 dilin bütün özelliklerini aynı anda öğretmek gerekmez. Ancak bir Java nesne sözleşmesinin Rust’a doğal sahiplik yapısıyla çevrilmesi ayrı bir derleyici problemidir.
+
+   **Avantaj ve en güçlü itiraz.** Bit işlemleri, veri dönüştürme, indeks hesapları, karar tabloları ve sınırlı protokol mantığında az model üretimiyle güçlü doğruluk sağlanabilir. En güçlü karşı argüman, tasarruf edilen GPU işinin çok daha pahalı CPU aramasına dönüşmesidir. Sözleşme üretmek de uygulamayı üretmekten zor olabilir.
+
+   Güvenilir genel hızlanma aralığı veremem. Başabaş koşulu somuttur:
+
+   ```text
+   sentez + doğrulama + ek onarım maliyeti
+     <
+   ortadan kaldırılan model üretimi + ortadan kaldırılan başarısız denemeler
+   ```
+
+   Sentez maliyetinin genel durumda küçük bir üst sınırı yoktur. Bu nedenle “model yalnızca birkaç satır yazdı” başarı ölçütü değildir.
+
+   **En küçük ayırt edici deney.** Yaklaşık 40 saf Java değişikliği: doyurmalı aritmetik, bit alanları, sınır kontrolleri, küçük karar tabloları. Ek bir grup normal nesne/API değişikliği, yöntemin uygunsuz görevlerde nasıl davrandığını ölçer. Aynı modelle doğrudan kod, sözleşme artı sentez ve sözleşme artı model uygulaması karşılaştırılır. Çözücüye önceden belirlenmiş kaynak bütçesi verilir; başarısız sentez ve fallback maliyetleri tamamen sayılır.
+
+   **Araştırmayla ilişkisi.** SKETCH, kısmi programları karşı örnek güdümlü sentezle tamamlama mekanizmasını sağlar; garantileri tanımladığı sonlu program sınıfıyla ilişkilidir. Rosette, küçük sembolik çekirdek üzerine daha zengin solver destekli diller kurulabileceğini gösterir. Buradaki katkı, bunu Türkçe özellik istekleriyle düzenlenen kalıcı ortak proje dilinin bir parçası yapmak ve modeli arama kapsamı seçmeye eğitmektir. [SKETCH](https://people.csail.mit.edu/asolar/papers/asplos06-final.pdf), [Rosette](https://homes.cs.washington.edu/~bodik/ucb/Files/2013/onward13.pdf)
+
+4. **Kısmi sıralı program dili: kodu tek bir token zinciri yerine, birlikte üretilebilen tipli alanlar olarak ifade et.**
+
+   **Ana buluş.** Programın anlamsal olarak bağımsız parçaları, kaynak dosyasındaki yapay soldan sağa sıraya bağlanmaz. Dil; arayüzler, tipli ifadeler, operand bağlantıları, kontrol bölgeleri ve etki sıralarından oluşur.
+
+   Model önce gerekli arayüzü ve kaba yapıyı belirler. Ardından maskelenmiş program alanlarını birden fazla konumda aynı anda doldurur. Sonuç ayrık ve açık semantiği olan bir programdır; gizli bir latent vektörün öğrenilmiş Java çözücüsüne verilmesi değildir. Java üretimi tamamen deterministiktir.
+
+   Türkçe istek:
+
+   > “Sensör özetine minimum ve maksimumu ekle; boş dizide ikisi de yok olsun.”
+
+   Girdi dizisinin değişmeyen bir anlık görüntü olduğu sözleşmesi altında:
+
+   ```text
+   fn summary(xs:Frozen<Vec<i32>>)
+     -> {count:i32, low:Option<i32>, high:Option<i32>}
+
+   equations {
+     count = length(xs)
+     low   = MASK<Option<i32>>
+     high  = MASK<Option<i32>>
+   }
+   ```
+
+   Aynı üretim turunda doldurulabilecek alanlar:
+
+   ```text
+   low  = reduce.optional(min.i32, xs)
+   high = reduce.optional(max.i32, xs)
+   ```
+
+   Java üreticisinin çıktısı:
+
+   ```java
+   return new Summary(
+       xs.length,
+       Arrays.stream(xs).min(),
+       Arrays.stream(xs).max()
+   );
+   ```
+
+   Buradaki paralellik **kod üretimindedir**. Üretilen programın iki işlemi paralel çalıştırması gerekmez.
+
+   **Model ve genelleme.** Türkçe isteği anlayan model gövdesine, tipli program alanları üzerinde maskeli tahmin yapabilen bir üretim bileşeni eklenir veya açık ağırlıklı model bu amaçla uyarlanır. İşlem türü, operand işaretçisi, literal ve bölge bilgisi ayrı faktörler olarak tahmin edilebilir.
+
+   Eğitimde yalnızca tokenlar değil, bütün ifadeler ve bölgeler maskelenir. Yerel kimlikler değiştirilir; eşdeğer bağımsız düğüm sıraları çeşitlendirilir. Model, görünen arayüz ve değişmeyen program parçaları koşulunda eksik bölgeyi tamamlamayı öğrenir.
+
+   Uzun programları tek yoğun komşuluk matrisi olarak vermem. Hiyerarşik bölgeler ve seyrek bağlantılar kullanılır. Aksi hâlde azalan üretim adımlarının karşılığında karesel grafik maliyeti ödenebilir.
+
+   Tip denetimi imkânsız operandları eleyebilir; fakat `min` yerine `max` seçmek tip açısından geçerlidir. Yapısal doğruluk işlevsel doğruluk değildir. Nesne kimliği ve alias bilgisi bağımsızlık analizine dahildir. Yan etkili işlemler açık etki bağlantılarıyla sıralanır; eşzamanlılıkta happens-before ilişkileri kaybolmaz. Döngüler ve özyineleme bölge yapılarıyla temsil edilir.
+
+   17 hedef için denklemler ve bölge yapıları ortak olabilir; ilgili işlem anlamı ve bellek profili hedefe göre açılır. Bu yöntem, programın çalışırken paralel olmasına değil, program hakkında verilecek kararların bir bölümünün birlikte üretilebilmesine dayanır.
+
+   **Avantaj ve en güçlü itiraz.** Çok alanlı kayıtlar, bağımsız doğrulamalar, dönüştürücüler ve birden fazla modüle dağılan özelliklerde seri üretim derinliğini azaltabilir. En güçlü itiraz, bağımsız görünen parçaların aslında ortak ve henüz verilmemiş bir algoritma kararına bağlı olmasıdır. Bunun sonucunda sürekli yeniden maskeleme gerekebilir.
+
+   Ayrıca `K` paralel turu, `L` autoregresif adımdan otomatik olarak ucuz değildir:
+
+   ```text
+   T_paralel =
+     arayüz üretimi
+     + K × program-bölgesi ileri geçişi
+     + yapısal denetim
+     + onarım
+   ```
+
+   Her paralel tur çok sayıda alanı yeniden işlediğinden, `L/K` doğrudan hızlanma oranı olarak raporlanamaz.
+
+   **En küçük ayırt edici deney.** Toplam program büyüklüğü benzer tutulurken bağımlılık derinliği değişen yaklaşık 48 görev hazırlanır: çok sayıda bağımsız alan ve aynı sayıda birbirine bağlı işlem. Aynı ortak dilde autoregresif üretim, kaynak kod üzerinde difüzyon ve tipli alanlar üzerinde paralel üretim karşılaştırılır. Makro ve sentez avantajları kapatılır. Tur sayısı taranır; aynı doğruluk düzeyinde gerçek GPU-saniye ve uçtan uca gecikme ölçülür.
+
+   **Araştırmayla ilişkisi.** DiGress, ayrık düğüm ve kenar özellikleri üzerinde grafik üretiminin uygulanabilirliğini gösteriyor; moleküler grafik başarısı program doğruluğunun kanıtı değildir. DiffuCoder, kod üretimindeki sıra bağımlılığını ve paralellik davranışını inceliyor. LLaDA’nın ayrıntılı değerlendirmesinde HumanEval’da eşleşen hızda benzer performans, MBPP’de ise geride kalma görülüyor; bu, “difüzyon zaten daha hızlıdır” varsayımını desteklemiyor. Önerinin araştırma farkı, paralelliği yalnızca model algoritmasında değil, dilin bağımlılık yapısında tasarlamasıdır. [DiGress](https://arxiv.org/pdf/2209.14734), [DiffuCoder](https://arxiv.org/html/2506.20639v1), [LLaDA, Ek B.7](https://arxiv.org/html/2502.09992v3)
+
+**17 hedefin kapsamı için**, dört tasarımda da aşağıdaki yükümlülükleri koyardım. Bunlar tamamlanmış destek iddiası değil, dil ve backend tasarım gereksinimleridir.
+
+| Hedefler | Ortak temsilde korunması gereken başlıca ayrımlar |
+|---|---|
+| **Java, C#, Kotlin** | Nesne kimliği, sınıf ve arayüz çağrıları, generics ayrımları, istisnalar, yansıma, başlatma sırası; hedefe özgü bellek ve coroutine/async davranışları |
+| **JavaScript, TypeScript** | Prototype ve özellik erişimi, dinamik dönüşümler, Number/BigInt ayrımı, görev kuyruğu; TypeScript’in statik tip katmanı ayrıca korunmalı |
+| **Python, Ruby, PHP, Lua** | Dinamik çağrı ve nesne protokolleri; Python descriptor’ları, Ruby açık sınıfları, PHP referans davranışları, Lua metatable ve çoklu dönüşleri ayrı işlemler gerektirir |
+| **C, C++** | Adres, yerleşim, alias/provenance, tamsayı davranışı, ömür; C++ yıkıcıları ve şablonları; kaynak düzeyinde düzenleme için ön işlemci bilgisi |
+| **Rust** | Sahiplik, ödünç alma, taşıma ve drop sırası; trait çağrıları; güvenli ve unsafe bölgelerin koşulları |
+| **Go** | Arayüz değerleri, goroutine/channel ilişkileri, `defer`, panic/recover ve bellek modeli |
+| **Swift, Dart** | Swift değer/referans ve sahiplik davranışları; Dart dinamik özellikleri, async ve isolate sınırları |
+| **R** | Promise ve gecikmeli değerlendirme, environment, NA, vektör geri dönüşümü ve yöntem dağıtımı |
+| **Assembly** | Örneğin **x86-64, System V AMD64 ABI, belirlenmiş işletim sistemi ve ISA uzantıları**: register/flag durumu, bayt belleği, atomikler ve sistem çağrıları |
+
+Bu ayrımlar teorik ayrıntı değildir. Java ve Go’nun bellek tanımları senkronizasyonun hangi gözlemleri mümkün kıldığını düzenler; Rust referans kuralları farklı yükümlülükler getirir. R’de ise aynı görünen aritmetik işlem, vektör geri dönüşümü ve gecikmeli değerlendirmeyle farklı davranabilir. [Java bellek modeli](https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html), [Go bellek modeli](https://go.dev/ref/mem), [Rust davranış kuralları](https://doc.rust-lang.org/reference/behavior-considered-undefined.html), [R dil tanımı](https://stat.ethz.ch/R-manual/R-devel/doc/manual/R-lang.html)
+
+Assembly için ayrıca önemli bir sınır var: makine durumunu kayıpsız temsil etmek, yüksek seviyeli niyeti geri kazanmak değildir. İlk Assembly desteği belirli ISA profiline kod üretimi olabilir; keyfî Assembly projesini anlamlı biçimde yüksek seviyeli ortak dile kaldırmak ayrı araştırma hattıdır.
+
+**Türkçe anlama yeteneğini korumayı**, dört önerinin ortak kabul koşulu yapardım. Mevcut doğal dil tokenizer’ı ve kelime anlamları bütünüyle değiştirilmemeli; program sembolleri ayrı bir kanal veya genişletilmiş sözlük üzerinden öğrenilmelidir. Eğitimde Türkçe istekler, normal kod, ortak dil ve genel dil görevleri birlikte tutulur. Karışım oranı varsayımla değil, doğrulama sonuçlarıyla seçilir.
+
+Özellikle “yalnızca”, “hariç”, “artık çağırma”, “aynı kalsın”, sınır değerleri ve önceki davranışa referans içeren istekler test edilmelidir. İngilizceden otomatik çevrilmiş görevler tek başına yeterli olmaz.
+
+Yeni sözdiziminin öğrenilmesi de algoritmik yeterliliğin korunduğunu göstermiyor. PyLang çalışmasında sözdizimi hataları azalmasına rağmen Python ile işlevsel başarı farkı sürüyor. Ancak PyLang birçok yüksek seviyeli yapı ve standart kütüphane olanağını da kaldırdığı için sonucu yalnızca “yabancı sözdizimi zararlıdır” şeklinde okumamak gerekir. Benim çıkardığım tasarım dersi, **yeni temsilin mevcut yararlı soyutlamaları kaybetmemesi gerektiğidir**. [PyLang çalışması, deneyler ve sınırlılıklar](https://cdn.amazon.science/cf/0a/1d0fc9414a7586368ba2ed6cce84/2589-syntax-without-semantics.pdf)
+
+**Java pilotunu tam dil projesinden ayırırdım.** İlk prototip, sabitlenmiş Java sürümünde bildirimler, sınıflar, çağrılar, koleksiyonlar, kontrol akışı ve istisnalarla başlamalıdır. Yansıma, JNI, annotation processor ve çalışma anında kod üretimi gibi alanların hangi kısmının desteklendiği açıkça ölçülür. Dokunulmadan saklanan alanlar başarı hanesine yazılmaz.
+
+İlk kapı, model olmadan Java → ortak dil → Java dönüşümüdür. Derlenebilirlik, mevcut testler, API/ABI beklentileri ve seçilmiş gözlenebilir davranışlar korunmadan model deneyine geçmek sonuçları yorumlanamaz hâle getirir. İkinci kapı, küçük değişiklik deneyleri; üçüncü kapı, gerçek projelerde yeni özellik eklemedir.
+
+Üretim ölçeği ayrıca kaynak haritaları, hata mesajları, debugger görünümü, sürüm geçişleri, deterministik build, bağımlılık bağlama ve ortak dilde insan incelemesi gerektirir. Tek Java pilotunun başarılı olması, bu yükümlülüklerin veya 17 hedefin çözüldüğünü göstermez.
+
+**Adil maliyet ölçümü**, fikirlerin kendisi kadar önemlidir. Ana maliyet ölçütünü şöyle tanımlardım:
+
+\[
+\text{Başarı başına maliyet}
+=
+\frac{\text{başarılı ve başarısız bütün denemelerin toplam maliyeti}}
+{\text{kabul edilen özellik sayısı}}
+\]
+
+Eğitim, sözlük öğrenme ve ilk proje dönüşümü ayrı gösterilir; ardından kullanım hacmine göre amorti edilmiş sonuç verilir. GPU-saniye yanında CPU/çözücü maliyeti, bellek ve kullanıcıya teslim süresi de raporlanır.
+
+Baseline; iyi araç kullanan, kısa yama üreten, uygun bağlam seçimi yapan ve derleme/test geri bildirimi alan Java kodlama modeli olmalıdır. Bütün proje dosyalarını her seferinde yeniden yazdıran zayıf bir baseline yanıltıcı olur. SimPy benzeri mevcut sözdizimi sadeleştirmeleri de karşılaştırma ailesine alınmalıdır. [SimPy/DualCode](https://arxiv.org/html/2404.16333v2)
+
+Karşılaştırmada özellikle şunları eşitlerdim:
+
+- Aynı başlangıç modeli, eşlenmiş eğitim örnekleri ve ayrıca eşit eğitim hesaplaması deneyi. Sıkıştırılmış verinin aynı token bütçesinde daha çok program göstermesi ayrı bir etkidir.
+- Aynı görev bilgisi, araçlar, testler ve yeniden deneme bütçesi.
+- Repo ve zaman bazında ayrılmış eğitim/test kümeleri; soyutlama sözlüğü ve tokenizer için de veri sızıntısı denetimi.
+- Mevcut testler yanında bağımsız özellik testleri, sınır durumları ve uygun görevlerde diferansiyel/property testleri.
+- Aynı işlevsel başarı düzeyinde maliyet karşılaştırması; yalnızca başarılı örnekleri seçerek süre raporlamamak.
+- İlk kullanım ve kalıcı ortak dilde sonraki kullanım sonuçlarını ayrı vermek.
+
+Multi-SWE-bench’in Java ve diğer dil görevleri başlangıç malzemesi olabilir; fakat issue çözme benchmark’ı tek başına gerçek özellik geliştirme dağılımını temsil etmez. Yeni özellik görevleri ayrıca hazırlanmalıdır. [Multi-SWE-bench](https://multi-swe-bench.github.io/)
+
+Dört öneri için bugün güvenilir bir uçtan uca hızlanma aralığı söyleyemem. Sayı vermek gerekirse yalnızca açık varsayımlı duyarlılık hesabı anlamlıdır. Baseline süresinin \(f\) kısmı hızlanan model işiyse, bu kısım \(r\) kat hızlanıyor ve yeni araçların ek süresi eski toplamın \(h\) oranıysa:
+
+\[
+S=\frac{1}{(1-f)+f/r+h}
+\]
+
+Örneğin \(f=0{,}70\), \(h=0{,}05\) iken model kısmını 2–4 kat hızlandırmak, toplamda yaklaşık **1,43–1,90 kat** sağlar. Model kısmı yalnızca %30 ise aynı varsayımlar **1,11–1,21 kat** verir. Bunlar önerilerin tahmini değil, neden token veya model adımı oranını teslim süresi oranı gibi sunamayacağımızın hesabıdır.
+
+Denetim maliyeti de gerçek olabilir: Type-Constrained Code Generation çalışmasının prototipinde tip kısıtlaması, HumanEval ve MBPP’de ortalama olarak sırasıyla %39,1 ve %52,1 çalışma süresi artışı getiriyor. Daha az derleme hatasıyla bunun dengelenip dengelenmediği başarı başına ölçülmelidir. [Tip kısıtlı üretim, çalışma süresi değerlendirmesi](https://arxiv.org/pdf/2504.09246)
+
+Son tercih sıram, **genel proje özellik geliştirme hedefi için 1 → 2 → 4 → 3**:
+
+| Öneri | Tercih gerekçem | Sıralamayı değiştirecek bulgu |
+|---|---|---|
+| **1. Yapısal değişiklik** | Mevcut proje düzenleme işine en doğrudan uyuyor; küçük ve açıklayıcı deneyle sınanabilir | Java AST baseline’ı aynı sonucu aynı maliyetle sağlarsa ikinci sıraya düşer |
+| **2. Öğrenilen soyutlamalar** | Hem okuma hem üretim işini azaltma ve proje kullanımına uyum sağlama potansiyeli yüksek | Görülmemiş projelerde ve soyutlamayı açan değişikliklerde doğruluğu koruyarak kazanırsa birinci olur |
+| **4. Kısmi sıralı dil** | Token zincirinin seri darboğazını doğrudan hedefliyor; potansiyeli geniş | Aynı doğrulukta, uzun bağlam ve onarım dahil gerçek GPU maliyeti üstünlüğü gösterirse ilk ikiye çıkar |
+| **3. Sözleşme ve sentez** | Güçlü doğruluk avantajı var; genel özellik görevlerinde uygun alan oranı belirsiz | Gerçek iş yükünün büyük kısmı küçük sözleşmelerle ifade ediliyor ve sentez süreleri öngörülebiliyorsa birinci olabilir |
+
+İlk somut araştırma kararım, **birinci öneriyi güçlü Java AST baseline’ına karşı sınamak**, aynı dönüşüm altyapısıyla **ikinci önerinin değişiklik odaklı soyutlama hipotezini** ölçmek olurdu. En değerli erken bulgu, kısa görünen yeni dilin token sayısı değil; aynı Türkçe isteği doğru tamamlamak için gereken toplam model hesaplamasını ve onarım sayısını gerçekten azaltıp azaltmadığıdır.

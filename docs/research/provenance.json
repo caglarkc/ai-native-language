@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "imported_on": "2026-11-13",
+  "source": "Prior council output artifacts; unchanged import, not independent verification",
+  "files": [
+    {
+      "path": "docs/research/archive/gemini-elestiri-1.txt",
+      "bytes": 20580,
+      "sha256": "18f9bce1ac041d54b94247b42d5f3c3af7193fc899ba39b77daff218ad680b94"
+    },
+    {
+      "path": "docs/research/archive/gemini-elestiri-2.txt",
+      "bytes": 9278,
+      "sha256": "04448a5e25aca8b531ad8577dfb7eac1773c50bb39ed5e31440b15b9e3e39465"
+    },
+    {
+      "path": "docs/research/archive/gemini-nihai-hakem.txt",
+      "bytes": 4077,
+      "sha256": "ba23992a727015dafeeb074206d395906310f0070f5d8d4fb9bc9ab6af6a808e"
+    },
+    {
+      "path": "docs/research/archive/konsey-1-raporu.txt",
+      "bytes": 33487,
+      "sha256": "f442dc2b63dc9744c98c397c74f620a6dc9be1d711a62c048fcdd039b577db60"
+    },
+    {
+      "path": "docs/research/archive/konsey-2-v1.txt",
+      "bytes": 14775,
+      "sha256": "483013fd29f8da9bccf5ee9ed3cc3944a60af4c50af6d6b9e0dc15984e95cf40"
+    },
+    {
+      "path": "docs/research/archive/konsey-2-v2.txt",
+      "bytes": 14022,
+      "sha256": "5c9b08cde410af1a553e1b277e9b2f341954e5e67ecd935ed0db5db117916a3f"
+    },
+    {
+      "path": "docs/research/archive/konsey-2-v3-nihai.txt",
+      "bytes": 10296,
+      "sha256": "251c441284964650418aa1d52c7cf0a49412b0bc6f9eb885b5b14f49f6953726"
+    },
+    {
+      "path": "docs/research/archive/konsey-sonucu.txt",
+      "bytes": 6980,
+      "sha256": "1091c14522308eafc97dd5d17fbca93cac1405804dbb0b1f6d53c0aed8e9b2e9"
+    }
+  ]
+}

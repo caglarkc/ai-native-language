@@ -1,0 +1,113 @@
+**V2’de küçük çözücünün bağımsız semantik kararlarını doğrudan kabul eden yolu kaldırıyorum.** Kalıcı ortak yürütülebilir dil korunuyor. Davranışı belirleyen seçimler hedef modelin sorumluluğunda; kurallardan zorunlu çıkan alanlar deterministik tamamlanıyor. Küçük model veya paralel başlıklar, isteğe bağlı spekülatif taslakçı olarak kullanılabiliyor.
+
+Eleştiri, V1’in gerçek açıklarını gösteriyor; fakat bazı düzeltme önerileri kanıtlanmamış zorunluluklar içeriyor.
+
+| Eleştiri | Kararım | V2 değişikliği |
+|---|---|---|
+| 1. Semantik kararların küçük çözücüye sızması | **Kabul** | Operatör, değişken, sabit ve çağrı seçimi mekanik ayrıntı sayılmıyor. |
+| 2. Hata geri beslemesi | **Kısmen** | Açık kabul ve geri alma protokolü ekleniyor. Nedensel modelin geçmişi zorunlu olarak doğru saydığı iddiası kabul edilmiyor. |
+| 3. Sembol bağlama | **Kısmen** | Dinamik pointer başlığı tanımlanıyor; mevcut KV anahtarlarının hazır sınıflandırıcı olduğu varsayılmıyor. |
+| 4. Dondurulmuş model | **Kısmen** | Tek vektörden tam kayıt çıkarma varsayımı bırakılıyor. “Asla çalışmaz”, %90 eşik ve 5–10B zorunluluğu reddediliyor. |
+| 5. Çarpanlı başlıklar | **Kısmen** | Deney koluna ekleniyor. Parametre azalmasının aynı ifade gücünü koruduğu kabul edilmiyor. |
+| 6. Kaynak görünümü–IR çatışması | **Kısmen** | Yürütülebilir program ile kaynak köken bilgisi açıkça ayrılıyor; ortak dilden vazgeçilmiyor. |
+| 7. Anlamlı ortak çekirdek bulunmaması | **Red** | Sınırlı taşınabilir semantik çekirdek tanımlanıyor. Evrensel kaynak dönüşümü iddiası yapılmıyor. |
+| 8. Güçlü çıkarım baseline’ı | **Kabul** | BPE + PLD + gramer kısıtlaması ekleniyor; Java genelinde 3–5 kat hız iddiası kullanılmıyor. |
+
+Yedi sorunun mekanik yanıtları şöyle:
+
+**1. Aynı tipteki değişkenler nasıl ayrılacak?**
+
+Tek bir \(H\) vektörünün bütün kaydı kayıpsız taşıdığını savunmuyorum. V2’de hedef model, semantik alanları önceki seçimlere koşullu üretir ve bağlamsal sembol belleğine erişir. “Karşılaştırma”, “küçüktür”, “requested”, “sıfır” ayrı kararlar olabilir. Bunların hepsini tek pahalı adımda çözme garantisi yoktur.
+
+`stock` ile `requested` arasında seçim, tip maskesinden sonra hâlâ modele aittir. Yanlış seçim tip denetiminden geçebilir. Küçük taslakçı bunu önerebilir, fakat bağımsız son karar mercii değildir. Tipçe tek aday bulunması da üstteki davranış seçiminin doğru olduğunu kanıtlamaz.
+
+**2. Yanlış kayıt nasıl reddedilecek veya geri alınacak?**
+
+İki farklı mekanizma var:
+
+- **Üretim sırasında:** Spekülatif taslak hedef modelin dağılımına göre kabul edilir.
+- **Program değerlendirmesinde:** Tam değişiklik geçici program durumuna uygulanır; derleme veya test başarısızlığında başlangıç anlık görüntüsüne dönülür ve karşı örnekle yeni değişiklik istenir.
+
+Örneklemeli üretimde hedef dağılım \(p\), taslak dağılımı \(q\) ise önerilen \(x\) için kabul olasılığı \(\min(1,p(x)/q(x))\) olur. Reddedilince normalize edilmiş \(\max(p-q,0)\) dağılımından seçim yapılır; sonraki taslak ve önbellek durumu atılır. İlk pilotta ayrıca greedy üretimde hedef modelin argmax’ıyla eşleşen önek kullanılabilir. [Spekülatif çözümleme algoritması](https://proceedings.mlr.press/v202/leviathan23a.html)
+
+Her iki model aynı gramer durumunu, aday listesini ve normalizasyonu kullanmalıdır. İlk uygulamada yeni bildirim, kapsam değişimi veya araç çağrısında spekülatif blok kapanır; sembol belleği güncellenip devam edilir.
+
+**Bu kabul semantik doğrulama değildir.** Hedef model de `stock` seçiyorsa hata kabul edilebilir. Korunan dağılım, ortak dil için uyarlanmış hedef modelin dağılımıdır; Java baseline’ıyla aynı doğruluk garantisi değildir.
+
+**3. Sembol seçiminin matematiği nedir?**
+
+Sabit `SYM_0…SYM_N` sınıflandırıcısı yerine değişken büyüklükte aday kümesi kullanılır:
+
+\[
+e_i=\operatorname{Enc}(\text{isim, tür, kapsam, bildirim, kullanımlar})
+\]
+
+\[
+P(i\mid h,a_{<j},M)=
+\operatorname{softmax}_i
+\left(
+\frac{Q(h,a_{<j})^\top K(e_i)}{\sqrt d}+m_i
+\right)
+\]
+
+Burada \(M\) aday sembol belleği, \(a_{<j}\) önceki alan seçimleri, \(m_i\) kapsam ve tür maskesidir. Encoder ve \(Q,K\) projeksiyonları öğrenilir. Mevcut KV anahtarlarını doğrudan kullanmak yalnızca ayrıca sınanacak bir optimizasyondur. Değişken büyüklükte çıktı sözlüğü için pointer yaklaşımının dayanağı vardır; bu, Türkçe–Java bağlamasının çözüldüğünü göstermez. [Pointer Networks](https://arxiv.org/abs/1506.03134)
+
+Tablo sırası değişince olasılıkların aynı sembollerle birlikte yer değiştirmesi beklenir. Seçimden sonra deterministik araç gerçek kimliği yazar. Yeni isimler metin olarak üretilip tabloya eklenir. Aday getirme daraltılmışsa eksik sembol araması ayrıca yapılır ve maliyeti sayılır.
+
+**4. Dondurulmuş model için hangi kanıt var?**
+
+V1’deki tam kayıt varsayımını destekleyen bilgi kuramsal kanıt yok. Fakat “dondurulmuş gövdeyle yardımcı tahmin yapılamaz” da doğru değil: Medusa-1, gövdeyi dondurarak gelecek token başlıkları eğitiyor. Bu sonuç, bizim yapısal dilimize başarı garantisi vermez. [Medusa, eğitim stratejileri](https://arxiv.org/html/2401.10774v2)
+
+Dondurulmuş gövde, adapter ve kısmi katman uyarlaması karşılaştırılacak. Probe başarısızlığı, seçilen sondanın bilgiyi çıkaramadığını gösterir; bilginin kesinlikle bulunmadığını kanıtlamaz. %90 eşik ve 5–10 milyar token bütçesi yerine görev başarısı, öğrenme eğrisi ve hesaplama bütçesi kullanılacak.
+
+**5. Kayıpsız kaynak dönüşümü nasıl korunacak?**
+
+İçeri alma işlemi iki çıktı üretir: yürütülebilir ortak program \(P\) ve kaynak köken paketi \(R\). \(R\); özgün baytlar, yorumlar, yüzey yapısı ve düğüm eşlemelerini içerir.
+
+Değişiklik yoksa özgün baytlar döndürülür. Değişiklik varsa etkilenen düğümlerle birlikte isim, import ve bağlama bağımlılıkları geçersizleştirilir; uygun kaynak bölgeleri yeniden üretilir. Sonuç tekrar ayrıştırılıp bağlamaları denetlenir.
+
+Kritik koşul şudur: **\(R\) silindiğinde desteklenen \(P\) hâlâ kaynak koda üretilebilmeli ve çalışabilmelidir.** Yalnızca özgün yazım kaybolmalıdır. Böylece kaynak zarfı gizli yürütme motoruna dönüşmez. OpenRewrite biçim korumaya örnek sağlar; önerdiğimiz iki katmanlı sistemin doğruluğunu tek başına kanıtlamaz. [OpenRewrite LST](https://docs.openrewrite.org/concepts-and-explanations/lossless-semantic-trees)
+
+**6. Çarpanlı paralel başlıklar neden yeterli olmayabilir?**
+
+16 bitlik atomik seçeneği reddetmiyorum. Düz sözlük, bağımsız çarpanlar ve koşullu çarpanlar karşılaştırılacak.
+
+Bağımsız iki başlık her ortak dağılımı temsil edemez. Örneğin yalnızca `00` ve `11` sonuçlarının eşit olasılıkla geçerli olduğu durumda, bağımsız eşit marjinaller `01` ve `10` da üretir. \(P(a\mid H)P(b\mid a,H)\) bu bağımlılığı temsil edebilir; fakat koşullandırmanın hesaplama ve bazen seri üretim maliyeti vardır.
+
+“455 kat” yalnız belirli tablo boyutlarının oranıdır; toplam model küçülmesi, aynı ifade gücü veya hız oranı değildir. Ayrıca 64 yerel argüman sınırı gerçek projeler için uzatma veya dinamik pointer gerektirir. Kernel birleştirme dahil gerçek süre ölçülmeden kazanan seçilmeyecek.
+
+**7. Güçlü baseline kabul ediliyor mu; nerede geçilmesi bekleniyor?**
+
+Evet. Ek eğitim gerektirmeyen **BPE diff/AST + PLD + gramer kısıtlaması** zorunlu baseline’dır. PLD, girdideki eşleşmelerden taslak üretir; dolayısıyla avantajı giriş–çıkış tekrarına bağlıdır. XGrammar ise gramer denetiminin ek maliyetini azaltır; kullanıcı niyetini doğrulamaz. [PLD’nin özgün uygulaması](https://github.com/apoorvumang/prompt-lookup-decoding), [XGrammar](https://proceedings.mlsys.org/paper_files/paper/2025/hash/5c20ca4b0b20b0bd2f1d839dc605e70f-Abstract-Conference.html)
+
+Araştırma hipotezim; bağlama, tekrarlanan yapısal değişiklik ve onarım maliyetinin baskın olduğu görevlerde avantaj bulunabileceğidir. Uzun dosyanın çoğunu kopyalayan işlerde PLD güçlü olacaktır. Aynı yapısal yeteneklere sahip hızlandırılmış LST baseline’ını geçeceğimiz henüz bilinmiyor.
+
+**V2’nin kalıcı dili**, belirlenmiş yürütme semantiğine sahip modüller, fonksiyonlar, veri yapıları, kontrol bölgeleri ve etki ilişkilerinden oluşur. İlk taşınabilir çekirdek; açık genişlikli tamsayılar, mantıksal değerler, fonksiyonlar, koşullar ve sıralı koleksiyon işlemleridir. Java nesne kimliği, istisnalar ve sanal çağrı gibi özellikler tanımlı profil uzantılarında yaşar.
+
+Bu çekirdek, hedef dillerin bütün doğal davranışlarının kesişimi değildir. Kendi anlamı tanımlanan bir alt dil ve bu anlamı gerçekleştiren backend’lerdir. Yüksek seviyeli işlemler erkenden düşük seviyeye indirilmek zorunda değildir; MLIR bu tür çok seviyeli temsiller için somut altyapı örneğidir. [MLIR yaklaşımı](https://mlir.llvm.org/docs/Tutorials/Toy/Ch-2/)
+
+Modelin düzenleme gösterimi, deterministik olarak yeniden kurulabilen alanları atlayabilir. Ancak tamamlama işlevi yalnız açık seçimlerden zorunlu çıkan sonucu üretir. Birden fazla geçerli yorum varsa ek seçim ister. Tür çıkarımı, ebeveyn bağlantısı veya kapanış yapısı üretimden kaldırılabilir; sınır değeri ve operand seçimi “ucuz ayrıntı” diye tahmin edilmez. CPU tamamlama, aktarım ve bağlam güncelleme maliyetleri kaydedilir.
+
+Java örneğinde kullanıcı “istenen adet negatifse hata, sıfırsa çağrısız sıfır, pozitifse mevcut davranış” istediğinde hedef model; ilgili metodu, `requested` bağlamasını, negatiflik karşılaştırmasını, sıfır sabitini ve iki dalın davranışını seçer. Araç bu seçimlerden ortak programı günceller ve deterministik Java üretir. Negatif ve sıfır girdilerde depo çağrılmadığı; pozitif girdilerde eski dönüş ve istisna davranışının korunduğu bağımsız testlerle denetlenir.
+
+Bu zincirde üç ayrı güvence vardır: kaydın yapısal geçerliliği, dönüşümün desteklenen semantiği koruması ve yeni davranışın gereksinimi karşılaması. Sonuncusu genel durumda testlerle tamamen kanıtlanamaz. Modelin yazdığı yanlış sözleşmenin doğrulanması da niyet doğruluğu değildir.
+
+Eğitim; Java–ortak dil eşleri, gerçek değişiklikler, insan yazımı Türkçe istekler ve başarısız önerilerin düzeltilmesini birlikte içerir. Doğal dil tokenizer’ı korunur. Normal kodlama ve Türkçe görevleri eğitim karışımında tutulur; ortak dilde yeni algoritma üretimi ayrıca ölçülür. Sembol kimlikleri yeniden numaralandırılır, fakat işlem anlamları sabit kalır. Görülmemiş bileşimler ve yanıltıcı isimler genelleme testidir.
+
+Hedef listesi değişmiyor: **JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R.** Prolog kapsamda değil. Her hedef için içeri alma, düzenleme, kaynak üretme ve başka profile taşıma ayrı raporlanır. Assembly belirli ISA/ABI’ye bağlanır. Gerekli runtime kitaplıklarının performans bedeli ölçülür; opaque saklanan parçalar tam ortak dil desteği sayılmaz. Düzenleme komutları paylaşılabilir, fakat örneğin bir düğümü taşımaya izin veren kurallar bütün dillerde aynı değildir.
+
+İlk deneyin sırası şu olur:
+
+1. **Dönüşüm kapısı:** Karmaşık özellikler içeren Java dosyalarında değişikliksiz bayt eşitliği; kaynak köken paketi olmadan üretim; bağlama ve davranış karşılaştırması.
+2. **Bağlama kapısı:** Aynı tipte 1, 3 ve daha çok aday; yeniden numaralandırma; 500’den fazla sembollü bağlam; eksik aday getirme testleri.
+3. **Görev pilotu:** 96 Java özelliğinde güçlü BPE baseline’ı, eşlenmiş LST sistemi ve ortak dil sistemi. LST ile ortak dilde aynı hızlandırıcılar ayrıca açılıp kapatılır.
+4. **Kodlama karşılaştırması:** Aynı semantik kayıtların BPE, doğrudan 16 bit token ve koşullu çarpanlı gösterimleri; eşlenmiş veri ve ayrıca eşit eğitim hesaplamasıyla.
+5. **Aktarım kapısı:** Java pilotundan sonra Python ve Rust’ta ortak semantiğin yeniden kullanım katkısı.
+
+96 görev kesin doğruluk eşdeğerliği kanıtı değildir. Daha büyük değerlendirmede repo bazlı ayrım, eşleştirilmiş güven aralıkları ve başarı düzeyi eşlenmiş maliyet eğrileri gerekir.
+
+Başarı başına maliyet bütün başarısız denemeleri içerir. Giriş tokenları, hedef modelin işlediği konumlar, hedef model çağrıları, taslak tokenları, reddedilen üretim, GPU-saniye, CPU-saniye ve uçtan uca süre ayrı raporlanır. **Spekülasyon tek başına kabul edilen çıktı token sayısını azaltmaz; seri çağrıları azaltabilir ve toplam hesaplamayı artırabilir.** Eğitim ve ilk dönüşüm maliyeti de kullanım hacmine göre amorti edilir.
+
+**Tasarım düzeyinde karara bağlananlar:** Semantik seçimlerin sorumluluğu, dinamik sembol bağlama, spekülatif kabulün sınırı, işlem geri alma ve yürütülebilir program–kaynak kökeni ayrımı. Bunlar henüz uygulamayla doğrulanmış sonuçlar değildir.
+
+**Deneyle çözülecek belirsizlikler:** 16 bit seçeneğinin üstünlüğü, gerekli uyarlama miktarı, pointer doğruluğu, spekülatif kabul oranı, genel kodlama yeteneğinin korunması, güçlü LST baseline’ına ek katkı ve 17 hedefe genişlemenin gerçek maliyeti. V2 için henüz ölçülmüş hızlanma veya token tasarrufu oranı yoktur.
