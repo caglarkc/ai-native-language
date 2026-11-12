@@ -37,3 +37,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Main branch API koruma etkin değil gösteriyor; protection/rulesets ayrıntıları 403 döndürüyor. PR, CI ve bağımsız ajan incelemesi operasyonel disiplin olarak uygulanır; ayrı insan onayı olduğu iddia edilmez.
 - Yerel envanter: Apple M4, 10 CPU çekirdeği, 16 GiB RAM, 8 çekirdekli Metal GPU; Python 3.14.4 mevcut, Java runtime ve mevcut Python ortamında torch bulunamadı, varsayılan Hugging Face/torch cache dizinleri yok. Kurulum veya model indirme yapılmadı; bu envanter eğitim uygunluğunu kanıtlamaz.
 - Yeni harcama için bütçe henüz verilmedi; yeni ücretli eğitim veya bulut harcaması açılmadı. Başarısız deney yok. Sonraki iş: T01 son metadata incelemesi ve CI, ardından yetkili merge; sonra T02 bütçe/eşik sözleşmesi. Kapsam adaylarının uyumluluğu ve veri/yayın hakları henüz kanıtlanmadı.
+
+## F00-T02 çalışma kaydı — 2026-11-13
+
+- Doğrulanmış main `3793eadf4bc403f506154180e516c87de54f17d7`; [F00-T01 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/4#issuecomment-6837628515). F00-T01 tamamlandı; [F00-T02 issue #5](https://github.com/caglarkc/ai-native-language/issues/5), [PR #6](https://github.com/caglarkc/ai-native-language/pull/6) bağımsız incelemeden geçti; son metadata kontrolü ve CI ardından merge bekliyor. T03 ready, T04 planned; G00–G15 not_run.
+- Yeni parasal harcama 0; yerel, yetkili kaynaklarla sınırlı deney için ölçüm öncesi sınırlar ve kabul politikası hazırlanıyor. GPU zamanının muhafazakâr duvar üst sınırı gerçek kernel süresi olarak etiketlenmez; ölçümler henüz yapılmadı.
+- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Terra/high alt ajanlar; Fast şemada yok ve doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Henüz eğitim, ürün testi veya başarısız deney yok. Sonraki iş: T02 son metadata incelemesi ve CI, ardından yetkili merge; sonra T03 veri ve teslim hakları sözleşmesi.

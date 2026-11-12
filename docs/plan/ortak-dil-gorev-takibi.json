@@ -313,8 +313,8 @@
       "phase": "F00",
       "title": "Başarı eşikleri ve deney bütçesini kilitle",
       "owner_role": "Ürün sorumlusu",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "completed",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T01"
@@ -322,8 +322,10 @@
       "deliverables": "acceptance-policy.json; bütçe ve durdurma sınırları",
       "acceptance": "Eşikler ölçümden önce sürümlenmiş",
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F00-T02-policy.md"
+      ],
+      "commit": "b79ce64f2fb1524b32006bfc6a294961763a2aed",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -334,7 +336,7 @@
       "title": "Veri ve teslim haklarını belirle",
       "owner_role": "Ürün sorumlusu",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T02"
