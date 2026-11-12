@@ -43,3 +43,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Doğrulanmış main `3793eadf4bc403f506154180e516c87de54f17d7`; [F00-T01 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/4#issuecomment-6837628515). F00-T01 tamamlandı; [F00-T02 issue #5](https://github.com/caglarkc/ai-native-language/issues/5), [PR #6](https://github.com/caglarkc/ai-native-language/pull/6) bağımsız incelemeden geçti; son metadata kontrolü ve CI ardından merge bekliyor. T03 ready, T04 planned; G00–G15 not_run.
 - Yeni parasal harcama 0; yerel, yetkili kaynaklarla sınırlı deney için ölçüm öncesi sınırlar ve kabul politikası hazırlanıyor. GPU zamanının muhafazakâr duvar üst sınırı gerçek kernel süresi olarak etiketlenmez; ölçümler henüz yapılmadı.
 - Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Terra/high alt ajanlar; Fast şemada yok ve doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Henüz eğitim, ürün testi veya başarısız deney yok. Sonraki iş: T02 son metadata incelemesi ve CI, ardından yetkili merge; sonra T03 veri ve teslim hakları sözleşmesi.
+
+## F00-T03 çalışma kaydı — 2026-11-13
+
+- Doğrulanmış main `49ec2756a3d34790703d0046f6db52ceefa48144`; [F00-T02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/6#issuecomment-6837671885). F00-T01/T02 tamamlandı. [F00-T03 issue #7](https://github.com/caglarkc/ai-native-language/issues/7) `docs/F00-T03-data-rights` dalında incelemede; T04 planned, G00–G15 not_run.
+- Hiçbir dış model/veri seçilmiş, indirilmiş, kullanılmış veya yayımlanmış değil. Özel veri eğitimi, üçüncü taraf aktarımı ve yayın için yetki varsayılmıyor. Yeni harcama 0; eğitim veya ürün testi yok.
+- Tek yazıcı entegrasyon ajanı; sabit head incelemesinde bekler. Alt ajanlar Terra/high, Fast doğrulanmadı; toplam eşzamanlı kapasite yönetici dahil 4. Sonraki iş T03 sabit head bağımsız inceleme ve CI.

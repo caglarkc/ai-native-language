@@ -335,8 +335,8 @@
       "phase": "F00",
       "title": "Veri ve teslim haklarını belirle",
       "owner_role": "Ürün sorumlusu",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "integration agent",
+      "status": "in_review",
       "depends_on_phase_gate": null,
       "depends_on_tasks": [
         "F00-T02"
@@ -344,7 +344,9 @@
       "deliverables": "data-policy.json; model ve kod lisans envanteri",
       "acceptance": "Kullanılacak veri ve yayımlanacak ağırlıkların koşulları kayıtlı",
       "fallback": "Kapsam belirsizse yalnız bağımsız araştırma devam eder; eğitim harcaması ve dilin geri dönüşü pahalı kararları başlamaz.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F00-T03-data-rights.md"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
