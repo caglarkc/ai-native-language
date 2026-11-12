@@ -1,0 +1,6 @@
+{
+  "steps": [],
+  "failure": "RuntimeError('[scaled_dot_product_attention] the vector kernels do not produce a logsumexp; the VJP path requires the full-attention kernel.')",
+  "traceback": "Traceback (most recent call last):\n  File \"/Users/caglarkc/Desktop/GitHub/ai-native-language/experiments/f01-t03/spike.py\", line 20, in <module>\n    loss,grads=grad(probe); optimizer.update(probe,grads); mx.eval(probe.parameters(),optimizer.state,loss); mx.synchronize(); result['steps'].append({'step':i,'loss':float(loss.item())}); out.write_text(json.dumps(result,indent=2))\n                                                           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: [scaled_dot_product_attention] the vector kernels do not produce a logsumexp; the VJP path requires the full-attention kernel.\n",
+  "active_run_wall_seconds_upper_bound": 2.548925125000096
+}

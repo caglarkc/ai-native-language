@@ -1,0 +1,54 @@
+{
+  "model_path": ".agent-local/f01-t03/model-0.6b",
+  "attempts": [
+    {
+      "id": "tr_negation",
+      "prompt": "Yalnızca EVET veya HAYIR yaz. 7 çift değildir: bu ifade doğru mu?",
+      "expected": "EVET",
+      "response": "EVET",
+      "passed": true,
+      "status": "completed",
+      "wall_seconds": 2.2971793329998036,
+      "allocator_peak_bytes": 1271382376
+    },
+    {
+      "id": "tr_negation2",
+      "prompt": "Yalnızca EVET veya HAYIR yaz. 8 tek değildir: bu ifade yanlış mı?",
+      "expected": "HAYIR",
+      "response": "EVET",
+      "passed": false,
+      "status": "completed",
+      "wall_seconds": 0.09653354200008835,
+      "allocator_peak_bytes": 1271382376
+    },
+    {
+      "id": "java",
+      "prompt": "Sadece sayıyı yaz. Java: int x=3; x += 4; System.out.print(x*2); çıktısı nedir?",
+      "expected": "14",
+      "response": "Java kodunda:\n\n```java\nint x = 3;\nx += 4; // x = 3 + 4 = 7\nSystem.out",
+      "passed": false,
+      "status": "completed",
+      "wall_seconds": 0.9665020829997957,
+      "allocator_peak_bytes": 1284653476
+    },
+    {
+      "id": "composition",
+      "prompt": "Sadece sonucu yaz. Önce 5 sayısına 2 ekle, sonra sonucu 3 ile çarp, sonra 1 çıkar.",
+      "expected": "20",
+      "response": "5 + 2 = 7  \n7 × 3 = 21  \n21 - 1 = 20",
+      "passed": false,
+      "status": "completed",
+      "wall_seconds": 0.8080364170000394,
+      "allocator_peak_bytes": 1284948392
+    }
+  ],
+  "seed": 42,
+  "max_tokens": 32,
+  "sampling": "greedy temperature=0",
+  "failure": null,
+  "device": "Device(gpu, 0)",
+  "load_seconds": 1.1880816249999953,
+  "peak_allocator_bytes": 1284948392,
+  "process_peak_rss_bytes": 791822336,
+  "active_run_wall_seconds_upper_bound": 6.807078667000042
+}

@@ -1,0 +1,6 @@
+{
+  "steps": [],
+  "failure": "KeyboardInterrupt()",
+  "traceback": "Traceback (most recent call last):\n  File \"/Users/caglarkc/Desktop/GitHub/ai-native-language/experiments/f01-t03/spike.py\", line 20, in <module>\n    loss,grads=grad(probe); optimizer.update(probe,grads); mx.eval(probe.parameters(),optimizer.state,loss); mx.synchronize(); result['steps'].append({'step':i,'loss':float(loss.item())}); out.write_text(json.dumps(result,indent=2))\n                                                           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nKeyboardInterrupt\n",
+  "active_run_wall_seconds_upper_bound": 2.3889777909998884
+}

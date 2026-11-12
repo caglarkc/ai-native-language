@@ -109,7 +109,7 @@
       }
     }
   ],
-  "selection_state": "F01-T02 için JDK ve Maven indirildi; JDK, ayrıca kaynak/lisans ve yerel hashleri incelenen 41 JAR ile sentetik araştırma yapıldı. Diğer yedi indirilmiş aday classpath dışında. Maven çalıştırılmadı. Dış model veya veri seçilmedi.",
+  "selection_state": "F01-T02 JDK/OpenRewrite sentetik araştırması; F01-T03 kapsamında hakları incelenmiş Qwen3 0.6B ve 1.7B ile MLX yerel sentetik araştırması. Ayrıntılar görev manifestlerinde; üçüncü tarafa aktarım, yeniden dağıtım ve ağırlık yayını pending.",
   "source_record_required_fields": [
     "id",
     "type",
@@ -170,5 +170,6 @@
   "pre_use": "G00 ve ilgili görev önkoşulları, kaynak hakları, veri izolasyonu, sıfır yeni harcama, yerel ortam ve 16 GiB göreve ait disk sınırı doğrulanır. Gerekli ücret veya yetki yoksa ilgili iş/kapı açık kalır.",
   "future_data_gate": "F07'de lisanslı dönüşüm, veri split/provenans ve sızıntı denetimi ayrıca uygulanır; bu politika G07 kanıtı değildir.",
   "ordering_incident": "JDK arşivi checksum doğrulandıktan sonra java -version ve ilk javac deneyi çalıştırıldı; lisans ve kullanım koşulu incelemesi ancak sonrasında yapıldı. Bu sıra önceki kaynak-öncesi inceleme politikasını ihlal etti; daha sonraki doğrulama geçmiş sırayı değiştirmez. Maven indirildi ve checksum doğrulandı; çalıştırılmadan önce lisans kontrol edildi.",
-  "downloaded_tool_candidates_manifest": "docs/evidence/F01-T02/dependencies.json"
+  "downloaded_tool_candidates_manifest": "docs/evidence/F01-T02/dependencies.json",
+  "F01_T03_model_and_tool_manifest": "docs/evidence/F01-T03/pre-download.md; docs/evidence/F01-T03/wheels.json; docs/evidence/F01-T03/model-0.6b-manifest.json; docs/evidence/F01-T03/model-1.7b-manifest.json"
 }

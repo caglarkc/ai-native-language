@@ -1,0 +1,1447 @@
+[
+  {
+    "file": "annotated_doc-0.0.6-py3-none-any.whl",
+    "sha256": "361ca0950cc7082f53fa69e9328409f40a62c61e57e0a47e1825a08078a58a53",
+    "name": "annotated-doc",
+    "version": "0.0.6",
+    "license": "MIT",
+    "license_files": [
+      "annotated_doc-0.0.6.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/annotated-doc/0.0.6/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "annotated_doc-0.0.6.dist-info/licenses/LICENSE": "fff170779a6acbf65abdb405c087f1cee1786691e4a96a4034517e4a504a0cdf"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.0.6",
+    "artifact_file_sha256": {
+      "annotated_doc-0.0.6-py3-none-any.whl": "361ca0950cc7082f53fa69e9328409f40a62c61e57e0a47e1825a08078a58a53"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/annotated-doc/0.0.6/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "annotated_types-0.8.0-py3-none-any.whl",
+    "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+    "name": "annotated-types",
+    "version": "0.8.0",
+    "license": "MIT",
+    "license_files": [
+      "annotated_types-0.8.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/annotated-types/0.8.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "annotated_types-0.8.0.dist-info/licenses/LICENSE": "fe1049884b1a0d9342901e88e07f32925d24b3121d9972b6a6805fb9824b095d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.8.0",
+    "artifact_file_sha256": {
+      "annotated_types-0.8.0-py3-none-any.whl": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/annotated-types/0.8.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "anyio-4.16.0-py3-none-any.whl",
+    "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+    "name": "anyio",
+    "version": "4.16.0",
+    "license": "MIT",
+    "license_files": [
+      "anyio-4.16.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/anyio/4.16.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "anyio-4.16.0.dist-info/licenses/LICENSE": "5361ac9dc58f2ef5fd2e9b09c68297c17f04950909bbc8023bdb82eacf22c2b0"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "4.16.0",
+    "artifact_file_sha256": {
+      "anyio-4.16.0-py3-none-any.whl": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/anyio/4.16.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "click-8.5.1-py3-none-any.whl",
+    "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    "name": "click",
+    "version": "8.5.1",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "click-8.5.1.dist-info/licenses/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/click/8.5.1/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "click-8.5.1.dist-info/licenses/LICENSE.txt": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "8.5.1",
+    "artifact_file_sha256": {
+      "click-8.5.1-py3-none-any.whl": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/click/8.5.1/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "filelock-4.2.10-py3-none-any.whl",
+    "sha256": "9479aaeb4db20b5a53e3da28493edd24720b66b8a0b84030aa56ccdf243d6857",
+    "name": "filelock",
+    "version": "4.2.10",
+    "license": "MIT",
+    "license_files": [
+      "filelock-4.2.10.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/filelock/4.2.10/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "filelock-4.2.10.dist-info/licenses/LICENSE": "608c89d5060ae9921adccf3236695bc654a9946e12323ef6c021dfa04e294d48"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "4.2.10",
+    "artifact_file_sha256": {
+      "filelock-4.2.10-py3-none-any.whl": "9479aaeb4db20b5a53e3da28493edd24720b66b8a0b84030aa56ccdf243d6857"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/filelock/4.2.10/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "fsspec-2026.9.0-py3-none-any.whl",
+    "sha256": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f",
+    "name": "fsspec",
+    "version": "2026.9.0",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "fsspec-2026.9.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/fsspec/2026.9.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "fsspec-2026.9.0.dist-info/licenses/LICENSE": "2dc35496ce53a7307915c008a844aad53e772b49b34cdd00445067691407ec94"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2026.9.0",
+    "artifact_file_sha256": {
+      "fsspec-2026.9.0-py3-none-any.whl": "8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/fsspec/2026.9.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "h11-0.16.0-py3-none-any.whl",
+    "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+    "name": "h11",
+    "version": "0.16.0",
+    "license": "MIT",
+    "license_files": [
+      "h11-0.16.0.dist-info/licenses/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/h11/0.16.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "h11-0.16.0.dist-info/licenses/LICENSE.txt": "37db5bb85926db28a427a25867f10b1232003aea1be69ccb851138adb8e6f361"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.16.0",
+    "artifact_file_sha256": {
+      "h11-0.16.0-py3-none-any.whl": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/h11/0.16.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "hf_xet-1.8.0-cp38-abi3-macosx_11_0_arm64.whl",
+    "sha256": "3e8934784425781f0f779b91044df441f3a7af4dab47375d7e3aeaecbb8eecb4",
+    "name": "hf-xet",
+    "version": "1.8.0",
+    "license": "Apache-2.0",
+    "license_files": [
+      "hf_xet-1.8.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/hf-xet/1.8.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "hf_xet-1.8.0.dist-info/licenses/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "1.8.0",
+    "artifact_file_sha256": {
+      "hf_xet-1.8.0-cp38-abi3-macosx_11_0_arm64.whl": "3e8934784425781f0f779b91044df441f3a7af4dab47375d7e3aeaecbb8eecb4"
+    },
+    "license_spdx": "Apache-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/hf-xet/1.8.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "httpcore2-2.16.0-py3-none-any.whl",
+    "sha256": "5c4358319f2602d984ad93182c9fee5160f22e9da7babdda870a5e7c4e2dc34f",
+    "name": "httpcore2",
+    "version": "2.16.0",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "httpcore2-2.16.0.dist-info/licenses/LICENSE.md"
+    ],
+    "source": "https://pypi.org/project/httpcore2/2.16.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "httpcore2-2.16.0.dist-info/licenses/LICENSE.md": "c4df125c807b0613501e943a5c92496dd11d2c16604ce396097a8dde396304d9"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.16.0",
+    "artifact_file_sha256": {
+      "httpcore2-2.16.0-py3-none-any.whl": "5c4358319f2602d984ad93182c9fee5160f22e9da7babdda870a5e7c4e2dc34f"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/httpcore2/2.16.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "httpx2-2.16.0-py3-none-any.whl",
+    "sha256": "fd2c5d7909e8d86fe92d53020c310ca0e4e431b838c207c5754b9bbf0308d49a",
+    "name": "httpx2",
+    "version": "2.16.0",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "httpx2-2.16.0.dist-info/licenses/LICENSE.md"
+    ],
+    "source": "https://pypi.org/project/httpx2/2.16.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "httpx2-2.16.0.dist-info/licenses/LICENSE.md": "7e7d6dbaf7fe160d39fd6e84fd02c33cab96bcbea34d36998d545bceb4a19c30"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.16.0",
+    "artifact_file_sha256": {
+      "httpx2-2.16.0-py3-none-any.whl": "fd2c5d7909e8d86fe92d53020c310ca0e4e431b838c207c5754b9bbf0308d49a"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/httpx2/2.16.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "huggingface_hub-2.4.0-py3-none-any.whl",
+    "sha256": "42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801",
+    "name": "huggingface_hub",
+    "version": "2.4.0",
+    "license": "Apache-2.0",
+    "license_files": [
+      "huggingface_hub-2.4.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/huggingface_hub/2.4.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "huggingface_hub-2.4.0.dist-info/licenses/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.4.0",
+    "artifact_file_sha256": {
+      "huggingface_hub-2.4.0-py3-none-any.whl": "42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801"
+    },
+    "license_spdx": "Apache-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/huggingface_hub/2.4.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "idna-3.20-py3-none-any.whl",
+    "sha256": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+    "name": "idna",
+    "version": "3.20",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "idna-3.20.dist-info/licenses/LICENSE.md"
+    ],
+    "source": "https://pypi.org/project/idna/3.20/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "idna-3.20.dist-info/licenses/LICENSE.md": "1a9a4f0e3d479a27240ddd59a9137a66ab4a0f9dfdc8ca6188cc0bfd85187f04"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "3.20",
+    "artifact_file_sha256": {
+      "idna-3.20-py3-none-any.whl": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/idna/3.20/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "jinja2-3.1.6-py3-none-any.whl",
+    "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+    "name": "Jinja2",
+    "version": "3.1.6",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "jinja2-3.1.6.dist-info/licenses/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/Jinja2/3.1.6/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "jinja2-3.1.6.dist-info/licenses/LICENSE.txt": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "3.1.6",
+    "artifact_file_sha256": {
+      "jinja2-3.1.6-py3-none-any.whl": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/Jinja2/3.1.6/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "markdown_it_py-4.3.0-py3-none-any.whl",
+    "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+    "name": "markdown-it-py",
+    "version": "4.3.0",
+    "license": "MIT",
+    "license_files": [
+      "markdown_it_py-4.3.0.dist-info/licenses/LICENSE",
+      "markdown_it_py-4.3.0.dist-info/licenses/LICENSE.markdown-it"
+    ],
+    "source": "https://pypi.org/project/markdown-it-py/4.3.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "markdown_it_py-4.3.0.dist-info/licenses/LICENSE": "4a2260d6e2cd0f5a151a1e86dbfe7d3ed552b1e2beabf9941c1ba5c49cbce484",
+      "markdown_it_py-4.3.0.dist-info/licenses/LICENSE.markdown-it": "792c48c5a849a15fdf9e37e8bcf9e6d1dd13b32b46c642a748a0a46a9919d473"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "4.3.0",
+    "artifact_file_sha256": {
+      "markdown_it_py-4.3.0-py3-none-any.whl": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/markdown-it-py/4.3.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "markupsafe-3.0.4-cp314-cp314-macosx_11_0_arm64.whl",
+    "sha256": "52704c5d36eb6dda8866493decd61111fff86244c9b1ad225ca01b9e91e5970f",
+    "name": "MarkupSafe",
+    "version": "3.0.4",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "markupsafe-3.0.4.dist-info/licenses/",
+      "markupsafe-3.0.4.dist-info/licenses/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/MarkupSafe/3.0.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "markupsafe-3.0.4.dist-info/licenses/LICENSE.txt": "489a8e1108509ed98a37bb983e11e0f7e1d31f0bd8f99a79c8448e7ff37d07ea"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "3.0.4",
+    "artifact_file_sha256": {
+      "markupsafe-3.0.4-cp314-cp314-macosx_11_0_arm64.whl": "52704c5d36eb6dda8866493decd61111fff86244c9b1ad225ca01b9e91e5970f"
+    },
+    "license_spdx": "BSD-3-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/MarkupSafe/3.0.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "mdurl-0.1.2-py3-none-any.whl",
+    "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+    "name": "mdurl",
+    "version": "0.1.2",
+    "license": "MIT",
+    "license_files": [
+      "mdurl-0.1.2.dist-info/LICENSE"
+    ],
+    "source": "https://pypi.org/project/mdurl/0.1.2/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "mdurl-0.1.2.dist-info/LICENSE": "7c605df6e28667a9603118e98274f64a49ce3eed0d26fccce9534a345e0ef955"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.1.2",
+    "artifact_file_sha256": {
+      "mdurl-0.1.2-py3-none-any.whl": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/mdurl/0.1.2/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "mlx-0.32.4-cp314-cp314-macosx_26_0_arm64.whl",
+    "sha256": "1dd56491b44a2bfa217f60da66a5c9c889add7ad9dc2cbcf526389ea31d83bee",
+    "name": "mlx",
+    "version": "0.32.4",
+    "license": "MIT",
+    "license_files": [
+      "mlx-0.32.4.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/mlx/0.32.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "mlx-0.32.4.dist-info/licenses/LICENSE": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.32.4",
+    "artifact_file_sha256": {
+      "mlx-0.32.4-cp314-cp314-macosx_26_0_arm64.whl": "1dd56491b44a2bfa217f60da66a5c9c889add7ad9dc2cbcf526389ea31d83bee"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/mlx/0.32.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "mlx_lm-0.32.2-py3-none-any.whl",
+    "sha256": "5c0991248cfff5872503d74f466d2532dd8cb7fb3670cb9be7a06d7305dadc04",
+    "name": "mlx-lm",
+    "version": "0.32.2",
+    "license": "MIT",
+    "license_files": [
+      "mlx_lm-0.32.2.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/mlx-lm/0.32.2/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "mlx_lm-0.32.2.dist-info/licenses/LICENSE": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.32.2",
+    "artifact_file_sha256": {
+      "mlx_lm-0.32.2-py3-none-any.whl": "5c0991248cfff5872503d74f466d2532dd8cb7fb3670cb9be7a06d7305dadc04"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/mlx-lm/0.32.2/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "mlx_metal-0.32.4-py3-none-macosx_26_0_arm64.whl",
+    "sha256": "514df92d41a286895d2564b4b18f4da45096bd7a4a0c47e1042f345ad5a7f936",
+    "name": "mlx-metal",
+    "version": "0.32.4",
+    "license": "MIT",
+    "license_files": [
+      "mlx/include/metal_cpp/LICENSE.txt",
+      "mlx_metal-0.32.4.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/mlx-metal/0.32.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "mlx/include/metal_cpp/LICENSE.txt": "f4e92c7fe2aa066e294c0da9d08683dc9fb741ee6e6debbfad99a0c96e07c1f2",
+      "mlx_metal-0.32.4.dist-info/licenses/LICENSE": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.32.4",
+    "artifact_file_sha256": {
+      "mlx_metal-0.32.4-py3-none-macosx_26_0_arm64.whl": "514df92d41a286895d2564b4b18f4da45096bd7a4a0c47e1042f345ad5a7f936"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/mlx-metal/0.32.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "numpy-2.5.4-cp314-cp314-macosx_14_0_arm64.whl",
+    "sha256": "956555e0603a4d38019ae6925711cb9dc43195c076a928accf7ea5d50bddfe53",
+    "name": "numpy",
+    "version": "2.5.4",
+    "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    "license_files": [
+      "numpy-2.5.4.dist-info/licenses/",
+      "numpy-2.5.4.dist-info/licenses/numpy/",
+      "numpy-2.5.4.dist-info/licenses/LICENSE.txt",
+      "numpy-2.5.4.dist-info/licenses/numpy/linalg/",
+      "numpy-2.5.4.dist-info/licenses/numpy/ma/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/",
+      "numpy-2.5.4.dist-info/licenses/numpy/fft/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/",
+      "numpy-2.5.4.dist-info/licenses/numpy/linalg/lapack_lite/",
+      "numpy-2.5.4.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
+      "numpy-2.5.4.dist-info/licenses/numpy/ma/LICENSE",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/include/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/include/numpy/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/include/numpy/libdivide/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/npysort/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/highway/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/multiarray/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/common/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/umath/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/highway/LICENSE",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/umath/svml/",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
+      "numpy-2.5.4.dist-info/licenses/numpy/fft/pocketfft/",
+      "numpy-2.5.4.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/mt19937/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/sfc64/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/pcg64/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/philox/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/splitmix64/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/distributions/",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
+      "numpy/ma/LICENSE",
+      "numpy/_core/include/numpy/random/LICENSE.txt",
+      "numpy/random/LICENSE.md"
+    ],
+    "source": "https://pypi.org/project/numpy/2.5.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "numpy-2.5.4.dist-info/licenses/LICENSE.txt": "649a589ab31076e79e9ce62ba24eae9959598124176640dbc95f87bd10f34fcf",
+      "numpy-2.5.4.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt": "a14cc25e10d40a3aa705b7de2fb764a6535d8ee9b2db4e1724900585457dfd55",
+      "numpy-2.5.4.dist-info/licenses/numpy/ma/LICENSE": "05f3b88351988ecfad10abe92c0c50e5875c6452d5009a0084cc291551ffcca6",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt": "fbc539f47d0cf83bc61378080fb873d5c14630126cacbfe754035c3926daa5ec",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md": "211e7d737d6179a08f791ebb0a99897ce7cd2457410c542876d125576edfe910",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/highway/LICENSE": "e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt": "f7b14309e5f54e5022b26448eefd419988ada2aec01d3c1162d84a0ea8f21f2c",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING": "3f2c1ffa76383a55ae0aac01c9737cd70050dff63e1f026694fbe9d662573c98",
+      "numpy-2.5.4.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE": "c17011467b4fe6e20fbfbeda4df09e58c2bca5480a063e55735a4000a379aad9",
+      "numpy-2.5.4.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md": "a85ca13fdf90160b64a0698215868c13b74d835ad0a4e2ba44713b8c5058a056",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/LICENSE.md": "103166b62b80443afb9eb3488e052ea06be0cff566b908f199e561fde49af19f",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md": "0e111337b25494a773106695f0e799f642b8567aaacca4f116a74a8177179156",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md": "9d4098846018319cd68e228ee6220361787f73bccbf00237a85e4fc9621b998f",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md": "e7d4f4fb20358f314210a892ae17351e04993813646f697ec387385ca2a36918",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/philox/LICENSE.md": "6f5828a57223d4cc7f8ea505a2623e7b978b242752c1515e355f46ba2cec1800",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md": "268b0ca06759d31ea3ca68dd35f20e877916e927b1c2a835e4592a3c4354b1f9",
+      "numpy-2.5.4.dist-info/licenses/numpy/random/src/distributions/LICENSE.md": "469778be8f33d54e1bcaab28c281cc472916d2d273f835e55bc487d30503face",
+      "numpy/ma/LICENSE": "05f3b88351988ecfad10abe92c0c50e5875c6452d5009a0084cc291551ffcca6",
+      "numpy/_core/include/numpy/random/LICENSE.txt": "fbc539f47d0cf83bc61378080fb873d5c14630126cacbfe754035c3926daa5ec",
+      "numpy/random/LICENSE.md": "103166b62b80443afb9eb3488e052ea06be0cff566b908f199e561fde49af19f"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.5.4",
+    "artifact_file_sha256": {
+      "numpy-2.5.4-cp314-cp314-macosx_14_0_arm64.whl": "956555e0603a4d38019ae6925711cb9dc43195c076a928accf7ea5d50bddfe53"
+    },
+    "license_spdx": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/numpy/2.5.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "packaging-26.3-py3-none-any.whl",
+    "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+    "name": "packaging",
+    "version": "26.3",
+    "license": "Apache-2.0 OR BSD-2-Clause",
+    "license_files": [
+      "packaging/licenses/__init__.py",
+      "packaging/licenses/_spdx.py",
+      "packaging-26.3.dist-info/licenses/LICENSE",
+      "packaging-26.3.dist-info/licenses/LICENSE.APACHE",
+      "packaging-26.3.dist-info/licenses/LICENSE.BSD"
+    ],
+    "source": "https://pypi.org/project/packaging/26.3/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "packaging-26.3.dist-info/licenses/LICENSE": "cad1ef5bd340d73e074ba614d26f7deaca5c7940c3d8c34852e65c4909686c48",
+      "packaging-26.3.dist-info/licenses/LICENSE.APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "packaging-26.3.dist-info/licenses/LICENSE.BSD": "b70e7e9b742f1cc6f948b34c16aa39ffece94196364bc88ff0d2180f0028fac5"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "26.3",
+    "artifact_file_sha256": {
+      "packaging-26.3-py3-none-any.whl": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
+    },
+    "license_spdx": "Apache-2.0 OR BSD-2-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/packaging/26.3/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "protobuf-7.36.2-cp310-abi3-macosx_10_9_universal2.whl",
+    "sha256": "cbc70b17ee27e28894c7fee8bb04be1abead49e936bc70eb60052531eee2079e",
+    "name": "protobuf",
+    "version": "7.36.2",
+    "license": "3-Clause BSD License",
+    "license_files": [
+      "protobuf-7.36.2.dist-info/LICENSE"
+    ],
+    "source": "https://pypi.org/project/protobuf/7.36.2/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "protobuf-7.36.2.dist-info/LICENSE": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "7.36.2",
+    "artifact_file_sha256": {
+      "protobuf-7.36.2-cp310-abi3-macosx_10_9_universal2.whl": "cbc70b17ee27e28894c7fee8bb04be1abead49e936bc70eb60052531eee2079e"
+    },
+    "license_spdx": "3-Clause BSD License",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/protobuf/7.36.2/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "pydantic-2.14.3-py3-none-any.whl",
+    "sha256": "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8",
+    "name": "pydantic",
+    "version": "2.14.3",
+    "license": "MIT",
+    "license_files": [
+      "pydantic-2.14.3.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/pydantic/2.14.3/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "pydantic-2.14.3.dist-info/licenses/LICENSE": "a9e186f3ca16b5eef84318e7a701721351a00cb7b8ae3a4394b67b49e3529ef3"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.14.3",
+    "artifact_file_sha256": {
+      "pydantic-2.14.3-py3-none-any.whl": "3f7b347782ab7e4cf4c798496ae3a82787d9f21ec12676a9c564355eeef8daa8"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/pydantic/2.14.3/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "pydantic_core-2.50.4-cp314-cp314-macosx_11_0_arm64.whl",
+    "sha256": "a4bb174bd65f795c39ad6642d9d5bdc43351b306b7d0a654ab0d0abb38be245f",
+    "name": "pydantic_core",
+    "version": "2.50.4",
+    "license": "MIT",
+    "license_files": [
+      "pydantic_core-2.50.4.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/pydantic_core/2.50.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "pydantic_core-2.50.4.dist-info/licenses/LICENSE": "2afdd30d54b4d62b6f488a6bcc1546e84ec5061f13f4209c03d012348783795a"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.50.4",
+    "artifact_file_sha256": {
+      "pydantic_core-2.50.4-cp314-cp314-macosx_11_0_arm64.whl": "a4bb174bd65f795c39ad6642d9d5bdc43351b306b7d0a654ab0d0abb38be245f"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/pydantic_core/2.50.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "pygments-2.21.0-py3-none-any.whl",
+    "sha256": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+    "name": "Pygments",
+    "version": "2.21.0",
+    "license": "BSD-2-Clause",
+    "license_files": [
+      "pygments-2.21.0.dist-info/licenses/AUTHORS",
+      "pygments-2.21.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/Pygments/2.21.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "pygments-2.21.0.dist-info/licenses/AUTHORS": "71a83872ad82f57be692cf827e048e2cd51d45169cfa1ea3f28706d97a872c0f",
+      "pygments-2.21.0.dist-info/licenses/LICENSE": "a9d66f1d526df02e29dce73436d34e56e8632f46c275bbdffc70569e882f9f17"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2.21.0",
+    "artifact_file_sha256": {
+      "pygments-2.21.0-py3-none-any.whl": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9"
+    },
+    "license_spdx": "BSD-2-Clause",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/Pygments/2.21.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "pyyaml-6.0.3-cp314-cp314-macosx_11_0_arm64.whl",
+    "sha256": "34d5fcd24b8445fadc33f9cf348c1047101756fd760b4dacb5c3e99755703310",
+    "name": "PyYAML",
+    "version": "6.0.3",
+    "license": "MIT",
+    "license_files": [
+      "pyyaml-6.0.3.dist-info/licenses/",
+      "pyyaml-6.0.3.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/PyYAML/6.0.3/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "pyyaml-6.0.3.dist-info/licenses/LICENSE": "8d3928f9dc4490fd635707cb88eb26bd764102a7282954307d3e5167a577e8a4"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "6.0.3",
+    "artifact_file_sha256": {
+      "pyyaml-6.0.3-cp314-cp314-macosx_11_0_arm64.whl": "34d5fcd24b8445fadc33f9cf348c1047101756fd760b4dacb5c3e99755703310"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/PyYAML/6.0.3/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "regex-2026.11.9-cp314-cp314-macosx_11_0_arm64.whl",
+    "sha256": "fb91fc79a06d276f7811b840840440c6a35178396bfab288a4814b9a05d08245",
+    "name": "regex",
+    "version": "2026.11.9",
+    "license": "Apache-2.0 AND CNRI-Python",
+    "license_files": [
+      "regex-2026.11.9.dist-info/licenses/",
+      "regex-2026.11.9.dist-info/licenses/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/regex/2026.11.9/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "regex-2026.11.9.dist-info/licenses/LICENSE.txt": "bff55ef4cdcc8c14ce259f8e8ab60e264418440d6335f4dc138273fbd506144d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "2026.11.9",
+    "artifact_file_sha256": {
+      "regex-2026.11.9-cp314-cp314-macosx_11_0_arm64.whl": "fb91fc79a06d276f7811b840840440c6a35178396bfab288a4814b9a05d08245"
+    },
+    "license_spdx": "Apache-2.0 AND CNRI-Python",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/regex/2026.11.9/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "rich-15.0.0-py3-none-any.whl",
+    "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+    "name": "rich",
+    "version": "15.0.0",
+    "license": "MIT",
+    "license_files": [
+      "rich-15.0.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/rich/15.0.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "rich-15.0.0.dist-info/licenses/LICENSE": "deed7c17a4318158190a3ea239cc879a5a50271cebb98ae7025f48fbe58dca15"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "15.0.0",
+    "artifact_file_sha256": {
+      "rich-15.0.0-py3-none-any.whl": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/rich/15.0.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "safetensors-0.8.0-cp310-abi3-macosx_11_0_arm64.whl",
+    "sha256": "c80201d22cbf405b80647a60ada77bba06c8fba2da2743ba1e89cdcc39a81f25",
+    "name": "safetensors",
+    "version": "0.8.0",
+    "license": "Apache-2.0",
+    "license_files": [
+      "safetensors-0.8.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/safetensors/0.8.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "safetensors-0.8.0.dist-info/licenses/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.8.0",
+    "artifact_file_sha256": {
+      "safetensors-0.8.0-cp310-abi3-macosx_11_0_arm64.whl": "c80201d22cbf405b80647a60ada77bba06c8fba2da2743ba1e89cdcc39a81f25"
+    },
+    "license_spdx": "Apache-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/safetensors/0.8.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "sentencepiece-0.2.3-cp314-cp314-macosx_11_0_arm64.whl",
+    "sha256": "ba4dfdbb2972e42d01ad32fe03788717e94d92830f981b7895835e65bfe92b2c",
+    "name": "sentencepiece",
+    "version": "0.2.3",
+    "license": "Apache-2.0",
+    "license_files": [],
+    "source": "https://pypi.org/project/sentencepiece/0.2.3/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {},
+    "license_evidence": "PyPI published release metadata: https://pypi.org/project/sentencepiece/0.2.3/",
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.2.3",
+    "artifact_file_sha256": {
+      "sentencepiece-0.2.3-cp314-cp314-macosx_11_0_arm64.whl": "ba4dfdbb2972e42d01ad32fe03788717e94d92830f981b7895835e65bfe92b2c"
+    },
+    "license_spdx": "Apache-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/sentencepiece/0.2.3/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "shellingham-1.5.4-py2.py3-none-any.whl",
+    "sha256": "7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686",
+    "name": "shellingham",
+    "version": "1.5.4",
+    "license": "ISC License",
+    "license_files": [
+      "shellingham-1.5.4.dist-info/LICENSE"
+    ],
+    "source": "https://pypi.org/project/shellingham/1.5.4/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "shellingham-1.5.4.dist-info/LICENSE": "f388fd38cad13112c1dc0f669bbe80e7f84541edbafb72f3030d2ca7642c3c9d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "1.5.4",
+    "artifact_file_sha256": {
+      "shellingham-1.5.4-py2.py3-none-any.whl": "7ecfff8f2fd72616f7481040475a65b2bf8af90a56c89140852d1120324e8686"
+    },
+    "license_spdx": "ISC License",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/shellingham/1.5.4/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "tokenizers-0.23.3-cp310-abi3-macosx_11_0_arm64.whl",
+    "sha256": "68649e97d5b43c44c031d8d848874a6eecae8f8fe40ea989aa777a5a83aca716",
+    "name": "tokenizers",
+    "version": "0.23.3",
+    "license": "Apache-2.0",
+    "license_files": [],
+    "source": "https://pypi.org/project/tokenizers/0.23.3/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {},
+    "license_evidence": "PyPI published release metadata: https://pypi.org/project/tokenizers/0.23.3/",
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.23.3",
+    "artifact_file_sha256": {
+      "tokenizers-0.23.3-cp310-abi3-macosx_11_0_arm64.whl": "68649e97d5b43c44c031d8d848874a6eecae8f8fe40ea989aa777a5a83aca716"
+    },
+    "license_spdx": "Apache-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/tokenizers/0.23.3/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "tqdm-4.70.1-py3-none-any.whl",
+    "sha256": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73",
+    "name": "tqdm",
+    "version": "4.70.1",
+    "license": "MPL-2.0 AND MIT",
+    "license_files": [
+      "tqdm-4.70.1.dist-info/licenses/LICENCE"
+    ],
+    "source": "https://pypi.org/project/tqdm/4.70.1/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "tqdm-4.70.1.dist-info/licenses/LICENCE": "fcff87c3a47ce8028a8512aa182d4fcf0ad1c90544ee75cf9b343684cac194de"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "4.70.1",
+    "artifact_file_sha256": {
+      "tqdm-4.70.1-py3-none-any.whl": "c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73"
+    },
+    "license_spdx": "MPL-2.0 AND MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/tqdm/4.70.1/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "transformers-5.22.2-py3-none-any.whl",
+    "sha256": "829c2820aff91730b8ec45a4b8ff4be07f586a140b68a9073998b36fa35297dc",
+    "name": "transformers",
+    "version": "5.22.2",
+    "license": "Apache 2.0 License",
+    "license_files": [
+      "transformers-5.22.2.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/transformers/5.22.2/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "transformers-5.22.2.dist-info/licenses/LICENSE": "77fd4710def9ec3c0f6225800e0235f15a425abd4a8b03559127fcd782612049"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "5.22.2",
+    "artifact_file_sha256": {
+      "transformers-5.22.2-py3-none-any.whl": "829c2820aff91730b8ec45a4b8ff4be07f586a140b68a9073998b36fa35297dc"
+    },
+    "license_spdx": "Apache 2.0 License",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/transformers/5.22.2/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "truststore-0.10.5-py3-none-any.whl",
+    "sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+    "name": "truststore",
+    "version": "0.10.5",
+    "license": "MIT",
+    "license_files": [
+      "truststore-0.10.5.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/truststore/0.10.5/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "truststore-0.10.5.dist-info/licenses/LICENSE": "33be7b7e8fa4fd19b1760e1a8ed8a668bdab852c91b692dd41424bcb725a9fca"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.10.5",
+    "artifact_file_sha256": {
+      "truststore-0.10.5-py3-none-any.whl": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/truststore/0.10.5/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "typer-0.29.1-py3-none-any.whl",
+    "sha256": "00dbc549c13428bec1be55fe1f4d0fb8c6637a310e4f178ef14abe9534ee7b58",
+    "name": "typer",
+    "version": "0.29.1",
+    "license": "MIT",
+    "license_files": [
+      "typer-0.29.1.dist-info/licenses/LICENSE",
+      "typer/_click/LICENSE.txt"
+    ],
+    "source": "https://pypi.org/project/typer/0.29.1/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "typer-0.29.1.dist-info/licenses/LICENSE": "58992cebcf8dfb6e40c4e2112ed12126c243666dca3912a3d78b7ecac4859d49",
+      "typer/_click/LICENSE.txt": "9a8ad106a394e853bfe21f42f4e72d592819a22805d991b5f3275029292b658d"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.29.1",
+    "artifact_file_sha256": {
+      "typer-0.29.1-py3-none-any.whl": "00dbc549c13428bec1be55fe1f4d0fb8c6637a310e4f178ef14abe9534ee7b58"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/typer/0.29.1/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "typing_extensions-4.16.0-py3-none-any.whl",
+    "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+    "name": "typing_extensions",
+    "version": "4.16.0",
+    "license": "PSF-2.0",
+    "license_files": [
+      "typing_extensions-4.16.0.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/typing_extensions/4.16.0/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "typing_extensions-4.16.0.dist-info/licenses/LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "4.16.0",
+    "artifact_file_sha256": {
+      "typing_extensions-4.16.0-py3-none-any.whl": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+    },
+    "license_spdx": "PSF-2.0",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/typing_extensions/4.16.0/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  },
+  {
+    "file": "typing_inspection-0.4.5-py3-none-any.whl",
+    "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+    "name": "typing-inspection",
+    "version": "0.4.5",
+    "license": "MIT",
+    "license_files": [
+      "typing_inspection-0.4.5.dist-info/licenses/LICENSE"
+    ],
+    "source": "https://pypi.org/project/typing-inspection/0.4.5/",
+    "permissions": {
+      "local_download": "allowed",
+      "local_inference": "allowed",
+      "train": "allowed for synthetic compatibility spike",
+      "evaluate": "allowed",
+      "third_party_transfer": "pending",
+      "redistribution": "pending",
+      "weight_publication": "pending"
+    },
+    "license_files_sha256": {
+      "typing_inspection-0.4.5.dist-info/licenses/LICENSE": "804b59b25f2c31bd278f9202a19ae49a3945aa2664387e2d0a128c7cacc61ec3"
+    },
+    "type": "tool_dependency",
+    "owner": "published package maintainers",
+    "access_date": "2026-11-13",
+    "immutable_revision": "0.4.5",
+    "artifact_file_sha256": {
+      "typing_inspection-0.4.5-py3-none-any.whl": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39"
+    },
+    "license_spdx": "MIT",
+    "copyright_notice_and_conditions": "Wheel LICENSE/NOTICE list and hashes where present; retain notices on redistribution. Published PyPI release metadata where absent.",
+    "privacy_class": "public tool; synthetic data only",
+    "location_and_retention": ".agent-local/f01-t03; task-owned reusable local cache",
+    "derivation_and_provenance": "https://pypi.org/project/typing-inspection/0.4.5/",
+    "reviewer_date_and_evidence": "F01-T03 worker, 2026-11-13; wheel METADATA and listed license files"
+  }
+]

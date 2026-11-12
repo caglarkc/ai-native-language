@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "step": 0,
+      "loss": 0.8262644410133362
+    },
+    {
+      "step": 1,
+      "loss": 11.505754470825195
+    },
+    {
+      "step": 2,
+      "loss": 17.494211196899414
+    }
+  ],
+  "failure": null,
+  "changed": {
+    "embed.weight": true,
+    "head.weight": true,
+    "head.bias": true
+  },
+  "final_loss": 4.517855644226074,
+  "checkpoint_equal": true,
+  "trainable_keys": [
+    "embed.weight",
+    "head.weight",
+    "head.bias"
+  ],
+  "allocator_peak_bytes": 3312016140,
+  "active_run_wall_seconds_upper_bound": 4.556183832999977
+}
