@@ -66,6 +66,25 @@ class Extract {
     }
     throw new IllegalArgumentException("unsupported expression");
   }
+  static String statement(TreePath path, String returnType, int depth) {
+    if(depth>64) throw new IllegalArgumentException("control-flow depth");
+    Tree t=path.getLeaf();
+    if(t instanceof BlockTree block) {
+      if(block.getStatements().size()!=1) throw new IllegalArgumentException("block form");
+      return statement(new TreePath(path,block.getStatements().get(0)),returnType,depth+1);
+    }
+    if(t instanceof ReturnTree r && r.getExpression()!=null) {
+      TreePath ep=new TreePath(path,r.getExpression());
+      if(!type(ep).equals(returnType)) throw new IllegalArgumentException("return conversion");
+      return "{\"kind\":\"return\",\"expression\":"+expression(ep,0)+"}";
+    }
+    if(t instanceof IfTree branch && branch.getElseStatement()!=null) {
+      TreePath condition=new TreePath(path,branch.getCondition());
+      if(!type(condition).equals("boolean")) throw new IllegalArgumentException("condition type");
+      return "{\"kind\":\"if\",\"condition\":"+expression(condition,0)+",\"then\":"+statement(new TreePath(path,branch.getThenStatement()),returnType,depth+1)+",\"else\":"+statement(new TreePath(path,branch.getElseStatement()),returnType,depth+1)+"}";
+    }
+    throw new IllegalArgumentException("unsupported statement");
+  }
   public static void main(String[] args) throws Exception {
     try {
       if(args.length!=1 || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
@@ -85,13 +104,12 @@ class Extract {
         if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
-        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null || m.getBody().getStatements().size()!=1 || !(m.getBody().getStatements().get(0) instanceof ReturnTree r) || r.getExpression()==null) throw new IllegalArgumentException("method form");
+        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null || m.getBody().getStatements().size()!=1) throw new IllegalArgumentException("method form");
         String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret)) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
         for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
-        TreePath body=new TreePath(mp,m.getBody()); TreePath rp=new TreePath(body,r); TreePath ep=new TreePath(rp,r.getExpression());
-        if(!type(ep).equals(ret)) throw new IllegalArgumentException("return conversion");
-        methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"expression\":"+expression(ep,0)+"}");
+        TreePath body=new TreePath(mp,m.getBody());
+        methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
       }
       System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"methods\":"+methods+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}

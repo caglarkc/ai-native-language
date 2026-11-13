@@ -65,9 +65,23 @@ def import_java(source, filename, *, java=None, program_id=None, timeout=20):
                 if [typ for _,typ in operands]!=expected or out!=t: fail('INVALID_PROGRAM','call signature')
                 oid=ident(); vid=ident(); records['operations'].append({'id':oid,'opcode':'call','inputs':[v for v,_ in operands],'result':{'id':vid,'type':t},'attributes':{'callee':callee},'regions':[]}); order.append(oid); return vid,t
             fail('UNSUPPORTED_FEATURE','Java expression')
-        value,t=expression(m['expression'])
-        if t!=ret: fail('INVALID_PROGRAM','return type')
-        term=ident();records['operations'].append({'id':term,'opcode':'return','inputs':[value],'result':None,'attributes':{},'regions':[]}); records['blocks'].append({'id':bid,'parameters':arguments,'operations':order,'terminator':term}); records['regions'].append({'id':region,'blocks':[bid]});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
+        block_order=[]
+        def emit_block(statement,block_id,block_args,depth=0):
+            nonlocal order
+            if depth>64: fail('RESOURCE_LIMIT','control-flow depth')
+            order=[]; block_order.append(block_id)
+            if statement['kind']=='return':
+                value,t=expression(statement['expression'])
+                if t!=ret: fail('INVALID_PROGRAM','return type')
+                term=ident(); records['operations'].append({'id':term,'opcode':'return','inputs':[value],'result':None,'attributes':{},'regions':[]}); records['blocks'].append({'id':block_id,'parameters':block_args,'operations':order,'terminator':term})
+            elif statement['kind']=='if':
+                condition,t=expression(statement['condition'])
+                if t!=primitive['bool']: fail('INVALID_PROGRAM','condition type')
+                yes=ident(); no=ident(); term=ident(); records['operations'].append({'id':term,'opcode':'cond_branch','inputs':[condition],'result':None,'attributes':{'trueTarget':yes,'falseTarget':no,'trueCount':0},'regions':[]}); records['blocks'].append({'id':block_id,'parameters':block_args,'operations':order,'terminator':term})
+                emit_block(statement['then'],yes,[],depth+1); emit_block(statement['else'],no,[],depth+1)
+            else: fail('UNSUPPORTED_FEATURE','Java statement')
+        emit_block(m['body'],bid,arguments)
+        records['regions'].append({'id':region,'blocks':block_order});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
     records['modules'].append({'id':module,'name':parsed['class'],'imports':[],'exports':[sid for m,sid,_,_ in defs if m['public']],'functions':functions})
     result={'programId':program_id,'revision':revision,**records}
     for key in records: result[key].sort(key=lambda x:x['id'])
