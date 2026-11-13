@@ -81,10 +81,17 @@ def import_java(source, filename, *, java=None, program_id=None, timeout=20):
                 emit_block(statement['then'],yes,[],depth+1); emit_block(statement['else'],no,[],depth+1)
             else: fail('UNSUPPORTED_FEATURE','Java statement')
         if m['body']['kind']=='loop':
-            loop=m['body']; names=[item['name'] for item in m['params']]; initial=[scope[n][0] for n in names]
-            def parameters(): return [{'id':ident(),'type':t} for t in params]
+            loop=m['body']; names=[item['name'] for item in m['params']]
+            for initializer in loop['initializers']:
+                name=initializer['name']
+                if name in scope: fail('INVALID_PROGRAM','duplicate local')
+                value,t=expression(initializer['expression'])
+                if t!=primitive[mapping[initializer['type']]]: fail('INVALID_PROGRAM','local type')
+                scope[name]=(value,t); names.append(name)
+            initial=[scope[n][0] for n in names]; loop_types=[scope[n][1] for n in names]; entry_operations=order
+            def parameters(): return [{'id':ident(),'type':t} for t in loop_types]
             header=ident(); body=ident(); exit_block=ident(); hp=parameters(); bp=parameters(); ep=parameters()
-            term=ident(); records['operations'].append({'id':term,'opcode':'branch','inputs':initial,'result':None,'attributes':{'target':header},'regions':[]}); records['blocks'].append({'id':bid,'parameters':arguments,'operations':[],'terminator':term});block_order.append(bid)
+            term=ident(); records['operations'].append({'id':term,'opcode':'branch','inputs':initial,'result':None,'attributes':{'target':header},'regions':[]}); records['blocks'].append({'id':bid,'parameters':arguments,'operations':entry_operations,'terminator':term});block_order.append(bid)
             scope.update({n:(q['id'],q['type']) for n,q in zip(names,hp)}); order=[];block_order.append(header)
             condition,t=expression(loop['condition'])
             if t!=primitive['bool']: fail('INVALID_PROGRAM','loop condition')
