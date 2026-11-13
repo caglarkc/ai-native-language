@@ -1,6 +1,6 @@
 # AI için ortak binary dil geliştirme ve ürünleştirme planı
 
-Sürüm 1.0 • Başlangıç durumu: planlandı • Temel: konseyin V3 mimarisi
+Sürüm 1.1 • F00/G00 ve F01/G01 tamamlandı; F02 sürüyor • Temel: F02-T01 ADR 0.1 ve F01 kanıtları
 
 Amaç, Türkçe bir istekten mevcut bir projeye yeni özellik ekleyebilen, programı kalıcı ortak binary dilde okuyup düzenleyen ve hedef dilde çalışır ürün teslim eden bir sistem geliştirmektir. Bu plan; araştırma, karar, plan revizyonu, gerçek uygulama, prototip, ölçüm, iyileştirme, 17 dile genişleme ve nihai ürün doğrulamasını kapsar. Uygulama, eğitim ve prototip testleri henüz yapılmış kabul edilmez.
 
@@ -28,7 +28,7 @@ Bir özellik alt görevlere ayrılır; her başarılı alt görevden sonra P sü
 
 Tam ürün; dil standardı, binary araç zinciri, importer ve emitter'lar, runtime köprüleri, uyarlanmış model, bağlam/düzenleme motoru, CLI/SDK/API, inceleme arayüzü, Git entegrasyonu, kurulum/dağıtım, kurtarma araçları, belgeler ve bağımsız test paketidir.
 
-Hedefler: JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R. Her biri için dil sürümü, platform ve destek özellikleri F00–F02'de sabitlenir. Assembly ayrıca ISA, ABI, işletim sistemi ve assembler biçimiyle tanımlanır.
+Hedefler: JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R. Her biri için kesin dil sürümü, hedef platform ve taahhüt edilen özellik sınırı F00–F02 kapsamında belirlenir. F02-T03 sahibi teknik lider, dil/backend sahipleriyle birincil kaynakları doğrulayarak sürüm, platform, araç zinciri ve sınır kararlarını sürümlü profil/matris teslimine bağlar; eksikler G02 öncesinde açıkça çözülür. Aday matris uygulama desteği kanıtı değildir; gerçek implementasyon ve her yeteneğin uygunluğu F12/G12'de ayrıca sınanır. Tüm runtime'ları bu aşamada kurmak şart değildir. Host OS sürümleri ve Java fixture bağımlılık/kalıcılık uyumu F02 sözleşmesinde karara bağlanır; hedef platform hosttan ayrıdır. Assembly ayrıca ISA, ABI, işletim sistemi ve assembler biçimiyle tanımlanır.
 
 “Bir dilden içeri alma”, “o dilin bütün yapılarında düzenleme”, “ortak çekirdeği o dile üretme” ve “başka kaynak profilini o dile taşıma” ayrı yeteneklerdir. Her dil için bu dört durum ayrı raporlanır. 17 emitter bulunması, bütün mevcut projelerin her hedefe kayıpsız taşınabildiği anlamına gelmez.
 
@@ -73,6 +73,25 @@ Her prototip değerlendirmesi şu sırayı izler:
 İlk çalışma sınırı olarak aynı hipotez için iki kontrollü iyileştirme turu önerilir. İlerleme yoksa üçüncü benzer deneme otomatik açılmaz; yeni hipotez, daha ucuz ayırt edici deney veya kapsam/mimari kararı gerekir. Bu, bütün araştırmayı iki denemede bitirme kuralı değildir.
 
 **Karar durumları:** geç, koşullu geç, yeniden çalış, yaklaşımı değiştir, dış bilgi bekle, durdur. Koşullu geç yalnız kayıtlı düşük etkili eksiklerle mümkündür; veri kaybı, semantik bozulma, bozuk değerlendirme veya temel hedefin başarısızlığı koşullu geçemez.
+
+## 1.1 kararları, bağımlılıklar ve açık işler
+
+F02-T01 [ADR 0.1](../decisions/F02-T01-architecture.md) prototip için tipli grafik/Java 21 profili, JVM frontend ve Python model sınırı, javac bağlama ve OpenRewrite kaynak koruma adayını seçer. P, codec ve model olayları ayrı sürümlüdür; BPE, 16 bit ve koşullu alan adayları aynı P ve eşit hesapla karşılaştırılır. 0.6B yalnız yerel kontrol yoludur; ürün modeli ve güçlü baseline seçilmedi. Başarısız veya çözümlenmemiş bağlama açıkça reddedilir. G01 araştırma kapısı geçmiştir; G02 henüz geçmedi ve ürün uygulaması G02 öncesi açılmaz.
+
+Bağımlılık grafiği: G00 → F01 → G01 → T01 → **T02 → T03 → T04 → G02** → F03/G03 → F04/G04 → F05/G05 → F06/G06 → F07/G07 → F08/G08 → F09/G09 → F10/G10 → F11/G11 → F12/G12 → F13/G13 → F14/G14 → F15/G15. T01–T04 bu gösterimde F02 görevleridir. F02-T04 → F07-T01 ayrıca açık görev bağıdır: dönüşüm, codebook/makro keşfi ve eğitimden önce repo/zaman split ve kör manifest mühürlenir. F07 mühürü ve kökeni doğrular; yeni veri veya kirlenme varsa T04 kararına dönülür. Önkoşulu olmayan salt okunur araştırma ve bağımsız test tasarımı paralel yürüyebilir; tek checkout'ta tek yazıcı kuralı geçerlidir.
+
+| Açık karar / iş | Sorumlu iş paketi | Karar veya test tetikleyicisi |
+|---|---|---|
+| Şema, API, iptal/hata, kimlik, Java alt kümesi ve birlikte sürüm | Teknik lider F02-T03 | Sözleşme ve reddedilen durumların bağımsız incelenmesi; eksikse G02 açılmaz |
+| Kaynak hakları, repo/zaman split, kör paket ve sızıntı | Teknik lider/veri mühendisi F02-T04, F07 | Kaynak revizyonu/hash ve işlem başına hak, yakın kopya denetimi; sızıntıda sonuç ve etkilenen checkpoint geçersiz, yeni kör paket |
+| Build/classpath, eksik tip ve kaynak eşlemesi | Java derleyici mühendisi F05 | Gerçek çok modüllü fixture, bağımsız derleyici ve davranış izleri; eksik bağlama açık ret |
+| Sembol, özel head/serving ve tek-token VJP | Model altyapı mühendisi F06 | Permütasyon ve yanıltıcı aday oracle'ı, checkpoint restore, ön kayıtlı tek-token karşı örnek; desteklenmeyen yol açık ret |
+| Temsil, güçlü baseline ve ürün modeli | Model mühendisi F03/F08, bağımsız değerlendirme F10 | Aynı veri/hesap, Türkçe, genel kod ve görülmemiş algoritma testleri; 1/4 dar fixture ve depolama sayımları ürün kanıtı değildir |
+| Dil semantiği ve dört yetenek | Backend ekipleri F12; bağımsız kalite F14 | 1.322 açık alt gereksinim ve 289 yön resmi kaynak, fixture ve bağımsız davranışla ayrı kapanır; 17 hedef korunur |
+| Türkçe yeni algoritma, çoklu dosya ve beslenme | Uygulama mühendisi F09; bağımsız değerlendirme F10/F14 | Gerçek bağımlılıklarla veri, hesaplama, API ve ekranın uçtan uca oracle'ı; alt görev başarısı yeterli değildir |
+| Sürüm uyumu, göç ve geri dönüş | Teknik lider F02-T03, derleyici F04-T05, ürün F13-T04, kalite F14-T04 | Semantik/codec/codebook/model/derleyici uyumsuzluğu reddedilir; sürümlü göç, eski okuma, atomik rollback ve geri yükleme tatbikatı gerekir |
+
+Bağımsız test oracle'ları kaynak derleyici/çalıştırma izleri, insan veya bağımsız hazırlanmış davranış beklentileri, metamorfik ve negatif örnekler, derleme, R'siz üretim ve R ile byte sadakatini ayrı değerlendirir. Modelin ürettiği test tek final oracle değildir. F00 [kabul politikası](../contracts/acceptance-policy.json) sabittir; başarısız, iptal, kaynak fallback, retrieval, test ve onarım maliyetleri sayılır. Eşikler sonuç görüldükten sonra gevşetilmez; yetersiz ölçüm inconclusive veya not_run kalır.
 
 # 4 Semantik kapsam ve teknik sözleşmeler
 
@@ -128,11 +147,11 @@ Yerel uygulama deposu önce /Users/caglarkc/Desktop/GitHub altında aranır ve r
 
 # 5 Sıfırdan tamamlanmaya iş paketleri
 
-Her fazın kapısı, sonraki fazın giriş koşuludur. Aynı faz içindeki işler belirtilen sırada yürütülür; bağımsız işler teknik liderin bağımlılık denetimiyle paralelleştirilebilir. Bir faz yalnız çalışma yapıldığı için değil kanıt dosyasıyla kapanır. Aşağıdaki tüm görevler başlangıçta planlandı durumundadır.
+Her fazın kapısı, sonraki fazın giriş koşuludur. Aynı faz içindeki işler belirtilen sırada yürütülür; bağımsız işler teknik liderin bağımlılık denetimiyle paralelleştirilebilir. Bir faz yalnız çalışma yapıldığı için değil kanıt dosyasıyla kapanır. Aşağıdaki listeler iş kapsamını gösterir; güncel görev ve kapı durumları tracker ve STATUS kayıtlarındadır.
 
 ## F00 Kapsam ve başarı sözleşmesi
 
-Sorumlu rol: Ürün sorumlusu. Önkoşul: Yok. Başlangıçta kapsam, ticari başarı ölçütü ve ürünün nerede çalışacağı belirlenir. Önerilen sayısal eşikler bölüm 7'dedir; F00 bitmeden sabitlenir.
+Sorumlu rol: Ürün sorumlusu. Önkoşul: Yok. Başlangıçta kapsam, ticari başarı ölçütü ve ürünün nerede çalışacağı belirlenir. Bölüm 7 ve F00 kabul sözleşmesi ölçüm öncesi kilitli eşikleri gösterir.
 
 - [ ] **F00-T01 Hedef kullanım ve kapsamı sabitle.** Çıktı: requirements.json; 17 dil ve platform sürüm matrisi. Kabul: Beslenme özelliği dahil mevcut proje ve sıfırdan algoritma senaryoları kapsamda.
 - [ ] **F00-T02 Başarı eşikleri ve deney bütçesini kilitle.** Çıktı: acceptance-policy.json; bütçe ve durdurma sınırları. Kabul: Eşikler ölçümden önce sürümlenmiş.
@@ -174,7 +193,7 @@ Sorumlu rol: Teknik lider. Önkoşul: F01. Araştırma sonucu bu planın teknolo
 
 Sorumlu rol: Platform mühendisi. Önkoşul: F02. Kaynak denetimi, tek komutla test ve maliyet kaydı ilk gerçek altyapıdır. Araçların arayüzü sahte cevaplarla değil küçük gerçek Java projeleriyle uçtan uca çalışır.
 
-- [ ] **F03-T01 Doğru yerel depoyu oluştur veya bağla.** Çıktı: GitHub ana dizininde doğrulanmış depo. Kabul: Remote doğrulanmış; gereksiz ikinci kopya yok.
+- [ ] **F03-T01 Mevcut depoyu ve checkout'u doğrula.** Çıktı: güncel remote, ana dizin ve tek checkout kanıtı. Kabul: Mevcut repo doğrulanır; hazırlık tekrarı veya gereksiz ikinci kopya yapılmaz.
 - [ ] **F03-T02 Tekrarlanabilir geliştirme ortamını kur.** Çıktı: lockfiles; container tanımları; CI. Kabul: Temiz ortamda build ve test komutları çalışıyor.
 - [ ] **F03-T03 Deney kayıt ve maliyet ölçümünü yaz.** Çıktı: run-manifest; profiler; metrics schema. Kabul: Başarısız denemeler ve tüm model bileşenleri ölçülüyor.
 - [ ] **F03-T04 Güçlü Java referans ajanını kur.** Çıktı: baseline-diff; baseline-LST; hızlandırma seçenekleri. Kabul: Aynı araç bütçesi ve bilgiyle gerçek görev çalıştırıyor.
@@ -227,7 +246,7 @@ Sorumlu rol: Model altyapı mühendisi. Önkoşul: F05. Girdi ve çıktı protok
 
 ## F07 Eğitim ve değerlendirme verisi
 
-Sorumlu rol: Veri mühendisi. Önkoşul: F06. Önce/sonra programlar, doğal dil istekleri ve doğrulama kanıtları birlikte saklanır. Eğitim ve test ayrımı dönüşüm ve makro keşfinden önce yapılır.
+Sorumlu rol: Veri mühendisi. Önkoşul: G06 ve F02-T04 mühürlü split. Önce/sonra programlar, doğal dil istekleri ve doğrulama kanıtları birlikte saklanır. Eğitim ve test ayrımı dönüşüm ve makro keşfinden önce yapılır.
 
 - [ ] **F07-T01 Lisanslı kaynak ve değişiklik çiftlerini hazırla.** Çıktı: corpus registry; provenance. Kabul: Kaynak lisansı ve bütünlük denetimleri tamam.
 - [ ] **F07-T02 Derlenen ortak dil eşlerini üret.** Çıktı: Java P önce sonra Türkçe istek dataset. Kabul: Dönüştürücü hataları eğitim verisine girmiyor.
@@ -377,7 +396,7 @@ Bu senaryo tek başına yeterli değildir. İkinci görev sıfırdan bir algorit
 
 # 7 Ölçüm ve geçiş eşikleri
 
-Aşağıdaki rakamlar **plan için başlangıç hedefleridir**, kazanım tahmini veya alınmış test sonucu değildir. F00'da kullanım ve bütçe verisiyle revize edilip final değerlendirme öncesinde kilitlenir.
+F00 kabul sözleşmesi aşağıdaki zorunlu eşikleri ölçüm öncesinde kilitledi; bunlar kazanım tahmini veya test sonucu değildir. Ayrıntı ve çelişki durumunda [sözleşme](../contracts/acceptance-policy.json) esastır.
 
 ## Karşılaştırma kolları
 
@@ -401,7 +420,7 @@ Farklı gösterimlerde “bir token” aynı bilgi miktarı değildir. Bu yüzde
 
 Başarı başına maliyet = tüm başarılı ve başarısız görev denemelerinin toplam maliyeti / bağımsız kabul edilen görev sayısı. Başarı yoksa oran hesaplanabilir başarılı sonuç olarak raporlanmaz.
 
-Aynı şekilde toplam GPU-saniye ve toplam görev süresi başarı sayısına bölünür. İptal/timeout ve fallback denemeleri payda başarısı olmayan maliyet olarak kaydedilir. Tamamlanan görevlerin medyan/p95 süresi ayrıca gösterilir; başarısız görevler silinerek sistem hızlandırılmış gibi gösterilmez.
+Aynı şekilde toplam GPU-saniye ve toplam görev süresi başarı sayısına bölünür. İptal/timeout ve ürünün kaynak fallback denemeleri saf P paydasına girmeyen maliyet olarak kaydedilir; A/B kaynak tabanlı amaçlanan yolları kendi bağımsız başarılarıyla sayılır. Tamamlanan görevlerin medyan/p95 süresi ayrıca gösterilir; başarısız görevler silinerek sistem hızlandırılmış gibi gösterilmez.
 
 ## Başlangıç kabul politikası
 
@@ -409,10 +428,10 @@ Aynı şekilde toplam GPU-saniye ve toplam görev süresi başarı sayısına b�
 |---|---|
 | Deterministik uygunluk | Dondurulmuş zorunlu codec/semantik/migration paketinde yüzde 100 geçiş; açık veri kaybı veya bilinen sessiz semantik bozulma yok |
 | Görev doğruluğu | En güçlü adil baseline'a göre başarı farkının yüzde 95 güven aralığı alt sınırı eksi 2 yüzde puandan düşük değil |
-| Mutlak ürün başarısı | F00'da kullanım senaryosuna göre kilitlenen asgari başarılı özellik oranı da geçilir; yalnız düşük başarılı bir baseline ile eşdeğerlik yeterli değildir |
+| Mutlak ürün başarısı | Atanmış tüm görevlerin en az %80'i bağımsız kabul edilen saf P başarısıdır; iptal, timeout, başarısızlık ve kaynak fallback başarı değildir |
 | GPU maliyeti | Başarı başına GPU-saniye oranının yüzde 95 üst güven sınırı 0,85 veya altında |
 | Teslim süresi | Başarı başına toplam uçtan uca süre oranının yüzde 95 üst güven sınırı 0,85 veya altında |
-| Kuyruk gecikmesi | Tamamlanan görevlerin p95 süresi baseline'a göre yüzde 5'ten fazla kötüleşmiyor; timeout oranı ayrıca kabul sınırında |
+| Kuyruk gecikmesi | Tamamlanan görevlerin p95 süresi baseline'a göre yüzde 5'ten fazla kötüleşmiyor; her kol için timeout oranı atanmış görevlerin en fazla %5'i |
 | Token hedefi | Geleneksel token ve yeni gösterim olaylarının hesabı eksiksiz; temsil kaynaklı azalma input/output ve alan tahminleriyle açık. Sayılabilir ortak konum metriğinde başlangıç hedefi yüzde 20 azalma; tek başına go kararı verdirmez |
 | Türkçe ve genel kodlama | Önceden ayrılmış regresyon paketinde aynı noninferiority politikası; yeni algoritma ve olumsuzlama testleri zorunlu |
 | Tam ürün | 17 taahhüt profili ve bütün zorunlu ürün kabul testleri geçmiş; açık kritik veya yüksek öncelikli hata yok |
@@ -555,15 +574,15 @@ Depo durumu, model kayıtları ve deney sonuçları operasyonel gerçek kaynakt�
 
 # 12 Donanım bütçesi ve takvim
 
-İlk araştırmada tek GPU mikro deneyiyle model yükleme, eğitim adımı, context büyümesi, pointer belleği, optimizer durumu ve checkpoint boyutu ölçülür. GPU türü ve sayısı ölçümden sonra seçilir. Gerekli bellek yalnız model ağırlığı değildir; activation, gradient, optimizer, yeni embedding/başlık, KV ve veri yükleme tamponlarını içerir.
+Yetkili yeni nakit harcama **0**; mevcut Apple M4, 16 GiB birleşik bellek ve göreve ait 16 GiB disk/artefakt sınırı geçerlidir. Sınırlar RAM ile diski ayrı ölçer. Gizli bilgi, ham özel veri, checkpoint veya ağırlık Git'e girmez. Kaynak ve işlem bazlı haklar kullanımdan önce doğrulanır. Ücretli altyapı veya kapsamlı eğitim için somut maliyet ve ayrı yetki gerekir.
 
-Eğitim bütçesi = ölçülen GPU-saat × tarihli birim fiyat + depolama/egress + veri hazırlama ve değerlendirme. Toplam ürün maliyeti buna derleyici geliştirme, backend bakımı, servis, tekrar eğitim ve destek maliyetini ekler. Fiyat teklifi tarihli tutulur; konsey araştırması için verilen maliyet serbestliği otomatik sınırsız eğitim bütçesi sayılmaz.
+Teknik lider, platform ve model mühendisleriyle F03 ölçüm harness'ini ve F08 ön kayıtlı eğitim deneyini görevlendirir: model yükleme, context büyümesi, pointer belleği, activation, gradient, optimizer durumu, yeni embedding/head, KV, veri yükleme buffer'ları ve checkpoint boyutu ilgili donanım ve gerçek iş yükünde ayrı ölçülür. Eksik ölçüm kaynak yeterliliği kanıtı değildir; tam eğitime geçiş öncesinde yeniden profil ve karar gerekir.
 
-Harcama dilimleri: mikro deney → küçük hizalama → karşılaştırmalı pilot → kazanan aday büyütme → çok dilli eğitim. Her dilim önceki kapının kanıtıyla açılır. Aynı kötü öğrenme eğrisini daha büyük donanımla körlemesine sürdürme yoktur.
+Eğitim maliyeti ölçülen GPU-saat × tarihli birim fiyat + depolama/egress + veri hazırlama ve değerlendirme maliyetidir; toplam ürün maliyeti ayrıca derleyici geliştirme, backend bakımı, servis, tekrar eğitim ve destek maliyetlerini içerir. Bilinmeyen bileşenler tahmin edilmeden açık kalır. Model ve veri sahipleri güncel maliyet kanıtını hazırlar, teknik lider bütçe kararını kaydeder. Mikro deney → küçük hizalama → karşılaştırmalı pilot → kazanan adayı büyütme → çok dilli eğitim dilimlerinin her biri önceki ilgili kapının kanıtına, önceden kayıtlı kaynak ölçümüne ve gerekiyorsa ayrı ücret yetkisine bağlıdır. Bu sıralama yeni harcama veya eğitim yetkisi vermez; kötü öğrenme eğrisi daha büyük kaynakla otomatik sürdürülmez.
 
-Takvim F02'de kapasiteye göre çıkarılır. Her görev iyimser/olasılıklı/kötümser süre, sorumlu kapasitesi ve deney bekleme süresi alır. Kritik yol F00→F01→F02→F03→F04→F05→F06→F07→F08→F09→F10'dur. Sonrasında F11→F12→F13→F14→F15 sürer. Araştırma, dokümantasyon ve bağımsız test hazırlığı önkoşulları varsa paralelleştirilebilir; model eğitimi bozuk dönüşüm kapısını atlayamaz.
+F01-T05'te 4×16 sentetik dizi, 10 adım ve frozen 0.6B gövdesiyle yaklaşık 5,98 sn süreç duvarı ve 3,31 GB MLX allocator peak gözlendi; GPU kernel süresi, sistem toplam RAM'i, tam eğitim/veri emeği ve hedef GPU throughput'u ölçülmedi. Bu mikro deneyden tam eğitim, maliyet veya teslim tarihi çıkarılmaz. Tüm denemeler, fallback ve değerlendirmeler dahil gerçek maliyet kaydedilir; düşük kanıtta ön kayıtlı küçük ayırt edici deney yapılır.
 
-F12 dil dalgaları ayrı ekiplerle paralel olabilir; aynı checkout dosyalarında çakışma varsa kullanıcıya bildirilir. İstenmeden yeni worktree oluşturulmaz. Her kapıda kalan tahmin gerçek ölçümlerle yeniden hesaplanır; 17 dil ve tüm framework'ler için bu aşamada sabit teslim tarihi uydurulmaz.
+Takvim bir tarih taahhüdü değil, kapasiteye bağlı sıralamadır. İlk ölçülebilir dilim F02-T03 sözleşmesinin incelenmesi, ardından F02-T04 split mühürü ve G02 değerlendirmesidir. Her işte sorumlu kapasitesi, aktif çalışma ve bağımsız inceleme bekleme süresi kaydedilir; tek yazıcı uygulaması seridir, uygun salt okunur işler paraleldir. Görevlerin iyimser/olasılıklı/kötümser süreleri ve proje kalan süresi şu an bilinmiyor; veri, ekip kapasitesi ve gerçek uygulama ölçümleri olmadan sayı atanmıyor. F02 tamamlandığında ve her kapıda gerçekleşen süre, kaynak ve hata verisiyle teknik lider aralıkları yeniden tahmin eder; yeni veri hakları, split veya kaynak sınırı değişirse derhal yeniden planlar. Kritik yol yukarıdaki grafiktir; F12 dalgaları yalnız bağımlılık ve checkout koşulları sağlanırsa paralelleştirilir.
 
 # 13 Ürün yayını ve tamamlanma kontrolü
 
