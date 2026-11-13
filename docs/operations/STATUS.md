@@ -194,3 +194,7 @@ PR39 `72f01a967d8daeeaa34ee30b6653a01f7710c793` bağımsız ajan toplu incelemes
 PR39 CI fixture düzeltmesi: `test_signal_cancel`, WAL+100 ms yerine signal handler kurulumu sonrası başlayan gerçek child'ın readiness işaretini bekler; üretim metrics kodu değişmedi. Hedefli test 10/10 ve prototip 11/11 PASS. İlk CI hata kök nedeni kesin değil; yeni head CI ve final inceleme bekler.
 
 Deneysel PXP2 kontrol akışı ([issue #40](https://github.com/caglarkc/ai-native-language/issues/40)): PXP1 korunarak ayrı blok-parametreli bool/i32 graph, branch/loop/call ve Java emitter hazırlanıyor; kaynak blob'u değildir. [Kanıt ve F02 farkları](../evidence/prototype-control-flow.md). Yeni model/GPU yok; G03–G15 not_run.
+
+Deneysel PXP2 gerçek NVIDIA ilk denemesi: tek sentetik istek, `max_tokens=500`, `reasoning_effort=none`, `finish_reason=length`; model çıktısı kesildiği için öneri/apply/Java yapılmadı, otomatik tekrar yok. Runner süresi 35.735 s anahtar beklemeyi de kapsar; token/fatura ölçülmedi. [Kanıt](../evidence/prototype-control-flow.md). NVIDIA için explicit 2048 üst sınırı kontrollü denenmek üzere hazırlanıyor; G03 not_run.
+
+PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve tek kontrollü 2048-token denemede toplama yerine küçük koşullu sentetik görev kullanıldı. `finish_reason=stop`, fakat geçerli öneri oluşmadı; preview/apply/Java yok, otomatik tekrar yok. Ham yanıt saklanmadığından kesin ayrıntı bilinmiyor; [kanıt](../evidence/prototype-control-flow.md). Gerçek issue karşılaştırması yapılmadı; G03 not_run.

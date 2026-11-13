@@ -8,6 +8,7 @@ from prototype.core import Invalid,MAX_BYTES,parse,revision
 
 MAX_REQUEST_BYTES=6000
 MAX_COMPLETION_TOKENS=512
+NVIDIA_MAX_COMPLETION_TOKENS=2048
 NVIDIA_URL='https://integrate.api.nvidia.com/v1/chat/completions'
 NVIDIA_MODEL='nvidia/nemotron-3.5-super-vl-120b-a12b'
 
@@ -17,10 +18,16 @@ SYSTEM_V2='''Return only JSON {"base_revision":revision,"kind":"replaceProgram",
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
+class ModelFailure(Invalid):
+    """A fixed, non-content diagnostic; never stores a provider response."""
+    def __init__(self,category,message):
+        super().__init__(message);self.category=category
+
 def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS,provider='openai-compatible'):
-    if type(max_completion_tokens) is not int or not 1<=max_completion_tokens<=MAX_COMPLETION_TOKENS:
-        raise Invalid('Çıktı token sınırı 1–512 aralığında olmalı')
     if provider not in ('openai-compatible','nvidia'):raise Invalid('Bilinmeyen sağlayıcı')
+    limit=NVIDIA_MAX_COMPLETION_TOKENS if provider=='nvidia' else MAX_COMPLETION_TOKENS
+    if type(max_completion_tokens) is not int or not 1<=max_completion_tokens<=limit:
+        raise Invalid('Çıktı token sınırı 1–'+str(limit)+' aralığında olmalı')
     key=os.environ.get('PROTOTYPE_API_KEY')
     url=NVIDIA_URL if provider=='nvidia' else os.environ.get('PROTOTYPE_API_URL')
     model=NVIDIA_MODEL if provider=='nvidia' else os.environ.get('PROTOTYPE_MODEL')
@@ -35,15 +42,21 @@ def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS,provid
     if len(data)>MAX_REQUEST_BYTES:raise Invalid('API isteği 6000 UTF-8 bayt sınırını aşıyor')
     req=urllib.request.Request(url,data=data,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
     try:
-        with urllib.request.build_opener(NoRedirect).open(req,timeout=90 if provider=='nvidia' else 30) as response:raw=response.read(MAX_BYTES+1)
-        envelope=parse(raw)
-        choices=envelope['choices']
-        if not isinstance(choices,list) or len(choices)!=1 or choices[0]['finish_reason']!='stop':raise Invalid('Eksik veya belirsiz model yanıtı')
-        content=choices[0]['message']['content']
-        if not isinstance(content,str):raise Invalid('API yanıtı metin değil')
-        return parse(content)
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=180 if provider=='nvidia' else 30) as response:raw=response.read(MAX_BYTES+1)
     except urllib.error.HTTPError as exc:
         code=exc.code;exc.close()
-        raise Invalid('Model API HTTP '+str(code)+'; istek durduruldu') from None
-    except (urllib.error.URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError):
-        raise Invalid('Model API isteği veya yanıtı başarısız; yapılandırmayı kontrol edin') from None
+        suffix=' '+str(code) if type(code) is int and 100<=code<=599 else ''
+        raise ModelFailure('provider_http','Model API HTTP'+suffix+'; istek durduruldu') from None
+    except (urllib.error.URLError,TimeoutError,OSError,TypeError,ValueError):
+        raise ModelFailure('provider_transport','Model API bağlantısı başarısız') from None
+    try:
+        envelope=parse(raw);choices=envelope['choices']
+        if not isinstance(choices,list) or len(choices)!=1:raise ValueError('choice count')
+        reason=choices[0]['finish_reason'];content=choices[0]['message']['content']
+        if reason=='length':raise ModelFailure('model_truncated','Model yanıtı çıktı sınırında kesildi')
+        if reason!='stop' or not isinstance(content,str):raise ValueError('invalid response')
+    except ModelFailure:raise
+    except (KeyError,IndexError,TypeError,ValueError):
+        raise ModelFailure('provider_envelope','Model API yanıt zarfı geçersiz') from None
+    try:return parse(content)
+    except Invalid:raise ModelFailure('model_json','Model geçerli JSON üretmedi') from None
