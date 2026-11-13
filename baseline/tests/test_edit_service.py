@@ -16,7 +16,8 @@ CP=(ROOT/'.agent-local/f01-t02/cp.txt').read_text().strip()
 
 class EditServiceTest(unittest.TestCase):
     def test_actual_ledger_counts_diff_and_lst_workers(self):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        task_root=ROOT/'.agent-local/f03-t04'; task_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=task_root) as d:
             root=Path(d); src=root/'src';src.mkdir(); candidates=root/'candidates';candidates.mkdir(); scratch=root/'scratch';scratch.mkdir(); classes=root/'classes';classes.mkdir()
             (src/'AccessPolicy.java').write_text('class AccessPolicy { int f(int v) { return v; } }\n')
             (src/'VisibleTest.java').write_text('class VisibleTest {}\n'); (src/'PROMPT.md').write_text('task')

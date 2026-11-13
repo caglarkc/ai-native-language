@@ -28,3 +28,22 @@ class ModelIntegrityTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'limit exceeded'): task_storage_bytes(root,7)
             (root/'link').symlink_to(root/'output')
             with self.assertRaisesRegex(ValueError,'unsafe task storage'): task_storage_bytes(root,8)
+
+    def test_stat_snapshot_changes_and_rejects_symlink(self):
+        from baseline.model_integrity import FILES,artifact_snapshot
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d)
+            for name in FILES: (root/name).write_bytes(b'a')
+            first=artifact_snapshot(root)
+            (root/'README.md').write_bytes(b'changed')
+            self.assertNotEqual(first,artifact_snapshot(root))
+            (root/'README.md').unlink();(root/'README.md').symlink_to(root/'config.json')
+            with self.assertRaisesRegex(ValueError,'unsafe model artifact'): artifact_snapshot(root)
+
+    def test_headroom_rejects_insufficient_free_space(self):
+        from baseline.model_integrity import require_task_headroom
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            with patch('shutil.disk_usage',return_value=SimpleNamespace(free=0)):
+                with self.assertRaisesRegex(ValueError,'insufficient free disk'): require_task_headroom(d,1)

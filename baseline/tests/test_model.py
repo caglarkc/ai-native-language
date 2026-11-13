@@ -27,3 +27,8 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(json.loads((path/'metrics').read_text())['status'],'completed')
             with self.assertRaises(ValueError): run(path,[],path/'bad-output',path/'bad-metrics',max_tokens=20,max_input_tokens=2,receipt_nonce='b'*64)
             self.assertEqual(json.loads((path/'bad-metrics').read_text())['status'],'failed')
+            lm.stream_generate=lambda *a,**k:iter([SimpleNamespace(text='x'*(4*1024**2+1),generation_tokens=1,finish_reason='length',prompt_tokens=3,prompt_tps=3,generation_tps=1)])
+            with self.assertRaisesRegex(ValueError,'output byte limit'):
+                run(path,[],path/'large-output',path/'large-metrics',max_tokens=20,max_input_tokens=5,receipt_nonce='c'*64)
+            self.assertEqual((path/'large-output').stat().st_size,0)
+            self.assertEqual(json.loads((path/'large-metrics').read_text())['status'],'failed')

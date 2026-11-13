@@ -7,8 +7,11 @@ from baseline.model_requests import prepare_request,MODEL_PATH
 
 ROOT=Path(__file__).resolve().parents[2]
 class ModelRequestsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): (ROOT/'.agent-local/f03-t04').mkdir(exist_ok=True)
+
     def test_request_has_fixed_model_settings_and_no_overwrite(self):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             scratch=Path(d); messages=[{'role':'user','content':'allowed DEV only'}]
             with patch('baseline.model_requests.prepare',return_value=(messages,[])) as prepared:
                 item=prepare_request('access','A',scratch,scratch,0,None,None,lst_classpath='unused')
@@ -32,7 +35,7 @@ class ModelRequestsTest(unittest.TestCase):
         from metrics.harness import Ledger,initialize_authority
         jdk=ROOT/'.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin'
         cp=(ROOT/'.agent-local/f01-t02/cp.txt').read_text().strip()
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d);classes=root/'classes';classes.mkdir();scratch=root/'scratch';scratch.mkdir()
             subprocess.run([str(jdk/'javac'),'-proc:none','-cp',cp,'-d',str(classes),str(ROOT/'baseline/adapters/LstEdit.java'),str(ROOT/'baseline/adapters/LstInspect.java')],check=True,capture_output=True)
             cp=str(classes)+os.pathsep+cp

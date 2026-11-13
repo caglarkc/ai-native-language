@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 from baseline.operations import validate
+from baseline.integrity_worker import TASK_ROOT
 from baseline.workspace import stage
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,8 +15,14 @@ JDK=ROOT/'.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin/java'
 
 def apply(task, arm, source, candidates, scratch, output, locators, budget, ledger, *, lst_classpath):
     if arm not in ('A','B'): raise ValueError('invalid arm')
-    scratch=Path(scratch)
-    if scratch.is_symlink() or not scratch.is_dir(): raise ValueError('invalid scratch')
+    scratch=Path(scratch); candidates=Path(candidates); source=Path(source)
+    if (scratch.is_symlink() or not scratch.is_dir() or candidates.is_symlink() or not candidates.is_dir()
+            or not scratch.resolve().is_relative_to(TASK_ROOT.resolve())
+            or not candidates.resolve().is_relative_to(TASK_ROOT.resolve())
+            or not budget.root.is_relative_to(TASK_ROOT.resolve()) or not ledger.path.is_relative_to(TASK_ROOT.resolve())):
+        raise ValueError('artifacts and budget must stay in task storage')
+    if source.is_symlink() or not (source.resolve()==(ROOT/'baseline/dev'/task).resolve() or source.resolve().is_relative_to(TASK_ROOT.resolve())):
+        raise ValueError('source outside DEV task')
     ops=validate(output,locators) if arm=='B' else None
     def invoke(command, component):
         result=budget.run(ledger,command,task=task,arm=arm,kind='tool',component=component)

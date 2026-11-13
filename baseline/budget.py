@@ -24,7 +24,7 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
             or command[1:3]!=['-m','baseline.adapters.model_worker']): return False
     try:
         request_path=Path(command[3])
-        if not request_path.is_absolute(): return False
+        if not request_path.is_absolute() or not request_path.parent.resolve().is_relative_to((repo/'.agent-local/f03-t04').resolve()): return False
         fd=os.open(request_path,os.O_RDONLY|os.O_NOFOLLOW)
         try:
             st=os.fstat(fd)
@@ -33,7 +33,10 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
             request=json.loads(request_bytes)
         finally: os.close(fd)
         return (hashlib.sha256(request_bytes).hexdigest()==request_sha256
+                and request_path.parent.resolve().is_relative_to((repo/'.agent-local/f03-t04').resolve())
                 and Path(request['metrics_path'])==Path(receipt_path) and Path(request['output_path'])==Path(output_path)
+                and Path(receipt_path).parent.resolve()==request_path.parent.resolve()
+                and Path(output_path).parent.resolve()==request_path.parent.resolve()
                 and request['model_path']==str(repo/'.agent-local/f03-t04/model-9b')
                 and type(request['seed']) is int and request['seed']==42
                 and type(request['max_tokens']) is int and request['max_tokens']==1024
@@ -64,12 +67,14 @@ class GlobalBudget:
             self.db.executescript('''CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
               CREATE TABLE reservations (id INTEGER PRIMARY KEY, task TEXT NOT NULL, arm TEXT NOT NULL,
                 kind TEXT NOT NULL, gpu INTEGER NOT NULL, status TEXT NOT NULL, wall REAL, gpu_wall REAL,
-                ledger_path TEXT NOT NULL, attempt_id INTEGER, nonce_hash TEXT, worker_pid INTEGER);''')
+                ledger_path TEXT NOT NULL, attempt_id INTEGER, nonce_hash TEXT, worker_pid INTEGER, reason TEXT);
+              CREATE TABLE used_tickets (ticket_hash TEXT PRIMARY KEY);''')
             rows={'run_id':run_id,'token':token,'authority_id':(self.root/'authority-id').read_text().strip(),
                   'start':str(time.monotonic()),'boot':str(time.time()-time.monotonic()),
                   'wall_limit':str(wall_limit),'gpu_limit':str(gpu_limit),'finalized':'0'}
             self.db.executemany('INSERT INTO meta VALUES (?,?)',rows.items())
         self.run_id=run_id; self.wall_limit=wall_limit; self.gpu_limit=gpu_limit
+        self._ticket_secret=secrets.token_hex(32)
         try:
             self.verify()
         except BaseException:
@@ -93,11 +98,16 @@ class GlobalBudget:
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
 
-    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None):
+    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None, gpu_integrity_ticket=None):
         if not isinstance(gpu,bool) or arm not in ('A','B') or not task: raise ValueError('invalid scope')
         if kind not in ('initial','tool','repair','transient_retry','fallback'): raise ValueError('invalid operation')
-        if gpu and (gpu_receipt is None or Path(gpu_receipt).exists() or Path(gpu_receipt).is_symlink()): raise ValueError('new GPU receipt path required')
-        if gpu and (gpu_output is None or Path(gpu_output).exists() or Path(gpu_output).is_symlink()): raise ValueError('new GPU output path required')
+        task_root=(Path(__file__).resolve().parents[1]/'.agent-local/f03-t04').resolve()
+        if gpu and (gpu_receipt is None or not Path(gpu_receipt).is_absolute() or not Path(gpu_receipt).parent.resolve().is_relative_to(task_root)):
+            raise ValueError('GPU receipt outside task storage')
+        if gpu and (gpu_output is None or not Path(gpu_output).is_absolute() or not Path(gpu_output).parent.resolve().is_relative_to(task_root)):
+            raise ValueError('GPU output outside task storage')
+        if gpu and (Path(gpu_receipt).exists() or Path(gpu_receipt).is_symlink()): raise ValueError('new GPU receipt path required')
+        if gpu and (Path(gpu_output).exists() or Path(gpu_output).is_symlink()): raise ValueError('new GPU output path required')
         if gpu and (not isinstance(gpu_request_sha256,str) or len(gpu_request_sha256)!=64 or any(c not in '0123456789abcdef' for c in gpu_request_sha256)): raise ValueError('GPU request digest required')
         if gpu and not _is_gpu_worker(command,gpu_receipt,gpu_output,gpu_request_sha256): raise ValueError('GPU requires the pinned local model worker')
         if Path(ledger.authority).resolve()!=self.root: raise RuntimeError('wrong metrics authority')
@@ -108,13 +118,31 @@ class GlobalBudget:
         except BlockingIOError as e: raise RuntimeError('global budget busy') from e
         try:
             elapsed,gpu_used=self.verify()
+            if gpu:
+                from baseline.launch_guard import verify_ticket
+                try:
+                    verify_ticket(self,gpu_integrity_ticket,ledger=ledger,task=task,arm=arm,request_sha256=gpu_request_sha256)
+                except Exception as exc:
+                    self.db.execute("INSERT INTO reservations(task,arm,kind,gpu,status,wall,gpu_wall,ledger_path,reason) VALUES (?,?,?,1,'not_started',0,0,?,?)",(task,arm,kind,str(ledger.path),type(exc).__name__))
+                    raise
+                elapsed,gpu_used=self.verify()
             remaining=self.wall_limit-elapsed-.1
             gpu_remaining=self.gpu_limit-gpu_used-.1
             if remaining<=0 or (gpu and gpu_remaining<=0): raise RuntimeError('global budget exhausted')
             deadline=min(remaining,gpu_remaining if gpu else remaining, timeout if timeout is not None else remaining)
             if not math.isfinite(deadline) or deadline<=0: raise ValueError('invalid deadline')
-            cur=self.db.execute("INSERT INTO reservations(task,arm,kind,gpu,status,ledger_path) VALUES (?,?,?,?,'running',?)",(task,arm,kind,int(gpu),str(ledger.path)))
-            reservation=cur.lastrowid
+            self.db.execute('BEGIN IMMEDIATE')
+            try:
+                if gpu:
+                    ticket_hash=hashlib.sha256(json.dumps(gpu_integrity_ticket,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+                    try: self.db.execute('INSERT INTO used_tickets VALUES (?)',(ticket_hash,))
+                    except sqlite3.IntegrityError as e: raise RuntimeError('integrity ticket already consumed') from e
+                cur=self.db.execute("INSERT INTO reservations(task,arm,kind,gpu,status,ledger_path) VALUES (?,?,?,?,'running',?)",(task,arm,kind,int(gpu),str(ledger.path)))
+                reservation=cur.lastrowid
+                self.db.execute('COMMIT')
+            except BaseException:
+                if self.db.in_transaction: self.db.execute('ROLLBACK')
+                raise
             nonce=secrets.token_hex(32) if gpu else None
             if nonce:
                 self.db.execute('UPDATE reservations SET nonce_hash=? WHERE id=?',(hashlib.sha256(nonce.encode()).hexdigest(),reservation))

@@ -33,7 +33,7 @@ def run(model_path, messages, output_path, metrics_path, *, max_tokens, max_inpu
             'gpu_kernel_seconds':None,'tree_cpu_seconds':None,'output_sha256':None,
             'worker_pid':os.getpid(),'receipt_nonce':receipt_nonce,
             'method':'MLX-LM response throughput estimates; OS watchdog bounds process lifetime'}
-    error=None
+    error=None; output_bytes=0
     try:
         mx.reset_peak_memory(); mx.random.seed(seed)
         model,tokenizer=load(str(path),lazy=False,trust_remote_code=False,
@@ -45,7 +45,9 @@ def run(model_path, messages, output_path, metrics_path, *, max_tokens, max_inpu
         if len(prompt)>max_input_tokens: raise ValueError('input token limit exceeded')
         generation_start=time.monotonic(); last=None
         for response in stream_generate(model,tokenizer,prompt,max_tokens=max_tokens,sampler=make_sampler(temp=0)):
-            data=response.text.encode('utf-8'); out.write(data); out.flush(); hasher.update(data)
+            data=response.text.encode('utf-8')
+            if output_bytes+len(data)>4*1024**2: raise ValueError('model output byte limit exceeded')
+            out.write(data); out.flush(); hasher.update(data); output_bytes+=len(data)
             last=response
             record['output_tokens']=response.generation_tokens
             record['finish_reason']=response.finish_reason

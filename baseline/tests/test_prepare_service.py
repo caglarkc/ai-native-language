@@ -13,7 +13,8 @@ JDK=ROOT/'.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin'
 CP=(ROOT/'.agent-local/f01-t02/cp.txt').read_text().strip()
 class PrepareServiceTest(unittest.TestCase):
     def test_equal_context_from_budgeted_inspections(self):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        task_root=ROOT/'.agent-local/f03-t04'; task_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=task_root) as d:
             root=Path(d); src=root/'src';src.mkdir(); scratch=root/'scratch';scratch.mkdir(); classes=root/'classes';classes.mkdir()
             (src/'AccessPolicy.java').write_text('class AccessPolicy { int f(int v) { return v; } }\n')
             (src/'VisibleTest.java').write_text('class VisibleTest {}\n'); (src/'PROMPT.md').write_text('task')

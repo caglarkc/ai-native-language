@@ -74,3 +74,24 @@ def task_storage_bytes(root,limit=16*1024**3):
                     if total>limit: raise ValueError('task storage limit exceeded')
                 else: raise ValueError('unsafe task storage entry')
     return total
+
+
+def artifact_snapshot(root):
+    """A cheap post-hash change detector, not a cryptographic re-hash."""
+    root=Path(root)
+    if root.is_symlink() or not root.is_dir() or {p.name for p in root.iterdir()}!=FILES: raise ValueError('invalid model inventory')
+    result={}
+    for name in sorted(FILES):
+        st=(root/name).stat(follow_symlinks=False)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1: raise ValueError('unsafe model artifact')
+        result[name]=[st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns]
+    return result
+
+
+def require_task_headroom(root,reserve_bytes):
+    """Conservative snapshot, not an OS-enforced filesystem quota."""
+    import shutil
+    if type(reserve_bytes) is not int or not 0<=reserve_bytes<=16*1024**3: raise ValueError('invalid reserve')
+    total=task_storage_bytes(root,16*1024**3-reserve_bytes)
+    if shutil.disk_usage(root).free<reserve_bytes: raise ValueError('insufficient free disk')
+    return total

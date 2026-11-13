@@ -14,8 +14,13 @@ def manifest(task,arm):
 
 @patch('baseline.budget._is_gpu_worker', return_value=True)
 class BudgetTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): (ROOT/'.agent-local/f03-t04').mkdir(exist_ok=True)
+    def setUp(self):
+        gate=patch('baseline.launch_guard.verify_ticket',return_value=None)
+        gate.start(); self.addCleanup(gate.stop)
     def test_shared_budget_persists_across_ledgers(self, _gpu_policy):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
@@ -34,7 +39,7 @@ class BudgetTest(unittest.TestCase):
             finally: g.close(); a.close(); b.close()
 
     def test_interrupted_global_fails_closed(self, _gpu_policy):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
@@ -47,7 +52,7 @@ class BudgetTest(unittest.TestCase):
             finally: g.close(); a.close()
 
     def test_task_limit_rejection_does_not_block_other_arm(self, _gpu_policy):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),{'tools':1},authority_root=auth)
@@ -62,7 +67,7 @@ class BudgetTest(unittest.TestCase):
 
     def test_ambiguous_error_after_start_remains_blocked(self, _gpu_policy):
         from unittest.mock import patch
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
@@ -83,7 +88,7 @@ class BudgetTest(unittest.TestCase):
 
     def test_real_coordinator_crash_after_started_process_blocks_resume(self, _gpu_policy):
         import subprocess
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10); g.close()
             ledger=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth); ledger.close()
@@ -110,7 +115,7 @@ g.run(a,[sys.executable,'-c',child],task='x',arm='A')
 
     def test_task_wall_deadline_rejection_does_not_block_other_arm(self, _gpu_policy):
         import time
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),{'wall_seconds':.3},authority_root=auth)
@@ -126,7 +131,7 @@ g.run(a,[sys.executable,'-c',child],task='x',arm='A')
 
     def test_task_gpu_deadline_rejection_does_not_block_other_arm(self, _gpu_policy):
         from unittest.mock import patch
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),{'gpu_seconds':.5},authority_root=auth)
@@ -144,7 +149,7 @@ g.run(a,[sys.executable,'-c',child],task='x',arm='A')
     def test_receipt_forgery_is_interrupted_and_blocks_next_arm(self, _gpu_policy):
         import json, os
         for kind in ('nonce','pid','hash'):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
                 root=Path(d); auth=root/'authority'; initialize_authority(auth)
                 g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
                 a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
@@ -171,8 +176,10 @@ open(seen,'w').write(os.getenv('F03_PRIVATE_CANARY','absent'))
                 finally: g.close(); a.close(); b.close()
 
 class GpuPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): (ROOT/'.agent-local/f03-t04').mkdir(exist_ok=True)
     def test_arbitrary_gpu_command_is_rejected_before_reservation(self):
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
             root=Path(d); auth=root/'authority'; initialize_authority(auth)
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
@@ -184,7 +191,8 @@ class GpuPolicyTest(unittest.TestCase):
     def test_gpu_worker_request_must_bind_receipt_and_output(self):
         import json
         from baseline.budget import _is_gpu_worker
-        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+        task_root=ROOT/'.agent-local/f03-t04'; task_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=task_root) as d:
             root=Path(d); request=root/'request.json'; receipt=root/'receipt'; output=root/'output'
             request.write_text(json.dumps({'metrics_path':str(receipt),'output_path':str(output),
                 'model_path':str(ROOT/'.agent-local/f03-t04/model-9b'),'seed':42,'max_tokens':1024,'max_input_tokens':4096}))
@@ -198,3 +206,42 @@ class GpuPolicyTest(unittest.TestCase):
             self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))
             link=root/'link.json'; link.symlink_to(request); cmd[3]=str(link)
             self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))
+
+    def test_no_sandbox_proof_blocks_gpu_before_reservation(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
+            try:
+                with patch('baseline.budget._is_gpu_worker',return_value=True):
+                    with self.assertRaisesRegex(RuntimeError,'sandbox has not passed'):
+                        g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'r',gpu_output=root/'o',gpu_request_sha256='a'*64)
+                self.assertEqual(g.db.execute('SELECT status,reason FROM reservations').fetchone(),('not_started','RuntimeError'))
+                self.assertEqual(a.totals()['tools'],0)
+            finally: g.close(); a.close()
+    def test_gpu_ticket_is_single_use(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local/f03-t04') as d:
+            root=Path(d);auth=root/'authority';initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
+            ticket={'payload':{'scope':'fake test'},'seal':'fake test'}
+            script='''import hashlib,json,os,sys
+out,receipt=sys.argv[1:3];open(out,'wb').write(b'test')
+open(receipt,'w').write(json.dumps({'status':'completed','synchronization_confirmed':True,'worker_pid':os.getpid(),'receipt_nonce':sys.argv[-1],'output_sha256':hashlib.sha256(b'test').hexdigest()}))
+'''
+            try:
+                with patch('baseline.budget._is_gpu_worker',return_value=True),patch('baseline.launch_guard.verify_ticket'):
+                    out=root/'out1';receipt=root/'receipt1'
+                    first=g.run(a,[sys.executable,'-c',script,str(out),str(receipt)],task='x',arm='A',gpu=True,gpu_receipt=receipt,gpu_output=out,gpu_request_sha256='a'*64,gpu_integrity_ticket=ticket)
+                    self.assertEqual(first['global_status'],'completed')
+                    with self.assertRaisesRegex(RuntimeError,'ticket already consumed'):
+                        g.run(a,[sys.executable,'-c',script,str(root/'out2'),str(root/'receipt2')],task='x',arm='A',gpu=True,gpu_receipt=root/'receipt2',gpu_output=root/'out2',gpu_request_sha256='a'*64,gpu_integrity_ticket=ticket)
+                    self.assertEqual(g.db.execute('SELECT count(*) FROM reservations').fetchone()[0],1)
+            finally:g.close();a.close()
+    def test_gpu_request_outside_task_root_is_not_opened(self):
+        from baseline.budget import _is_gpu_worker
+        worker=ROOT/'.agent-local/f01-t03/venv/bin/python'
+        cmd=[str(worker),'-m','baseline.adapters.model_worker','/tmp/f03-unrelated-request.json']
+        with patch('baseline.budget.os.open') as opened:
+            self.assertFalse(_is_gpu_worker(cmd,Path('/tmp/r'),Path('/tmp/o'),'a'*64))
+            opened.assert_not_called()

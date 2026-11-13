@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from baseline.inputs import FILES
 from baseline.prepare_service import prepare
+from baseline.model_integrity import require_task_headroom
 
 ROOT=Path(__file__).resolve().parents[1]
 MODEL_PATH=ROOT/'.agent-local/f03-t04/model-9b'
@@ -17,7 +18,8 @@ def prepare_request(task,arm,source,scratch,attempt,budget,ledger,*,lst_classpat
     scratch=Path(scratch)
     if not scratch.is_absolute() or scratch.is_symlink() or not scratch.is_dir(): raise ValueError('invalid scratch')
     # The trusted coordinator supplies a new private task-owned scratch directory.
-    if not scratch.resolve().is_relative_to((ROOT/'.agent-local').resolve()): raise ValueError('scratch outside task storage')
+    if not scratch.resolve().is_relative_to((ROOT/'.agent-local/f03-t04').resolve()): raise ValueError('scratch outside task storage')
+    require_task_headroom(ROOT/'.agent-local/f03-t04',16*1024**2)
     prefix=f'{task}-{arm}-{attempt}'
     req=scratch/(prefix+'.request.json'); output=scratch/(prefix+'.output'); receipt=scratch/(prefix+'.metrics.json')
     for path in (req,output,receipt):
@@ -27,6 +29,8 @@ def prepare_request(task,arm,source,scratch,attempt,budget,ledger,*,lst_classpat
              'metrics_path':str(receipt),'scratch_path':str(scratch),
              'max_tokens':1024,'max_input_tokens':4096,'seed':42}
     data=(json.dumps(request,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n').encode()
+    if len(data)>1048576: raise ValueError('model request exceeds bounded size')
+    require_task_headroom(ROOT/'.agent-local/f03-t04',16*1024**2)
     fd=os.open(req,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
     return {'request_path':req,'output_path':output,'receipt_path':receipt,'request_sha256':hashlib.sha256(data).hexdigest(),
