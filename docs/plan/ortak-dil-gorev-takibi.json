@@ -70,7 +70,7 @@
       "id": "F02",
       "title": "Plan revizyonu ve mimari dondurma",
       "owner_role": "Teknik lider",
-      "status": "ready",
+      "status": "in_progress",
       "depends_on": [
         "F01"
       ],
@@ -514,15 +514,18 @@
       "phase": "F02",
       "title": "Karar kayıtlarını sonuçlandır",
       "owner_role": "Teknik lider",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "architecture integration agent",
+      "status": "completed",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [],
       "deliverables": "ADR D01–D12; araştırma kanıtları",
       "acceptance": "Her seçimin reddedilen alternatifi ve geri dönüş tetikleyicisi var",
       "fallback": "Eksik tasarım arayüzü varsa ilgili ADR'ye dön. Sonradan anlamı değiştiren opcode aynı sürümle yayımlanmaz.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/decisions/F02-T01-architecture.md",
+        "docs/evidence/F02-T01-architecture.md"
+      ],
+      "commit": "7f94bda09fb98c636e39c24461310da1b8195e0c",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -533,7 +536,7 @@
       "title": "İş paketlerini ve takvimi revize et",
       "owner_role": "Teknik lider",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T01"
