@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 incelemede, F03-T02 planlı, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 bağımsız incelemeden geçti, PR #30 metadata/CI ve merge bekliyor; F03-T02 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -155,5 +155,5 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 ## F03-T01 checkout doğrulaması — 2026-11-13
 
-- Başlangıç main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; [G02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842021522). [Issue #29](https://github.com/caglarkc/ai-native-language/issues/29); `docs/F03-T01-checkout-evidence` dalı; [kanıt](../evidence/F03-T01-checkout.md) bağımsız inceleme bekliyor. F03-T01 `in_review`, commit null; T02 planlı, G03–G15 `not_run`.
-- Tek yazıcı platform ajanı GPT-6.1 Terra/high; Fast araç şemasında doğrulanmadı. İnceleme için sabit head'de yazıcı bekler. Kurulum, indirme, GPU veya ürün testi yok. Sonraki iş bağımsız inceleme ve CI; ardından yönetici merge kararı ve smoke. T02 gerçek temiz ortam doğrulaması ayrı görevdir.
+- Başlangıç main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; [G02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842021522). [Issue #29](https://github.com/caglarkc/ai-native-language/issues/29); `docs/F03-T01-checkout-evidence` dalı; [kanıt](../evidence/F03-T01-checkout.md) ve [bağımsız ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/30#issuecomment-6842045525): `dfbbb4f613b199bce39b7b59cc7e630437bf5b87` PASS, yönetici kabul etti; aynı hesaplı inceleme ayrı insan onayı değildir. F03-T01 `completed`, T02 `ready`, G03–G15 `not_run`; metadata ve CI kontrolü, merge ve smoke bekler.
+- Tek yazıcı platform ajanı GPT-6.1 Terra/high; Fast araç şemasında doğrulanmadı. İnceleme için sabit head'de yazıcı bekler. Kurulum, indirme, GPU veya ürün testi yok. Sonraki iş metadata head ve CI kontrolü, ardından yönetici merge kararı ve smoke. T02 gerçek temiz ortam doğrulaması ayrı görevdir.

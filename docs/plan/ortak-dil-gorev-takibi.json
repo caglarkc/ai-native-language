@@ -606,7 +606,7 @@
       "title": "Mevcut depoyu ve checkout'u doğrula",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [],
       "deliverables": "Güncel remote, ana dizin ve tek checkout kanıtı",
@@ -615,7 +615,7 @@
       "evidence": [
         "docs/evidence/F03-T01-checkout.md"
       ],
-      "commit": null,
+      "commit": "dfbbb4f613b199bce39b7b59cc7e630437bf5b87",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -626,7 +626,7 @@
       "title": "Tekrarlanabilir geliştirme ortamını kur",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T01"
