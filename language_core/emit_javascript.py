@@ -1,0 +1,52 @@
+"""Experimental Node JavaScript portable-min lowering using BigInt."""
+from .codec import fail
+from .graph import validate
+
+def emit_javascript(p):
+    validate(p)
+    types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; names=[]
+    def var(x): return '_v'+x
+    def fun(x): return 'f'+x
+    lines=['class ArithmeticException extends Error {}', 'function _div(a, b, bits) {', '  if (b === 0n) throw new ArithmeticException();', '  return BigInt.asIntN(bits, a / b);', '}']
+    for m in p['modules']:
+        for f in m['functions']:
+            name=fun(f['symbol']); names.append(name); region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
+            lines.append('function '+name+'('+', '.join('_a'+str(i) for i in range(len(entry['parameters'])))+') {')
+            values={}
+            for bid in ids:
+                b=blocks[bid]
+                for q in b['parameters']: values[q['id']]=q['type']
+                for oid in b['operations']:
+                    r=operations[oid]['result']
+                    if r: values[r['id']]=r['type']
+            if values: lines.append('  let '+', '.join(map(var,values))+';')
+            for i,q in enumerate(entry['parameters']): lines.append('  '+var(q['id'])+' = _a'+str(i)+';')
+            lines += ['  let _pc = '+str(numbers[f['entry']])+';', '  while (true) {', '    switch (_pc) {']
+            def edge(target,args,indent):
+                params=blocks[target]['parameters']
+                if params: lines.append(indent+'['+', '.join(var(q['id']) for q in params)+'] = ['+', '.join(map(var,args))+'];')
+                lines.append(indent+'_pc = '+str(numbers[target])+';'); lines.append(indent+'continue;')
+            for bid in ids:
+                b=blocks[bid]; lines.append('      case '+str(numbers[bid])+': {')
+                for oid in b['operations']+[b['terminator']]:
+                    o=operations[oid]; code=o['opcode']; a=o['attributes']; ins=o['inputs']; result=o['result']; indent='        '
+                    if code=='return': lines.append(indent+'return'+(' '+var(ins[0]) if ins else '')+';'); continue
+                    if code=='branch': edge(a['target'],ins,indent); continue
+                    if code=='cond_branch':
+                        n=a['trueCount']; lines.append(indent+'if ('+var(ins[0])+') {'); edge(a['trueTarget'],ins[1:1+n],indent+'  '); lines.append(indent+'} else {'); edge(a['falseTarget'],ins[1+n:],indent+'  '); lines.append(indent+'}'); continue
+                    if code=='const':
+                        l=literals[a['literal']]; kind=types[l['type']]['kind']; value=l['value']
+                        if kind=='bool': expr='true' if value else 'false'
+                        elif kind in ('i32','i64'): expr=value+'n'
+                        else: fail('UNSUPPORTED_FEATURE','JavaScript emitter literal type')
+                    elif code=='call': expr=fun(a['callee'])+'('+', '.join(map(var,ins))+')'
+                    elif code in ('eq','lt'): expr='('+var(ins[0])+(' === ' if code=='eq' else ' < ')+var(ins[1])+')'
+                    else:
+                        bits=types[result['type']]['kind'][1:]
+                        if code=='div': expr='_div('+var(ins[0])+', '+var(ins[1])+', '+bits+')'
+                        else: expr='BigInt.asIntN('+bits+', '+var(ins[0])+' '+{'add':'+','sub':'-','mul':'*'}[code]+' '+var(ins[1])+')'
+                    lines.append(indent+(var(result['id'])+' = ' if result else '')+expr+';')
+                lines.append('      }')
+            lines += ['      default: throw new Error("invalid program counter");', '    }', '  }', '}']
+    lines.append('module.exports = {ArithmeticException'+''.join(', '+n for n in names)+'};')
+    return '\n'.join(lines)+'\n'

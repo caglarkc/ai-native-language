@@ -54,8 +54,11 @@ def parse(data):
             d[k] = v
         return d
     def reject(_): fail('INVALID_FORMAT', 'non-integer JSON number')
+    def integer(raw):
+        if raw.startswith('-'): fail('INVALID_FORMAT', 'negative JSON integer')
+        return int(raw)
     try:
-        value = json.loads(data.decode('utf-8'), object_pairs_hook=pairs, parse_float=reject, parse_constant=reject)
+        value = json.loads(data.decode('utf-8'), object_pairs_hook=pairs, parse_int=integer, parse_float=reject, parse_constant=reject)
         _walk(value)
         return value
     except CoreError: raise
