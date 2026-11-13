@@ -626,7 +626,7 @@
       "title": "Tekrarlanabilir geliştirme ortamını kur",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "ready",
+      "status": "completed",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T01"
@@ -634,8 +634,10 @@
       "deliverables": "lockfiles; container tanımları; CI",
       "acceptance": "Temiz ortamda build ve test komutları çalışıyor",
       "fallback": "Baseline zayıfsa ürün lehine sonuç çıkarma. Ölçüm bozuksa eğitim değil profiler ve harness düzeltilir.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F03-T02-environment.md"
+      ],
+      "commit": "1796ef96bcc046b71afbb5621ce34a55ba34fc4a",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -646,7 +648,7 @@
       "title": "Deney kayıt ve maliyet ölçümünü yaz",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T02"
