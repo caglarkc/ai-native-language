@@ -52,6 +52,7 @@ class PrototypeTest(unittest.TestCase):
         self.assertEqual(core.proposed(initial,result),GRAPH);self.assertNotIn(b'sample-secret',opener.request.data)
         self.assertEqual(opener.request.get_header('Authorization'),'Bearer sample-secret')
         payload=json.loads(opener.request.data);self.assertEqual(payload['max_completion_tokens'],500);self.assertEqual(payload['n'],1);self.assertFalse(payload['stream'])
+        self.assertNotIn('temperature',payload)
         self.assertLessEqual(len(opener.request.data),6000)
     def test_api_limits_reject_before_network(self):
         initial={'version':1,'class':'Program','functions':[]}

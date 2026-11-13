@@ -22,7 +22,7 @@ def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS):
     try:u=urllib.parse.urlsplit(url)
     except ValueError:raise Invalid('Geçersiz API adresi') from None
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment:raise Invalid('API adresi HTTPS olmalı')
-    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'temperature':0,'max_completion_tokens':max_completion_tokens,'n':1,'stream':False}
+    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'max_completion_tokens':max_completion_tokens,'n':1,'stream':False}
     data=json.dumps(payload,ensure_ascii=False).encode('utf-8')
     if len(data)>MAX_REQUEST_BYTES:raise Invalid('API isteği 6000 UTF-8 bayt sınırını aşıyor')
     req=urllib.request.Request(url,data=data,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
