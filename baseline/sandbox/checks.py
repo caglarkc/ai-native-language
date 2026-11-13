@@ -15,9 +15,15 @@ from baseline.feedback import candidate_digest
 from baseline.inputs import FILES, _read
 from baseline.oracles.compare import compare
 from baseline.oracles.controller import CASES
-from baseline.sandbox.guard import require_ready
 from baseline.sandbox.profile import ROOT,TASK_ROOT
 from baseline.visible_result import summarize
+
+
+def require_ready():
+    # Resolve at call time: importing this module during a test patch must not
+    # capture a temporary guard override after that patch has been removed.
+    from baseline.sandbox.guard import require_ready as guard
+    guard()
 
 
 def _scope(task,candidate,scratch,budget,ledger):

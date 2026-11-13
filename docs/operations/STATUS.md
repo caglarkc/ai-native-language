@@ -239,3 +239,5 @@ F03-T04 runner: bütçeli guarded visible/oracle bağlantısı inceleme adayı; 
 F03-T04: `d4e690987e0772ea9b61258b58f5007154b180d9` incelemesinde oracle `failed`/0 makbuzu P2 bulundu; statü/çıkış tutarlılığı sınırda doğrulandı, 30 hedefli test PASS, bağımsız delta incelemesi bekleniyor. Guard kapalı; G03 not_run.
 
 F03-T04: bağımsız `72dfc91e9df55e5ea46b6966ccfcb793f0ec32fc` P2 delta PASS, mock kapsamı ile sınırlı. Ardından yalnız güvenilir sentetik fixture ve test-child guard patch ile gerçek sandbox+worker+Ledger canary: 38 süreç, 16 vakalı pozitif ve negatif oracle değerlendirmeleri ve bütçeli gerçek timeout; 27 hedefli test PASS. Üretim guardı kapalı; bağımsız tam entegrasyon incelemesi ve G03 açık.
+
+F03-T04: bağımsız `36c6715c548dd8fb64e18247f4341bc9cb2d1005` trusted Java zinciri scope PASS; test-child guard patch, same-UID/RSS sınırlamaları geçerli. Koordinatör initial/repair/oracle döngüsü ve test importunda guard mock kalıcılığı düzeltmesi inceleme adayı; gerçek trusted sandbox/Ledger değerlendirmesi ve mock model/staging dahil 24 hedefli test PASS. Remote ön kayıt/manifest kilitli değil, 4B fallback uygulanmış değil, guard kapalı, G03 not_run.

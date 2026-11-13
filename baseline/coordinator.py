@@ -97,3 +97,22 @@ def assess_candidate(plan,staged,budget,ledger):
     if _stage_identity(plan,staged)!=(candidate,identity): raise RuntimeError('candidate changed during oracle')
     if not isinstance(oracle,dict) or set(oracle)!={'passed'} or type(oracle['passed']) is not bool: raise ValueError('invalid oracle result')
     return {'status':'terminal','candidate':candidate,'accepted':oracle['passed'],'oracle_result':oracle['passed']}
+
+
+def run_task(task,arm,source,scratch,budget,ledger,candidates,*,lst_classpath,manifest_sha256):
+    """Run the fixed initial/visible-repair/terminal-oracle sequence.
+
+    Guard failures and uncertain accounting propagate without synthesizing an
+    outcome. Only visible feedback can enter a repair request.
+    """
+    from baseline.sandbox.guard import require_ready
+    from baseline.review_guard import require_reviewed
+    require_ready();require_reviewed()
+    plan=prepare_initial(task,arm,source,scratch,budget,ledger,lst_classpath=lst_classpath)
+    for attempt in range(4):
+        staged=(submit_initial if attempt==0 else submit_repair)(plan,budget,ledger,candidates,manifest_sha256=manifest_sha256)
+        result=assess_candidate(plan,staged,budget,ledger)
+        if result['status'] in ('terminal','repair_limit_exhausted'): return result
+        if result['status']!='needs_repair' or attempt>=3: raise RuntimeError('invalid coordinator transition')
+        plan=prepare_repair(task,arm,result['candidate'],scratch,attempt+1,result['feedback'],budget,ledger,lst_classpath=lst_classpath)
+    raise RuntimeError('coordinator ended without terminal result')
