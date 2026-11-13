@@ -198,3 +198,34 @@ class PendingBudgetIntegrationTest(unittest.TestCase):
             finally:
                 # The simulated worker consumed these descriptors in this process.
                 ledger.close();budget.close()
+
+class RemoteUnknownCostTest(unittest.TestCase):
+    def test_completed_remote_call_keeps_total_gpu_unknown(self):
+        import hashlib,sys
+        from baseline.budget import GlobalBudget
+        from baseline.tests.test_budget import manifest
+        from metrics.harness import Ledger,initialize_authority
+        worker.TASK_ROOT.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=worker.TASK_ROOT) as d:
+            root=Path(d);auth=root/'authority';initialize_authority(auth)
+            budget=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            ledger=Ledger(root/'ledger.sqlite',manifest('access','A'),authority_root=auth)
+            req=root/'req';out=root/'out';req.write_bytes(protocol.request('access',ROOT/'baseline/dev/access',[],'A'))
+            key,kw=os.pipe();os.write(kw,b'unit-secret-12345678');os.close(kw);permit,pw=os.pipe();os.close(pw)
+            opener=Opener(b'{"choices":[{"finish_reason":"stop","message":{"content":"answer"}}]}',200)
+            cmd=[sys.executable,'-m','baseline.remote_worker','access','A',str(ROOT/'baseline/dev/access'),str(req),str(out),str(key),str(permit)]
+            def simulated_child(command,**kwargs):
+                with patch('baseline.remote_gpu_policy.require_supported'),patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.guard_context.worker',side_effect=fake_permit):
+                    worker.exchange('access','A',ROOT/'baseline/dev/access',req,out,key,permit,opener=opener)
+                cur=ledger.db.execute("INSERT INTO attempts(kind,component,started_utc,wall,status,exit_code,gpu_declared) VALUES ('initial','remote_model','test',1,'completed',0,0)")
+                return {'id':cur.lastrowid,'status':'completed','wall_seconds':1.,'gpu_allocated_wall_upper_seconds':None,'child_pid':os.getpid()}
+            try:
+                with patch.object(ledger,'run',side_effect=simulated_child):
+                    result=budget.run(ledger,cmd,task='access',arm='A',kind='initial',component='remote_model',timeout=10,capability_fd=key,permit_fd=permit)
+                budget.confirm_remote(ledger,result['id'],output_path=out,request_sha256=hashlib.sha256(req.read_bytes()).hexdigest(),worker_pid=os.getpid())
+                budget.close();budget=GlobalBudget(auth,'budget-test',wall_limit=30,gpu_limit=10)
+                ledger_totals=ledger.totals();self.assertTrue(ledger_totals['remote_gpu_unmeasured'])
+                self.assertIsNone(ledger_totals['remote_gpu_seconds']);self.assertIsNone(ledger_totals['total_gpu_seconds'])
+                totals=budget.finalize();self.assertTrue(totals['remote_gpu_unmeasured'])
+                self.assertIsNone(totals['gpu_seconds']);self.assertIsNone(totals['remote_gpu_seconds']);self.assertIsNone(totals['total_gpu_seconds'])
+            finally:ledger.close();budget.close()

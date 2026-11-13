@@ -34,3 +34,15 @@ class GuardContextTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):require_ready()
 
 if __name__=='__main__':unittest.main()
+
+class RoleScopeTest(unittest.TestCase):
+    def test_only_remote_or_coordinator_context_may_use_exception(self):
+        for role in ('visible_test','oracle'):
+            token=g._context.set(role)
+            try:
+                self.assertTrue(g.authorized());self.assertFalse(g.remote_model_authorized())
+            finally:g._context.reset(token)
+        for role in ('coordinator','remote_model'):
+            token=g._context.set(role)
+            try:self.assertTrue(g.remote_model_authorized())
+            finally:g._context.reset(token)

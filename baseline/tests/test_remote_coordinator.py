@@ -42,3 +42,25 @@ class RemoteCoordinatorTest(unittest.TestCase):
         self.assertEqual(result['events'][0]['finish_reason'],'length')
 
 if __name__=='__main__': unittest.main()
+
+class InterruptedResultTest(unittest.TestCase):
+    def test_uncertain_response_is_saved_without_body_and_still_raises(self):
+        import json
+        def pipe():
+            r,w=os.pipe();os.close(w);return r
+        with tempfile.TemporaryDirectory() as scratch:
+            path=Path(scratch)/'access-A-0-remote.result.json'
+            path.write_text(json.dumps({'status':'provider_pending','http_status':202,'roundtrip_seconds':1.5,
+                                        'response':{'usage':{'prompt_tokens':4,'total_tokens':None},'content':'do not copy'},
+                                        'provider_work_may_continue':True}))
+            with patch('baseline.remote_gpu_policy.require_supported'),patch('baseline.guard_context.coordinator',return_value=nullcontext()), \
+                 patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'), \
+                 patch.object(c,'require_task_headroom'),patch.object(c,'prepare',return_value=([],[])), \
+                 patch.object(c.remote_submit,'submit',side_effect=RuntimeError('unresolved')):
+                with self.assertRaisesRegex(RuntimeError,'unresolved'):
+                    c.run_task('access','A',scratch,'/candidates',None,None,pipe,lst_classpath='fixture',comment_id=1)
+            text=(Path(scratch)/'access-A-remote-summary.json').read_text();result=json.loads(text)
+            self.assertEqual(result['status'],'interrupted');self.assertEqual(result['events'][0]['http_status'],202)
+            self.assertEqual(result['events'][0]['provider_status'],'provider_pending')
+            self.assertEqual(result['events'][0]['usage']['prompt_tokens'],4)
+            self.assertNotIn('do not copy',text);self.assertIsNone(result['gpu_seconds'])

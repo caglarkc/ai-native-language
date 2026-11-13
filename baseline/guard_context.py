@@ -14,6 +14,10 @@ def authorized():
     return _context.get() in ('coordinator','remote_model','visible_test','oracle')
 
 
+def remote_model_authorized():
+    return _context.get() in ('coordinator','remote_model')
+
+
 @contextmanager
 def coordinator(comment_id):
     from baseline.enablement_snapshot import capture

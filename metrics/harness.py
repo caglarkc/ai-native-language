@@ -242,7 +242,7 @@ class Ledger:
             return elapsed
 
     def totals(self):
-        rows = self.db.execute('SELECT kind, wall, status, gpu_allocated_wall, gpu_declared FROM attempts').fetchall()
+        rows = self.db.execute('SELECT kind, wall, status, gpu_allocated_wall, gpu_declared, component FROM attempts').fetchall()
         final = self.db.execute("SELECT value FROM meta WHERE key='final_wall_seconds'").fetchone()
         complete = all(r[1] is not None and (not r[4] or r[3] is not None) for r in rows)
         return {'wall_seconds': (float(final[0]) if final else self.elapsed()) if complete else None,
@@ -251,7 +251,8 @@ class Ledger:
                 'gpu_allocated_wall_upper_seconds': sum(r[3] for r in rows if r[4]) if complete else None, 'finalized': bool(final), 'tools': len(rows),
                 'repairs': sum(r[0] == 'repair' for r in rows),
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
-                'complete': complete}
+                'remote_gpu_unmeasured':any(r[5]=='remote_model' for r in rows),
+                'remote_gpu_seconds':None, 'total_gpu_seconds':None, 'complete': complete}
 
     def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None, capability_fd=None, permit_fd=None):
         if not isinstance(gpu, bool):

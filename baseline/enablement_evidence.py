@@ -36,7 +36,7 @@ REMOTE_REQUIRED=frozenset((REQUIRED-{
  'baseline/remote_coordinator.py','baseline/remote_readiness.py','baseline/remote_capability.py','baseline/guard_context.py',
  'baseline/sandbox/check_worker.py','metrics/watchdog.py','baseline/enablement_snapshot.py',
  'baseline/content_snapshot.py','baseline/enablement_evidence.py','baseline/canary_source.py','baseline/budget.py','metrics/harness.py',
- 'docs/experiments/F03-T04-remote-preregister.md'})
+ 'docs/experiments/F03-T04-remote-preregister.md','docs/decisions/F03-T04-nvidia-gpu-exception-v1.md'})
 
 
 

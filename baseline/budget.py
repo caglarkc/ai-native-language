@@ -140,6 +140,8 @@ class GlobalBudget:
                     ticket_hash=hashlib.sha256(json.dumps(gpu_integrity_ticket,sort_keys=True,separators=(',',':')).encode()).hexdigest()
                     try: self.db.execute('INSERT INTO used_tickets VALUES (?)',(ticket_hash,))
                     except sqlite3.IntegrityError as e: raise RuntimeError('integrity ticket already consumed') from e
+                if component=='remote_model':
+                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('remote_gpu_unmeasured','1')")
                 cur=self.db.execute("INSERT INTO reservations(task,arm,kind,gpu,status,ledger_path) VALUES (?,?,?,?,'running',?)",(task,arm,kind,int(gpu),str(ledger.path)))
                 reservation=cur.lastrowid
                 self.db.execute('COMMIT')
@@ -244,5 +246,7 @@ class GlobalBudget:
         try:
             elapsed,gpu=self.verify()
             self.db.execute("UPDATE meta SET value='1' WHERE key='finalized'")
-            return {'wall_seconds':elapsed,'gpu_process_wall_upper_seconds':gpu,'gpu_kernel_seconds':None}
+            marker=self.db.execute("SELECT value FROM meta WHERE key='remote_gpu_unmeasured'").fetchone()
+            return {'wall_seconds':elapsed,'gpu_process_wall_upper_seconds':gpu,'gpu_kernel_seconds':None,
+                    'remote_gpu_unmeasured':marker is not None,'gpu_seconds':None,'remote_gpu_seconds':None,'total_gpu_seconds':None}
         finally: fcntl.flock(self.lock,fcntl.LOCK_UN)

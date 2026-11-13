@@ -52,8 +52,6 @@ def _clean_head():
 
 
 def exchange(task, arm, source, request_path, output_path, key_fd, permit_fd, *, opener=None):
-    from baseline.remote_gpu_policy import require_supported
-    require_supported()
     from baseline.guard_context import worker
     request=Path(request_path); output=Path(output_path); root=TASK_ROOT.resolve()
     for path in (request,output):
@@ -67,11 +65,11 @@ def exchange(task, arm, source, request_path, output_path, key_fd, permit_fd, *,
 
 def _exchange(task, arm, source, request_path, output_path, key_fd, *, expected_sha256, opener=None):
     """Perform exactly one request; transport uncertainty never implies no cost."""
-    from baseline.remote_gpu_policy import require_supported
-    require_supported()
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     request_path, output_path = Path(request_path), Path(output_path)
     root = TASK_ROOT.resolve()
     for path in (request_path, output_path):

@@ -30,3 +30,8 @@ Bu kayıt indirme veya çıkarımın yapıldığı anlamına gelmez. İkisi de d
 | vocab.json | 6722759 | `0aa0ce0658d60ac4a5d609f4eadb0e8e43514176` |
 
 API normal Git dosyaları için SHA-256 vermiyor; mevcut bilinen README/config/tokenizer_config SHA-256'ları korunur, kalan SHA-256'lar indirilmeden tamamlanmış sayılmaz. Metadata sorgusu model dosyası indirmedi. Kart metadata Base derken gövdesi instruct adını kullanıyor: bu kimlikler dönüşümün kesin kaynak commitini veya instruct ağırlıklarıyla eşitliğini kanıtlamaz.
+
+
+## Kullanıcının seçtiği NVIDIA hosted DEV seçeneği
+
+[NVIDIA model kartı](https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b) model lisansını OpenMDW-1.1 ve hosted trial için [API Trial Terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) gösterir. Trial §§1.2/1.4 iç değerlendirme ve production kullanımına, §4.2 Generated Content paylaşımına, §4.12 rekabet kullanımına ve §3.3 içerik kullanımına ilişkin koşullar içerir. Projenin 4.12 kapsamına girip girmediği ve koşulların somut uygulanması hakkında kesin hukuki sonuç verilmez; ürün ya da dağıtım hakkı varsayılmaz. Bu seçenek yalnız kendi sentetik DEV verisinin iç değerlendirmesiyle sınırlıdır; modelin ham yanıtı ve Generated Content yalnız task-owned yerel alanda kalır, Git ve açık yorumlara alınmaz. Özel/final/oracle verisi gönderilmez. [GPU ölçümü istisnası](../decisions/F03-T04-nvidia-gpu-exception-v1.md) başka görev veya ürüne yayılmaz. Bu kayıt gerçek çağrının yapıldığını veya hak belirsizliğinin ortadan kalktığını göstermez.
