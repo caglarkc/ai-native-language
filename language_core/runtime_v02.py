@@ -1,0 +1,115 @@
+"""Experimental typed 0.2 value/effect regions, not the 0.1 P wire schema.
+
+The caller supplies Type descriptors and closed instruction dictionaries.
+Graph-level serialization, migration, effect proofs and target lowering remain
+separate work. No user-provided Python callback is executed by this evaluator.
+"""
+import re
+from .codec import fail
+from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow
+
+ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
+
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
+    if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
+    if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
+    for name,fields in classes.items():
+        if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
+    for fields in classes.values():
+        for t in fields.values():
+            if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','field nominal class')
+    issued=set(); count=0
+    def record(op,keys):
+        if not isinstance(op,dict) or set(op)!=set(keys): fail('INVALID_PROGRAM','operation fields')
+    def new_id(value):
+        if not isinstance(value,str) or not ID.fullmatch(value) or value in issued: fail('INVALID_PROGRAM','value identity')
+        issued.add(value)
+    def resolve(scope,key):
+        if not isinstance(key,str) or key not in scope: fail('UNRESOLVED_BINDING','region value')
+        return scope[key]
+    def compatible(actual,expected):
+        return actual==expected or (actual.kind in ('text','ref') and actual.kind==expected.kind and actual.nominal==expected.nominal and not actual.nullable and expected.nullable)
+    def check(region,scope,depth=0):
+        nonlocal count
+        if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
+        for op in region:
+            count+=1
+            if count>1000000: fail('RESOURCE_LIMIT','region nodes')
+            if not isinstance(op,dict) or not isinstance(op.get('op'),str): fail('INVALID_PROGRAM','operation')
+            kind=op['op']
+            if kind=='const':
+                record(op,('op','id','type','value')); t=op['type'];v=op['value']
+                if not isinstance(t,Type): fail('INVALID_PROGRAM','constant type')
+                if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','constant nominal class')
+                if t.kind=='bool': valid=type(v) is bool
+                elif t.kind in ('i32','i64'): valid=type(v) is int and -(1<<(int(t.kind[1:])-1))<=v<(1<<(int(t.kind[1:])-1))
+                elif t.kind in ('ref','text'): valid=t.nullable and v is None
+                else: valid=False
+                if not valid: fail('INVALID_PROGRAM','constant value')
+                new_id(op['id']);scope[op['id']]=t
+            elif kind=='text':
+                record(op,('op','id','units'))
+                if not isinstance(op['units'],list): fail('INVALID_PROGRAM','text units')
+                if len(op['units'])>1000000: fail('RESOURCE_LIMIT','text limit')
+                Text(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('text')
+            elif kind in ('concat','length','charAt'):
+                fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
+                record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
+                if any(resolve(scope,i).kind!='text' or resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
+                if kind=='charAt' and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
+                new_id(op['id']);scope[op['id']]=Type('text' if kind=='concat' else 'i32')
+            elif kind=='alloc':
+                record(op,('op','id','class','fields')); name=op['class']; fields=op['fields']
+                if not isinstance(name,str) or name not in classes or not isinstance(fields,dict) or set(fields)!=set(classes[name]): fail('UNRESOLVED_BINDING','class fields')
+                for key,t in classes[name].items():
+                    if not compatible(resolve(scope,fields[key]),t): fail('INVALID_PROGRAM','field type')
+                new_id(op['id']);scope[op['id']]=Type('ref',name)
+            elif kind in ('load','store'):
+                record(op,('op','id','object','field') if kind=='load' else ('op','object','field','value'))
+                owner=resolve(scope,op['object']);field=op['field']
+                if owner.kind!='ref' or owner.nominal not in classes or not isinstance(field,str) or field not in classes[owner.nominal]: fail('UNRESOLVED_BINDING','object field')
+                t=classes[owner.nominal][field]
+                if kind=='store':
+                    if not compatible(resolve(scope,op['value']),t): fail('INVALID_PROGRAM','field type')
+                else: new_id(op['id']);scope[op['id']]=t
+            elif kind=='try':
+                record(op,('op','body','handlers','finally')); handlers=op['handlers']
+                if not isinstance(handlers,dict) or any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
+                check(op['body'],dict(scope),depth+1)
+                for body in handlers.values(): check(body,dict(scope),depth+1)
+                check(op['finally'],dict(scope),depth+1)
+            elif kind=='throw':
+                record(op,('op','type'))
+                if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
+            elif kind=='return': record(op,('op','value'));resolve(scope,op['value'])
+            else: fail('UNSUPPORTED_FEATURE','0.2 region operation')
+    check(instructions,{})
+    heap=Heap(max_objects=max_objects)
+    for name,fields in classes.items(): heap.define_class(name,fields)
+    remaining=max_steps
+    def execute(region,scope):
+        nonlocal remaining
+        for op in region:
+            if remaining<=0: fail('RESOURCE_LIMIT','step limit')
+            remaining-=1; kind=op['op']
+            try:
+                if kind=='const': scope[op['id']]=op['value']
+                elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='concat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
+                elif kind=='length': scope[op['id']]=len(scope[op['text']].units)
+                elif kind=='charAt': scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
+                elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
+                elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
+                elif kind=='throw': return Completion.throwing(op['type'])
+                elif kind=='return': return Completion.returning(scope[op['value']])
+                elif kind=='try':
+                    pending=execute(op['body'],dict(scope))
+                    if pending.kind=='throw' and pending.value in op['handlers']: pending=execute(op['handlers'][pending.value],dict(scope))
+                    final=execute(op['finally'],dict(scope))
+                    if final.kind!='normal': return final
+                    if pending.kind!='normal': return pending
+            except VMThrow as error: return Completion.throwing(error.type_name)
+        return Completion.normal()
+    result=execute(instructions,{})
+    return result,heap.events()
