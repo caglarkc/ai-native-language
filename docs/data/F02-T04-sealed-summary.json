@@ -1,7 +1,7 @@
 {
   "status": "candidate_sealed_pending_independent_review",
   "created_at": "2026-11-13T02:21:17.644493+00:00",
-  "sealed_manifest_sha256": "f3d88fe35acbbecf4ae9c17ed1e60d06f0daa42310625c2f21355f15bc0b94b9",
+  "sealed_manifest_sha256": "feeaa61c5ca1f92506b7a705c4d3d9e43b7c5d06f3d2e5f8bd1730d6e09b6a12",
   "materialized_inventory_sha256": "11bf2eeb7196c07d090be23c12782440bf7ef0ef756cbc4c05f08494a8da3e18",
   "files": 12,
   "families": [
@@ -150,7 +150,7 @@
     "Lexical comparison does not prove absence of semantic copying; final task oracles and sample-size power analysis are future work."
   ],
   "negative_controls": {
-    "test_methods_passed": 5,
+    "test_methods_passed": 7,
     "checks": [
       "missing rights",
       "missing hash",
@@ -161,7 +161,16 @@
       "exact",
       "whitespace and renamed file",
       "shingle containment",
-      "short content"
+      "short content",
+      "denied, pending and unknown rights with recomputed seal",
+      "invalid, naive and out-of-order times with recomputed seal",
+      "duplicate opaque IDs, locators and content hashes with recomputed seal"
     ]
+  },
+  "seal_revision": {
+    "version": 2,
+    "previous_manifest_sha256": "f3d88fe35acbbecf4ae9c17ed1e60d06f0daa42310625c2f21355f15bc0b94b9",
+    "previous_seal_status": "superseded after verifier defect; payload unchanged",
+    "timestamp": "2026-11-13T02:23:49.815015+00:00"
   }
 }
