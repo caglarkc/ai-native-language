@@ -89,6 +89,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
                 if kind=='eq' and left.kind not in ('bool','i32','i64','text','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
+            elif kind=='textEquals':
+                record(op,('op','id','left','right'))
+                if resolve(scope,op['left']).kind!='text' or resolve(scope,op['right']).kind!='text': fail('INVALID_PROGRAM','text equality input')
+                new_id(op['id']);scope[op['id']]=Type('bool')
             elif kind in ('concat','length','charAt'):
                 fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
                 record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
@@ -264,6 +268,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         t=scope['__types__'][op['left']];bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='textEquals':
+                    if scope[op['left']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=scope[op['left']]==scope[op['right']]
                 elif kind=='concat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='length':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')

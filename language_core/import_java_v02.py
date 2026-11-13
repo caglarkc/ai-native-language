@@ -93,6 +93,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             obj,obj_type=expression(x['object'],region,scope,depth+1)
             if not obj_type.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
             result=ident();region.append({'op':'load','id':result,'object':obj,'field':x['field']});return result,typ
+        if kind=='textEquals':
+            left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
+            if lt!='text' or rt!='text': fail('INVALID_PROGRAM','text equality')
+            result=ident();region.append({'op':'textEquals','id':result,'left':left,'right':right});return result,'bool'
         if kind=='binary':
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')

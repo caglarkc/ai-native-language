@@ -90,6 +90,13 @@ class Extract {
       if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
     }
+    if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getArguments().size()==1 && select.getIdentifier().contentEquals("equals")) {
+      Element e=trees.getElement(path);
+      if(!(e instanceof ExecutableElement m) || !m.getEnclosingElement().toString().equals("java.lang.String") || !m.getSimpleName().contentEquals("equals")) throw new IllegalArgumentException("string method binding");
+      TreePath selectPath=new TreePath(path,select);TreePath receiver=new TreePath(selectPath,select.getExpression());TreePath argument=new TreePath(path,call.getArguments().get(0));
+      if(!type(receiver).equals("java.lang.String") || !type(argument).equals("java.lang.String")) throw new IllegalArgumentException("string equals argument");
+      return "{\"kind\":\"textEquals\",\"type\":\"boolean\",\"left\":"+expression(receiver,depth+1)+",\"right\":"+expression(argument,depth+1)+"}";
+    }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getArguments().isEmpty() && select.getIdentifier().contentEquals("length")) {
       Element e=trees.getElement(path);
       if(!(e instanceof ExecutableElement m) || !m.getEnclosingElement().toString().equals("java.lang.String") || !m.getSimpleName().contentEquals("length")) throw new IllegalArgumentException("string method binding");

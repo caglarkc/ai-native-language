@@ -30,6 +30,7 @@ def emit_javascript(program):
                 elif kind=='div': expr='_div('+left+', '+right+', '+t.kind[1:]+')';out=t
                 else: expr='BigInt.asIntN('+t.kind[1:]+', '+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+')';out=t
                 scope[op['id']]=out;lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
+            elif kind=='textEquals': scope[op['id']]=Type('bool');lines.append(prefix+'let '+v(op['id'])+' = _textEq(_text('+v(op['left'])+'), '+v(op['right'])+');')
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+v(op['left'])+'.concat('+v(op['right'])+'));')
             elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt(_text('+v(op['text'])+').length);')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _charAt('+v(op['text'])+', '+v(op['index'])+');')
