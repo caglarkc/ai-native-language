@@ -67,6 +67,8 @@ def exchange(task, arm, source, request_path, output_path, key_fd, permit_fd, *,
 
 def _exchange(task, arm, source, request_path, output_path, key_fd, *, expected_sha256, opener=None):
     """Perform exactly one request; transport uncertainty never implies no cost."""
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()

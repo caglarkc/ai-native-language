@@ -27,6 +27,8 @@ def _run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_c
     Provider ambiguity blocks the persistent budget and propagates. Invalid
     format is retained as a failed attempt, not silently repaired or excluded.
     """
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()

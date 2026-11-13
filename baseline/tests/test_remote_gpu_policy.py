@@ -17,4 +17,20 @@ class RemoteGpuPolicyTest(unittest.TestCase):
                 remote_worker.exchange('access','A','/x','/x','/x',3,4,opener=opener)
             opener.assert_not_called()
 
+    def test_internal_entries_deny_even_in_authorized_context(self):
+        key=Mock(side_effect=AssertionError('key requested'))
+        opener=Mock(side_effect=AssertionError('network called'))
+        read_fd,write_fd=os.pipe();os.write(write_fd,b'unit-secret-12345678');os.close(write_fd)
+        try:
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'), \
+                 patch.object(remote_coordinator,'prepare') as prepare:
+                with self.assertRaisesRegex(RuntimeError,'GPU-seconds limit'):
+                    remote_coordinator._run_task('access','A','/x','/y',None,None,key,lst_classpath='x',comment_id=1)
+                key.assert_not_called();prepare.assert_not_called()
+                with self.assertRaisesRegex(RuntimeError,'GPU-seconds limit'):
+                    remote_worker._exchange('access','A','/x','/x','/x',read_fd,expected_sha256='a'*64,opener=opener)
+                opener.assert_not_called()
+                self.assertEqual(os.read(read_fd,100),b'unit-secret-12345678')
+        finally:os.close(read_fd)
+
 if __name__=='__main__':unittest.main()
