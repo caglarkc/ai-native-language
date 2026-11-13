@@ -171,7 +171,7 @@ class Extract {
       for(CatchTree clause:attempt.getCatches()) {
         TreePath catchPath=new TreePath(path,clause); TreePath parameterPath=new TreePath(catchPath,clause.getParameter()); Element variable=trees.getElement(parameterPath);
         String exceptionType=variable.asType().toString();
-        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException","java.lang.ArrayIndexOutOfBoundsException","java.lang.NegativeArraySizeException").contains(exceptionType)) throw new IllegalArgumentException("exception type");
+        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException","java.lang.ArrayIndexOutOfBoundsException","java.lang.NegativeArraySizeException","java.lang.IndexOutOfBoundsException","java.lang.RuntimeException","java.lang.Exception","java.lang.Throwable").contains(exceptionType)) throw new IllegalArgumentException("exception type");
         handlers.add("{\"type\":"+q(exceptionType)+",\"body\":"+statement(new TreePath(catchPath,clause.getBlock()),returnType,depth+1)+"}");
       }
       String cleanup="null";

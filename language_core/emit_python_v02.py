@@ -7,7 +7,7 @@ def emit_python(program):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
+    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
@@ -59,8 +59,10 @@ def emit_python(program):
                 lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
                 if op['handlers']:
                     lines.append(prefix+'except VMThrow as _error:')
-                    for index,(name,body) in enumerate(op['handlers'].items()):
-                        lines.append(indent+'    '+('if' if index==0 else 'elif')+' _error.type_name == '+repr(name)+':');emit(body,dict(scope),indent+'        ')
+                    handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                    for index,(name,body,polymorphic) in enumerate(handlers):
+                        condition='exception_matches(_error.type_name, '+repr(name)+')' if polymorphic else '_error.type_name == '+repr(name)
+                        lines.append(indent+'    '+('if' if index==0 else 'elif')+' '+condition+':');emit(body,dict(scope),indent+'        ')
                     lines.append(indent+'    else:');lines.append(indent+'        raise')
                 lines.append(prefix+'finally:');emit(op['finally'],dict(scope),indent+'    ')
             else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')

@@ -6,7 +6,7 @@ separate work. No user-provided Python callback is executed by this evaluator.
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow
+from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -31,6 +31,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         return scope[key]
     def compatible(actual,expected):
         return actual==expected or (actual.kind in ('text','ref','array') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
+    def handler_items(handlers):
+        if isinstance(handlers,dict):
+            if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
+            return [(name,body,False) for name,body in handlers.items()]
+        if not isinstance(handlers,list): fail('INVALID_PROGRAM','handlers')
+        result=[];seen=set()
+        for entry in handlers:
+            record(entry,('type','body'));name=entry['type']
+            if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
+            seen.add(name);result.append((name,entry['body'],True))
+        return result
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -121,9 +132,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
-                if not isinstance(handlers,dict) or any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
+                checked=handler_items(handlers)
                 check(op['body'],TypeScope(scope),depth+1,expected_return)
-                for body in handlers.values(): check(body,TypeScope(scope),depth+1,expected_return)
+                for _,body,_ in checked: check(body,TypeScope(scope),depth+1,expected_return)
                 check(op['finally'],TypeScope(scope),depth+1,expected_return)
             elif kind=='throw':
                 record(op,('op','type'))
@@ -152,7 +163,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for op in region:
             if op.get('op') in ('return','throw'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
-            if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(v) for v in op['handlers'].values())): return True
+            if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_ in handler_items(op['handlers']))): return True
         return False
     for fn in functions.values():
         local=TypeScope()
@@ -224,7 +235,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if branch.kind!='normal': return branch
                 elif kind=='try':
                     pending=execute(op['body'],dict(scope),depth+1)
-                    if pending.kind=='throw' and pending.value in op['handlers']: pending=execute(op['handlers'][pending.value],dict(scope),depth+1)
+                    if pending.kind=='throw':
+                        for name,body,polymorphic in handler_items(op['handlers']):
+                            if exception_matches(pending.value,name) if polymorphic else pending.value==name:
+                                pending=execute(body,dict(scope),depth+1);break
                     final=execute(op['finally'],dict(scope),depth+1)
                     if final.kind!='normal': return final
                     if pending.kind!='normal': return pending

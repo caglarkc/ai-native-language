@@ -71,8 +71,14 @@ def materialize(program):
                     out['value']=int(v)
             elif node.get('op')=='try':
                 out['body']=region(node.get('body'),depth+1); handlers=node.get('handlers')
-                if not isinstance(handlers,dict): fail('INVALID_PROGRAM','0.2 handlers')
-                out['handlers']={k:region(v,depth+1) for k,v in handlers.items()};out['finally']=region(node.get('finally'),depth+1)
+                if isinstance(handlers,dict): out['handlers']={k:region(v,depth+1) for k,v in handlers.items()}
+                elif isinstance(handlers,list):
+                    out['handlers']=[]
+                    for handler in handlers:
+                        if not isinstance(handler,dict) or set(handler)!={'type','body'}: fail('INVALID_PROGRAM','0.2 handler')
+                        out['handlers'].append({'type':handler['type'],'body':region(handler['body'],depth+1)})
+                else: fail('INVALID_PROGRAM','0.2 handlers')
+                out['finally']=region(node.get('finally'),depth+1)
             elif node.get('op')=='if': out['then']=region(node.get('then'),depth+1);out['else']=region(node.get('else'),depth+1)
             elif node.get('op')=='loop': out['condition']=region(node.get('condition'),depth+1);out['body']=region(node.get('body'),depth+1)
             result.append(out)

@@ -168,3 +168,22 @@ def try_catch_finally(body, handlers, cleanup):
     if pending.kind=='throw' and pending.value in handlers: pending=invoke(handlers[pending.value])
     final=invoke(cleanup)
     return pending if final.kind=='normal' else final
+
+_EXCEPTION_PARENT={
+    'java.lang.ArithmeticException':'java.lang.RuntimeException',
+    'java.lang.NullPointerException':'java.lang.RuntimeException',
+    'java.lang.NegativeArraySizeException':'java.lang.RuntimeException',
+    'java.lang.ArrayIndexOutOfBoundsException':'java.lang.IndexOutOfBoundsException',
+    'java.lang.StringIndexOutOfBoundsException':'java.lang.IndexOutOfBoundsException',
+    'java.lang.IndexOutOfBoundsException':'java.lang.RuntimeException',
+    'java.lang.RuntimeException':'java.lang.Exception',
+    'java.lang.Exception':'java.lang.Throwable',
+}
+
+def exception_matches(thrown,caught):
+    """Known Java exception hierarchy; unknown names match only exactly."""
+    if not isinstance(thrown,str) or not isinstance(caught,str): fail('INVALID_PROGRAM','exception type')
+    while thrown:
+        if thrown==caught: return True
+        thrown=_EXCEPTION_PARENT.get(thrown)
+    return False

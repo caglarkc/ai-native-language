@@ -9,7 +9,7 @@ def emit_javascript(program):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
     def q(value): return json.dumps(value,ensure_ascii=True,separators=(',',':'))
-    lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _text(s) { if (s === null) throw new VMThrow("java.lang.NullPointerException"); return s; }', 'function _charAt(s,i) { s = _text(s); if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
+    lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'const _parents = new Map([["java.lang.ArithmeticException","java.lang.RuntimeException"],["java.lang.NullPointerException","java.lang.RuntimeException"],["java.lang.NegativeArraySizeException","java.lang.RuntimeException"],["java.lang.ArrayIndexOutOfBoundsException","java.lang.IndexOutOfBoundsException"],["java.lang.StringIndexOutOfBoundsException","java.lang.IndexOutOfBoundsException"],["java.lang.IndexOutOfBoundsException","java.lang.RuntimeException"],["java.lang.RuntimeException","java.lang.Exception"],["java.lang.Exception","java.lang.Throwable"]]);', 'function _matches(thrown,caught) { while (thrown) { if (thrown === caught) return true; thrown = _parents.get(thrown); } return false; }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _text(s) { if (s === null) throw new VMThrow("java.lang.NullPointerException"); return s; }', 'function _charAt(s,i) { s = _text(s); if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
@@ -58,8 +58,10 @@ def emit_javascript(program):
                 lines.append(prefix+'try {');emit(op['body'],dict(scope),indent+'  ');lines.append(prefix+'}')
                 if op['handlers']:
                     lines.append(prefix+'catch (_error) {');lines.append(indent+'  if (!(_error instanceof VMThrow)) throw _error;')
-                    for index,(name,body) in enumerate(op['handlers'].items()):
-                        lines.append(indent+'  '+('if' if index==0 else 'else if')+' (_error.type === '+q(name)+') {');emit(body,dict(scope),indent+'    ');lines.append(indent+'  }')
+                    handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                    for index,(name,body,polymorphic) in enumerate(handlers):
+                        condition='_matches(_error.type, '+q(name)+')' if polymorphic else '_error.type === '+q(name)
+                        lines.append(indent+'  '+('if' if index==0 else 'else if')+' ('+condition+') {');emit(body,dict(scope),indent+'    ');lines.append(indent+'  }')
                     lines.extend([indent+'  else { throw _error; }',prefix+'}'])
                 lines.append(prefix+'finally {');emit(op['finally'],dict(scope),indent+'  ');lines.append(prefix+'}')
             else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
