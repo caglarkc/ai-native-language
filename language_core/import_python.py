@@ -1,6 +1,6 @@
 """Experimental source-to-P importer for a deliberately small Python subset.
 
-Annotated scalar functions may contain nested if/else with explicit returns.
+Annotated scalar functions may contain nested if/else or a restricted typed loop.
 Arithmetic is accepted only through explicitly imported portable integer bridge
 functions; statically bound calls to functions in the same module are accepted.
 """
@@ -51,7 +51,7 @@ def import_python(source, *, program_id=None):
         names.add(node.name)
         a=node.args
         if a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64: fail('UNSUPPORTED_FEATURE','parameter form')
-        if len(node.body)!=1 or not isinstance(node.body[0],(ast.Return,ast.If)): fail('UNSUPPORTED_FEATURE','function body')
+        if not (len(node.body)==1 and isinstance(node.body[0],(ast.Return,ast.If)) or len(node.body)==2 and isinstance(node.body[0],ast.While) and isinstance(node.body[1],ast.Return)): fail('UNSUPPORTED_FEATURE','function body')
         params=[annotation(x.annotation) for x in a.args]; ret=annotation(node.returns); tid=ident(); sid=ident()
         type_records.append({'id':tid,'kind':'function','params':params,'returns':ret}); symbols.append({'id':sid,'name':node.name,'scope':module,'type':tid,'kind':'function'}); defs.append((node,sid,params,ret))
     if len(defs)>1000: fail('RESOURCE_LIMIT','function count')
@@ -111,7 +111,26 @@ def import_python(source, *, program_id=None):
                 operations.append({'id':term,'opcode':'cond_branch','inputs':[condition],'result':None,'attributes':{'trueTarget':yes,'falseTarget':no,'trueCount':0},'regions':[]}); blocks.append({'id':block_id,'parameters':block_args,'operations':opids,'terminator':term})
                 emit_block(statement.body,yes,[],depth+1); emit_block(statement.orelse,no,[],depth+1)
             else: fail('UNSUPPORTED_FEATURE','explicit return or if/else required')
-        emit_block(node.body,bid,args)
+        if len(node.body)==2:
+            loop=node.body[0]
+            if loop.orelse or not loop.body: fail('UNSUPPORTED_FEATURE','loop else or empty body')
+            names_in_order=[a.arg for a in node.args.args]; initial=[names_to_values[n][0] for n in names_in_order]
+            def parameters(): return [{'id':ident(),'type':t} for t in params]
+            header=ident(); body=ident(); exit_block=ident(); hp=parameters(); bp=parameters(); ep=parameters()
+            term=ident(); operations.append({'id':term,'opcode':'branch','inputs':initial,'result':None,'attributes':{'target':header},'regions':[]}); blocks.append({'id':bid,'parameters':args,'operations':[],'terminator':term}); block_order.append(bid)
+            names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,hp)}); opids=[]; block_order.append(header)
+            condition,t=expression(loop.test)
+            if t!=primitive['bool']: fail('INVALID_PROGRAM','loop condition must be bool')
+            inputs=[names_to_values[n][0] for n in names_in_order]; term=ident();operations.append({'id':term,'opcode':'cond_branch','inputs':[condition]+inputs+inputs,'result':None,'attributes':{'trueTarget':body,'falseTarget':exit_block,'trueCount':len(inputs)},'regions':[]}); blocks.append({'id':header,'parameters':hp,'operations':opids,'terminator':term})
+            names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,bp)}); opids=[];block_order.append(body)
+            for statement in loop.body:
+                if not isinstance(statement,ast.Assign) or len(statement.targets)!=1 or not isinstance(statement.targets[0],ast.Name) or statement.targets[0].id not in names_to_values: fail('UNSUPPORTED_FEATURE','loop assignment')
+                name=statement.targets[0].id; value,t=expression(statement.value)
+                if t!=names_to_values[name][1]: fail('INVALID_PROGRAM','assignment type')
+                names_to_values[name]=(value,t)
+            term=ident();operations.append({'id':term,'opcode':'branch','inputs':[names_to_values[n][0] for n in names_in_order],'result':None,'attributes':{'target':header},'regions':[]});blocks.append({'id':body,'parameters':bp,'operations':opids,'terminator':term})
+            names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,ep)}); emit_block([node.body[1]],exit_block,ep)
+        else: emit_block(node.body,bid,args)
         regions.append({'id':region,'blocks':block_order}); functions.append({'symbol':sid,'entry':bid,'regions':[region]})
     modules.append({'id':module,'name':'python_module','imports':[],'exports':[sid for _,sid,_,_ in defs],'functions':functions})
     result={'programId':program_id,'revision':rev,'modules':modules,'types':type_records,'symbols':symbols,'literals':literals,'operations':operations,'regions':regions,'blocks':blocks}
