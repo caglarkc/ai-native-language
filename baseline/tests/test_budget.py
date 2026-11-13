@@ -105,3 +105,36 @@ g.run(a,[sys.executable,'-c',child],task='x',arm='A')
             self.assertEqual(p.returncode,77,p.stderr); self.assertEqual(marker.read_text(),'started')
             with self.assertRaisesRegex(RuntimeError,'unresolved reservation'):
                 GlobalBudget(auth,'budget-test',wall_limit=30,gpu_limit=10)
+
+    def test_task_wall_deadline_rejection_does_not_block_other_arm(self):
+        import time
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),{'wall_seconds':.3},authority_root=auth)
+            b=Ledger(root/'b.sqlite',manifest('x','B'),authority_root=auth)
+            try:
+                time.sleep(.35)
+                with self.assertRaisesRegex(RuntimeError,'wall or GPU budget exhausted'):
+                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A')
+                self.assertEqual(a.totals()['tools'],0)
+                self.assertEqual(g.db.execute('SELECT status,wall FROM reservations').fetchone(),('not_started',0))
+                self.assertEqual(g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')['status'],'completed')
+            finally: g.close(); a.close(); b.close()
+
+    def test_task_gpu_deadline_rejection_does_not_block_other_arm(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),{'gpu_seconds':.5},authority_root=auth)
+            b=Ledger(root/'b.sqlite',manifest('x','B'),authority_root=auth)
+            totals=a.totals(); totals['gpu_allocated_wall_upper_seconds']=.45
+            try:
+                with patch.object(a,'totals',return_value=totals):
+                    with self.assertRaisesRegex(RuntimeError,'wall or GPU budget exhausted'):
+                        g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused')
+                self.assertEqual(a.totals()['tools'],0)
+                self.assertEqual(g.db.execute('SELECT status,wall,gpu_wall FROM reservations').fetchone(),('not_started',0,0))
+                self.assertEqual(g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')['status'],'completed')
+            finally: g.close(); a.close(); b.close()

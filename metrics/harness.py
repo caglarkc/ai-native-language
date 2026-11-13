@@ -241,7 +241,7 @@ class Ledger:
             gpu_remaining = self.limits['gpu_seconds'] - totals['gpu_allocated_wall_upper_seconds'] if gpu else remaining
             deadline = min(remaining - .1, gpu_remaining - .1 if gpu else remaining, timeout if timeout is not None else remaining)
             if deadline <= 0:
-                raise RuntimeError('wall budget exhausted')
+                raise LedgerLimitNotStarted('wall or GPU budget exhausted')
             start = time.monotonic()
             now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             cur = self.db.execute("INSERT INTO attempts(kind,component,started_utc,status,reported,gpu_declared) VALUES (?,?,?,'running',?,?)", (kind, component, now, json.dumps(reported) if reported is not None else None, int(gpu)))
