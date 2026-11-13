@@ -251,3 +251,5 @@ F03-T04 CI maliyet güncellemesi: yönetici kişisel GitHub Free fatura ekranın
 F03-T04: bağımsız `f75a148b901454840892683ae53a0ad0c79a8ded` remote snapshot dar incelemesi PASS; gözlemci yetki vermez. PR36 push öncesi mevcut commit geçmişinin dosya/anahtar/token ve büyük blob dar taraması temiz; blind final okunmadı. Görev in_progress, guard kapalı, G03 not_run.
 
 F03-T04: PR36 remote `2c5da5245ba84205040e72ca5ae46326f54167f4`, Java clean ve Plan integrity CI SUCCESS; GitGuardian SUCCESS. Sonraki guard kanıt/prompt dondurma sözleşmesi yerel taslak, bağımsız inceleme ve gerçek doğrulayıcı bekler; guard kapalı, model/GPU/indirme yok, G03 not_run.
+
+F03-T04: `4f2c903931ceaa0c0d5b2b2c3e403d4c3811f5c2` sözleşme incelemesinde CI koşulu P2; tam head için üç check'in tamamlanmış başarılı olması ve PR sentetik merge kapsamı açıklandı. Delta incelemesi bekler; `2c5da52` CI başarısı sonraki commitleri kapsamaz, guard kapalı ve G03 not_run.
