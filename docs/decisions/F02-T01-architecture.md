@@ -78,7 +78,7 @@ T02 plan ve iş sahiplerini; T03 şema/API/hata, codebook/model/derleyici birlik
 
 **Alternatif ve gerekçe:** Şimdi sabit makro sözlüğünü veya makro kullanımının verim sağladığını ilan etmek reddedilir; F01 makrolu/makrosuz yeni bileşim, bağımsız davranış ve düzenleme maliyeti denemedi. [Araştırma](F01-T01-representation.md).
 
-**Önkoşul ve geri dönüş:** T03 açılma ve sürüm sözleşmesi; F07 split mühürleme, F11 yeni bileşim ve bağımsız iz/maliyet karşılaştırması. Semantik sapma veya genelleme kaybında makroyu temel işlemlere aç, sözlüğü küçült ve etkilenen testleri tekrar çalıştır.
+**Önkoşul ve geri dönüş:** T03 açılma ve sürüm sözleşmesi; F02-T04 split mühürleme; F07 mühürlü split ve kökeni koruyup doğrular; F11 yeni bileşim ve bağımsız iz/maliyet karşılaştırması. Semantik sapma veya genelleme kaybında makroyu temel işlemlere aç, sözlüğü küçült ve etkilenen testleri tekrar çalıştır.
 
 ## D10 — Veri ve değerlendirme
 
@@ -102,4 +102,4 @@ T02 plan ve iş sahiplerini; T03 şema/API/hata, codebook/model/derleyici birlik
 
 **Alternatif ve gerekçe:** Daha az tokenı tek başına başarı saymak, GPU kernel süresi diye tüm süreç duvarını kullanmak veya M4 profilini CUDA throughput'a dönüştürmek reddedilir. Tek 4×16 head koşusu yaklaşık 6 saniye süreç ve 3,31 GB MLX allocator gözlemidir; sistem toplam RAM ve tam eğitim değildir. Tarihli fiyat senaryosu gerçek bütçe değildir. [Ölçüm](../evidence/F01-T05-budget.md), [bütçe modeli](../evidence/F01-T05/budget-model.json).
 
-**Önkoşul ve geri dönüş:** T02 deney sorumluluklarını, T04 temiz split'i belirler; F03 ölçüm harness'i ve F08–F10 bağımsız karşılaştırmalar gereklidir. Eksik/karşılaştırılamaz ölçüm inconclusive veya not_run'dır; sıfır başarı oranı tanımsızdır. Kaynak yetersizse önceden kayıtlı küçük ayırt edici deney; ücretli kaynak için ayrı yetki ve tam maliyet kanıtı gerekir. Sonuç görüldükten sonra eşik gevşetilmez.
+**Önkoşul ve geri dönüş:** T02 deney sorumluluklarını, T04 temiz split'i belirler; F03 ölçüm harness'i ve F08–F10 bağımsız karşılaştırmalar gereklidir. Eksik/karşılaştırılamaz ölçüm inconclusive veya not_run'dır; değerlendirilebilir denemelerde sıfır başarı oranı 0’dır; başarılı görev sayısı 0 ise başarı başına maliyet ve süre tanımsızdır. Kaynak yetersizse önceden kayıtlı küçük ayırt edici deney; ücretli kaynak için ayrı yetki ve tam maliyet kanıtı gerekir. Sonuç görüldükten sonra eşik gevşetilmez.
