@@ -606,13 +606,15 @@
       "title": "Mevcut depoyu ve checkout'u doğrula",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "ready",
+      "status": "in_review",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [],
       "deliverables": "Güncel remote, ana dizin ve tek checkout kanıtı",
       "acceptance": "Mevcut repo doğrulanır; hazırlık tekrarı veya gereksiz ikinci kopya yapılmaz",
       "fallback": "Baseline zayıfsa ürün lehine sonuç çıkarma. Ölçüm bozuksa eğitim değil profiler ve harness düzeltilir.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F03-T01-checkout.md"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
