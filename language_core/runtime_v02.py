@@ -10,7 +10,7 @@ from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow, exception_ma
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
-def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False):
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None):
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
@@ -20,7 +20,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if t.kind=='array': check_nominal(t.element)
     for fields in classes.values():
         for t in fields.values(): check_nominal(t)
-    issued=set(); value_types={}; functions={}; count=0
+    issued=set(); value_types={}; functions={}; input_types=[]; count=0
     def record(op,keys):
         if not isinstance(op,dict) or set(op)!=set(keys): fail('INVALID_PROGRAM','operation fields')
     def new_id(value):
@@ -50,7 +50,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if count>1000000: fail('RESOURCE_LIMIT','region nodes')
             if not isinstance(op,dict) or not isinstance(op.get('op'),str): fail('INVALID_PROGRAM','operation')
             kind=op['op']
-            if kind=='function':
+            if kind=='input':
+                if depth!=0: fail('INVALID_PROGRAM','nested input')
+                record(op,('op','id','type'));t=op['type']
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','input type')
+                new_id(op['id']);scope[op['id']]=t;input_types.append(t)
+            elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
                 continue
             elif kind=='const':
@@ -210,17 +215,25 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not terminates(fn['body']): fail('INVALID_PROGRAM','function may complete without return')
     check(instructions,TypeScope())
     if validate_only: return None
+    if arguments is None: arguments=[]
+    if not isinstance(arguments,list) or len(arguments)!=len(input_types): fail('INVALID_PROGRAM','input arity')
+    for t,value in zip(input_types,arguments):
+        if t.kind=='bool': valid=type(value) is bool
+        else:
+            bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
+        if not valid: fail('INVALID_PROGRAM','input type')
     heap=Heap(max_objects=max_objects)
     for name,fields in classes.items(): heap.define_class(name,fields)
-    remaining=max_steps
+    remaining=max_steps; input_index=0
     def execute(region,scope,depth=0):
-        nonlocal remaining
+        nonlocal remaining,input_index
         if depth>128: fail('RESOURCE_LIMIT','call or region depth')
         for op in region:
             if remaining<=0: fail('RESOURCE_LIMIT','step limit')
             remaining-=1; kind=op['op']
             try:
-                if kind=='function': continue
+                if kind=='input': scope[op['id']]=arguments[input_index];input_index+=1
+                elif kind=='function': continue
                 elif kind=='call':
                     fn=functions[op['callee']];local={'__types__':value_types}
                     for param,arg in zip(fn['params'],op['args']): local[param['id']]=scope[arg]

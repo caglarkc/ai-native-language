@@ -55,7 +55,8 @@ def materialize(program):
         for node in items:
             if not isinstance(node,dict): fail('INVALID_PROGRAM','0.2 instruction')
             out=copy.copy(node)
-            if node.get('op')=='function':
+            if node.get('op')=='input': out['type']=_type(node.get('type'))
+            elif node.get('op')=='function':
                 params=node.get('params')
                 if not isinstance(params,list): fail('INVALID_PROGRAM','0.2 function parameters')
                 out['params']=[]
@@ -104,9 +105,9 @@ def validate(program):
         raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
     return program
 
-def run(program, *, max_steps=100000,max_objects=10000,return_heap=False):
+def run(program, *, max_steps=100000,max_objects=10000,return_heap=False,arguments=None):
     try: classes,instructions=materialize(program)
     except (KeyError,TypeError,UnicodeError,RecursionError,OverflowError) as exc:
         from .codec import CoreError
         raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
-    return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap)
+    return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,arguments=arguments)

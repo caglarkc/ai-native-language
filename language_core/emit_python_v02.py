@@ -6,13 +6,15 @@ from .values_v02 import Type
 def emit_python(program):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
+    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
             kind=op['op'];prefix=indent
-            if kind=='function': continue
+            if kind=='input': scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _in'+str(input_positions[op['id']]))
+            elif kind=='function': continue
             elif kind=='call':
                 scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value')
             elif kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
@@ -87,7 +89,11 @@ def emit_python(program):
         lines.append('    def _f'+fn['id']+'('+', '.join(v(x['id']) for x in fn['params'])+'):')
         emit(fn['body'],{x['id']:x['type'] for x in fn['params']},'        ')
     emit(instructions,{},'    ');lines.append('    return Completion.normal()')
-    lines += ['', 'def run():', '    _heap = Heap()']
+    lines += ['', 'def run('+', '.join('_in'+str(i) for i in range(len(inputs)))+'):', '    _heap = Heap()']
+    for index,item in enumerate(inputs):
+        name='_in'+str(index);kind=item['type'].kind
+        condition=('type('+name+') is not bool' if kind=='bool' else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
+        lines.append('    if '+condition+': raise ValueError("invalid input")')
     for name,fields in classes.items(): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
-    lines += ['    try:', '        _result = _execute(_heap)', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', '    return _result, _heap.events(), _heap']
+    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', '    return _result, _heap.events(), _heap']
     return '\n'.join(lines)+'\n'
