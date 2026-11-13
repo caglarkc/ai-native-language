@@ -8,31 +8,41 @@ from prototype.core import Invalid,MAX_BYTES,parse,revision
 
 MAX_REQUEST_BYTES=6000
 MAX_COMPLETION_TOKENS=512
+NVIDIA_URL='https://integrate.api.nvidia.com/v1/chat/completions'
+NVIDIA_MODEL='nvidia/nemotron-3.5-super-vl-120b-a12b'
 
 SYSTEM='''You edit a small typed program graph. Return exactly one JSON object with keys base_revision, kind and program. kind must be replaceProgram and base_revision must equal the supplied revision. Program has exactly version=1, class (identifier), functions array. Names use ASCII letters, underscore, or Turkish çğıöşüÇĞİÖŞÜ, followed by those characters or ASCII digits; Java keywords are disallowed. Each function has name, params array of {name,type:"i32"}, body array. A body has zero or more {kind:"let",name,value} and ends with {kind:"return",value}. Expressions are {kind:"int",value:32-bit integer}, {kind:"var",name}, or {kind:"binary",op,left,right}; op is one of + - * / %. Refer only to declared parameters or earlier let names. Do not return Java source, markdown, or extra fields. Complete the Turkish request while preserving unrelated functions.'''
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
-def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS):
+def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS,provider='openai-compatible'):
     if type(max_completion_tokens) is not int or not 1<=max_completion_tokens<=MAX_COMPLETION_TOKENS:
         raise Invalid('Çıktı token sınırı 1–512 aralığında olmalı')
-    key=os.environ.get('PROTOTYPE_API_KEY');url=os.environ.get('PROTOTYPE_API_URL');model=os.environ.get('PROTOTYPE_MODEL')
-    if not key or not url or not model:raise Invalid('PROTOTYPE_API_KEY, PROTOTYPE_API_URL ve PROTOTYPE_MODEL ayarlanmalı')
+    if provider not in ('openai-compatible','nvidia'):raise Invalid('Bilinmeyen sağlayıcı')
+    key=os.environ.get('PROTOTYPE_API_KEY')
+    url=NVIDIA_URL if provider=='nvidia' else os.environ.get('PROTOTYPE_API_URL')
+    model=NVIDIA_MODEL if provider=='nvidia' else os.environ.get('PROTOTYPE_MODEL')
+    if not key or not url or not model:raise Invalid('API anahtarı ve seçilen sağlayıcı yapılandırması gerekli')
     try:u=urllib.parse.urlsplit(url)
     except ValueError:raise Invalid('Geçersiz API adresi') from None
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment:raise Invalid('API adresi HTTPS olmalı')
-    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'max_completion_tokens':max_completion_tokens,'n':1,'stream':False}
+    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'stream':False}
+    if provider=='nvidia':payload.update(max_tokens=max_completion_tokens,reasoning_effort='none')
+    else:payload.update(max_completion_tokens=max_completion_tokens,n=1)
     data=json.dumps(payload,ensure_ascii=False).encode('utf-8')
     if len(data)>MAX_REQUEST_BYTES:raise Invalid('API isteği 6000 UTF-8 bayt sınırını aşıyor')
     req=urllib.request.Request(url,data=data,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
     try:
-        with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response:raw=response.read(MAX_BYTES+1)
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=90 if provider=='nvidia' else 30) as response:raw=response.read(MAX_BYTES+1)
         envelope=parse(raw)
         choices=envelope['choices']
         if not isinstance(choices,list) or len(choices)!=1 or choices[0]['finish_reason']!='stop':raise Invalid('Eksik veya belirsiz model yanıtı')
         content=choices[0]['message']['content']
         if not isinstance(content,str):raise Invalid('API yanıtı metin değil')
         return parse(content)
+    except urllib.error.HTTPError as exc:
+        code=exc.code;exc.close()
+        raise Invalid('Model API HTTP '+str(code)+'; istek durduruldu') from None
     except (urllib.error.URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError):
         raise Invalid('Model API isteği veya yanıtı başarısız; yapılandırmayı kontrol edin') from None

@@ -12,7 +12,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Deneysel ortak program prototipi')
     sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('init');p.add_argument('program');p.add_argument('--class-name',default='Program')
-    p=sub.add_parser('propose');p.add_argument('program');p.add_argument('--request',required=True);p.add_argument('--output',required=True);p.add_argument('--max-completion-tokens',type=int,default=512)
+    p=sub.add_parser('propose');p.add_argument('program');p.add_argument('--request',required=True);p.add_argument('--output',required=True);p.add_argument('--max-completion-tokens',type=int,default=512);p.add_argument('--provider',choices=('openai-compatible','nvidia'),default='openai-compatible')
     mode=p.add_mutually_exclusive_group(required=True);mode.add_argument('--api',action='store_true');mode.add_argument('--fixture')
     p=sub.add_parser('apply');p.add_argument('program');p.add_argument('proposal')
     p=sub.add_parser('emit');p.add_argument('program');p.add_argument('--output',required=True)
@@ -32,7 +32,7 @@ def main(argv=None):
         if args.fixture is not None:
             graph=parse(Path(args.fixture).read_bytes());result={'kind':'replaceProgram','base_revision':revision(p),'program':graph}
             print('Deneme verisi kullanılıyor; model çağrısı yapılmadı.')
-        elif args.api:result=provider.propose(p,args.request,max_completion_tokens=args.max_completion_tokens)
+        elif args.api:result=provider.propose(p,args.request,max_completion_tokens=args.max_completion_tokens,provider=args.provider)
         else:raise Invalid('Bir öneri kaynağı seçilmeli')
         new=proposed(p,result)
         print(''.join(difflib.unified_diff(emit(p).splitlines(keepends=True),emit(new).splitlines(keepends=True),fromfile='önce/'+p['class']+'.java',tofile='öneri/'+new['class']+'.java')),end='')
