@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check proposed fixture framing and target coverage; not product conformance."""
+import copy
 import hashlib
 import json
 import struct
@@ -38,4 +39,67 @@ for row in matrix['targets']:
     assert all(proposal[k] for k in ('language_version', 'toolchain_runtime', 'target_os', 'target_arch', 'source'))
     assert proposal['capability_evidence'] == 'not_run'
     assert set(row['capabilities'].values()) == {'unverified'}
-print('PASS: proposal target coverage and fixture framing/hashes only; not product conformance.')
+def reconstruct(events):
+    result = {name: [] for name in ('modules', 'types', 'symbols', 'literals', 'regions', 'blocks', 'operations')}
+    names = {'module': 'modules', 'type': 'types', 'symbol': 'symbols', 'literal': 'literals', 'region': 'regions', 'block': 'blocks'}
+    literal_records = {}
+    cursor = 0
+    while cursor < len(events):
+        event = events[cursor]
+        assert event['position'] == cursor
+        payload = event['payload']
+        if event['fieldKind'] == 'record':
+            table, record = payload['table'], payload['record']
+            if table == 'program':
+                result.update(record)
+            else:
+                result[names[table]].append(record)
+                if table == 'literal':
+                    literal_records[record['id']] = record
+            cursor += 1
+            continue
+        assert event['fieldKind'] == 'opcode'
+        op = {k: payload[k] for k in ('id', 'opcode', 'result', 'attributes', 'regions')}
+        cursor += 1
+        op['inputs'] = []
+        for index in range(payload['inputCount']):
+            ref = events[cursor]
+            assert ref['fieldKind'] == 'ref' and ref['payload']['field'] == f'input[{index}]'
+            op['inputs'].append(ref['semanticId'])
+            cursor += 1
+        if op['opcode'] == 'const':
+            ref, value = events[cursor:cursor + 2]
+            assert ref['fieldKind'] == 'ref' and ref['payload']['field'] == 'attributes.literal'
+            assert ref['semanticId'] == op['attributes']['literal']
+            lit = literal_records[ref['semanticId']]
+            assert value['fieldKind'] == 'literal-value'
+            assert value['payload'] == {'literalId': lit['id'], 'type': lit['type'], 'canonicalValue': json.dumps(lit['value'], separators=(',', ':'))}
+            cursor += 2
+        result['operations'].append(op)
+    for name in names.values():
+        result[name].sort(key=lambda x: x['id'])
+    result['operations'].sort(key=lambda x: x['id'])
+    return result
+
+samples = [json.loads((fixture / f'minimal-events-{suffix}.json').read_text()) for suffix in ('a', 'b')]
+for sample in samples:
+    assert reconstruct(sample['events']) == sample['program']
+assert samples[0]['events'] != samples[1]['events']
+assert samples[0]['program'] != samples[1]['program']
+broken = copy.deepcopy(samples[0]['events'])
+ref = next(e for e in broken if e['fieldKind'] == 'ref' and e['payload']['field'] == 'attributes.literal')
+ref['semanticId'] = 'f' * 32
+try:
+    reconstruct(broken)
+except AssertionError:
+    pass
+else:
+    raise AssertionError('Conflicting literal reference accepted')
+profiles = (ROOT / 'docs/profiles/F02-T03-target-profiles-v0.1.md').read_text()
+for target in plan['targets']:
+    assert f'| {target} [' in profiles, f'Missing profile: {target}'
+def transaction_hash(payload):
+    obj = {'projectId': '1' * 32, 'operation': 'rollback', 'payload': payload}
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+assert transaction_hash({'program': '2' * 32, 'targetRevision': '3' * 32}) != transaction_hash({'program': '2' * 32, 'targetRevision': '4' * 32})
+print('PASS: proposal target coverage, fixture framing and sample event roundtrips; not product conformance.')

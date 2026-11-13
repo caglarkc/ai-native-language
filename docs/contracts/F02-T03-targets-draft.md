@@ -1,6 +1,6 @@
 # Hedef sürüm/platform önerisi — F02-T03
 
-2026-11-13 kaynak gözlemi, taslak: Bu tablo F00 adaylarına ilişkin sürüm kararlarını incelemeye sunar; tek başına dil desteği veya 17×17 transfer kanıtı değildir. İlk referans hedef ortamı Linux Ubuntu 24.04.5 x86-64'dür; Assembly ayrıca ELF/SysV AMD64 belirtir. macOS arm64 ve Linux x86-64 **ürün hostları** ayrı test edilir; üretilen hedef bu hostlarla aynı olmak zorunda değildir. Kaynaklar sürüm varlığını gösterir, seçili araçların belirli host ve özellik kombinasyonunu burada test etmez. Her sütundaki özellik sınırı henüz uygulama desteği değildir; F12 profilleri dört ayrı import/edit/emit/transfer durumunu ve her yönü ayrı kanıtlamakla yükümlüdür.
+2026-11-13 kaynak gözlemi, taslak: Bu tablo F00 adaylarına ilişkin sürüm kararlarını incelemeye sunar; tek başına dil desteği veya 17×17 transfer kanıtı değildir. İlk referans hedef ortamı Linux Ubuntu 24.04.5 x86-64'dür; Assembly ayrıca ELF/SysV AMD64 belirtir. macOS arm64 ve Linux x86-64 **ürün hostları** ayrı test edilir; üretilen hedef bu hostlarla aynı olmak zorunda değildir. Kaynaklar sürüm varlığını gösterir, seçili araçların belirli host ve özellik kombinasyonunu burada test etmez. [Dil başına sürümlü tür/kontrol/bağlama/etki ve native/köprü/ret sınırları](../profiles/F02-T03-target-profiles-v0.1.md) bu seçimlerin parçasıdır; bunlar henüz uygulama desteği değildir; F12 profilleri dört ayrı import/edit/emit/transfer durumunu ve her yönü ayrı kanıtlamakla yükümlüdür.
 
 | Hedef | Dil ve kesin araç / runtime önerisi | Resmi kaynak ve açık sınır |
 |---|---|---|

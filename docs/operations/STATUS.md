@@ -119,3 +119,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [T02 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841524530); [issue #25](https://github.com/caglarkc/ai-native-language/issues/25). Şema, API, işlem, trace, model, Java, hedef/platform ve fixture sınırları ile gelecekteki oracle örnekleri taslaktır. Şema dondurulmuş, T03 tamamlanmış veya G02 geçmiş değildir.
 - Öneri ve resmi kaynaklar bağımsız inceleme bekler; hedef ve fixture davranışı sonraki kapılarda doğrulanır. T04 bu iş tamamlanana kadar planlı. Yeni ürün testi, kurulum, eğitim, GPU veya ücretli harcama yok.
 - Tek yazıcı schema_contract, GPT-6.1 Terra/high; Fast doğrulanmadı. Sabit head bağımsız tasarım incelemesi sırasında yazıcı bekler. T03'ü sabit head üzerinde bağımsız değerlendir; bulgular kapanmadan tamamlandı sayma.
+
+## F02-T03 inceleme düzeltmeleri — 2026-11-13
+
+- `f7598b4acdbb8a0ecacca3c1e75c9737ac3e95bb` üzerinde iki bağımsız inceleme dondurmayı reddetti. Dört P1 ve kabul edilen P2 bulguları [kanıtta](../evidence/F02-T03-contract-draft.md) ve ilgili sözleşmelerde düzeltildi; bu kayıt yeni head için inceleme PASS'i değildir. T03 `in_review`, commit alanı null; T04 planned, G02–G15 not_run.
+- Olay kimliği ve geri kurma, rollback payload hash, WAL/ledger recovery, modelden bağımsız core bundle, ayrı candidate tabloları, staging/R/migration ve 17 dil profil sınırları yeni sabit head'de yeniden incelenecek. Saf Java oracle'ı ve F05 sonrası etkili oracle ayrıldı; G09 ve full G12 kapsamı korunur.
+- Statik plan/kapsam, örnek paket ve örnek event kontrolleri geçti; bunlar gerçek codec/semantik/crash/model/platform testleri değildir. Yeni ücretli kaynak, GPU veya ürün deneyi yok. Tek yazıcı schema_contract GPT-6.1 Terra/high; Fast doğrulanmadı. Bağımsız yeniden incelemede yazıcı bekler.

@@ -8,3 +8,17 @@ Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [issue #25](https:
 - Statik kontrol: `python3 scripts/validate_plan.py`, `python3 scripts/validate_f00_scope.py`, `python3 scripts/validate_f02_contract_draft.py` ve `git diff --check` geçti; yeni statik kontrol öneri paketinin framing, uzunluk, JSON ve SHA alanlarını ve 17 hedef kaydını inceler. Bu kontroller ürün codec/semantik testleri değildir; gelecekteki oracle'lar not_run.
 
 D02 üç adayı karşılaştırma için korunur; 0.6B sadece harness kontrolüdür. G09 gerçek fixture için saf P yolunu gerektirir; minimal Java alt kümesi bu kapsamı kaldırmaz. Yeni ürün uygulaması, model eğitimi, GPU kiralama veya ücretli harcama yok. Gerçek model/derleyici artefaktları mevcut olmadığından bunlara hash uydurulmadı; çalıştırma sırasında sürümlü ve doğrulanmış bundle gerekir.
+
+## f7598b4 bağımsız inceleme bulguları ve düzeltme
+
+İki bağımsız incelemede dört P1 ve üç P2 kabul edildi; bunlar review edilmiş head üzerinde bulgudur, çözüm yeni head'de yeniden incelenmeden PASS sayılmaz.
+
+- P1 olay kaybı: opcode yüküne operation ID, result ID/type ve tam yapı eklendi; iki farklı P için somut event fixture'ı ve geri kurma statik kontrolü eklendi.
+- P1 rollback hash: işlem adı ve bütün payload kanonik hash'e dahil, targetRevision değişiminde CONFLICT ve statik hash karşı örneği eklendi.
+- P1 crash/idempotency: snapshot ve tek dayanıklı WAL kararında pointer, payload hash, sonuç/ledger birlikte; karar sonrası replay ve aynı transaction sonucu, commit pending ve crash oracle tanımlandı.
+- P1 deterministik emit: CoreBundle ile ModelBundle ayrıldı; model/codebook olmadan P decode/emit ve model işi için ayrı doğrulama tanımlandı.
+- P2 bağlam/attribute: her reference için role/scope/type/revision anahtarlı CandidateTable; opcode attribute ile tekrar reference tam eşitliği ve hata davranışı eklendi.
+- P2 staging: proje namespace, 24 saat lease, R/trace edinimi, unique revision, typed stage/migration aktivasyonu, stale/core kontrolü tanımlandı.
+- P2 17 profil ve Java oracle: [hedef profilleri](../profiles/F02-T03-target-profiles-v0.1.md) alan/etki/native/bridge/reject, sürüm ve F12 sahiplerini ayırır; Java saf/exception oracle minimum profilde, mutable log testi açık F05 genişletme önkoşuluna bağlıdır. Tam 79 gereksinim ve 289 yön yükümlülüğü korunur.
+
+`python3 scripts/validate_f02_contract_draft.py` statik örnek framing, iki event roundtrip ve rollback hedef hash farkını kontrol eder; product interpreter/codec veya crash testi değildir. Önceki f7598b4 incelemesi tasarımı dondurmayı reddetmiştir; düzeltmelerin bağımsız tekrar incelemesi beklenir.

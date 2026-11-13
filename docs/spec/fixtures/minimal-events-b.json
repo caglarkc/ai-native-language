@@ -1,0 +1,373 @@
+{
+  "events": [
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "programId": "00000000000000000000000000000001",
+          "revision": "00000000000000000000000000000002"
+        },
+        "table": "program"
+      },
+      "position": 0,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "id": "00000000000000000000000000000007",
+          "kind": "i32"
+        },
+        "table": "type"
+      },
+      "position": 1,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "id": "00000000000000000000000000000008",
+          "kind": "function",
+          "params": [],
+          "returns": "00000000000000000000000000000007"
+        },
+        "table": "type"
+      },
+      "position": 2,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "id": "00000000000000000000000000000004",
+          "kind": "function",
+          "name": "main",
+          "scope": "00000000000000000000000000000003",
+          "type": "00000000000000000000000000000008"
+        },
+        "table": "symbol"
+      },
+      "position": 3,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "id": "00000000000000000000000000000009",
+          "type": "00000000000000000000000000000007",
+          "value": "42"
+        },
+        "table": "literal"
+      },
+      "position": 4,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "exports": [
+            "00000000000000000000000000000004"
+          ],
+          "functions": [
+            {
+              "entry": "00000000000000000000000000000005",
+              "regions": [
+                "00000000000000000000000000000006"
+              ],
+              "symbol": "00000000000000000000000000000004"
+            }
+          ],
+          "id": "00000000000000000000000000000003",
+          "imports": [],
+          "name": "minimal"
+        },
+        "table": "module"
+      },
+      "position": 5,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "blocks": [
+            "00000000000000000000000000000005"
+          ],
+          "id": "00000000000000000000000000000006"
+        },
+        "table": "region"
+      },
+      "position": 6,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "record",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "record": {
+          "id": "00000000000000000000000000000005",
+          "operations": [
+            "0000000000000000000000000000000d"
+          ],
+          "parameters": [],
+          "terminator": "0000000000000000000000000000000c"
+        },
+        "table": "block"
+      },
+      "position": 7,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "opcode",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "attributes": {
+          "literal": "00000000000000000000000000000009"
+        },
+        "id": "0000000000000000000000000000000d",
+        "inputCount": 0,
+        "opcode": "const",
+        "regions": [],
+        "result": {
+          "id": "0000000000000000000000000000000e",
+          "type": "00000000000000000000000000000007"
+        }
+      },
+      "position": 8,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "ref",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "reference",
+      "payload": {
+        "expectedType": "00000000000000000000000000000007",
+        "field": "attributes.literal",
+        "role": "literal",
+        "scope": "00000000000000000000000000000005"
+      },
+      "position": 9,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": "00000000000000000000000000000009"
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "literal-value",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "literal",
+      "payload": {
+        "canonicalValue": "\"42\"",
+        "literalId": "00000000000000000000000000000009",
+        "type": "00000000000000000000000000000007"
+      },
+      "position": 10,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "opcode",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "operation",
+      "payload": {
+        "attributes": {},
+        "id": "0000000000000000000000000000000c",
+        "inputCount": 1,
+        "opcode": "return",
+        "regions": [],
+        "result": null
+      },
+      "position": 11,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": null
+    },
+    {
+      "candidateIndex": null,
+      "candidateTableId": null,
+      "eventVersion": "0.1",
+      "fieldKind": "ref",
+      "memoryVersion": "0000000000000000000000000000000f",
+      "mode": "reference",
+      "payload": {
+        "expectedType": "00000000000000000000000000000007",
+        "field": "input[0]",
+        "role": "value",
+        "scope": "00000000000000000000000000000005"
+      },
+      "position": 12,
+      "revision": "00000000000000000000000000000002",
+      "role": "input",
+      "semanticId": "0000000000000000000000000000000e"
+    }
+  ],
+  "program": {
+    "blocks": [
+      {
+        "id": "00000000000000000000000000000005",
+        "operations": [
+          "0000000000000000000000000000000d"
+        ],
+        "parameters": [],
+        "terminator": "0000000000000000000000000000000c"
+      }
+    ],
+    "literals": [
+      {
+        "id": "00000000000000000000000000000009",
+        "type": "00000000000000000000000000000007",
+        "value": "42"
+      }
+    ],
+    "modules": [
+      {
+        "exports": [
+          "00000000000000000000000000000004"
+        ],
+        "functions": [
+          {
+            "entry": "00000000000000000000000000000005",
+            "regions": [
+              "00000000000000000000000000000006"
+            ],
+            "symbol": "00000000000000000000000000000004"
+          }
+        ],
+        "id": "00000000000000000000000000000003",
+        "imports": [],
+        "name": "minimal"
+      }
+    ],
+    "operations": [
+      {
+        "attributes": {},
+        "id": "0000000000000000000000000000000c",
+        "inputs": [
+          "0000000000000000000000000000000e"
+        ],
+        "opcode": "return",
+        "regions": [],
+        "result": null
+      },
+      {
+        "attributes": {
+          "literal": "00000000000000000000000000000009"
+        },
+        "id": "0000000000000000000000000000000d",
+        "inputs": [],
+        "opcode": "const",
+        "regions": [],
+        "result": {
+          "id": "0000000000000000000000000000000e",
+          "type": "00000000000000000000000000000007"
+        }
+      }
+    ],
+    "programId": "00000000000000000000000000000001",
+    "regions": [
+      {
+        "blocks": [
+          "00000000000000000000000000000005"
+        ],
+        "id": "00000000000000000000000000000006"
+      }
+    ],
+    "revision": "00000000000000000000000000000002",
+    "symbols": [
+      {
+        "id": "00000000000000000000000000000004",
+        "kind": "function",
+        "name": "main",
+        "scope": "00000000000000000000000000000003",
+        "type": "00000000000000000000000000000008"
+      }
+    ],
+    "types": [
+      {
+        "id": "00000000000000000000000000000007",
+        "kind": "i32"
+      },
+      {
+        "id": "00000000000000000000000000000008",
+        "kind": "function",
+        "params": [],
+        "returns": "00000000000000000000000000000007"
+      }
+    ]
+  }
+}
