@@ -92,7 +92,7 @@ def emit_python(program):
     lines += ['', 'def run('+', '.join('_in'+str(i) for i in range(len(inputs)))+'):', '    _heap = Heap()']
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
-        condition=('type('+name+') is not bool' if kind=='bool' else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
+        condition=('type('+name+') is not bool' if kind=='bool' else ('not isinstance('+name+', Text)' + (' and '+name+' is not None' if item['type'].nullable else '')) if kind=='text' else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
     for name,fields in classes.items(): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
     lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', '    return _result, _heap.events(), _heap']

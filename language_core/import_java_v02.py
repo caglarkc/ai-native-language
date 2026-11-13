@@ -171,7 +171,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statement(method['body'],scope)})
     entry_id,entry_types,_=signatures[entries[0]['signature']]
-    if any(t not in ('bool','i32','i64') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
+    if any(t not in ('bool','i32','i64','text') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types];result=ident()
     program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]}
     return validate(program)
