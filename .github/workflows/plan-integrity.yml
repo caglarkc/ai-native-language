@@ -29,3 +29,6 @@ jobs:
         run: python3 -m unittest discover -s experiments/F01-T01 -p 'test_*.py' -v
       - name: Validate semantic inventory traceability
         run: python3 scripts/validate_f01_semantics.py
+
+      - name: Test CPU metrics harness and synthetic Java
+        run: JAVA_HOME="$JAVA_HOME_21_X64" scripts/test-metrics.sh
