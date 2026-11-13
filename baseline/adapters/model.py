@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 
-def run(model_path, messages, output_path, metrics_path, *, max_tokens, max_input_tokens, seed=42):
+def run(model_path, messages, output_path, metrics_path, *, max_tokens, max_input_tokens, seed=42, receipt_nonce):
     import mlx.core as mx
     from mlx_lm import load, stream_generate
     from mlx_lm.sample_utils import make_sampler
@@ -31,6 +31,7 @@ def run(model_path, messages, output_path, metrics_path, *, max_tokens, max_inpu
             'output_tokens':None,'prefill_seconds_estimated':None,'decode_seconds_estimated':None,
             'finish_reason':None,'synchronization_confirmed':False,'mlx_peak_allocator_bytes':None,'process_peak_rss_bytes':None,
             'gpu_kernel_seconds':None,'tree_cpu_seconds':None,'output_sha256':None,
+            'worker_pid':os.getpid(),'receipt_nonce':receipt_nonce,
             'method':'MLX-LM response throughput estimates; OS watchdog bounds process lifetime'}
     error=None
     try:

@@ -6,7 +6,7 @@ import sys
 
 
 def main():
-    if len(sys.argv)!=2: raise SystemExit('one trusted request path required')
+    if len(sys.argv)!=3 or len(sys.argv[2])!=64: raise SystemExit('trusted request and fresh budget nonce required')
     request=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     required={'model_path','messages','output_path','metrics_path','scratch_path','max_tokens','max_input_tokens','seed'}
     if set(request)!=required: raise ValueError('invalid request fields')
@@ -21,6 +21,6 @@ def main():
                        'TRANSFORMERS_OFFLINE':'1','PYTHONDONTWRITEBYTECODE':'1'})
     from baseline.adapters.model import run
     run(request['model_path'],request['messages'],request['output_path'],request['metrics_path'],
-        max_tokens=request['max_tokens'],max_input_tokens=request['max_input_tokens'],seed=request['seed'])
+        max_tokens=request['max_tokens'],max_input_tokens=request['max_input_tokens'],seed=request['seed'],receipt_nonce=sys.argv[2])
 
 if __name__=='__main__': main()

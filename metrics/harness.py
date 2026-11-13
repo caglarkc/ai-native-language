@@ -216,7 +216,7 @@ class Ledger:
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
                 'complete': complete}
 
-    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None):
+    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None):
         if not isinstance(gpu, bool):
             raise ValueError('gpu must be boolean')
         if kind not in {'initial', 'tool', 'repair', 'transient_retry', 'fallback'} or not component:
@@ -225,6 +225,8 @@ class Ledger:
             raise ValueError('transient retry requires reason')
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
+        if child_env is not None and (not isinstance(child_env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in child_env.items())):
+            raise ValueError('child environment must be string mapping')
         with self.exclusive():
             self.verify_authority()
             totals = self.totals()
@@ -249,6 +251,7 @@ class Ledger:
             watcher = None
             control_w = None
             status, code, cpu, reason = 'failed', None, None, None
+            child_pid = None
             cancelled = False
             old_handlers = {}
             def cancel(signum, frame):
@@ -264,7 +267,7 @@ class Ledger:
                                                pass_fds=(control_r,), start_new_session=True)
                 finally:
                     os.close(control_r)
-                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline}) + '\n').encode())
+                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env}) + '\n').encode())
                 watcher.stdin.close()
                 while watcher.poll() is None:
                     if cancelled and control_w is not None:
@@ -274,6 +277,7 @@ class Ledger:
                 response = json.loads(watcher.stdout.read())
                 watcher.stdout.close()
                 status, code, cpu, reason = (response[k] for k in ('status', 'exit_code', 'direct_child_cpu_seconds', 'reason'))
+                child_pid = response.get('child_pid')
                 if response.get('cleanup') not in {'confirmed', 'not_started'}:
                     status, reason = 'interrupted', 'process group cleanup unconfirmed'
             except BaseException as e:
@@ -295,7 +299,7 @@ class Ledger:
                 self.db.execute('UPDATE attempts SET ended_utc=?, wall=?, status=?, exit_code=?, direct_child_cpu=?, reason=?, gpu_allocated_wall=? WHERE id=?',
                                 (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), wall, status, code, cpu, reason, wall if gpu else None, aid))
             return {'id': aid, 'status': status, 'exit_code': code, 'wall_seconds': wall, 'direct_child_cpu_seconds': cpu,
-                    'tree_cpu_seconds': None, 'gpu_kernel_seconds': None, 'gpu_allocated_wall_upper_seconds': wall if gpu else None}
+                    'tree_cpu_seconds': None, 'gpu_kernel_seconds': None, 'gpu_allocated_wall_upper_seconds': wall if gpu else None, 'child_pid': child_pid}
 
 
 def summarize(tasks):

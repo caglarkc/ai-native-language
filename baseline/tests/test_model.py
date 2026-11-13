@@ -21,9 +21,9 @@ class ModelTest(unittest.TestCase):
         lm.load=lambda *a,**k:(SimpleNamespace(parameters=lambda:[]),tok)
         lm.stream_generate=lambda *a,**k:iter([SimpleNamespace(text='abc',generation_tokens=2,finish_reason='stop',prompt_tokens=3,prompt_tps=3,generation_tps=2)])
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d, patch.dict(sys.modules,{'mlx':mlx,'mlx.core':core,'mlx_lm':lm,'mlx_lm.sample_utils':samplers}):
-            path=Path(d); result=run(path,[],path/'output',path/'metrics',max_tokens=20,max_input_tokens=5)
+            path=Path(d); result=run(path,[],path/'output',path/'metrics',max_tokens=20,max_input_tokens=5,receipt_nonce='a'*64)
             self.assertEqual((path/'output').read_text(),'abc'); self.assertEqual(result['input_tokens'],3)
             self.assertEqual(result['output_tokens'],2); self.assertIsNone(result['gpu_kernel_seconds'])
             self.assertEqual(json.loads((path/'metrics').read_text())['status'],'completed')
-            with self.assertRaises(ValueError): run(path,[],path/'bad-output',path/'bad-metrics',max_tokens=20,max_input_tokens=2)
+            with self.assertRaises(ValueError): run(path,[],path/'bad-output',path/'bad-metrics',max_tokens=20,max_input_tokens=2,receipt_nonce='b'*64)
             self.assertEqual(json.loads((path/'bad-metrics').read_text())['status'],'failed')

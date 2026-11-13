@@ -197,3 +197,7 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Bağımsız review P2 için kesin süreç-öncesi görev limiti reddi `not_started` kaydediliyor; B kolu devamı ve gerçek süreç sonrası denetleyici kaybında fail-closed senaryoları [kanıtta](../evidence/F03-T04-baselines.md). 5 hedefli bütçe testi ve T03 19 regresyon testi geçti. Sandbox, receipt bağlama ve çok dosya güvenli uygulama sorunları açık; yeni model/GPU/indirme veya push yok.
 
 - `5a3b249` delta review, başlangıç öncesi wall/GPU deadline reddinde aynı P2'nin sürdüğünü buldu. Başlangıç öncesi limit retleri ve B devamı için wall ve sentetik GPU testleri eklendi; 7 hedefli ve 19 metrik testi PASS. Gerçek başlamış süreç/koordinatör çökmesi hâlâ fail-closed. Bağımsız delta review bekleniyor; G03 not_run ve sandbox sorunu açık.
+
+- Bağımsız `baseline_review` ajanı `54f78b198eb1aabf910e58f5cf676b0e0fe6b06a` için dar bütçe delta PASS verdi; A wall reddi/B devamı ve 7 hedefli test doğrulandı. Bu ajan incelemesi insan onayı değildir; yalnız P2 kapanır. T04 in_progress, G03 not_run; sandbox, orchestrator, receipt bağlama ve güvenli çok dosya uygulama açık.
+
+- 54f78b1 dar bütçe delta PASS sonrası, model receipt'ini nonce/watchdog PID/çıktı hashine bağlayan ve task-owned aday dizininde diff/LST bütünlüğünü doğrulayan taslak eklendi; hedefli 19 test ve metrik 19 test PASS. Kapsam ve aynı-UID tehdidi sınırı [kanıtta](../evidence/F03-T04-baselines.md). Bütünleşik orchestrator ve geçerli sandbox hâlâ yok; G03 not_run. Model/GPU/indirme/push yok, bağımsız review bekliyor.

@@ -3,14 +3,36 @@
 Trusted coordinator only: not a security sandbox. A lost reservation fails closed.
 """
 import fcntl
+import hashlib
 import json
 import math
 import os
 import secrets
 from pathlib import Path
 import sqlite3
+import stat
 import time
 from metrics.harness import LedgerLimitNotStarted
+
+
+def _is_gpu_worker(command, receipt_path, output_path):
+    """Only the fixed local MLX worker may create a GPU receipt in F03."""
+    repo=Path(__file__).resolve().parents[1]
+    worker_python=repo/'.agent-local/f01-t03/venv/bin/python'
+    if Path.cwd().resolve()!=repo: return False
+    if (not isinstance(command,list) or len(command)!=4 or command[0]!=str(worker_python)
+            or command[1:3]!=['-m','baseline.adapters.model_worker']): return False
+    try:
+        request_path=Path(command[3])
+        if not request_path.is_absolute(): return False
+        fd=os.open(request_path,os.O_RDONLY|os.O_NOFOLLOW)
+        try:
+            st=os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>1048576: return False
+            with os.fdopen(fd,'rb',closefd=False) as f: request=json.load(f)
+        finally: os.close(fd)
+        return Path(request['metrics_path'])==Path(receipt_path) and Path(request['output_path'])==Path(output_path)
+    except (OSError,ValueError,TypeError,KeyError): return False
 
 
 class GlobalBudget:
@@ -36,7 +58,7 @@ class GlobalBudget:
             self.db.executescript('''CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
               CREATE TABLE reservations (id INTEGER PRIMARY KEY, task TEXT NOT NULL, arm TEXT NOT NULL,
                 kind TEXT NOT NULL, gpu INTEGER NOT NULL, status TEXT NOT NULL, wall REAL, gpu_wall REAL,
-                ledger_path TEXT NOT NULL, attempt_id INTEGER);''')
+                ledger_path TEXT NOT NULL, attempt_id INTEGER, nonce_hash TEXT, worker_pid INTEGER);''')
             rows={'run_id':run_id,'token':token,'authority_id':(self.root/'authority-id').read_text().strip(),
                   'start':str(time.monotonic()),'boot':str(time.time()-time.monotonic()),
                   'wall_limit':str(wall_limit),'gpu_limit':str(gpu_limit),'finalized':'0'}
@@ -65,10 +87,12 @@ class GlobalBudget:
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
 
-    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None):
+    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None):
         if not isinstance(gpu,bool) or arm not in ('A','B') or not task: raise ValueError('invalid scope')
         if kind not in ('initial','tool','repair','transient_retry','fallback'): raise ValueError('invalid operation')
-        if gpu and (gpu_receipt is None or Path(gpu_receipt).exists()): raise ValueError('new GPU receipt path required')
+        if gpu and (gpu_receipt is None or Path(gpu_receipt).exists() or Path(gpu_receipt).is_symlink()): raise ValueError('new GPU receipt path required')
+        if gpu and (gpu_output is None or Path(gpu_output).exists() or Path(gpu_output).is_symlink()): raise ValueError('new GPU output path required')
+        if gpu and not _is_gpu_worker(command,gpu_receipt,gpu_output): raise ValueError('GPU requires the pinned local model worker')
         if Path(ledger.authority).resolve()!=self.root: raise RuntimeError('wrong metrics authority')
         manifest=json.loads(ledger.db.execute("SELECT value FROM meta WHERE key='manifest'").fetchone()[0])
         if (manifest['run_id'],manifest['task_id'],manifest['arm'])!=(self.run_id,task,arm): raise RuntimeError('wrong task ledger')
@@ -84,8 +108,13 @@ class GlobalBudget:
             if not math.isfinite(deadline) or deadline<=0: raise ValueError('invalid deadline')
             cur=self.db.execute("INSERT INTO reservations(task,arm,kind,gpu,status,ledger_path) VALUES (?,?,?,?,'running',?)",(task,arm,kind,int(gpu),str(ledger.path)))
             reservation=cur.lastrowid
+            nonce=secrets.token_hex(32) if gpu else None
+            if nonce:
+                self.db.execute('UPDATE reservations SET nonce_hash=? WHERE id=?',(hashlib.sha256(nonce.encode()).hexdigest(),reservation))
             try:
-                result=ledger.run(command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported)
+                safe_env={'PATH':'/usr/bin:/bin','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1',
+                          'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'} if gpu else None
+                result=ledger.run([*command,nonce] if gpu else command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported,child_env=safe_env)
             except LedgerLimitNotStarted:
                 # This exception is emitted under the task ledger lock before its attempt row exists.
                 self.db.execute("UPDATE reservations SET status='not_started',wall=0,gpu_wall=? WHERE id=?",(0 if gpu else None,reservation))
@@ -96,12 +125,25 @@ class GlobalBudget:
             receipt_ok=True
             if gpu:
                 try:
-                    receipt=json.loads(Path(gpu_receipt).read_text())
-                    receipt_ok=receipt.get('status') in ('completed','failed') and receipt.get('synchronization_confirmed') is True
-                except (OSError, ValueError, TypeError): receipt_ok=False
+                    fd=os.open(gpu_receipt,os.O_RDONLY|os.O_NOFOLLOW)
+                    try:
+                        st=os.fstat(fd)
+                        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>16384: raise ValueError('unsafe receipt')
+                        with os.fdopen(fd,'rb',closefd=False) as f: receipt=json.load(f)
+                    finally: os.close(fd)
+                    output_fd=os.open(gpu_output,os.O_RDONLY|os.O_NOFOLLOW)
+                    try:
+                        ost=os.fstat(output_fd)
+                        if not stat.S_ISREG(ost.st_mode) or ost.st_nlink!=1 or ost.st_size>4194304: raise ValueError('unsafe model output')
+                        with os.fdopen(output_fd,'rb',closefd=False) as f: output_hash=hashlib.sha256(f.read(4194305)).hexdigest()
+                    finally: os.close(output_fd)
+                    receipt_ok=(receipt.get('output_sha256')==output_hash and receipt.get('status') == result['status'] and receipt.get('status') in ('completed','failed') and receipt.get('synchronization_confirmed') is True
+                                and receipt.get('receipt_nonce')==nonce and isinstance(result['child_pid'],int)
+                                and not isinstance(result['child_pid'],bool) and type(receipt.get('worker_pid')) is int and receipt.get('worker_pid')==result['child_pid'])
+                except (OSError, ValueError, TypeError, KeyError): receipt_ok=False
             complete=receipt_ok and result['status']!='interrupted' and result['wall_seconds'] is not None and (not gpu or (result['status'] in ('completed','failed') and result['gpu_allocated_wall_upper_seconds'] is not None))
-            self.db.execute('UPDATE reservations SET status=?,wall=?,gpu_wall=?,attempt_id=? WHERE id=?',
-                            (result['status'] if complete else 'interrupted',result['wall_seconds'],result['gpu_allocated_wall_upper_seconds'],result['id'],reservation))
+            self.db.execute('UPDATE reservations SET status=?,wall=?,gpu_wall=?,attempt_id=?,worker_pid=? WHERE id=?',
+                            (result['status'] if complete else 'interrupted',result['wall_seconds'],result['gpu_allocated_wall_upper_seconds'],result['id'],result.get('child_pid'),reservation))
             if not complete:
                 result=dict(result)
                 result['global_status']='interrupted'

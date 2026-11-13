@@ -61,7 +61,7 @@ def main():
     deadline = config['deadline']
     ready, _, _ = select.select([control], [], [], 0)
     if time.monotonic() >= deadline or (ready and not os.read(control, 1)):
-        print(json.dumps({'status': 'cancelled', 'exit_code': None, 'direct_child_cpu_seconds': None, 'reason': 'owner gone or deadline elapsed before launch', 'cleanup': 'not_started'}), flush=True)
+        print(json.dumps({'status': 'cancelled', 'exit_code': None, 'direct_child_cpu_seconds': None, 'reason': 'owner gone or deadline elapsed before launch', 'cleanup': 'not_started', 'child_pid': None}), flush=True)
         os.close(control)
         return
     child = None
@@ -70,7 +70,7 @@ def main():
     cleanup = 'not_started'
     try:
         child = subprocess.Popen(config['command'], start_new_session=True, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, env=config.get('env'))
         while True:
             # WNOWAIT keeps the group leader's PID reserved until killpg has been issued.
             info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
@@ -104,7 +104,7 @@ def main():
                 status, reason, cleanup = 'interrupted', 'child accounting unavailable', 'unconfirmed'
         os.close(control)
     try:
-        print(json.dumps({'status': status, 'exit_code': code, 'direct_child_cpu_seconds': cpu, 'reason': reason, 'cleanup': cleanup}), flush=True)
+        print(json.dumps({'status': status, 'exit_code': code, 'direct_child_cpu_seconds': cpu, 'reason': reason, 'cleanup': cleanup, 'child_pid': child.pid if child is not None else None}), flush=True)
     except BrokenPipeError:
         pass
 

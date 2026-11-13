@@ -41,4 +41,26 @@ class LstTest(unittest.TestCase):
             self.assertNotEqual(subprocess.run(newcmd,capture_output=True).returncode,0)
             subprocess.run([str(JDK/'javac'),'-proc:none','-d',str(classes),str(source),str(created)],check=True,capture_output=True)
 
+
+
+    def test_lst_edits_only_published_candidate(self):
+        from baseline.workspace import stage
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as tmp:
+            tmp=Path(tmp); classes=tmp/'classes'; classes.mkdir(); src=tmp/'src'; src.mkdir(); candidates=tmp/'candidates'; candidates.mkdir()
+            (src/'AccessPolicy.java').write_text('class AccessPolicy { int f(int v) { return v; } }\n')
+            (src/'VisibleTest.java').write_text('class VisibleTest {}\n'); (src/'PROMPT.md').write_text('task')
+            subprocess.run([str(JDK/'javac'),'-proc:none','-cp',CP,'-d',str(classes),str(ROOT/'baseline/adapters/LstEdit.java'),str(ROOT/'baseline/adapters/LstInspect.java')],check=True,capture_output=True)
+            cp=str(classes)+os.pathsep+CP
+            def editor(where,allow,pre):
+                file=where/'AccessPolicy.java'
+                listing=subprocess.run([str(JDK/'java'),'-cp',cp,'LstInspect',str(file)],check=True,capture_output=True,text=True).stdout.splitlines()
+                method=[x.split('\t') for x in listing if x.startswith('M\t') and '\tf\t' in x][0]
+                snippet=tmp/'body'; snippet.write_text('{ return v + 1; }')
+                subprocess.run([str(JDK/'java'),'-cp',cp,'LstEdit',str(file),pre['AccessPolicy.java'],'replace_body','AccessPolicy','f',method[3],method[4],str(snippet)],check=True,capture_output=True)
+            candidate,_=stage('access',src,candidates,editor)
+            self.assertIn('return v + 1;', (candidate/'AccessPolicy.java').read_text())
+            self.assertIn('return v;', (src/'AccessPolicy.java').read_text())
+            self.assertEqual((candidate/'VisibleTest.java').read_text(),(src/'VisibleTest.java').read_text())
+            subprocess.run([str(JDK/'javac'),'-proc:none','-d',str(classes),str(candidate/'AccessPolicy.java')],check=True,capture_output=True)
+
 if __name__=='__main__': unittest.main()
