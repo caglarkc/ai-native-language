@@ -45,7 +45,7 @@ def main(argv=None):
     mapping=sub.add_parser('export-map'); mapping.add_argument('program'); mapping.add_argument('--target',required=True)
     imp=sub.add_parser('import-python'); imp.add_argument('source'); imp.add_argument('--output',required=True)
     jimp=sub.add_parser('import-java'); jimp.add_argument('source'); jimp.add_argument('--java'); jimp.add_argument('--output',required=True)
-    ps2=sub.add_parser('import-python-str-v02'); ps2.add_argument('source'); ps2.add_argument('--output',required=True)
+    ps2=sub.add_parser('import-python-str-v02'); ps2.add_argument('source'); ps2.add_argument('--entry'); ps2.add_argument('--output',required=True)
     p2=sub.add_parser('import-python-v02'); p2.add_argument('source'); p2.add_argument('--output',required=True)
     j2=sub.add_parser('import-java-v02'); j2.add_argument('source'); j2.add_argument('--java'); j2.add_argument('--entry'); j2.add_argument('--output',required=True)
     jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--output',required=True)
@@ -65,7 +65,7 @@ def main(argv=None):
             if args.command in ('import-python','import-python-v02','import-python-str-v02','import-java','import-java-v02','import-c','import-cpp'):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
-                result=canonical(import_python(source) if args.command=='import-python' else import_python_v02(source) if args.command=='import-python-v02' else import_python_str_v02(source) if args.command=='import-python-str-v02' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_java_v02(source,Path(args.source).name,java=args.java,entry_signature=args.entry) if args.command=='import-java-v02' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
+                result=canonical(import_python(source) if args.command=='import-python' else import_python_v02(source) if args.command=='import-python-v02' else import_python_str_v02(source,entry_name=args.entry) if args.command=='import-python-str-v02' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_java_v02(source,Path(args.source).name,java=args.java,entry_signature=args.entry) if args.command=='import-java-v02' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
             elif args.command in ('emit-python-v02','emit-python-str-v02','emit-javascript-v02'):
                 emitter=emit_python_v02 if args.command=='emit-python-v02' else emit_python_str if args.command=='emit-python-str-v02' else emit_javascript_v02
                 result=emitter(parse(read_bounded(args.program))).encode('utf-8')

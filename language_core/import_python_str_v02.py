@@ -1,25 +1,22 @@
-"""Import a conservative Python str expression subset into P 0.2 Unicode values."""
+"""Import conservative, statically bound Python str expressions into P 0.2."""
 import ast
 import re
 import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None):
+def import_python(source,*,program_id=None,entry_name=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
     try:
         if len(source.encode('utf-8'))>1024*1024: fail('RESOURCE_LIMIT','source size')
         tree=ast.parse(source,mode='exec');compile(tree,'<source>','exec')
     except (SyntaxError,UnicodeError,ValueError,RecursionError): fail('INVALID_FORMAT','Python source')
     nodes=[n for n in tree.body if not (isinstance(n,ast.ImportFrom) and n.level==0 and n.module=='__future__' and [(x.name,x.asname) for x in n.names]==[('annotations',None)])]
-    if len(nodes)!=1 or not isinstance(nodes[0],ast.FunctionDef): fail('UNSUPPORTED_FEATURE','one Python function required')
-    fn=nodes[0];a=fn.args
-    if fn.name in ('len','str','int','bool') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or len(fn.body)!=1 or not isinstance(fn.body[0],ast.Return) or fn.body[0].value is None: fail('UNSUPPORTED_FEATURE','Python function form')
-    def annotation(node):
-        name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
-        if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
-        return {'str':'unicode','int':'i32','bool':'bool'}[name]
-    returns=annotation(fn.returns);issued=set()
+    if not nodes or any(not isinstance(n,ast.FunctionDef) for n in nodes): fail('UNSUPPORTED_FEATURE','Python functions required')
+    if len(nodes)>1000: fail('RESOURCE_LIMIT','function count')
+    entries=[n for n in nodes if (entry_name is None and not n.name.startswith('_')) or n.name==entry_name]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one public entry')
+    issued=set()
     def ident():
         while True:
             x=secrets.token_hex(16)
@@ -27,37 +24,70 @@ def import_python(source,*,program_id=None):
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();instructions=[];scope={}
-    for arg in a.args:
-        if arg.arg in ('len','str','int','bool'): fail('UNSUPPORTED_FEATURE','builtin shadowing')
-        kind=annotation(arg.annotation);value=ident();t={'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind};instructions.append({'op':'input','id':value,'type':t});scope[arg.arg]=(value,kind)
-    def expr(node,depth=0):
+    revision=ident()
+    def annotation(node):
+        name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
+        if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
+        return {'str':'unicode','int':'i32','bool':'bool'}[name]
+    def descriptor(kind): return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
+    signatures={};names=set()
+    for fn in nodes:
+        a=fn.args
+        if fn.name in names or fn.name in ('len','str','int','bool') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or len(fn.body)!=1 or not isinstance(fn.body[0],ast.Return) or fn.body[0].value is None: fail('UNSUPPORTED_FEATURE','Python function form')
+        names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
+    def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
-            if isinstance(value,str): instructions.append({'op':'unicode','id':vid,'points':[ord(c) for c in value]});return vid,'unicode'
-            if type(value) is bool: instructions.append({'op':'const','id':vid,'type':{'kind':'bool'},'value':value});return vid,'bool'
-            if type(value) is int and -(1<<31)<=value<(1<<31): instructions.append({'op':'const','id':vid,'type':{'kind':'i32'},'value':str(value)});return vid,'i32'
+            if isinstance(value,str): region.append({'op':'unicode','id':vid,'points':[ord(c) for c in value]});return vid,'unicode'
+            if type(value) is bool: region.append({'op':'const','id':vid,'type':{'kind':'bool'},'value':value});return vid,'bool'
+            if type(value) is int and -(1<<31)<=value<(1<<31): region.append({'op':'const','id':vid,'type':{'kind':'i32'},'value':str(value)});return vid,'i32'
             fail('UNSUPPORTED_FEATURE','Python literal')
-        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and isinstance(node.operand,ast.Constant) and type(node.operand.value) is int: return expr(ast.Constant(value=-node.operand.value),depth+1)
-        if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=='len' and len(node.args)==1 and not node.keywords:
-            value,kind=expr(node.args[0],depth+1)
-            if kind!='unicode': fail('UNSUPPORTED_FEATURE','len operand')
-            result=ident();instructions.append({'op':'unicodeLength','id':result,'text':value});return result,'i32'
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and isinstance(node.operand,ast.Constant) and type(node.operand.value) is int: return expr(ast.Constant(value=-node.operand.value),region,scope,depth+1)
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Not):
+            value,t=expr(node.operand,region,scope,depth+1)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+            result=ident();region.append({'op':'not','id':result,'value':value});return result,'bool'
+        if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
+            name=node.func.id
+            if name in scope: fail('UNRESOLVED_BINDING','local shadows call target')
+            if name=='len' and len(node.args)==1:
+                value,kind=expr(node.args[0],region,scope,depth+1)
+                if kind!='unicode': fail('UNSUPPORTED_FEATURE','len operand')
+                result=ident();region.append({'op':'unicodeLength','id':result,'text':value});return result,'i32'
+            if name in signatures:
+                callee,expected,returns=signatures[name];args=[expr(x,region,scope,depth+1) for x in node.args]
+                if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','Python call signature')
+                result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
+            fail('UNRESOLVED_BINDING','Python call')
         if isinstance(node,ast.Subscript):
-            value,kind=expr(node.value,depth+1);index,t=expr(node.slice,depth+1)
+            value,kind=expr(node.value,region,scope,depth+1);index,t=expr(node.slice,region,scope,depth+1)
             if kind!='unicode' or t!='i32': fail('UNSUPPORTED_FEATURE','string index')
-            result=ident();instructions.append({'op':'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
+            result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,ast.Add):
-            left,lt=expr(node.left,depth+1);right,rt=expr(node.right,depth+1)
+            left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python addition')
-            result=ident();instructions.append({'op':'unicodeConcat','id':result,'left':left,'right':right});return result,'unicode'
+            result=ident();region.append({'op':'unicodeConcat','id':result,'left':left,'right':right});return result,'unicode'
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],ast.Eq):
-            left,lt=expr(node.left,depth+1);right,rt=expr(node.comparators[0],depth+1)
+            left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python equality')
-            result=ident();instructions.append({'op':'unicodeEquals','id':result,'left':left,'right':right});return result,'bool'
+            result=ident();region.append({'op':'unicodeEquals','id':result,'left':left,'right':right});return result,'bool'
+        if isinstance(node,ast.IfExp):
+            condition,ct=expr(node.test,region,scope,depth+1)
+            if ct!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+            yesbody=[];nobody=[];yes,yt=expr(node.body,yesbody,scope,depth+1);no,nt=expr(node.orelse,nobody,scope,depth+1)
+            if yt!=nt: fail('UNSUPPORTED_FEATURE','conditional result type')
+            entry=ident();yb=ident();nb=ident();result=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yb,'trueArgs':[],'falseTarget':nb,'falseArgs':[]}},{'id':yb,'params':[],'body':yesbody,'term':{'kind':'yield','value':yes}},{'id':nb,'params':[],'body':nobody,'term':{'kind':'yield','value':no}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':descriptor(yt),'entry':entry,'args':[],'blocks':blocks});return result,yt
         fail('UNSUPPORTED_FEATURE','Python str expression')
-    value,t=expr(fn.body[0].value)
-    if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
-    instructions.append({'op':'return','value':value});return validate({'programId':program_id,'revision':revision,'entryName':fn.name,'classes':[],'instructions':instructions})
+    definitions=[]
+    for fn in nodes:
+        fid,kinds,returns=signatures[fn.name];params=[];scope={};body=[]
+        for arg,t in zip(fn.args.args,kinds):
+            if arg.arg in signatures or arg.arg in ('len','str','int','bool'): fail('UNSUPPORTED_FEATURE','call target shadowing')
+            value=ident();params.append({'id':value,'type':descriptor(t)});scope[arg.arg]=(value,t)
+        value,t=expr(fn.body[0].value,body,scope)
+        if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
+        body.append({'op':'return','value':value});definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+    entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
