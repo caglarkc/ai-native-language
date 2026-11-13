@@ -2,6 +2,7 @@ import org.openrewrite.*;
 import org.openrewrite.java.*;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.java.tree.TypeUtils;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -11,6 +12,17 @@ import java.util.*;
 public final class LstEdit {
     static String sha(byte[] data) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+    }
+    static void verifyLocalTypes(J node) {
+        new JavaIsoVisitor<Void>() {
+            @Override public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations vars, Void p) {
+                var v=super.visitVariableDeclarations(vars,p);
+                var type=v.getTypeExpression();
+                if (type!=null && (type.getType()==null || !TypeUtils.isWellFormedType(type.getType())))
+                    throw new IllegalArgumentException("unresolved declared type");
+                return v;
+            }
+        }.visit(node,null);
     }
     public static void main(String[] args) throws Exception {
         if (args.length != 8 && args.length != 9) throw new IllegalArgumentException("path, preimage, kind, class, method, parameter types, node hash, snippet path, optional statement index required");
@@ -39,7 +51,10 @@ public final class LstEdit {
                     if (!sha(m.printTrimmed(getCursor()).getBytes(StandardCharsets.UTF_8)).equals(args[6])) throw new IllegalArgumentException("node preimage mismatch");
                 } catch (Exception e) { throw new IllegalArgumentException(e); }
                 matches[0]++;
-                return JavaTemplate.builder(code).contextSensitive().build().apply(getCursor(),m.getCoordinates().replaceBody());
+                J.MethodDeclaration changed=JavaTemplate.builder(code).contextSensitive().build().apply(getCursor(),m.getCoordinates().replaceBody());
+                if (changed.getBody()==null) throw new IllegalArgumentException("missing method body");
+                verifyLocalTypes(changed.getBody());
+                return changed;
             }
             @Override public J.Block visitBlock(J.Block block, Void p) {
                 var b=super.visitBlock(block,p);
@@ -60,6 +75,7 @@ public final class LstEdit {
                 } catch (Exception e) { throw new IllegalArgumentException(e); }
                 J.Block changed=JavaTemplate.builder(code).contextSensitive().build().apply(getCursor(),statement.getCoordinates().replace());
                 if (changed.getStatements().size()!=b.getStatements().size()) throw new IllegalArgumentException("replacement must be one statement");
+                verifyLocalTypes(changed.getStatements().get(index) instanceof J j ? j : b);
                 matches[0]++;
                 return changed;
             }
@@ -76,6 +92,7 @@ public final class LstEdit {
                 if (after.size()!=before.size()+1) throw new IllegalArgumentException("expected exactly one added method");
                 var added=after.stream().filter(x -> before.stream().noneMatch(y -> y.getId().equals(x.getId()))).toList();
                 if (added.size()!=1 || !(added.get(0) instanceof J.MethodDeclaration addedMethod) || addedMethod.isConstructor() || !addedMethod.getSimpleName().equals(args[4])) throw new IllegalArgumentException("not the declared method");
+                verifyLocalTypes(addedMethod);
                 return c.withBody(newBody);
             }
         };

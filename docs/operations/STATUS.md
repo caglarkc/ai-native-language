@@ -201,3 +201,7 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Bağımsız `baseline_review` ajanı `54f78b198eb1aabf910e58f5cf676b0e0fe6b06a` için dar bütçe delta PASS verdi; A wall reddi/B devamı ve 7 hedefli test doğrulandı. Bu ajan incelemesi insan onayı değildir; yalnız P2 kapanır. T04 in_progress, G03 not_run; sandbox, orchestrator, receipt bağlama ve güvenli çok dosya uygulama açık.
 
 - 54f78b1 dar bütçe delta PASS sonrası, model receipt'ini nonce/watchdog PID/çıktı hashine bağlayan ve task-owned aday dizininde diff/LST bütünlüğünü doğrulayan taslak eklendi; hedefli 19 test ve metrik 19 test PASS. Kapsam ve aynı-UID tehdidi sınırı [kanıtta](../evidence/F03-T04-baselines.md). Bütünleşik orchestrator ve geçerli sandbox hâlâ yok; G03 not_run. Model/GPU/indirme/push yok, bağımsız review bekliyor.
+
+- Bağımsız `baseline_review` ajanı `5f768a60244cdf7a453af61f5220b7bbfec0097b` aday dizini ve makbuz altpaketini PASS olarak inceledi; 19 hedefli test ve ek olumsuz canary'ler geçti, GPU yolu mock idi. [Kanıt](../evidence/F03-T04-baselines.md). Bu yalnız incelenen altpakettir; ayrı insan onayı değildir. Orchestrator ve güvenli sandbox açık, G03 not_run; push/model/GPU yok.
+
+- A/B ortak görünür bağlam, LST işlem doğrulama ve gerçek Ledger üzerinden inspection/edit servisi için 26 sentetik/fake test PASS; [kanıt](../evidence/F03-T04-baselines.md) ilk binding karşı örneği ve kısmi çözümünü kaydeder. Tüm binding biçimleri ve uçtan uca orchestrator tamamlanmadı; sandbox başarısız, model/GPU/indirme/push yok, G03 not_run.
