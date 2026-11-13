@@ -52,15 +52,17 @@
       "id": "F01",
       "title": "Araştırma ve ayırt edici deneyler",
       "owner_role": "Dil ve model araştırmacısı",
-      "status": "in_progress",
+      "status": "completed",
       "depends_on": [
         "F00"
       ],
       "gate": {
         "id": "G01",
-        "status": "not_run",
+        "status": "passed",
         "criterion": "G01: D01–D12 için kanıt, adaylar ve geçerli karar veya ayırt edici sonraki deney var.",
-        "evidence": []
+        "evidence": [
+          "docs/evidence/G01-index.md"
+        ]
       },
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına."
     },
@@ -68,7 +70,7 @@
       "id": "F02",
       "title": "Plan revizyonu ve mimari dondurma",
       "owner_role": "Teknik lider",
-      "status": "planned",
+      "status": "ready",
       "depends_on": [
         "F01"
       ],
@@ -500,7 +502,7 @@
         "docs/evidence/F01-T05-budget.md",
         "docs/evidence/F01-T05/manifest.json"
       ],
-      "commit": "5fd195da523b99fdfc369513169c334ff6dc08ec",
+      "commit": "c83d9333cf57e2d2df11638eefdfc50c500c5029",
       "run_ids": [
         "F01-T05-local-001"
       ],
@@ -513,7 +515,7 @@
       "title": "Karar kayıtlarını sonuçlandır",
       "owner_role": "Teknik lider",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [],
       "deliverables": "ADR D01–D12; araştırma kanıtları",

@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01–T04 main üzerinde tamamlandı. F01-T05 yerel profil ve koşullu fiyat senaryoları bağımsız inceleme bekliyor; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 tamamlandı; F01-T01–T04 main üzerinde tamamlandı. F01-T05 ve G01 bağımsız incelemeden geçti, PR merge bekliyor; F02 ve F02-T01 hazır, G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -90,3 +90,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Başlangıç main `320b338ef46f69c7b56a18d9dc6821390cd541c2`; [T04 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/18#issuecomment-6841260702); [issue #19](https://github.com/caglarkc/ai-native-language/issues/19), `research/F01-T05-budget`. Ön kayıt ve sabit kod remote `5fd195da523b99fdfc369513169c334ff6dc08ec`, ölçümden önce yöneticice doğrulandı. T05 kanıtı ve D10/D12 bağımsız inceleme bekler; G01 not_run.
 - Tek sentetik yerel koşu 10 adım, checkpoint eşitliği ve sınırlı trainable anahtar oracle'larını sağladı. Süre ve bellek kapsamları, fiyat senaryoları ve bilinmeyen tam eğitim/veri maliyeti [kanıtta](../evidence/F01-T05-budget.md). Yeni harcama 0; önceden kurulu ortamın amortismanı, elektrik ve cihaz maliyeti bilinmiyor. Checkpoint incelemeye kadar Git dışında korunuyor.
 - Tek yazıcı budget research ajanı GPT-6.1 Terra/high; Fast doğrulanmadı. Sabit head bağımsız incelemesinde yazıcı bekler. T03 1/4 ve VJP hatası, T04 1.322 açık alt gereksinim ve dış GPU maliyeti bilinmezliği sürer. Sonraki iş: bağımsız inceleme, CI ve yönetici merge kararı, ardından ayrı G01 değerlendirmesi; [indeks](../evidence/G01-index.md) kapı geçişi değildir.
+
+## G01 bağımsız değerlendirme — 2026-11-13
+
+- [Bağımsız Terra/high ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/20#issuecomment-6841347175) `c83d9333cf57e2d2df11638eefdfc50c500c5029` üzerinde T05 ve G01 araştırma kriterini geçti; yönetici kabul etti. F01 tamamlandı, G01 geçti; F02 ve F02-T01 hazır, G02–G15 not_run. Bu ayrı insan onayı veya ürün/mimari tamamlanması değildir. PR merge ve CI bekler.
+- 1.322 alt gereksinim boşluğu, 289 aktarım yönü, model 1/4 exact, tek-token VJP ve serving eksikleri, R01, tam eğitim/veri maliyeti ve veri/yayın hakları açık. [Kapı raporu](../evidence/G01-index.md) sınırları ve bağımsız tekrar ölçümünü içerir. A100 fiyat senaryosu saatlik $2.09 Secure Cloud ile düzeltilmiştir.
+- Yazıcı metadata güncellemesinden sonra sabit head incelemesi için bekler; checkpoint merge onayına kadar korunur. Sonraki iş yönetici diff/CI/merge kararı ve sonrası F02.
