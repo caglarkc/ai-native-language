@@ -18,7 +18,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
     for fields in classes.values():
         for t in fields.values():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','field nominal class')
-    issued=set(); count=0
+    issued=set(); value_types={}; count=0
     def record(op,keys):
         if not isinstance(op,dict) or set(op)!=set(keys): fail('INVALID_PROGRAM','operation fields')
     def new_id(value):
@@ -52,6 +52,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
                 if not isinstance(op['units'],list): fail('INVALID_PROGRAM','text units')
                 if len(op['units'])>1000000: fail('RESOURCE_LIMIT','text limit')
                 Text(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('text')
+            elif kind in ('add','sub','mul','div','eq','lt'):
+                record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
+                if left!=right: fail('INVALID_PROGRAM','binary operand types')
+                if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','ref'): fail('INVALID_PROGRAM','equality operands')
+                new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
             elif kind in ('concat','length','charAt'):
                 fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
                 record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
@@ -72,18 +78,28 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
                 if kind=='store':
                     if not compatible(resolve(scope,op['value']),t): fail('INVALID_PROGRAM','field type')
                 else: new_id(op['id']);scope[op['id']]=t
+            elif kind=='if':
+                record(op,('op','condition','then','else'))
+                if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
+                check(op['then'],TypeScope(scope),depth+1);check(op['else'],TypeScope(scope),depth+1)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
                 if not isinstance(handlers,dict) or any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
-                check(op['body'],dict(scope),depth+1)
-                for body in handlers.values(): check(body,dict(scope),depth+1)
-                check(op['finally'],dict(scope),depth+1)
+                check(op['body'],TypeScope(scope),depth+1)
+                for body in handlers.values(): check(body,TypeScope(scope),depth+1)
+                check(op['finally'],TypeScope(scope),depth+1)
             elif kind=='throw':
                 record(op,('op','type'))
                 if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
             elif kind=='return': record(op,('op','value'));resolve(scope,op['value'])
             else: fail('UNSUPPORTED_FEATURE','0.2 region operation')
-    check(instructions,{})
+    # Each ID is globally unique; capture inferred types as validation proceeds.
+    class TypeScope(dict):
+        def __setitem__(self,key,value):
+            value_types[key]=value
+            super().__setitem__(key,value)
+    # Nested scope copies must preserve type collection.
+    check(instructions,TypeScope())
     heap=Heap(max_objects=max_objects)
     for name,fields in classes.items(): heap.define_class(name,fields)
     remaining=max_steps
@@ -94,6 +110,15 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
             remaining-=1; kind=op['op']
             try:
                 if kind=='const': scope[op['id']]=op['value']
+                elif kind in ('add','sub','mul','div','eq','lt'):
+                    a=scope[op['left']];b=scope[op['right']]
+                    if kind=='eq': result=a==b
+                    elif kind=='lt': result=a<b
+                    else:
+                        if kind=='div' and b==0: raise VMThrow('java.lang.ArithmeticException')
+                        result=a+b if kind=='add' else a-b if kind=='sub' else a*b if kind=='mul' else (abs(a)//abs(b))*(-1 if (a<0)!=(b<0) else 1)
+                        t=scope['__types__'][op['left']];bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
+                    scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
                 elif kind=='concat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='length': scope[op['id']]=len(scope[op['text']].units)
@@ -103,6 +128,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='return': return Completion.returning(scope[op['value']])
+                elif kind=='if':
+                    branch=execute(op['then'] if scope[op['condition']] else op['else'],dict(scope))
+                    if branch.kind!='normal': return branch
                 elif kind=='try':
                     pending=execute(op['body'],dict(scope))
                     if pending.kind=='throw' and pending.value in op['handlers']: pending=execute(op['handlers'][pending.value],dict(scope))
@@ -111,5 +139,5 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
                     if pending.kind!='normal': return pending
             except VMThrow as error: return Completion.throwing(error.type_name)
         return Completion.normal()
-    result=execute(instructions,{})
+    result=execute(instructions,{'__types__':value_types})
     return result,heap.events()
