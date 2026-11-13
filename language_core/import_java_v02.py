@@ -45,7 +45,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
         if kind=='text': return {'kind':'text','nullable':True}
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
         return {'kind':kind}
-    classes=[];class_fields={}
+    classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])}
     for item in parsed.get('classes',[]):
         fields={field['name']:mapping[field['type']] for field in item['fields']};class_fields[item['name']]=fields
         classes.append({'id':class_ids[item['name']],'name':item['name'],'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
@@ -68,7 +68,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             for name,t in class_fields[x['type']].items():
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith('ref:') else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
-            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});return result,typ
+            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields})
+            for initializer in class_initializers[x['type']]:
+                value,_=expression(initializer['expression'],region,scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
+            return result,typ
         if kind=='load':
             obj,obj_type=expression(x['object'],region,scope,depth+1)
             if not obj_type.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
