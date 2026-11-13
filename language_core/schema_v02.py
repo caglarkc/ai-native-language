@@ -1,0 +1,79 @@
+"""Experimental persisted P 0.2 region schema and strict materialization.
+
+0.2 is a development schema, not a replacement for the 0.1 contract. Its single
+region has no functions, general CFG, inheritance or foreign calls yet.
+"""
+import copy
+import re
+from .codec import fail
+from .runtime_v02 import evaluate
+from .values_v02 import Type
+
+ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
+DEC=re.compile(r'(?:0|-[1-9][0-9]*|[1-9][0-9]*)\Z')
+
+def _id(value):
+    if not isinstance(value,str) or not ID.fullmatch(value): fail('INVALID_PROGRAM','0.2 ID')
+    return value
+
+def _type(value):
+    if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
+    kind=value['kind']
+    if kind in ('bool','i32','i64') and set(value)=={'kind'}: return Type(kind)
+    if kind=='text' and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
+    if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
+    fail('UNSUPPORTED_FEATURE','0.2 type shape')
+
+def materialize(program):
+    if not isinstance(program,dict) or set(program)!={'programId','revision','classes','instructions'}: fail('INVALID_PROGRAM','0.2 program fields')
+    _id(program['programId']);_id(program['revision'])
+    if not isinstance(program['classes'],list) or not isinstance(program['instructions'],list): fail('INVALID_PROGRAM','0.2 tables')
+    if len(program['classes'])>10000: fail('RESOURCE_LIMIT','0.2 class count')
+    classes={}; class_ids=[]; field_count=0
+    for cls in program['classes']:
+        if not isinstance(cls,dict) or set(cls)!={'id','fields'} or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
+        cid=_id(cls['id']);class_ids.append(cid); fields={}; names=[]
+        field_count+=len(cls['fields'])
+        if field_count>1000000: fail('RESOURCE_LIMIT','0.2 field count')
+        for field in cls['fields']:
+            if not isinstance(field,dict) or set(field)!={'name','type'}: fail('INVALID_PROGRAM','0.2 field')
+            name=field['name']
+            if not isinstance(name,str) or not name or len(name.encode('utf-8'))>4096: fail('INVALID_PROGRAM','0.2 field name')
+            names.append(name);fields[name]=_type(field['type'])
+        if names!=sorted(set(names)): fail('INVALID_PROGRAM','0.2 field ordering')
+        classes[cid]=fields
+    if class_ids!=sorted(set(class_ids)): fail('INVALID_PROGRAM','0.2 class ordering')
+    def region(items,depth=0):
+        if not isinstance(items,list) or depth>128: fail('RESOURCE_LIMIT','0.2 region depth')
+        result=[]
+        for node in items:
+            if not isinstance(node,dict): fail('INVALID_PROGRAM','0.2 instruction')
+            out=copy.copy(node)
+            if node.get('op')=='const':
+                out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
+                if t.kind in ('i32','i64'):
+                    if not isinstance(v,str) or len(v)>20 or not DEC.fullmatch(v): fail('INVALID_PROGRAM','0.2 integer')
+                    out['value']=int(v)
+            elif node.get('op')=='try':
+                out['body']=region(node.get('body'),depth+1); handlers=node.get('handlers')
+                if not isinstance(handlers,dict): fail('INVALID_PROGRAM','0.2 handlers')
+                out['handlers']={k:region(v,depth+1) for k,v in handlers.items()};out['finally']=region(node.get('finally'),depth+1)
+            elif node.get('op')=='if': out['then']=region(node.get('then'),depth+1);out['else']=region(node.get('else'),depth+1)
+            result.append(out)
+        return result
+    instructions=region(program['instructions']);evaluate(classes,instructions,validate_only=True)
+    return classes,instructions
+
+def validate(program):
+    try: materialize(program)
+    except (KeyError,TypeError,UnicodeError,RecursionError,OverflowError) as exc:
+        from .codec import CoreError
+        raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
+    return program
+
+def run(program, *, max_steps=100000,max_objects=10000,return_heap=False):
+    try: classes,instructions=materialize(program)
+    except (KeyError,TypeError,UnicodeError,RecursionError,OverflowError) as exc:
+        from .codec import CoreError
+        raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
+    return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap)

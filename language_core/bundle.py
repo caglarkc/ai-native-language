@@ -31,14 +31,14 @@ def core_hash(core):
     if names!=sorted(set(names)): fail('INVALID_FORMAT','dependency order')
     return hashlib.sha256(canonical(core)).hexdigest()
 
-def resolve(manifest, core, artifacts):
+def resolve(manifest, core, artifacts, *, supported_semantic=("0.1",)):
     """Verify supplied bytes and return declared exports for graph validation.
 
     `artifacts` maps dependency name to exact bytes; no network or model access.
     Compiler/runtime artifacts are verified by the operation that executes them.
     """
     _object(manifest,('format','semantic','profile','bundle','dependencies'))
-    if manifest['format']!='0.1' or manifest['semantic']!='0.1': fail('UNSUPPORTED_VERSION','package semantic version')
+    if manifest['format']!='0.1' or manifest['semantic'] not in supported_semantic: fail('UNSUPPORTED_VERSION','package semantic version')
     _object(manifest['profile'],('id','version')); _hash(manifest['bundle'])
     if core_hash(core)!=manifest['bundle'] or core['semanticVersion']!=manifest['semantic'] or core['codecVersion']!='0.1' or core['profile']!=manifest['profile']: fail('INCOMPATIBLE_BUNDLE','core mismatch')
     if not isinstance(manifest['dependencies'],list) or not isinstance(artifacts,dict): fail('INVALID_FORMAT','dependencies')

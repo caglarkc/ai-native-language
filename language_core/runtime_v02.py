@@ -10,7 +10,7 @@ from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
-def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False):
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
@@ -100,6 +100,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
             super().__setitem__(key,value)
     # Nested scope copies must preserve type collection.
     check(instructions,TypeScope())
+    if validate_only: return None
     heap=Heap(max_objects=max_objects)
     for name,fields in classes.items(): heap.define_class(name,fields)
     remaining=max_steps
@@ -140,4 +141,4 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000):
             except VMThrow as error: return Completion.throwing(error.type_name)
         return Completion.normal()
     result=execute(instructions,{'__types__':value_types})
-    return result,heap.events()
+    return (result,heap.events(),heap) if return_heap else (result,heap.events())

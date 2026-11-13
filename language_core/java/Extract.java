@@ -9,6 +9,7 @@ import java.util.*;
 
 class Extract {
   static Trees trees;
+  static boolean extended;
   static TypeElement owner;
   static Set<Element> visibleVariables;
   static String q(String value) {
@@ -16,14 +17,14 @@ class Extract {
     for (int i=0;i<value.length();i++) {
       char c=value.charAt(i);
       if(c=='"'||c=='\\') b.append('\\').append(c);
-      else if(c<32) b.append(String.format("\\u%04x",(int)c));
+      else if(c<32 || Character.isSurrogate(c)) b.append(String.format("\\u%04x",(int)c));
       else b.append(c);
     }
     return b.append('"').toString();
   }
   static String type(TreePath path) {
     String t=trees.getTypeMirror(path).toString();
-    if(!Set.of("int","long","boolean").contains(t)) throw new IllegalArgumentException("unsupported type");
+    if(!Set.of("int","long","boolean").contains(t) && !(extended && t.equals("java.lang.String"))) throw new IllegalArgumentException("unsupported type");
     return t;
   }
   static String signature(ExecutableElement e) {
@@ -36,7 +37,7 @@ class Extract {
     Tree t=path.getLeaf(); String ty=type(path);
     if(t instanceof ParenthesizedTree p) return expression(new TreePath(path,p.getExpression()),depth+1);
     if(t instanceof LiteralTree l) {
-      Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean)) throw new IllegalArgumentException("literal");
+      Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && v instanceof String))) throw new IllegalArgumentException("literal");
       return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";
     }
     if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
@@ -51,7 +52,14 @@ class Extract {
       String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; default -> throw new IllegalArgumentException("binary operator");};
       TreePath lp=new TreePath(path,b.getLeftOperand()), rp=new TreePath(path,b.getRightOperand());
       if(!type(lp).equals(type(rp))) throw new IllegalArgumentException("implicit numeric promotion");
+      if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
+    }
+    if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getArguments().isEmpty() && select.getIdentifier().contentEquals("length")) {
+      Element e=trees.getElement(path);
+      if(!(e instanceof ExecutableElement m) || !m.getEnclosingElement().toString().equals("java.lang.String") || !m.getSimpleName().contentEquals("length")) throw new IllegalArgumentException("string method binding");
+      TreePath selectPath=new TreePath(path,select); TreePath receiver=new TreePath(selectPath,select.getExpression());
+      return "{\"kind\":\"length\",\"type\":\"int\",\"text\":"+expression(receiver,depth+1)+"}";
     }
     if(t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree && call.getTypeArguments().isEmpty()) {
       Element e=trees.getElement(path);
@@ -111,7 +119,8 @@ class Extract {
   }
   public static void main(String[] args) throws Exception {
     try {
-      if(args.length!=1 || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      if((args.length!=1 && args.length!=2) || (args.length==2 && !args[1].equals("v02")) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      extended=args.length==2;
       String source=new String(System.in.readAllBytes(),StandardCharsets.UTF_8);
       JavaCompiler compiler=ToolProvider.getSystemJavaCompiler();
       if(compiler==null) throw new IllegalStateException("JDK required");
@@ -129,7 +138,7 @@ class Extract {
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
         if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
-        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret)) throw new IllegalArgumentException("return type");
+        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret) && !(extended && ret.equals("java.lang.String"))) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
         for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         visibleVariables=new HashSet<>(e.getParameters());

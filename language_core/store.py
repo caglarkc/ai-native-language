@@ -11,9 +11,12 @@ from pathlib import Path
 from .codec import canonical, parse, fail, CoreError
 from .graph import validate
 from .transactions import MemoryProject, digest, identities, transaction_payload
+from .transactions_v02 import MemoryProject as MemoryProjectV02, identities as identities_v02
+from .schema_v02 import validate as validate_v02
 
 class DurableProject:
-    def __init__(self, directory, initial=None):
+    def __init__(self, directory, initial=None, *, semantic='0.1'):
+        if semantic not in ('0.1','0.2'): fail('UNSUPPORTED_VERSION','project semantic')
         self.path=Path(directory)
         self.path.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock_path=self.path/'project.lock'; self.wal_path=self.path/'decisions.wal'
@@ -21,16 +24,16 @@ class DurableProject:
             fcntl.flock(lock,fcntl.LOCK_EX)
             if not self.wal_path.exists():
                 if initial is None: fail('INVALID_PROGRAM','project does not exist')
-                validate(initial)
+                (validate if semantic=='0.1' else validate_v02)(initial)
                 fd=os.open(self.wal_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
                 try:
-                    record={'kind':'init','snapshot':initial}
+                    record={'kind':'init','snapshot':initial} if semantic=='0.1' else {'kind':'init','semantic':'0.2','snapshot':initial}
                     self._write(fd, record)
                 finally: os.close(fd)
                 self._sync_directory()
             elif initial is not None:
                 fail('CONFLICT','project already exists')
-            self._load()
+            self.semantic=self._load()._semantic
     def _sync_directory(self):
         fd=os.open(self.path, os.O_RDONLY)
         try: os.fsync(fd)
@@ -59,12 +62,14 @@ class DurableProject:
                 if not isinstance(envelope,dict) or set(envelope)!={'record','sha256'} or digest(envelope['record'])!=envelope['sha256']: fail('INTEGRITY_FAILURE','WAL digest')
                 r=envelope['record']
                 if index==0:
-                    if set(r)!={'kind','snapshot'} or r['kind']!='init': fail('INTEGRITY_FAILURE','WAL init')
-                    project=MemoryProject(r['snapshot']); continue
+                    if not isinstance(r,dict) or r.get('kind')!='init' or set(r) not in ({'kind','snapshot'},{'kind','semantic','snapshot'}): fail('INTEGRITY_FAILURE','WAL init')
+                    semantic=r.get('semantic','0.1')
+                    if semantic not in ('0.1','0.2'): fail('UNSUPPORTED_VERSION','project semantic')
+                    project=(MemoryProject if semantic=='0.1' else MemoryProjectV02)(r['snapshot']);project._semantic=semantic;continue
                 if set(r)!={'kind','transactionId','payloadHash','snapshot','previousRevision'} or r['kind']!='commit': fail('INTEGRITY_FAILURE','WAL record')
-                snap=r['snapshot']; validate(snap)
+                snap=r['snapshot']; (validate if project._semantic=='0.1' else validate_v02)(snap)
                 if r['previousRevision']!=project._active['revision'] or snap['programId']!=project._active['programId'] or snap['revision'] in project._history or r['transactionId'] in project._ledger: fail('INTEGRITY_FAILURE','WAL sequence')
-                project._issued.update(identities(snap)); project._history[snap['revision']]=copy.deepcopy(snap); project._active=copy.deepcopy(snap); project._ledger[r['transactionId']]=(r['payloadHash'],copy.deepcopy(snap))
+                project._issued.update((identities if project._semantic=='0.1' else identities_v02)(snap)); project._history[snap['revision']]=copy.deepcopy(snap); project._active=copy.deepcopy(snap); project._ledger[r['transactionId']]=(r['payloadHash'],copy.deepcopy(snap))
             except CoreError: raise
             except (KeyError,TypeError,ValueError) as e: raise CoreError('INTEGRITY_FAILURE','invalid WAL record') from e
         return project

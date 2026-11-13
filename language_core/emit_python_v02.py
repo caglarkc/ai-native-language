@@ -1,0 +1,49 @@
+"""Direct experimental P 0.2 region lowering to Python with explicit runtime."""
+from .codec import fail
+from .schema_v02 import materialize
+from .values_v02 import Type
+
+def emit_python(program):
+    classes,instructions=materialize(program)
+    def v(key): return '_v'+key
+    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
+    def emit(region,scope,indent):
+        if not region: lines.append(indent+'pass');return
+        for op in region:
+            kind=op['op'];prefix=indent
+            if kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
+            elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text('+repr(tuple(op['units']))+')')
+            elif kind in ('add','sub','mul','div','eq','lt'):
+                left=v(op['left']);right=v(op['right']);t=scope[op['left']]
+                if kind=='eq': expr=left+' == '+right;out=Type('bool')
+                elif kind=='lt': expr=left+' < '+right;out=Type('bool')
+                elif kind=='div': expr='_div('+left+', '+right+', '+t.kind[1:]+')';out=t
+                else: expr='_wrap('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+', '+t.kind[1:]+')';out=t
+                scope[op['id']]=out;lines.append(prefix+v(op['id'])+' = '+expr)
+            elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
+            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.units)')
+            elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.char_at('+v(op['index'])+')')
+            elif kind=='alloc':
+                scope[op['id']]=Type('ref',op['class']);fields='{'+', '.join(repr(k)+': '+v(x) for k,x in op['fields'].items())+'}'
+                lines.append(prefix+v(op['id'])+' = _heap.allocate('+repr(op['class'])+', '+fields+')')
+            elif kind=='load':
+                t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+v(op['id'])+' = _heap.load('+v(op['object'])+', '+repr(op['field'])+')')
+            elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
+            elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
+            elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
+            elif kind=='if':
+                lines.append(prefix+'if '+v(op['condition'])+':');emit(op['then'],dict(scope),indent+'    ');lines.append(prefix+'else:');emit(op['else'],dict(scope),indent+'    ')
+            elif kind=='try':
+                lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
+                if op['handlers']:
+                    lines.append(prefix+'except VMThrow as _error:')
+                    for index,(name,body) in enumerate(op['handlers'].items()):
+                        lines.append(indent+'    '+('if' if index==0 else 'elif')+' _error.type_name == '+repr(name)+':');emit(body,dict(scope),indent+'        ')
+                    lines.append(indent+'    else:');lines.append(indent+'        raise')
+                lines.append(prefix+'finally:');emit(op['finally'],dict(scope),indent+'    ')
+            else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
+    emit(instructions,{},'    ');lines.append('    return Completion.normal()')
+    lines += ['', 'def run():', '    _heap = Heap()']
+    for name,fields in classes.items(): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
+    lines += ['    try:', '        _result = _execute(_heap)', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', '    return _result, _heap.events(), _heap']
+    return '\n'.join(lines)+'\n'
