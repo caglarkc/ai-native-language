@@ -11,7 +11,7 @@ from metrics.harness import Ledger,initialize_authority
 
 ROOT=Path(__file__).resolve().parents[2]
 class LaunchGuardTest(unittest.TestCase):
-    def test_missing_real_model_manifest_is_accounted_and_fails_closed(self):
+    def test_wrong_real_model_manifest_hash_is_accounted_and_fails_closed(self):
         task_root=ROOT/'.agent-local/f03-t04';task_root.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=task_root) as d:
             root=Path(d);auth=root/'authority';initialize_authority(auth)
@@ -23,7 +23,7 @@ class LaunchGuardTest(unittest.TestCase):
                 self.assertEqual(ledger.totals()['tools'],1)
                 self.assertEqual(budget.db.execute('select status from reservations').fetchone()[0],'failed')
                 failure=json.loads((root/'proof').read_text())
-                self.assertEqual(failure['status'],'failed'); self.assertEqual(failure['error_type'],'FileNotFoundError')
+                self.assertEqual(failure['status'],'failed'); self.assertEqual(failure['error_type'],'ValueError')
             finally: budget.close();ledger.close()
     def test_mock_proof_is_bound_to_pid_nonce_request_and_instance(self):
         task_root=ROOT/'.agent-local/f03-t04';task_root.mkdir(exist_ok=True)
@@ -37,7 +37,7 @@ class LaunchGuardTest(unittest.TestCase):
                 proof.write_text(json.dumps({'status':'verified','nonce':nonce,'worker_pid':777,'manifest_sha256':digest,'snapshot':snapshot}))
                 return {'status':'completed','global_status':'completed','child_pid':777}
             try:
-                with patch('baseline.launch_guard.TASK_ROOT',root),patch('baseline.launch_guard.MANIFEST',mf),patch('baseline.launch_guard.MODEL_ROOT',root/'model'),patch('baseline.launch_guard.artifact_snapshot',return_value=snapshot),patch('baseline.launch_guard.require_task_headroom',return_value=0),patch.object(budget,'run',side_effect=fake_run):
+                with patch('baseline.launch_guard.TASK_ROOT',root),patch('baseline.launch_guard.MANIFEST',mf),patch('baseline.launch_guard.MODEL_ROOT',root/'model'),patch('baseline.launch_guard.artifact_snapshot',return_value=snapshot),patch('baseline.launch_guard.require_local_headroom',return_value=0),patch.object(budget,'run',side_effect=fake_run):
                     ticket=artifact_preflight(budget,ledger,task='access',arm='A',manifest_sha256=digest,request_sha256='b'*64,proof_path=proof)
                     with self.assertRaisesRegex(RuntimeError,'sandbox has not passed'):
                         verify_ticket(budget,ticket,ledger=ledger,task='access',arm='A',request_sha256='b'*64)

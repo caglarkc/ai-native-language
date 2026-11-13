@@ -17,11 +17,11 @@ CHECKS={'java-clean':'Java clean environment','plan-integrity':'Plan integrity',
 SCOPES=frozenset({'sandbox','runner','protocol','rights'})
 CANARIES=frozenset({'compile_visible_oracle','timeout_cleanup','output_bound','rss_observation','network_dns_localhost','unix_socket','process_launch','outside_canary','input_write','oracle_write','path_link_escape','receipt_binding'})
 # File digests are in addition to the clean exact-commit check, not replacements.
-REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
+REQUIRED=frozenset({'baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/guard_context.py','baseline/remote_capability.py','baseline/sandbox/check_worker.py','metrics/harness.py','metrics/watchdog.py','baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'baseline/sandbox/guard.py','baseline/sandbox/profile.py','baseline/sandbox/limits.py',
  'baseline/sandbox/checks.py','baseline/review_guard.py',
  'docs/experiments/F03-T04-preregister.md','docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
- 'docs/evidence/F03-T04-rights.md'} | {
+ 'docs/evidence/F03-T04-rights.md','docs/evidence/F03-T04-local-download.json','docs/decisions/F03-T04-local-model-v1.md'} | {
   'baseline/dev/'+task+'/'+name for task,names in {
    'access':('AccessPolicy.java','VisibleTest.java','PROMPT.md'),
    'price':('PriceCalculator.java','Checkout.java','Receipt.java','VisibleTest.java','PROMPT.md'),
@@ -29,9 +29,9 @@ REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_r
    'names':('NameNormalizer.java','NameDisplay.java','VisibleTest.java','PROMPT.md')}.items() for name in names})
 # Remote protocol is independent of unimplemented local-weights manifests.
 REMOTE_REQUIRED=frozenset((REQUIRED-{
- 'baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
+ 'baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
- 'docs/experiments/F03-T04-preregister.md'}) | {
+ 'docs/experiments/F03-T04-preregister.md','docs/evidence/F03-T04-local-download.json','docs/decisions/F03-T04-local-model-v1.md'}) | {
  'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py','baseline/remote_gpu_policy.py',
  'baseline/remote_coordinator.py','baseline/remote_readiness.py','baseline/remote_capability.py','baseline/guard_context.py',
  'baseline/sandbox/check_worker.py','metrics/watchdog.py','baseline/enablement_snapshot.py',
@@ -59,7 +59,7 @@ def verify_facts(snapshot,*,stage='runtime'):
     if not isinstance(merge,str) or not SHA40.fullmatch(merge) or merge in (head,base) or snapshot['merge_parents']!=[base,head]:
         raise ValueError('invalid synthetic merge relationship')
     files=snapshot['files']
-    required=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'})
+    required=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json','docs/evidence/F03-T04-local-download.json'})
     if not isinstance(files,dict) or not required.issubset(files): raise ValueError('missing required file hashes')
     if stage=='predownload' and 'docs/experiments/F03-T04-model-manifest.json' in files: raise ValueError('runtime manifest in predownload scope')
     if any(not isinstance(k,str) or not isinstance(v,str) or not SHA256.fullmatch(v) for k,v in files.items()): raise ValueError('invalid file hashes')

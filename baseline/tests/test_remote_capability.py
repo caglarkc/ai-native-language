@@ -47,3 +47,14 @@ class CapabilityTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):cap.bootstrap()
 
 if __name__=='__main__':unittest.main()
+
+class LocalStageCapabilityTest(CapabilityTest):
+    def test_runtime_permit_cannot_be_used_for_remote_or_vice_versa(self):
+        with patch.object(cap,'capture',return_value={'snapshot':{'local_head':'a'*40}}) as capture:
+            fd=cap.issue(9,role='visible_test',task='access',arm='A',request_sha256='b'*64,stage='runtime')
+            try:data=os.read(fd,8193)
+            finally:os.close(fd)
+        capture.assert_called_once_with(9,stage='runtime')
+        with self.assertRaises(ValueError):self.consume(data,role='visible_test',stage='remote')
+        self.assertTrue(self.consume(data,role='visible_test',stage='runtime'))
+        with self.assertRaises(ValueError):cap.issue(9,role='remote_model',task='access',arm='A',request_sha256='b'*64,stage='runtime')

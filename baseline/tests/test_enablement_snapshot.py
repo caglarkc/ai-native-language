@@ -33,6 +33,7 @@ class SnapshotTest(unittest.TestCase):
     def test_predownload_is_distinct_from_runtime(self):
         f,local,ci,review=self.sources();manifest='docs/experiments/F03-T04-model-manifest.json'
         del f['files'][manifest];del review['review']['files'][manifest]
+        download_key='docs/evidence/F03-T04-local-download.json';del f['files'][download_key];del review['review']['files'][download_key]
         with patch.object(s.remote_snapshot,'observe',return_value=local),patch.object(s.content_snapshot,'collect',return_value=f['files']),patch.object(s,'environment',return_value=f['environment']),patch.object(s.ci_collector,'collect',return_value=ci),patch.object(s.manager_review,'fetch',return_value=review),patch.object(s.canary_source,'fetch',return_value=f['canary']):
             self.assertEqual(s.capture(42,stage='predownload')['stage'],'predownload')
             with self.assertRaisesRegex(ValueError,'missing required'):s.capture(42)

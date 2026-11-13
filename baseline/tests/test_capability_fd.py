@@ -93,3 +93,15 @@ open(sys.argv[4],'w').write(os.read(int(sys.argv[1]),10).decode()+os.read(int(sy
                 self.assertEqual(result['status'],'completed');self.assertEqual(output.read_text(),'onetwoFalse')
             finally:
                 os.close(a);os.close(b);os.close(high);ledger.close();budget.close()
+
+class ObserverStageDescriptorTest(unittest.TestCase):
+    def test_only_fixed_worker_and_matching_stage_role_are_accepted(self):
+        from metrics.harness import validate_permit_fd
+        read_fd,write_fd=os.pipe()
+        try:
+            command=[sys.executable,'-m','baseline.sandbox.check_worker','request','receipt','nonce','A','visible_test','runtime',str(read_fd)]
+            validate_permit_fd(command,'tool','visible_test',False,read_fd,None)
+            for index,value in ((6,'C'),(7,'oracle'),(8,'predownload')):
+                bad=list(command);bad[index]=value
+                with self.subTest(index=index),self.assertRaises(ValueError):validate_permit_fd(bad,'tool','visible_test',False,read_fd,None)
+        finally:os.close(read_fd);os.close(write_fd)

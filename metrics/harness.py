@@ -44,14 +44,19 @@ def validate_capability_fd(command,kind,component,gpu,fd):
 def validate_permit_fd(command,kind,component,gpu,fd,key_fd):
     """Dedicated guard pipe for only the fixed workers, never the secret pipe."""
     if fd is None:return
-    if type(fd) is not int or fd<3 or fd==key_fd or gpu or not isinstance(command,list):
+    if type(fd) is not int or fd<3 or fd==key_fd or not isinstance(command,list):
         raise ValueError('invalid guard descriptor')
     remote=(kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==10
             and command[:3]==[sys.executable,'-m','baseline.remote_worker'] and command[-2:]==[str(key_fd),str(fd)])
-    sandbox=(kind=='tool' and component in ('visible_test','oracle') and len(command)==9 and key_fd is None
-             and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-3] in ('A','B')
-             and command[-2]==component and command[-1]==str(fd))
-    if not (remote or sandbox):raise ValueError('guard descriptor scope mismatch')
+    sandbox=(kind=='tool' and component in ('visible_test','oracle') and len(command)==10 and key_fd is None
+             and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-4] in ('A','B')
+             and command[-3]==component and command[-2] in ('remote','runtime') and command[-1]==str(fd))
+    local=(gpu and kind in ('initial','repair') and component=='model' and key_fd is None and len(command) in (7,8)
+           and command[0]==str(Path(__file__).resolve().parents[1]/'.agent-local/f01-t03/venv/bin/python')
+           and command[1:3]==['-m','baseline.adapters.model_worker'] and command[4] in ('access','price','planner','names')
+           and command[5] in ('A','B') and command[6]==str(fd)
+           and (len(command)==7 or (len(command[7])==64 and all(c in '0123456789abcdef' for c in command[7]))))
+    if not ((not gpu and (remote or sandbox)) or local):raise ValueError('guard descriptor scope mismatch')
     try: mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
     except OSError as exc:raise ValueError('invalid guard descriptor') from exc
     if not stat.S_ISFIFO(mode) or flags&os.O_ACCMODE!=os.O_RDONLY:raise ValueError('guard descriptor must be read-only pipe')

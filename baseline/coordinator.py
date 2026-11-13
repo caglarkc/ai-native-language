@@ -40,14 +40,26 @@ def _submit(plan,budget,ledger,candidates,*,manifest_sha256):
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()
+    from baseline.model_integrity import require_local_classpath
+    require_local_classpath(plan['lst_classpath'])
+    from baseline.local_budget import require_budget
+    require_budget(budget)
     req=plan['request']; task=plan['task']; arm=plan['arm']
     attempt=plan.get('attempt',0)
     proof=plan['scratch']/(task+'-'+arm+'-'+str(attempt)+'.integrity.json')
     ticket=artifact_preflight(budget,ledger,task=task,arm=arm,manifest_sha256=manifest_sha256,
                               request_sha256=req['request_sha256'],proof_path=proof)
-    result=budget.run(ledger,req['command'],task=task,arm=arm,kind='initial' if attempt==0 else 'repair',component='model',gpu=True,
-                      gpu_receipt=req['receipt_path'],gpu_output=req['output_path'],
-                      gpu_request_sha256=req['request_sha256'],gpu_integrity_ticket=ticket)
+    if type(plan.get('comment_id')) is not int or plan.get('evidence_stage')!='runtime':raise RuntimeError('local runtime review required')
+    from baseline.remote_capability import issue
+    permit=issue(plan['comment_id'],role='local_model',task=task,arm=arm,request_sha256=req['request_sha256'],stage='runtime')
+    try:
+        command=[*req['command'],task,arm,str(permit)]
+        result=budget.run(ledger,command,task=task,arm=arm,kind='initial' if attempt==0 else 'repair',component='model',gpu=True,
+                          gpu_receipt=req['receipt_path'],gpu_output=req['output_path'],
+                          gpu_request_sha256=req['request_sha256'],gpu_integrity_ticket=ticket,permit_fd=permit)
+    finally:
+        import os
+        os.close(permit)
     if result.get('status')!='completed' or result.get('global_status')!='completed':
         raise RuntimeError('model run failed or accounting uncertain')
     raw=_read(req['output_path'],4*1024**2)
@@ -84,7 +96,7 @@ def assess_candidate(plan,staged,budget,ledger):
     from baseline.sandbox.checks import run_visible,run_oracle
     require_ready(); require_reviewed()
     candidate,identity=_stage_identity(plan,staged); task=plan['task'];arm=plan['arm']
-    extra={'comment_id':plan['comment_id']} if 'comment_id' in plan else {}
+    extra={'comment_id':plan['comment_id'],'evidence_stage':plan.get('evidence_stage','remote')} if 'comment_id' in plan else {}
     visible=run_visible(task,candidate,plan['scratch'],budget,ledger,**extra)
     if _stage_identity(plan,staged)!=(candidate,identity): raise RuntimeError('candidate changed during visible test')
     if not isinstance(visible,dict) or set(visible)!={'status','detail'}: raise ValueError('invalid visible result')
@@ -100,7 +112,7 @@ def assess_candidate(plan,staged,budget,ledger):
     return {'status':'terminal','candidate':candidate,'accepted':oracle['passed'],'oracle_result':oracle['passed']}
 
 
-def run_task(task,arm,source,scratch,budget,ledger,candidates,*,lst_classpath,manifest_sha256):
+def run_task(task,arm,source,scratch,budget,ledger,candidates,*,lst_classpath,manifest_sha256,comment_id=None):
     """Run the fixed initial/visible-repair/terminal-oracle sequence.
 
     Guard failures and uncertain accounting propagate without synthesizing an
@@ -109,11 +121,30 @@ def run_task(task,arm,source,scratch,budget,ledger,candidates,*,lst_classpath,ma
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready();require_reviewed()
+    if comment_id is not None:
+        from baseline.model_integrity import require_local_classpath
+        require_local_classpath(lst_classpath)
     plan=prepare_initial(task,arm,source,scratch,budget,ledger,lst_classpath=lst_classpath)
     for attempt in range(4):
+        if comment_id is not None:plan.update(comment_id=comment_id,evidence_stage='runtime')
         staged=(submit_initial if attempt==0 else submit_repair)(plan,budget,ledger,candidates,manifest_sha256=manifest_sha256)
         result=assess_candidate(plan,staged,budget,ledger)
         if result['status'] in ('terminal','repair_limit_exhausted'): return result
         if result['status']!='needs_repair' or attempt>=3: raise RuntimeError('invalid coordinator transition')
         plan=prepare_repair(task,arm,result['candidate'],scratch,attempt+1,result['feedback'],budget,ledger,lst_classpath=lst_classpath)
     raise RuntimeError('coordinator ended without terminal result')
+
+
+def run_reviewed_local_task(task,arm,source,scratch,budget,ledger,candidates,*,lst_classpath,manifest_sha256,comment_id):
+    """Require local runtime evidence and bind all observer permits to it."""
+    from baseline.guard_context import coordinator
+    from baseline.model_integrity import require_local_classpath
+    require_local_classpath(lst_classpath)
+    with coordinator(comment_id,stage='runtime'):
+        from baseline.local_budget import require_budget
+        setup=require_budget(budget)
+        result=run_task(task,arm,source,scratch,budget,ledger,candidates,lst_classpath=lst_classpath,manifest_sha256=manifest_sha256,comment_id=comment_id)
+        elapsed,_=budget.verify()
+        return dict(result,setup_download_wall_seconds=setup,observed_inclusive_wall_seconds=setup+elapsed,
+                    setup_wall_complete=False,gpu_kernel_seconds=None,baseline_uses_source=True,pure_p=False,
+                    product_source_fallback=None)

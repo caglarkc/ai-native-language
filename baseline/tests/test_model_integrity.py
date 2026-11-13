@@ -63,3 +63,68 @@ class ModelIntegrityTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
             with patch('shutil.disk_usage',return_value=SimpleNamespace(free=0)):
                 with self.assertRaisesRegex(ValueError,'insufficient free disk'): require_task_headroom(d,1)
+
+class LocalStorageScopeTest(unittest.TestCase):
+    def test_overlaps_count_once_and_unapproved_links_fail_closed(self):
+        import os,tempfile
+        from pathlib import Path
+        from baseline.model_integrity import _measure_scoped_paths
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();sub=root/'sub';sub.mkdir();item=sub/'one';item.write_bytes(b'abcde');(root/'other').write_bytes(b'123')
+            self.assertEqual(_measure_scoped_paths([root,sub,item],8),8)
+            with self.assertRaisesRegex(ValueError,'limit exceeded'):_measure_scoped_paths([root],7)
+            link=root/'link';link.symlink_to('sub')
+            with self.assertRaisesRegex(ValueError,'symlink'):_measure_scoped_paths([root],100)
+            self.assertEqual(_measure_scoped_paths([root],100,allowed_links={str(link):'sub'}),8+len('sub'))
+            link.unlink();os.link(item,root/'hardlink')
+            with self.assertRaisesRegex(ValueError,'unsafe'):_measure_scoped_paths([root],100)
+            self.assertEqual(item.read_bytes(),b'abcde')
+    def test_local_classpath_requires_task_owned_classes_and_exact_jars(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from baseline import model_integrity as m
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();classes=root/'classes';classes.mkdir();jar=root/'fixed.jar';jar.write_bytes(b'x')
+            with patch.object(m,'LOCAL_TASK_ROOT',root),patch.object(m,'local_jar_paths',return_value=[jar]):
+                m.require_local_classpath(str(classes)+os.pathsep+str(jar))
+                for bad in (str(classes),str(classes)+os.pathsep+str(jar)+os.pathsep+'/tmp/extra',str(root.parent)+os.pathsep+str(jar)):
+                    with self.subTest(bad=bad),self.assertRaises(ValueError):m.require_local_classpath(bad)
+                alias=root/'alias';alias.symlink_to(classes)
+                with self.assertRaises(ValueError):m.require_local_classpath(str(alias)+os.pathsep+str(jar))
+    def test_download_preflight_counts_full_model_and_refuses_existing(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from baseline import model_integrity as m
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();identity={'files':{'one':{'size':100},'two':{'size':50}}}
+            with patch.object(m,'LOCAL_TASK_ROOT',root),patch.object(m,'verify_identity'),patch.object(m,'require_local_headroom',return_value=20) as headroom:
+                result=m.local_download_preflight(identity,scratch_reserve=10)
+                headroom.assert_called_once_with(160);self.assertEqual(result['projected_scoped_bytes'],180)
+                self.assertFalse(result['download_authorized']);self.assertFalse(result['hard_quota'])
+                (root/'model-9b').mkdir()
+                with self.assertRaises(ValueError):m.local_download_preflight(identity,scratch_reserve=10)
+
+class LocalDependencyIntegrityTest(unittest.TestCase):
+    def test_all_selected_jars_are_hashed_and_cp_order_is_fixed(self):
+        import hashlib,json,os,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from baseline import model_integrity as m
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();evidence=root/'docs/evidence/F01-T02';evidence.mkdir(parents=True)
+            jars=root/'jars';jars.mkdir();agent=root/'.agent-local/f01-t02';agent.mkdir(parents=True)
+            selected=[f'example:artifact{i}:1' for i in range(41)];entries=[];paths=[]
+            for i,identity in enumerate(selected):
+                name=identity.replace(':','-')+'.jar';data=str(i).encode();path=jars/name;path.write_bytes(data);paths.append(str(path))
+                entries.append({'id':identity,'artifact_file_sha256':{name:hashlib.sha256(data).hexdigest()}})
+            (evidence/'classpath.json').write_text(json.dumps({'selected':selected}))
+            (evidence/'dependencies.json').write_text(json.dumps({'entries':entries}))
+            (agent/'cp.txt').write_text(os.pathsep.join(paths))
+            with patch.object(m,'REPO_ROOT',root),patch.object(m,'LOCAL_JARS',jars):
+                self.assertEqual([str(p) for p in m.local_jar_paths()],paths)
+                Path(paths[20]).write_bytes(b'tampered')
+                with self.assertRaisesRegex(ValueError,'digest mismatch'):m.local_jar_paths()
+                Path(paths[20]).write_bytes(b'20');(agent/'cp.txt').write_text(os.pathsep.join(reversed(paths)))
+                with self.assertRaisesRegex(ValueError,'classpath differs'):m.local_jar_paths()

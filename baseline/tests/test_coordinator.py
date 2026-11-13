@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +8,9 @@ from unittest.mock import patch
 from baseline.coordinator import submit_initial
 
 ROOT=Path(__file__).resolve().parents[2]
+
+def mock_permit(*args,**kwargs):
+    r,w=os.pipe();os.close(w);return r
 class CoordinatorTest(unittest.TestCase):
     def test_unreviewed_sandbox_never_submits_model(self):
         plan={'request':{},'task':'access','arm':'A','scratch':Path('/unused')}
@@ -24,10 +28,10 @@ class CoordinatorTest(unittest.TestCase):
             root=Path(d); output=root/'out';receipt=root/'receipt';output.write_bytes(b'model result')
             receipt.write_text(json.dumps({'output_sha256':hashlib.sha256(b'model result').hexdigest()}))
             req={'request_sha256':'a'*64,'command':['fake'],'receipt_path':receipt,'output_path':output,'locators':[]}
-            plan={'task':'access','arm':'A','source':root,'scratch':root,'request':req,'lst_classpath':'fake'}
+            plan={'task':'access','arm':'A','source':root,'scratch':root,'request':req,'lst_classpath':'fake','comment_id':1,'evidence_stage':'runtime'}
             class FakeBudget:
                 def run(self,*a,**k):return {'status':'completed','global_status':'completed'}
-            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.coordinator.artifact_preflight',return_value='mock-ticket'),patch('baseline.coordinator.apply',return_value=(root/'candidate',{'x':'hash'})) as edit:
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.remote_capability.issue',side_effect=mock_permit),patch('baseline.model_integrity.require_local_classpath'),patch('baseline.local_budget.require_budget'),patch('baseline.coordinator.artifact_preflight',return_value='mock-ticket'),patch('baseline.coordinator.apply',return_value=(root/'candidate',{'x':'hash'})) as edit:
                 result=submit_initial(plan,FakeBudget(),object(),root,manifest_sha256='b'*64)
                 self.assertEqual(result['status'],'candidate_staged');self.assertFalse(result['accepted']);self.assertIsNone(result['oracle_result'])
                 self.assertEqual(edit.call_args.args[5],'model result')
@@ -65,11 +69,11 @@ class CoordinatorTest(unittest.TestCase):
             root=Path(d); output=root/'out';receipt=root/'receipt';output.write_bytes(b'model result')
             receipt.write_text(json.dumps({'output_sha256':hashlib.sha256(b'model result').hexdigest()}))
             req={'request_sha256':'a'*64,'command':['fake'],'receipt_path':receipt,'output_path':output,'locators':[]}
-            plan={'task':'access','arm':'A','source':root,'scratch':root,'request':req,'lst_classpath':'fake','attempt':1}
+            plan={'task':'access','arm':'A','source':root,'scratch':root,'request':req,'lst_classpath':'fake','attempt':1,'comment_id':1,'evidence_stage':'runtime'}
             class FakeBudget:
                 def run(self,*a,**k):self.kind=k['kind'];return {'status':'completed','global_status':'completed'}
             budget=FakeBudget()
-            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.coordinator.artifact_preflight',return_value='mock-ticket'),patch('baseline.coordinator.apply',return_value=(root/'candidate',{})):
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.remote_capability.issue',side_effect=mock_permit),patch('baseline.model_integrity.require_local_classpath'),patch('baseline.local_budget.require_budget'),patch('baseline.coordinator.artifact_preflight',return_value='mock-ticket'),patch('baseline.coordinator.apply',return_value=(root/'candidate',{})):
                 result=submit_repair(plan,budget,object(),root,manifest_sha256='b'*64)
                 self.assertEqual(budget.kind,'repair');self.assertFalse(result['accepted'])
     def test_stage_mutant_and_wrong_identity_rejected_before_visible(self):

@@ -17,7 +17,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def collect(*,stage='runtime'):
     if stage not in ('predownload','runtime','remote'): raise ValueError('invalid snapshot stage')
     root=ROOT.resolve(strict=True);result={}
-    names=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'})
+    names=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json','docs/evidence/F03-T04-local-download.json'})
     for name in sorted(names):
         path=root/name
         if not path.is_relative_to(root) or any(p.is_symlink() for p in path.parents if p!=root and p.is_relative_to(root)):

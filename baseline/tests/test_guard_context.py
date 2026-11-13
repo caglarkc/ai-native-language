@@ -46,3 +46,13 @@ class RoleScopeTest(unittest.TestCase):
             token=g._context.set(role)
             try:self.assertTrue(g.remote_model_authorized())
             finally:g._context.reset(token)
+
+class LocalStageContextTest(unittest.TestCase):
+    def test_local_review_opens_local_guard_without_remote_exception(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(cap,'ROOT',Path(d)/'auth'):
+            cap.bootstrap()
+            with patch('baseline.enablement_snapshot.capture',return_value={'stage':'runtime'}) as capture:
+                with g.coordinator(17,stage='runtime'):
+                    require_ready();require_reviewed();self.assertFalse(g.remote_model_authorized())
+            capture.assert_called_once_with(17,stage='runtime')
+            with self.assertRaises(RuntimeError):require_ready()

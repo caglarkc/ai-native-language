@@ -12,7 +12,7 @@ import secrets
 import stat
 import sys
 from baseline.integrity_worker import TASK_ROOT,MODEL_ROOT,MANIFEST
-from baseline.model_integrity import artifact_snapshot,task_storage_bytes,require_task_headroom
+from baseline.model_integrity import artifact_snapshot,task_storage_bytes,require_local_headroom
 
 
 def _read(path,limit):
@@ -47,7 +47,7 @@ def artifact_preflight(budget,ledger,*,task,arm,manifest_sha256,request_sha256,p
         raise RuntimeError('unbound model preflight proof')
     if hashlib.sha256(_read(MANIFEST,131072)).hexdigest()!=manifest_sha256 or proof.get('snapshot')!=artifact_snapshot(MODEL_ROOT):
         raise RuntimeError('model changed after preflight')
-    require_task_headroom(TASK_ROOT,16*1024**2)
+    require_local_headroom(16*1024**2)
     payload={'run_id':budget.run_id,'task':task,'arm':arm,'request_sha256':request_sha256,
              'manifest_sha256':manifest_sha256,'snapshot':proof['snapshot']}
     return {'payload':payload,'seal':_seal(budget._ticket_secret,payload)}
@@ -66,4 +66,4 @@ def verify_ticket(budget,ticket,*,ledger,task,arm,request_sha256):
         raise ValueError('integrity ticket scope mismatch')
     if hashlib.sha256(_read(MANIFEST,131072)).hexdigest()!=p.get('manifest_sha256') or artifact_snapshot(MODEL_ROOT)!=p.get('snapshot'):
         raise RuntimeError('model artifacts or manifest changed')
-    require_task_headroom(TASK_ROOT,16*1024**2)
+    require_local_headroom(16*1024**2)

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sys
 import stat
-from baseline.model_integrity import artifact_snapshot,task_storage_bytes,verify_9b,require_task_headroom
+from baseline.model_integrity import artifact_snapshot,local_storage_bytes,verify_9b,require_local_headroom
 
 ROOT=Path(__file__).resolve().parents[1]
 TASK_ROOT=ROOT/'.agent-local/f03-t04'
@@ -24,8 +24,8 @@ def preflight(manifest_path,proof_path,nonce,expected_digest):
         with os.fdopen(fd,'rb',closefd=False) as f: data=f.read(131073)
     finally: os.close(fd)
     if len(data)>131072 or hashlib.sha256(data).hexdigest()!=expected_digest: raise ValueError('manifest digest mismatch')
-    manifest=json.loads(data); require_task_headroom(TASK_ROOT,16*1024**2); before=artifact_snapshot(MODEL_ROOT)
-    total=task_storage_bytes(TASK_ROOT); model_bytes=verify_9b(MODEL_ROOT,manifest)
+    manifest=json.loads(data); require_local_headroom(16*1024**2); before=artifact_snapshot(MODEL_ROOT)
+    total=local_storage_bytes(); model_bytes=verify_9b(MODEL_ROOT,manifest)
     after=artifact_snapshot(MODEL_ROOT)
     if before!=after: raise RuntimeError('model artifacts changed during verification')
     result={'status':'verified','nonce':nonce,'worker_pid':os.getpid(),'manifest_sha256':expected_digest,
@@ -43,7 +43,7 @@ if __name__=='__main__':
         try:
             proof=Path(sys.argv[2])
             if proof.is_absolute() and not proof.parent.is_symlink() and proof.parent.resolve().is_relative_to(TASK_ROOT.resolve()):
-                require_task_headroom(TASK_ROOT,16*1024**2)
+                require_local_headroom(16*1024**2)
                 fd=os.open(proof,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
                 with os.fdopen(fd,'w',encoding='utf-8') as f:
                     json.dump({'status':'failed','nonce':sys.argv[3],'worker_pid':os.getpid(),'error_type':type(exc).__name__},f)

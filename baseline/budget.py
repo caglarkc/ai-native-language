@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import time
-from metrics.harness import LedgerLimitNotStarted,validate_capability_fd
+from metrics.harness import LedgerLimitNotStarted,validate_capability_fd,validate_permit_fd
 
 
 def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
@@ -20,7 +20,7 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
     repo=Path(__file__).resolve().parents[1]
     worker_python=repo/'.agent-local/f01-t03/venv/bin/python'
     if Path.cwd().resolve()!=repo: return False
-    if (not isinstance(command,list) or len(command)!=4 or command[0]!=str(worker_python)
+    if (not isinstance(command,list) or len(command)!=7 or command[0]!=str(worker_python)
             or command[1:3]!=['-m','baseline.adapters.model_worker']): return False
     try:
         request_path=Path(command[3])
@@ -42,6 +42,11 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
                 and type(request['max_tokens']) is int and request['max_tokens']==1024
                 and type(request['max_input_tokens']) is int and request['max_input_tokens']==4096)
     except (OSError,ValueError,TypeError,KeyError): return False
+
+
+def _require_gpu_permit(command,task,arm,permit_fd,kind,component):
+    if permit_fd is None or command[4:6]!=[task,arm]:raise ValueError('GPU requires a scoped local permit')
+    validate_permit_fd(command,kind,component,True,permit_fd,None)
 
 
 class GlobalBudget:
@@ -113,6 +118,7 @@ class GlobalBudget:
         if gpu and (Path(gpu_output).exists() or Path(gpu_output).is_symlink()): raise ValueError('new GPU output path required')
         if gpu and (not isinstance(gpu_request_sha256,str) or len(gpu_request_sha256)!=64 or any(c not in '0123456789abcdef' for c in gpu_request_sha256)): raise ValueError('GPU request digest required')
         if gpu and not _is_gpu_worker(command,gpu_receipt,gpu_output,gpu_request_sha256): raise ValueError('GPU requires the pinned local model worker')
+        if gpu:_require_gpu_permit(command,task,arm,permit_fd,kind,component)
         if Path(ledger.authority).resolve()!=self.root: raise RuntimeError('wrong metrics authority')
         manifest=json.loads(ledger.db.execute("SELECT value FROM meta WHERE key='manifest'").fetchone()[0])
         if (manifest['run_id'],manifest['task_id'],manifest['arm'])!=(self.run_id,task,arm): raise RuntimeError('wrong task ledger')

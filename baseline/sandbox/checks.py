@@ -52,7 +52,7 @@ def _prepare(task,candidate,scratch,oracle):
     return run,inputs,work,empty,classes,[str(inputs/name) for name in (*names,*extra)]
 
 
-def _invoke(task,arm,run,inputs,work,budget,ledger,program,args,timeout,comment_id=None):
+def _invoke(task,arm,run,inputs,work,budget,ledger,program,args,timeout,comment_id=None,evidence_stage='remote'):
     nonce=secrets.token_hex(32)
     request={'program':program,'args':args,'readable':[str(inputs)],'scratch':str(work),'timeout':timeout,'task':task}
     raw=json.dumps(request,sort_keys=True,separators=(',',':')).encode()
@@ -66,8 +66,8 @@ def _invoke(task,arm,run,inputs,work,budget,ledger,program,args,timeout,comment_
         options={}
         if comment_id is not None:
             from baseline.remote_capability import issue
-            permit=issue(comment_id,role=component,task=task,arm=arm,request_sha256=hashlib.sha256(raw).hexdigest())
-            command.extend([arm,component,str(permit)]);options['permit_fd']=permit
+            permit=issue(comment_id,role=component,task=task,arm=arm,request_sha256=hashlib.sha256(raw).hexdigest(),stage=evidence_stage)
+            command.extend([arm,component,evidence_stage,str(permit)]);options['permit_fd']=permit
         result=budget.run(ledger,command,task=task,arm=arm,kind='tool',component=component,timeout=timeout+3,**options)
     finally:
         if permit is not None:os.close(permit)
@@ -90,29 +90,29 @@ def _invoke(task,arm,run,inputs,work,budget,ledger,program,args,timeout,comment_
     except (OSError,ValueError,TypeError,KeyError) as e: raise RuntimeError('invalid observer receipt') from e
 
 
-def run_visible(task,candidate,scratch,budget,ledger,*,comment_id=None):
+def run_visible(task,candidate,scratch,budget,ledger,*,comment_id=None,evidence_stage='remote'):
     require_ready()
     candidate,scratch,arm=_scope(task,candidate,scratch,budget,ledger);digest=candidate_digest(task,candidate)
     run,inputs,work,empty,classes,sources=_prepare(task,candidate,scratch,False)
-    compile_result=_invoke(task,arm,run,inputs,work,budget,ledger,'javac',['--release','21','-classpath',str(empty),'-d',str(classes),*sources],30,comment_id)
+    compile_result=_invoke(task,arm,run,inputs,work,budget,ledger,'javac',['--release','21','-classpath',str(empty),'-d',str(classes),*sources],30,comment_id,evidence_stage)
     def record(phase,result):
         return {'phase':phase,'task':task,'arm':arm,'candidate_sha256':digest,'status':result['status'],'exit_code':result['exit_code'],'stderr':result['stderr']}
     comp=record('compile',compile_result)
     if compile_result['status']!='completed': return summarize(task,arm,digest,comp)
-    test_result=_invoke(task,arm,run,inputs,work,budget,ledger,'java',['-cp',str(classes),'VisibleTest'],5,comment_id)
+    test_result=_invoke(task,arm,run,inputs,work,budget,ledger,'java',['-cp',str(classes),'VisibleTest'],5,comment_id,evidence_stage)
     return summarize(task,arm,digest,comp,record('test',test_result))
 
 
-def run_oracle(task,candidate,scratch,budget,ledger,*,comment_id=None):
+def run_oracle(task,candidate,scratch,budget,ledger,*,comment_id=None,evidence_stage='remote'):
     require_ready()
     candidate,scratch,arm=_scope(task,candidate,scratch,budget,ledger)
     run,inputs,work,empty,classes,sources=_prepare(task,candidate,scratch,True)
-    result=_invoke(task,arm,run,inputs,work,budget,ledger,'javac',['--release','21','-classpath',str(empty),'-d',str(classes),*sources],30,comment_id)
+    result=_invoke(task,arm,run,inputs,work,budget,ledger,'javac',['--release','21','-classpath',str(empty),'-d',str(classes),*sources],30,comment_id,evidence_stage)
     if result['status'] in ('failed','timeout'): return {'passed':False}
     if result['status']!='completed' or result['exit_code']!=0: raise RuntimeError('oracle compile interrupted')
     nonces={case:secrets.token_hex(24) for case in CASES[task]};records=[]
     for case,nonce in nonces.items():
-        result=_invoke(task,arm,run,inputs,work,budget,ledger,'java',['-cp',str(classes),'Launcher',nonce,case],5,comment_id)
+        result=_invoke(task,arm,run,inputs,work,budget,ledger,'java',['-cp',str(classes),'Launcher',nonce,case],5,comment_id,evidence_stage)
         if result['status'] not in ('completed','failed','timeout'): raise RuntimeError('oracle execution interrupted')
         records.append({'case':case,'exit':'timeout' if result['status']=='timeout' else result['exit_code'],'stdout':result['stdout']})
     return compare(task,nonces,records)
