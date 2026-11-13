@@ -52,6 +52,41 @@ class ChecksTest(unittest.TestCase):
                 checks.run_visible('access',self.candidate,self.scratch,self.budget,self.ledger)
         self.assertEqual(self.ledger.totals()['tools'],1)
         self.assertEqual(self.budget.db.execute('select status from reservations').fetchone()[0],'failed')
+    def test_receipt_status_exit_mismatch_stops_visible_before_test(self):
+        for status,code in (('completed',1),('completed',True),('failed',0),('failed',False),('failed',None),('interrupted',-9),('rss_limit',-9),('output_limit',-9),('unknown',0),('missing',0)):
+            calls=[]
+            def invalid(program,args,*rest,**kwargs):
+                calls.append(program);result=observed(program,args,*rest,**kwargs)
+                result.update(status=status,exit_code=code)
+                if status=='missing': del result['exit_code']
+                return result
+            def run(ledger,cmd,**kw):
+                check_worker.execute(*cmd[-3:]);return {'status':'completed','global_status':'completed','child_pid':os.getpid()}
+            with self.subTest(status=status,code=code),patch('baseline.sandbox.checks.require_ready'),patch('baseline.sandbox.check_worker.observe',side_effect=invalid),patch.object(self.budget,'run',side_effect=run):
+                with self.assertRaisesRegex(RuntimeError,'invalid observer receipt'):
+                    checks.run_visible('access',self.candidate,self.scratch,self.budget,self.ledger)
+                self.assertEqual(calls,['javac'])
+    def test_failed_zero_oracle_receipt_cannot_pass(self):
+        calls=[]
+        def invalid(program,args,*rest,**kwargs):
+            calls.append(program);result=observed(program,args,*rest,**kwargs)
+            if program=='java': result.update(status='failed',exit_code=0)
+            return result
+        def run(ledger,cmd,**kw):
+            check_worker.execute(*cmd[-3:]);return {'status':'completed','global_status':'completed','child_pid':os.getpid()}
+        with patch('baseline.sandbox.checks.require_ready'),patch('baseline.sandbox.check_worker.observe',side_effect=invalid),patch.object(self.budget,'run',side_effect=run):
+            with self.assertRaisesRegex(RuntimeError,'invalid observer receipt'):
+                checks.run_oracle('access',self.candidate,self.scratch,self.budget,self.ledger)
+        self.assertEqual(calls,['javac','java'])
+    def test_consistent_failure_and_timeout_do_not_pass(self):
+        def run(ledger,cmd,**kw):
+            check_worker.execute(*cmd[-3:]);return {'status':'completed','global_status':'completed','child_pid':os.getpid()}
+        for status,code,expected in (('failed',1,'compile_failure'),('timeout',-9,'timeout')):
+            def stopped(program,args,*rest,**kwargs):
+                result=observed(program,args,*rest,**kwargs);result.update(status=status,exit_code=code);return result
+            with self.subTest(status=status),patch('baseline.sandbox.checks.require_ready'),patch('baseline.sandbox.check_worker.observe',side_effect=stopped),patch.object(self.budget,'run',side_effect=run):
+                self.assertEqual(checks.run_visible('access',self.candidate,self.scratch,self.budget,self.ledger)['status'],expected)
+                self.assertEqual(checks.run_oracle('access',self.candidate,self.scratch,self.budget,self.ledger),{'passed':False})
     def test_missing_or_bad_receipt_fails_closed(self):
         def fake(ledger,cmd,**kw): return {'status':'completed','global_status':'completed','child_pid':os.getpid()}
         with patch('baseline.sandbox.checks.require_ready'),patch.object(self.budget,'run',side_effect=fake):

@@ -62,7 +62,13 @@ def _invoke(task,arm,run,inputs,work,budget,ledger,program,args,timeout):
         for key in ('stdout','stderr'):
             observed[key]=base64.b64decode(observed[key],validate=True)
             if len(observed[key])>16384: raise ValueError('observer output exceeded limit')
-        if observed['status'] not in ('completed','failed','timeout','rss_limit','output_limit','interrupted'): raise ValueError('observer status')
+        status=observed['status'];code=observed['exit_code']
+        # A timeout cannot pass, regardless of a race at process exit. Unknown,
+        # interrupted and resource-limit results require investigation, not repair.
+        if type(code) is not int or not ((status=='completed' and code==0)
+                                         or (status=='failed' and code!=0)
+                                         or status=='timeout'):
+            raise ValueError('inconsistent or incomplete observer status')
         return observed
     except (OSError,ValueError,TypeError,KeyError) as e: raise RuntimeError('invalid observer receipt') from e
 
