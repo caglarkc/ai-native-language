@@ -51,7 +51,7 @@ def import_python(source, *, program_id=None):
         names.add(node.name)
         a=node.args
         if a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64: fail('UNSUPPORTED_FEATURE','parameter form')
-        if not (len(node.body)==1 and isinstance(node.body[0],(ast.Return,ast.If)) or len(node.body)==2 and isinstance(node.body[0],ast.While) and isinstance(node.body[1],ast.Return)): fail('UNSUPPORTED_FEATURE','function body')
+        if not (len(node.body)==1 and isinstance(node.body[0],(ast.Return,ast.If)) or len(node.body)>=2 and isinstance(node.body[-2],ast.While) and isinstance(node.body[-1],ast.Return) and all(isinstance(x,ast.Assign) for x in node.body[:-2])): fail('UNSUPPORTED_FEATURE','function body')
         params=[annotation(x.annotation) for x in a.args]; ret=annotation(node.returns); tid=ident(); sid=ident()
         type_records.append({'id':tid,'kind':'function','params':params,'returns':ret}); symbols.append({'id':sid,'name':node.name,'scope':module,'type':tid,'kind':'function'}); defs.append((node,sid,params,ret))
     if len(defs)>1000: fail('RESOURCE_LIMIT','function count')
@@ -111,13 +111,22 @@ def import_python(source, *, program_id=None):
                 operations.append({'id':term,'opcode':'cond_branch','inputs':[condition],'result':None,'attributes':{'trueTarget':yes,'falseTarget':no,'trueCount':0},'regions':[]}); blocks.append({'id':block_id,'parameters':block_args,'operations':opids,'terminator':term})
                 emit_block(statement.body,yes,[],depth+1); emit_block(statement.orelse,no,[],depth+1)
             else: fail('UNSUPPORTED_FEATURE','explicit return or if/else required')
-        if len(node.body)==2:
-            loop=node.body[0]
+        if len(node.body)>=2:
+            loop=node.body[-2]
             if loop.orelse or not loop.body: fail('UNSUPPORTED_FEATURE','loop else or empty body')
-            names_in_order=[a.arg for a in node.args.args]; initial=[names_to_values[n][0] for n in names_in_order]
-            def parameters(): return [{'id':ident(),'type':t} for t in params]
+            names_in_order=[a.arg for a in node.args.args]
+            for initial_assignment in node.body[:-2]:
+                if len(initial_assignment.targets)!=1 or not isinstance(initial_assignment.targets[0],ast.Name): fail('UNSUPPORTED_FEATURE','initial assignment')
+                name=initial_assignment.targets[0].id
+                if name in imports or name in signatures: fail('UNSUPPORTED_FEATURE','assignment shadows a call target')
+                value,t=expression(initial_assignment.value)
+                if name in names_to_values and names_to_values[name][1]!=t: fail('INVALID_PROGRAM','assignment type')
+                if name not in names_to_values: names_in_order.append(name)
+                names_to_values[name]=(value,t)
+            initial=[names_to_values[n][0] for n in names_in_order]; loop_types=[names_to_values[n][1] for n in names_in_order]; entry_operations=opids
+            def parameters(): return [{'id':ident(),'type':t} for t in loop_types]
             header=ident(); body=ident(); exit_block=ident(); hp=parameters(); bp=parameters(); ep=parameters()
-            term=ident(); operations.append({'id':term,'opcode':'branch','inputs':initial,'result':None,'attributes':{'target':header},'regions':[]}); blocks.append({'id':bid,'parameters':args,'operations':[],'terminator':term}); block_order.append(bid)
+            term=ident(); operations.append({'id':term,'opcode':'branch','inputs':initial,'result':None,'attributes':{'target':header},'regions':[]}); blocks.append({'id':bid,'parameters':args,'operations':entry_operations,'terminator':term}); block_order.append(bid)
             names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,hp)}); opids=[]; block_order.append(header)
             condition,t=expression(loop.test)
             if t!=primitive['bool']: fail('INVALID_PROGRAM','loop condition must be bool')
@@ -129,7 +138,7 @@ def import_python(source, *, program_id=None):
                 if t!=names_to_values[name][1]: fail('INVALID_PROGRAM','assignment type')
                 names_to_values[name]=(value,t)
             term=ident();operations.append({'id':term,'opcode':'branch','inputs':[names_to_values[n][0] for n in names_in_order],'result':None,'attributes':{'target':header},'regions':[]});blocks.append({'id':body,'parameters':bp,'operations':opids,'terminator':term})
-            names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,ep)}); emit_block([node.body[1]],exit_block,ep)
+            names_to_values.update({n:(q['id'],q['type']) for n,q in zip(names_in_order,ep)}); emit_block([node.body[-1]],exit_block,ep)
         else: emit_block(node.body,bid,args)
         regions.append({'id':region,'blocks':block_order}); functions.append({'symbol':sid,'entry':bid,'regions':[region]})
     modules.append({'id':module,'name':'python_module','imports':[],'exports':[sid for _,sid,_,_ in defs],'functions':functions})
