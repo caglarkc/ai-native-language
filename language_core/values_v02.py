@@ -30,6 +30,21 @@ class Text:
         if not isinstance(other,Text): fail('INVALID_PROGRAM','text operand')
         if len(self.units)+len(other.units)>1000000: fail('RESOURCE_LIMIT','text limit')
         return Text(self.units+other.units)
+    def codepoint_length(self):
+        count=0;i=0
+        while i<len(self.units):
+            if 0xd800<=self.units[i]<=0xdbff and i+1<len(self.units) and 0xdc00<=self.units[i+1]<=0xdfff: i+=1
+            i+=1;count+=1
+        return count
+    def codepoint_at(self,index):
+        if type(index) is not int: fail('INVALID_PROGRAM','text index type')
+        if index<0: raise VMThrow('java.lang.StringIndexOutOfBoundsException')
+        current=0;i=0
+        while i<len(self.units):
+            width=2 if 0xd800<=self.units[i]<=0xdbff and i+1<len(self.units) and 0xdc00<=self.units[i+1]<=0xdfff else 1
+            if current==index: return Text(self.units[i:i+width])
+            i+=width;current+=1
+        raise VMThrow('java.lang.StringIndexOutOfBoundsException')
     def char_at(self,index):
         if type(index) is not int: fail('INVALID_PROGRAM','text index type')
         if not 0<=index<len(self.units): raise VMThrow('java.lang.StringIndexOutOfBoundsException')

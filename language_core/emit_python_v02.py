@@ -30,6 +30,8 @@ def emit_python(program):
             elif kind=='textEquals': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _text('+v(op['left'])+') == '+v(op['right']))
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len(_text('+v(op['text'])+').units)')
+            elif kind=='codePointLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_length()')
+            elif kind=='codePointAt': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_at('+v(op['index'])+')')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
             elif kind=='arrayNew':
                 scope[op['id']]=Type('array',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_array('+repr(op['element'])+', '+v(op['length'])+')')

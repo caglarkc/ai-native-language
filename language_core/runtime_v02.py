@@ -93,12 +93,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right'))
                 if resolve(scope,op['left']).kind!='text' or resolve(scope,op['right']).kind!='text': fail('INVALID_PROGRAM','text equality input')
                 new_id(op['id']);scope[op['id']]=Type('bool')
-            elif kind in ('concat','length','charAt'):
-                fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
+            elif kind in ('concat','length','charAt','codePointLength','codePointAt'):
+                fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind in ('charAt','codePointAt') else ('op','id','text')
                 record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
                 if any(resolve(scope,i).kind!='text' or kind=='concat' and resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
-                if kind=='charAt' and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
-                new_id(op['id']);scope[op['id']]=Type('text' if kind=='concat' else 'i32')
+                if kind in ('charAt','codePointAt') and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
+                new_id(op['id']);scope[op['id']]=Type('text' if kind in ('concat','codePointAt') else 'i32')
             elif kind=='arrayNew':
                 record(op,('op','id','element','length'));element=op['element']
                 if not isinstance(element,Type) or resolve(scope,op['length'])!=Type('i32'): fail('INVALID_PROGRAM','array allocation type')
@@ -275,6 +275,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='length':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=len(scope[op['text']].units)
+                elif kind=='codePointLength':
+                    if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=scope[op['text']].codepoint_length()
+                elif kind=='codePointAt':
+                    if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=scope[op['text']].codepoint_at(scope[op['index']])
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
