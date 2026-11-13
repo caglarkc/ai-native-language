@@ -30,6 +30,12 @@ class SnapshotTest(unittest.TestCase):
             values={'head':[local,local],'files':[f['files'],f['files']],'ci':[ci,ci],'review':[review,review],'environment':[f['environment'],f['environment']]};values[changed][1]=second
             with self.subTest(changed=changed),patch.object(s.remote_snapshot,'observe',side_effect=values['head']),patch.object(s.content_snapshot,'collect',side_effect=values['files']),patch.object(s,'environment',side_effect=values['environment']),patch.object(s.ci_collector,'collect',side_effect=values['ci']),patch.object(s.manager_review,'fetch',side_effect=values['review']):
                 with self.assertRaisesRegex(ValueError,'changed during'):s.capture(42)
+    def test_predownload_is_distinct_from_runtime(self):
+        f,local,ci,review=self.sources();manifest='docs/experiments/F03-T04-model-manifest.json'
+        del f['files'][manifest];del review['review']['files'][manifest]
+        with patch.object(s.remote_snapshot,'observe',return_value=local),patch.object(s.content_snapshot,'collect',return_value=f['files']),patch.object(s,'environment',return_value=f['environment']),patch.object(s.ci_collector,'collect',return_value=ci),patch.object(s.manager_review,'fetch',return_value=review):
+            self.assertEqual(s.capture(42,stage='predownload')['stage'],'predownload')
+            with self.assertRaisesRegex(ValueError,'missing required'):s.capture(42)
     def test_jdk_tree_content_changes_and_symlink_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);(p/'x').write_bytes(b'first');first=s._jdk_hash(p)

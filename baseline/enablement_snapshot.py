@@ -47,19 +47,20 @@ def environment():
     return {'os':'Darwin '+version,'architecture':architecture,'jdk_sha256':_jdk_hash(JDK),'profile_sha256':hashlib.sha256(profile).hexdigest()}
 
 
-def capture(comment_id):
+def capture(comment_id,*,stage='runtime'):
     """Compare two independently obtained live snapshots; never open guards."""
+    if stage not in ('predownload','runtime'):raise ValueError('invalid evidence stage')
     first=remote_snapshot.observe()
     if not first['heads_match'] or not first['clean_tracked_and_untracked']:raise ValueError('local/remote state not ready')
-    files=content_snapshot.collect(stage='runtime')
+    files=content_snapshot.collect(stage=stage)
     host=environment();ci=ci_collector.collect();review=manager_review.fetch(comment_id)
     snapshot={'local_head':first['local_head'],'remote_head':ci['remote_head'],'base_sha':ci['base_sha'],
               'base_branch':ci['base_branch'],'merge_sha':ci['merge_sha'],'merge_parents':ci['merge_parents'],
               'clean':first['clean_tracked_and_untracked'],'url':PR,'branch':BRANCH,'state':'OPEN',
               'files':files,'review':review['review'],'checks':ci['checks'],'environment':host}
-    verify_facts(snapshot)
+    verify_facts(snapshot,stage=stage)
     second=remote_snapshot.observe()
-    if (first!=second or files!=content_snapshot.collect(stage='runtime') or host!=environment()
+    if (first!=second or files!=content_snapshot.collect(stage=stage) or host!=environment()
         or ci!=ci_collector.collect() or review!=manager_review.fetch(comment_id)):
         raise ValueError('evidence changed during collection')
-    return {'snapshot':snapshot,'review_source':{k:review[k] for k in ('comment_id','url','created_at')}}
+    return {'stage':stage,'snapshot':snapshot,'review_source':{k:review[k] for k in ('comment_id','url','created_at')}}

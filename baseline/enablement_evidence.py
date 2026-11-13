@@ -27,13 +27,14 @@ REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_r
    'names':('NameNormalizer.java','NameDisplay.java','VisibleTest.java','PROMPT.md')}.items() for name in names})
 
 
-def verify_facts(snapshot):
+def verify_facts(snapshot,*,stage='runtime'):
     """Validate collected facts; caller must authenticate sources independently.
 
     A passing return establishes only cross-field consistency. Procedural review
     is manager-attributed agent work, not a claim of human or cryptographic
     agent identity. Never call this with caller-written JSON as an authority.
     """
+    if stage not in ('predownload','runtime'): raise ValueError('invalid evidence stage')
     if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','base_branch','merge_sha','merge_parents','clean','url','branch','state','files','review','checks','environment'}:
         raise ValueError('invalid evidence fields')
     head=snapshot['local_head'];base=snapshot['base_sha']
@@ -45,7 +46,9 @@ def verify_facts(snapshot):
     if not isinstance(merge,str) or not SHA40.fullmatch(merge) or merge in (head,base) or snapshot['merge_parents']!=[base,head]:
         raise ValueError('invalid synthetic merge relationship')
     files=snapshot['files']
-    if not isinstance(files,dict) or not REQUIRED.issubset(files): raise ValueError('missing required file hashes')
+    required=REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'}
+    if not isinstance(files,dict) or not required.issubset(files): raise ValueError('missing required file hashes')
+    if stage=='predownload' and 'docs/experiments/F03-T04-model-manifest.json' in files: raise ValueError('runtime manifest in predownload scope')
     if any(not isinstance(k,str) or not isinstance(v,str) or not SHA256.fullmatch(v) for k,v in files.items()): raise ValueError('invalid file hashes')
     review=snapshot['review']
     if (not isinstance(review,dict) or set(review)!={'head','base','manager','agent','scopes','files','sandbox_environment'}
