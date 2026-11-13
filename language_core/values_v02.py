@@ -100,3 +100,37 @@ class Heap:
         self._check(self._classes[nominal][field],value)
         self._log(('store',ref.object_id,field)); values[field]=value
     def events(self): return tuple(self._events)
+
+@dataclass(frozen=True)
+class Completion:
+    """Normal, return, or typed throw; host exceptions are never swallowed."""
+    kind: str
+    value: object = None
+    def __post_init__(self):
+        if self.kind not in ('normal','return','throw'): fail('INVALID_PROGRAM','completion kind')
+        if self.kind=='throw' and (not isinstance(self.value,str) or not self.value): fail('INVALID_PROGRAM','exception type')
+    @classmethod
+    def normal(cls,value=None): return cls('normal',value)
+    @classmethod
+    def returning(cls,value=None): return cls('return',value)
+    @classmethod
+    def throwing(cls,type_name): return cls('throw',type_name)
+
+def try_catch_finally(body, handlers, cleanup):
+    """Execute exact-type catches and Java-style finally completion precedence.
+
+    `body`, selected handler and `cleanup` return Completion. A VMThrow from any
+    callback is converted to a typed throw; unrelated host exceptions propagate.
+    Subtyping, Java exception objects and graph-level regions are not implemented.
+    """
+    if not callable(body) or not isinstance(handlers,dict) or not callable(cleanup): fail('INVALID_PROGRAM','exception region')
+    if any(not isinstance(k,str) or not k or not callable(v) for k,v in handlers.items()): fail('INVALID_PROGRAM','exception handler')
+    def invoke(fn):
+        try: result=fn()
+        except VMThrow as ex: return Completion.throwing(ex.type_name)
+        if not isinstance(result,Completion): fail('INVALID_PROGRAM','region completion')
+        return result
+    pending=invoke(body)
+    if pending.kind=='throw' and pending.value in handlers: pending=invoke(handlers[pending.value])
+    final=invoke(cleanup)
+    return pending if final.kind=='normal' else final
