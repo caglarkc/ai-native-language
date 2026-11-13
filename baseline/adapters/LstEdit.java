@@ -13,7 +13,7 @@ public final class LstEdit {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
     }
     public static void main(String[] args) throws Exception {
-        if (args.length != 8) throw new IllegalArgumentException("path, preimage, kind, class, method, parameter types, node hash, snippet path required");
+        if (args.length != 8 && args.length != 9) throw new IllegalArgumentException("path, preimage, kind, class, method, parameter types, node hash, snippet path, optional statement index required");
         Path file = Path.of(args[0]), snippet = Path.of(args[7]);
         if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || ((Number)Files.getAttribute(file,"unix:nlink",LinkOption.NOFOLLOW_LINKS)).longValue() != 1) throw new IllegalArgumentException("unsafe source");
         byte[] source = Files.readAllBytes(file);
@@ -41,6 +41,28 @@ public final class LstEdit {
                 matches[0]++;
                 return JavaTemplate.builder(code).contextSensitive().build().apply(getCursor(),m.getCoordinates().replaceBody());
             }
+            @Override public J.Block visitBlock(J.Block block, Void p) {
+                var b=super.visitBlock(block,p);
+                if (!args[2].equals("replace_statement")) return b;
+                var method=getCursor().firstEnclosing(J.MethodDeclaration.class);
+                if (method==null || method.getBody()==null || !method.getBody().getId().equals(b.getId())) return b;
+                var type=method.getMethodType();
+                if (type==null || type.getDeclaringType()==null || !type.getDeclaringType().getFullyQualifiedName().equals(args[3]) || !method.getSimpleName().equals(args[4])) return b;
+                if (!String.join(",",type.getParameterTypes().stream().map(Object::toString).toList()).equals(args[5])) return b;
+                if (args.length!=9) throw new IllegalArgumentException("statement index required");
+                int index=Integer.parseInt(args[8]);
+                if (index<0 || index>=b.getStatements().size()) throw new IllegalArgumentException("statement index outside body");
+                Statement statement=b.getStatements().get(index);
+                if (!(statement instanceof J node)) throw new IllegalArgumentException("not Java node");
+                var cursor=new Cursor(getCursor(),node);
+                try {
+                    if (!sha(node.printTrimmed(cursor).getBytes(StandardCharsets.UTF_8)).equals(args[6])) throw new IllegalArgumentException("node preimage mismatch");
+                } catch (Exception e) { throw new IllegalArgumentException(e); }
+                J.Block changed=JavaTemplate.builder(code).contextSensitive().build().apply(getCursor(),statement.getCoordinates().replace());
+                if (changed.getStatements().size()!=b.getStatements().size()) throw new IllegalArgumentException("replacement must be one statement");
+                matches[0]++;
+                return changed;
+            }
             @Override public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, Void p) {
                 var c=super.visitClassDeclaration(classDecl,p);
                 if (!args[2].equals("add_method") || c.getType()==null || !c.getType().getFullyQualifiedName().equals(args[3])) return c;
@@ -57,7 +79,7 @@ public final class LstEdit {
                 return c.withBody(newBody);
             }
         };
-        if (!Set.of("replace_body","add_method").contains(args[2])) throw new IllegalArgumentException("unknown operation");
+        if (!Set.of("replace_body","add_method","replace_statement").contains(args[2])) throw new IllegalArgumentException("unknown operation");
         var updated=(J.CompilationUnit)visitor.visitNonNull(unit,null);
         if (matches[0]!=1 || !errors.isEmpty()) throw new IllegalArgumentException("ambiguous or missing locator");
         Files.write(file,updated.printAllAsBytes(),StandardOpenOption.TRUNCATE_EXISTING);

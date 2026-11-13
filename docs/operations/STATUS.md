@@ -191,3 +191,5 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - [PR #36](https://github.com/caglarkc/ai-native-language/pull/36) kapsamında bağımsız `baseline_review` ajanı `782832686937c3e5e006bf687ed6c7a68c4a87f4` DEV oracle düzeltmelerini PASS olarak doğruladı; ayrı insan onayı veya G03 kabulü değildir. T04 in_progress, commit null, G03 not_run.
 - Model ve araç [hakları](../evidence/F03-T04-rights.md) ve [ön kayıt taslağı](../experiments/F03-T04-preregister.md) güncellendi. Diff ve iki LST işlemine ilişkin sınırlı 3 test PASS, ilk derleme hatası ve henüz desteklenmeyen yollar [kanıtta](../evidence/F03-T04-baselines.md). Model/GPU/indirme yapılmadı. Yalıtım, model adapteri, global bütçe ve temiz tekrar tamamlanmadan deney başlatılamaz.
+
+- Devam çalışmasında LST statement/yeni sınıf sentetik testi ve model/ortak bütçe için fake veya CPU testleri eklendi; gerçek model/GPU yok. Dar sandbox Java başlangıcı `-6` nedeniyle başarısız ve model çıktısı yürütme hâlâ engelli; ayrıntı ve başarısız girişimler [kanıtta](../evidence/F03-T04-baselines.md). İncelemeye hazır bütünleşik ilk teslim henüz yok; ön kayıt kilitli değil.
