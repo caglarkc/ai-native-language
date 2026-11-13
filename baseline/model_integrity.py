@@ -36,6 +36,22 @@ GIT_BLOBS={
  'vocab.json':(6722759,'0aa0ce0658d60ac4a5d609f4eadb0e8e43514176')}
 
 
+def verify_identity(manifest):
+    """Validate pre-download provider metadata; it is not a runtime manifest."""
+    expected={}
+    for name,(size,oid) in GIT_BLOBS.items():
+        entry={'size':size,'kind':'git_blob','git_blob_sha1':oid}
+        if name in KNOWN: entry['sha256']=KNOWN[name][1]
+        expected[name]=entry
+    for name in FILES-set(GIT_BLOBS):
+        size,digest=KNOWN[name]
+        expected[name]={'size':size,'kind':'lfs','sha256':digest}
+    source='https://huggingface.co/api/models/'+MODEL+'/revision/'+REVISION+'?blobs=true'
+    if manifest!={'model':MODEL,'revision':REVISION,'source':source,'files':expected}:
+        raise ValueError('provider identity metadata mismatch')
+    return True
+
+
 def _verify_files(root,files,limit,git_blobs=None):
     root=Path(root)
     if type(limit) is not int or not 0<=limit<=16*1024**3: raise ValueError('invalid disk limit')

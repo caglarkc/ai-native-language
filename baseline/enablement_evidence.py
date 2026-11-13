@@ -18,7 +18,7 @@ SCOPES=frozenset({'sandbox','runner','protocol','rights'})
 REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'baseline/sandbox/guard.py','baseline/sandbox/profile.py','baseline/sandbox/limits.py',
  'baseline/sandbox/checks.py','baseline/review_guard.py',
- 'docs/experiments/F03-T04-preregister.md','docs/experiments/F03-T04-model-manifest.json',
+ 'docs/experiments/F03-T04-preregister.md','docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
  'docs/evidence/F03-T04-rights.md'} | {
   'baseline/dev/'+task+'/'+name for task,names in {
    'access':('AccessPolicy.java','VisibleTest.java','PROMPT.md'),

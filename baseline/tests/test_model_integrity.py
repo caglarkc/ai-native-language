@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -20,6 +21,13 @@ class ModelIntegrityTest(unittest.TestCase):
     def test_incomplete_manifest_rejected_without_download(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
             with self.assertRaisesRegex(ValueError,'identity mismatch'): verify_9b(d,{'model':'other','revision':'x','files':{}})
+    def test_predownload_identity_contains_only_known_hashes(self):
+        from baseline.model_integrity import verify_identity
+        identity=json.loads((ROOT/'docs/experiments/F03-T04-model-identity.json').read_text())
+        self.assertTrue(verify_identity(identity))
+        self.assertNotIn('sha256',identity['files']['vocab.json'])
+        identity['files']['vocab.json']['sha256']=None
+        with self.assertRaisesRegex(ValueError,'identity metadata mismatch'):verify_identity(identity)
     def test_provider_git_blob_identity_is_distinct_from_sha256(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
             root=Path(d);data=b'example';(root/'a').write_bytes(data)

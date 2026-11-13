@@ -7,6 +7,14 @@ from unittest.mock import patch
 from baseline import content_snapshot as c
 
 class ContentSnapshotTest(unittest.TestCase):
+    def test_only_predownload_stage_may_omit_runtime_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);folder=root/'docs/experiments';folder.mkdir(parents=True);(folder/'identity').write_bytes(b'metadata')
+            names={'docs/experiments/identity','docs/experiments/F03-T04-model-manifest.json'}
+            with patch.object(c,'ROOT',root),patch.object(c,'REQUIRED',names):
+                self.assertEqual(set(c.collect(stage='predownload')) ,{'docs/experiments/identity'})
+                with self.assertRaises(OSError):c.collect()
+                with self.assertRaises(ValueError):c.collect(stage='unknown')
     def test_hash_change_missing_symlink_and_hardlink(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);folder=root/'safe';folder.mkdir();p=folder/'prompt';p.write_bytes(b'first')

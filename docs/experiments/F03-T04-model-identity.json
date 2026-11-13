@@ -1,0 +1,75 @@
+{
+  "files": {
+    ".gitattributes": {
+      "git_blob_sha1": "52373fe24473b1aa44333d318f578ae6bf04b49b",
+      "kind": "git_blob",
+      "size": 1570
+    },
+    "README.md": {
+      "git_blob_sha1": "3c2aeb25cdf23c52dfa032b50bf8a4a07e4e2591",
+      "kind": "git_blob",
+      "sha256": "1407e3e3337063c280b2fe1a63724908a5051cfbf26cd8b98f247432b0382537",
+      "size": 666
+    },
+    "chat_template.jinja": {
+      "git_blob_sha1": "a585dec894e63da457d9440ec6aa7caa16d20860",
+      "kind": "git_blob",
+      "size": 7756
+    },
+    "config.json": {
+      "git_blob_sha1": "0435ae3f4b3c8b907f7359a2f8f7150d316f3435",
+      "kind": "git_blob",
+      "sha256": "a96942cb6a8a1d3f1d17514d81a1925d04362a6a3233b389d13012211baaa9f8",
+      "size": 3331
+    },
+    "model-00001-of-00002.safetensors": {
+      "kind": "lfs",
+      "sha256": "a68b87558c6ef43f74c2bd63ce7e9092ceddc3101f3def0030774bae5f42aadd",
+      "size": 5349771222
+    },
+    "model-00002-of-00002.safetensors": {
+      "kind": "lfs",
+      "sha256": "b0a770bf8469c7f3f18756a0e0283f1c1174344a83e059a4e483f6af4907352d",
+      "size": 600449850
+    },
+    "model.safetensors.index.json": {
+      "git_blob_sha1": "d366fa524ccd8f4ed93a67c7857597dc56172b92",
+      "kind": "git_blob",
+      "size": 123592
+    },
+    "preprocessor_config.json": {
+      "git_blob_sha1": "2ea84a437d448ff71b08df68fdd949d5cc4ebb64",
+      "kind": "git_blob",
+      "size": 390
+    },
+    "processor_config.json": {
+      "git_blob_sha1": "7ad6acdf4203f22b7b990e36ccc3a1fe38563d5e",
+      "kind": "git_blob",
+      "size": 1300
+    },
+    "tokenizer.json": {
+      "kind": "lfs",
+      "sha256": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+      "size": 19989343
+    },
+    "tokenizer_config.json": {
+      "git_blob_sha1": "a068e2468cff426a9b105006e74e044030a6faf4",
+      "kind": "git_blob",
+      "sha256": "e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182",
+      "size": 1139
+    },
+    "video_preprocessor_config.json": {
+      "git_blob_sha1": "3ba673a5ad7d4d13f54155ecd38b2a94a6dac8fe",
+      "kind": "git_blob",
+      "size": 385
+    },
+    "vocab.json": {
+      "git_blob_sha1": "0aa0ce0658d60ac4a5d609f4eadb0e8e43514176",
+      "kind": "git_blob",
+      "size": 6722759
+    }
+  },
+  "model": "mlx-community/Qwen3.5-9B-4bit",
+  "revision": "8b2b98c00a6b4d291155e4890773ca8f769aee53",
+  "source": "https://huggingface.co/api/models/mlx-community/Qwen3.5-9B-4bit/revision/8b2b98c00a6b4d291155e4890773ca8f769aee53?blobs=true"
+}
