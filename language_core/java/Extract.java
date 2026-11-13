@@ -140,7 +140,7 @@ class Extract {
         if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
         String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret) && !(extended && ret.equals("java.lang.String"))) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
-        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
+        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt) && !(extended && pt.equals("java.lang.String"))) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         visibleVariables=new HashSet<>(e.getParameters());
         TreePath body=new TreePath(mp,m.getBody());
         methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");

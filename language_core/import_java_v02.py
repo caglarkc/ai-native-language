@@ -28,7 +28,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     try: parsed=json.loads(done.stdout)
     except (ValueError,UnicodeError): fail('INVALID_FORMAT','extractor response')
     methods=parsed.get('methods',[])
-    if len(methods)!=1 or not methods[0]['public'] or methods[0]['params']: fail('UNSUPPORTED_FEATURE','one public no-argument method required')
+    entries=[m for m in methods if m['public'] and not m['params']]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','one public no-argument entry required')
     issued=set()
     def ident():
         while True:
@@ -38,6 +39,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text'}
+    def descriptor(kind): return {'kind':'text','nullable':False} if kind=='text' else {'kind':kind}
+    signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
@@ -53,6 +56,11 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
+        if kind=='call':
+            if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
+            callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
+            if [t for _,t in operands]!=expected or returns!=typ: fail('INVALID_PROGRAM','Java call type')
+            result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[value for value,_ in operands]});return result,typ
         if kind=='length':
             text,t=expression(x['text'],region,scope,depth+1)
             if t!='text': fail('INVALID_PROGRAM','text receiver')
@@ -68,7 +76,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             if t!='bool': fail('INVALID_PROGRAM','condition type')
             region.append({'op':'if','condition':condition,'then':statement(node['then'],dict(scope),depth+1),'else':statement(node['else'],dict(scope),depth+1)})
         elif node['kind']=='loop':
-            names=[]
+            names=list(scope)
             for item in node['initializers']:
                 name=item['name']
                 if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
@@ -92,5 +100,12 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             region.extend(statement(node['after'],scope,depth+1))
         else: fail('UNSUPPORTED_FEATURE','Java 0.2 statement')
         return region
-    program={'programId':program_id,'revision':revision,'classes':[],'instructions':statement(methods[0]['body'],{})}
+    definitions=[]
+    for method in methods:
+        fid,parameter_types,returns=signatures[method['signature']];params=[];scope={}
+        for param,t in zip(method['params'],parameter_types):
+            pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statement(method['body'],scope)})
+    entry_id=signatures[entries[0]['signature']][0];result=ident()
+    program={'programId':program_id,'revision':revision,'classes':[],'instructions':definitions+[{'op':'call','id':result,'callee':entry_id,'args':[]},{'op':'return','value':result}]}
     return validate(program)

@@ -6,13 +6,17 @@ from .values_v02 import Type
 
 def emit_javascript(program):
     classes,instructions=materialize(program)
+    functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
     def q(value): return json.dumps(value,ensure_ascii=True,separators=(',',':'))
     lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _charAt(s,i) { if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
-            if kind=='const':
+            if kind=='function': continue
+            elif kind=='call':
+                scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+'let '+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value;')
+            elif kind=='const':
                 scope[op['id']]=op['type']; value=op['value'];expr='null' if value is None else ('true' if value else 'false') if type(value) is bool else str(value)+'n';lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')
             elif kind in ('add','sub','mul','div','eq','lt'):
@@ -52,5 +56,8 @@ def emit_javascript(program):
                     lines.extend([indent+'  else { throw _error; }',prefix+'}'])
                 lines.append(prefix+'finally {');emit(op['finally'],dict(scope),indent+'  ');lines.append(prefix+'}')
             else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
+    for fn in functions.values():
+        lines.append('  function _f'+fn['id']+'('+', '.join(v(x['id']) for x in fn['params'])+') {')
+        emit(fn['body'],{x['id']:x['type'] for x in fn['params']},'    ');lines.append('  }')
     emit(instructions,{},'  ');lines += ['  return {kind:"normal",value:null};', '}', 'function run() {', '  const events = []; let sequence = 0;', '  const heap = {', '    allocate(type,fields) { const object = {id: ++sequence, type, fields: {...fields}}; events.push(["allocate",object.id,type]); return object; },', '    load(object,field) { if (object === null) throw new VMThrow("java.lang.NullPointerException"); events.push(["load",object.id,field]); return object.fields[field]; },', '    store(object,field,value) { if (object === null) throw new VMThrow("java.lang.NullPointerException"); events.push(["store",object.id,field]); object.fields[field] = value; }', '  };', '  try { return {result:_execute(heap),events}; }', '  catch (error) { if (!(error instanceof VMThrow)) throw error; return {result:{kind:"throw",value:error.type},events}; }', '}', 'module.exports = {run, VMThrow};']
     return '\n'.join(lines)+'\n'

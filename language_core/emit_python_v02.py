@@ -5,13 +5,17 @@ from .values_v02 import Type
 
 def emit_python(program):
     classes,instructions=materialize(program)
+    functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
     lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
             kind=op['op'];prefix=indent
-            if kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
+            if kind=='function': continue
+            elif kind=='call':
+                scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value')
+            elif kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text('+repr(tuple(op['units']))+')')
             elif kind in ('add','sub','mul','div','eq','lt'):
                 left=v(op['left']);right=v(op['right']);t=scope[op['left']]
@@ -53,6 +57,9 @@ def emit_python(program):
                     lines.append(indent+'    else:');lines.append(indent+'        raise')
                 lines.append(prefix+'finally:');emit(op['finally'],dict(scope),indent+'    ')
             else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
+    for fn in functions.values():
+        lines.append('    def _f'+fn['id']+'('+', '.join(v(x['id']) for x in fn['params'])+'):')
+        emit(fn['body'],{x['id']:x['type'] for x in fn['params']},'        ')
     emit(instructions,{},'    ');lines.append('    return Completion.normal()')
     lines += ['', 'def run():', '    _heap = Heap()']
     for name,fields in classes.items(): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')

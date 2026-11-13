@@ -53,7 +53,15 @@ def materialize(program):
         for node in items:
             if not isinstance(node,dict): fail('INVALID_PROGRAM','0.2 instruction')
             out=copy.copy(node)
-            if node.get('op')=='const':
+            if node.get('op')=='function':
+                params=node.get('params')
+                if not isinstance(params,list): fail('INVALID_PROGRAM','0.2 function parameters')
+                out['params']=[]
+                for param in params:
+                    if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 function parameter')
+                    out['params'].append({'id':param['id'],'type':_type(param['type'])})
+                out['returns']=_type(node.get('returns'));out['body']=region(node.get('body'),depth+1)
+            elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
                 if t.kind in ('i32','i64'):
                     if not isinstance(v,str) or len(v)>20 or not DEC.fullmatch(v): fail('INVALID_PROGRAM','0.2 integer')

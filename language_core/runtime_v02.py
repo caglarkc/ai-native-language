@@ -18,7 +18,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     for fields in classes.values():
         for t in fields.values():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','field nominal class')
-    issued=set(); value_types={}; count=0
+    issued=set(); value_types={}; functions={}; count=0
     def record(op,keys):
         if not isinstance(op,dict) or set(op)!=set(keys): fail('INVALID_PROGRAM','operation fields')
     def new_id(value):
@@ -29,7 +29,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         return scope[key]
     def compatible(actual,expected):
         return actual==expected or (actual.kind in ('text','ref') and actual.kind==expected.kind and actual.nominal==expected.nominal and not actual.nullable and expected.nullable)
-    def check(region,scope,depth=0):
+    def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
         for op in region:
@@ -37,7 +37,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if count>1000000: fail('RESOURCE_LIMIT','region nodes')
             if not isinstance(op,dict) or not isinstance(op.get('op'),str): fail('INVALID_PROGRAM','operation')
             kind=op['op']
-            if kind=='const':
+            if kind=='function':
+                if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
+                continue
+            elif kind=='const':
                 record(op,('op','id','type','value')); t=op['type'];v=op['value']
                 if not isinstance(t,Type): fail('INVALID_PROGRAM','constant type')
                 if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','constant nominal class')
@@ -52,6 +55,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(op['units'],list): fail('INVALID_PROGRAM','text units')
                 if len(op['units'])>1000000: fail('RESOURCE_LIMIT','text limit')
                 Text(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('text')
+            elif kind=='call':
+                record(op,('op','id','callee','args'))
+                if not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['args'],list): fail('UNRESOLVED_BINDING','function call')
+                fn=functions[op['callee']]
+                if len(op['args'])!=len(fn['params']) or any(not compatible(resolve(scope,arg),param['type']) for arg,param in zip(op['args'],fn['params'])): fail('INVALID_PROGRAM','call signature')
+                new_id(op['id']);scope[op['id']]=fn['returns']
             elif kind in ('add','sub','mul','div','eq','lt'):
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
@@ -84,45 +93,76 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 loop_scope=TypeScope(scope);result_types=[]
                 for item in state:
                     record(item,('id','initial','result'));t=resolve(scope,item['initial']);new_id(item['id']);new_id(item['result']);loop_scope[item['id']]=t;result_types.append(t)
-                check(op['condition'],loop_scope,depth+1)
+                check(op['condition'],loop_scope,depth+1,expected_return)
                 if resolve(loop_scope,op['test'])!=Type('bool'): fail('INVALID_PROGRAM','loop condition')
-                body_scope=TypeScope(loop_scope);check(op['body'],body_scope,depth+1)
+                body_scope=TypeScope(loop_scope);check(op['body'],body_scope,depth+1,expected_return)
                 for key,t in zip(next_values,result_types):
                     if not compatible(resolve(body_scope,key),t): fail('INVALID_PROGRAM','loop next type')
                 for item,t in zip(state,result_types): scope[item['result']]=t
             elif kind=='if':
                 record(op,('op','condition','then','else'))
                 if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
-                check(op['then'],TypeScope(scope),depth+1);check(op['else'],TypeScope(scope),depth+1)
+                check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
                 if not isinstance(handlers,dict) or any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
-                check(op['body'],TypeScope(scope),depth+1)
-                for body in handlers.values(): check(body,TypeScope(scope),depth+1)
-                check(op['finally'],TypeScope(scope),depth+1)
+                check(op['body'],TypeScope(scope),depth+1,expected_return)
+                for body in handlers.values(): check(body,TypeScope(scope),depth+1,expected_return)
+                check(op['finally'],TypeScope(scope),depth+1,expected_return)
             elif kind=='throw':
                 record(op,('op','type'))
                 if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
-            elif kind=='return': record(op,('op','value'));resolve(scope,op['value'])
+            elif kind=='return':
+                record(op,('op','value'));returned=resolve(scope,op['value'])
+                if expected_return is not None and not compatible(returned,expected_return): fail('INVALID_PROGRAM','function return type')
             else: fail('UNSUPPORTED_FEATURE','0.2 region operation')
     # Each ID is globally unique; capture inferred types as validation proceeds.
     class TypeScope(dict):
         def __setitem__(self,key,value):
             value_types[key]=value
             super().__setitem__(key,value)
-    # Nested scope copies must preserve type collection.
+    # Function signatures are registered before bodies so recursion is bound.
+    for op in instructions:
+        if isinstance(op,dict) and op.get('op')=='function':
+            record(op,('op','id','params','returns','body'));new_id(op['id'])
+            if not isinstance(op['params'],list) or not isinstance(op['returns'],Type): fail('INVALID_PROGRAM','function signature')
+            if op['returns'].kind=='ref' and op['returns'].nominal not in classes: fail('UNRESOLVED_BINDING','return class')
+            for param in op['params']:
+                record(param,('id','type'));new_id(param['id'])
+                if not isinstance(param['type'],Type) or param['type'].kind=='ref' and param['type'].nominal not in classes: fail('INVALID_PROGRAM','parameter type')
+            functions[op['id']]=op
+    def terminates(region):
+        for op in region:
+            if op.get('op') in ('return','throw'): return True
+            if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
+            if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(v) for v in op['handlers'].values())): return True
+        return False
+    for fn in functions.values():
+        local=TypeScope()
+        for param in fn['params']: local[param['id']]=param['type']
+        check(fn['body'],local,1,fn['returns'])
+        if not terminates(fn['body']): fail('INVALID_PROGRAM','function may complete without return')
     check(instructions,TypeScope())
     if validate_only: return None
     heap=Heap(max_objects=max_objects)
     for name,fields in classes.items(): heap.define_class(name,fields)
     remaining=max_steps
-    def execute(region,scope):
+    def execute(region,scope,depth=0):
         nonlocal remaining
+        if depth>128: fail('RESOURCE_LIMIT','call or region depth')
         for op in region:
             if remaining<=0: fail('RESOURCE_LIMIT','step limit')
             remaining-=1; kind=op['op']
             try:
-                if kind=='const': scope[op['id']]=op['value']
+                if kind=='function': continue
+                elif kind=='call':
+                    fn=functions[op['callee']];local={'__types__':value_types}
+                    for param,arg in zip(fn['params'],op['args']): local[param['id']]=scope[arg]
+                    outcome=execute(fn['body'],local,depth+1)
+                    if outcome.kind=='throw': return outcome
+                    if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
+                    scope[op['id']]=outcome.value
+                elif kind=='const': scope[op['id']]=op['value']
                 elif kind in ('add','sub','mul','div','eq','lt'):
                     a=scope[op['left']];b=scope[op['right']]
                     if kind=='eq': result=a==b
@@ -147,20 +187,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         if remaining<=0: fail('RESOURCE_LIMIT','step limit')
                         remaining-=1;local=dict(scope)
                         for item,value in zip(op['state'],state_values): local[item['id']]=value
-                        outcome=execute(op['condition'],local)
+                        outcome=execute(op['condition'],local,depth+1)
                         if outcome.kind!='normal': return outcome
                         if not local[op['test']]: break
-                        outcome=execute(op['body'],local)
+                        outcome=execute(op['body'],local,depth+1)
                         if outcome.kind!='normal': return outcome
                         state_values=[local[key] for key in op['next']]
                     for item,value in zip(op['state'],state_values): scope[item['result']]=value
                 elif kind=='if':
-                    branch=execute(op['then'] if scope[op['condition']] else op['else'],dict(scope))
+                    branch=execute(op['then'] if scope[op['condition']] else op['else'],dict(scope),depth+1)
                     if branch.kind!='normal': return branch
                 elif kind=='try':
-                    pending=execute(op['body'],dict(scope))
-                    if pending.kind=='throw' and pending.value in op['handlers']: pending=execute(op['handlers'][pending.value],dict(scope))
-                    final=execute(op['finally'],dict(scope))
+                    pending=execute(op['body'],dict(scope),depth+1)
+                    if pending.kind=='throw' and pending.value in op['handlers']: pending=execute(op['handlers'][pending.value],dict(scope),depth+1)
+                    final=execute(op['finally'],dict(scope),depth+1)
                     if final.kind!='normal': return final
                     if pending.kind!='normal': return pending
             except VMThrow as error: return Completion.throwing(error.type_name)
