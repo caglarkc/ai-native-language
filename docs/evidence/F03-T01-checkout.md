@@ -1,0 +1,9 @@
+# F03-T01 mevcut depo doğrulaması
+
+- Görev: [issue #29](https://github.com/caglarkc/ai-native-language/issues/29). Başlangıç main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; [PR #28 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842021522).
+- 2026-11-13, mevcut çalışma dizininde `pwd`: `/Users/caglarkc/Desktop/GitHub/ai-native-language`. `git remote -v` fetch ve push için `https://github.com/caglarkc/ai-native-language.git` gösterdi.
+- Branch açılmadan `git status --short --branch`: `## main...origin/main`, değişiklik satırı yok. `git rev-parse HEAD main` her ikisi için yukarıdaki SHA'yı verdi. `git ls-remote origin refs/heads/main` aynı SHA döndürdü. GitHub `gh pr view 28 --json state,mergeCommit,baseRefName,url` sonucu MERGED, base `main`, merge commit aynı SHA.
+- `git worktree list --porcelain` yalnız `/Users/caglarkc/Desktop/GitHub/ai-native-language`, aynı HEAD ve `refs/heads/main` kaydını gösterdi. Bu, bu Git deposunda kayıtlı tek worktree kanıtıdır; tüm diskte bağımsız kopyaların yokluğunu kanıtlamaz. Mevcut checkout kullanıldı; klon, yeni repo, worktree veya hazırlık kurulumu yapılmadı.
+- İnceleme branch'i `docs/F03-T01-checkout-evidence`; bu kayıt ürün, temiz ortam build/test veya G03 kanıtı değildir. Sonraki F03-T02 lockfiles, container ve CI ile gerçek temiz ortam doğrulamasını ayrı yapacaktır. Model, GPU veya yeni kaynak indirmesi kullanılmadı.
+
+- [Bağımsız g02_review ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/30#issuecomment-6842045525) `dfbbb4f613b199bce39b7b59cc7e630437bf5b87` için PASS; yönetici kabul etti. Başlangıçtaki temiz main yazarın geçmiş gözlemidir, incelemeci geçmiş çalışma ağacını yeniden göremez. Aynı hesaplı ajan incelemesi ayrı insan onayı değildir. Metadata head ve CI kontrolü, merge ve sonrası smoke bekler.

@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00 ve F01/G01 main üzerinde tamamlandı; F02/T04 ve G02 bağımsız incelemeyle geçti, PR #28 metadata/CI ve merge bekliyor. Son doğrulanmış main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`; sıradaki F03-T01 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 bağımsız incelemeden geçti, PR #30 metadata/CI ve merge bekliyor; F03-T02 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -152,3 +152,8 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - [PR #28](https://github.com/caglarkc/ai-native-language/pull/28), başlangıç main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`. [Bağımsız G02_review](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842007712) `ae2edeb45ba4f4510ef8a74016727dc6515ef005` için T04/G02 PASS; yönetici kabul etti. İnceleme aynı hesapla ayrı ajan bağlamıdır, ayrı insan onayı değildir. T04 completed, G02 passed; metadata head ve CI/merge bekler.
 - G02 tasarım/protokol tutarlılığıdır; ürün testi değildir. Kör rezerv, ilk karantina olayı, kısıtlı sızıntı denetimi ve F07/F10/F14 işleri [kanıtta](../evidence/F02-T04-split.md). F03-T01 hazır; G03–G15 not_run. Tek yazıcı split_design GPT-6.1 Terra/high, Fast doğrulanmadı; sonraki iş metadata kontrolü, CI ve merge kararı, sonrası F03-T01.
+
+## F03-T01 checkout doğrulaması — 2026-11-13
+
+- Başlangıç main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; [G02 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842021522). [Issue #29](https://github.com/caglarkc/ai-native-language/issues/29); `docs/F03-T01-checkout-evidence` dalı; [kanıt](../evidence/F03-T01-checkout.md) ve [bağımsız ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/30#issuecomment-6842045525): `dfbbb4f613b199bce39b7b59cc7e630437bf5b87` PASS, yönetici kabul etti; aynı hesaplı inceleme ayrı insan onayı değildir. F03-T01 `completed`, T02 `ready`, G03–G15 `not_run`; metadata ve CI kontrolü, merge ve smoke bekler.
+- Tek yazıcı platform ajanı GPT-6.1 Terra/high; Fast araç şemasında doğrulanmadı. İnceleme için sabit head'de yazıcı bekler. Kurulum, indirme, GPU veya ürün testi yok. Sonraki iş metadata head ve CI kontrolü, ardından yönetici merge kararı ve smoke. T02 gerçek temiz ortam doğrulaması ayrı görevdir.
