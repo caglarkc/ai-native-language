@@ -31,4 +31,9 @@ jobs:
         run: python3 scripts/validate_f01_semantics.py
 
       - name: Test CPU metrics harness and synthetic Java
-        run: JAVA_HOME="$JAVA_HOME_21_X64" scripts/test-metrics.sh
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          grep -Fx 'IMPLEMENTOR="Eclipse Adoptium"' "$JAVA_HOME_21_X64/release"
+          "$JAVA_HOME_21_X64/bin/java" -XshowSettings:properties -version
+          "$JAVA_HOME_21_X64/bin/javac" -version
+          JAVA_HOME="$JAVA_HOME_21_X64" scripts/test-metrics.sh

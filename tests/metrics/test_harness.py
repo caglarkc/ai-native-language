@@ -252,6 +252,9 @@ class HarnessTests(unittest.TestCase):
     def test_real_java_compile_and_run(self):
         jdk = os.environ.get('JAVA_HOME')
         if not jdk: self.skipTest('JAVA_HOME required for synthetic Java test')
+        self.ledger.close()
+        self.ledger = Ledger(str(Path(self.tmp.name) / 'java.sqlite'), dict(manifest(), run_id='java-synthetic'),
+                             {'wall_seconds': 30}, authority_root=self.authority)
         src = Path(self.tmp.name) / 'Tiny.java'
         src.write_text('class Tiny { public static void main(String[] a) { if (2 + 2 != 4) throw new Error(); } }')
         self.assertEqual(self.ledger.run([jdk+'/bin/javac', '--release', '21', '-d', self.tmp.name, str(src)], component='compile')['status'], 'completed')
