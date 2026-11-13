@@ -17,7 +17,7 @@ REV='bd1b5dbffd4e30466bcfe1f0bef43ae2386c708f'
 REQUEST='Düzelt: Edge.compareTo, ağırlıkları taşma olmadan doğru sıralasın. Yalnız bu metot değişsin; null davranışı korunsun.'
 FORMATS={
  'diff':'Return only a unified diff with exact headers --- a/kruskal.java and +++ b/kruskal.java. Modify only the compareTo body.',
- 'graph':'Return only the replaceProgram JSON specified above. Modify only compare(left:i32,right:i32)->i32 in the supplied PXP2 graph; the bridge assigns left=this.weight and right=compareEdge.weight and replaces only the compareTo body.'}
+ 'graph':'Return only JSON {"base_revision":"<supplied base_revision>","kind":"replaceProgram","program":<complete graph object>}. Modify only compare(left:i32,right:i32)->i32 in the supplied PXP2 graph; the bridge assigns left=this.weight and right=compareEdge.weight and replaces only the compareTo body.'}
 
 def digest(data):return hashlib.sha256(data).hexdigest()
 def write(path,data):
