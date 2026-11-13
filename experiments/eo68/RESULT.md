@@ -2,7 +2,7 @@
 
 Harness commit `8394430` ran exactly one request per arm against the NVIDIA free endpoint; no retry or GPU. The public original failed the independent oracle in preflight (3.193 s). Both responses finished with `stop`, but neither was applied or compiled because proposal validation rejected them. The model returned a diff containing the publicly disclosed `Integer.compare` change, but its hunk location and counts do not match the original and exact-preimage application rejected it. The graph response was a graph object without the required `base_revision`, `kind`, and `program` proposal wrapper.
 
-**Protocol defect:** the graph output instruction referred to a `replaceProgram` proposal without enumerating the wrapper fields after the shared schema's opening example had been removed. Therefore this run does not establish whether the model would have produced a valid graph proposal with an explicit wrapper. This defect does not justify altering or retrying either recorded response. The corrected prompt is for a future separately authorized experiment only. The two outcomes cannot support a comparative superiority claim.
+**Protocol defect:** the graph output instruction referred to a `replaceProgram` proposal without enumerating the wrapper fields after the shared schema's opening example had been removed. Therefore this run does not establish whether the model would have produced a valid graph proposal with an explicit wrapper. This defect does not justify altering or retrying either recorded response. The corrected prompt was used only in the separately authorized second experiment described below. The two outcomes cannot support a comparative superiority claim.
 
 | Arm | Status | Input tokens | Output tokens | Total tokens | Model wall | Total wall |
 |---|---|---:|---:|---:|---:|---:|
@@ -28,4 +28,11 @@ The diff claims the hunk begins at line 118 but its context belongs around line 
 
 Across both runs: 8,970 prompt, 3,199 completion, and 12,169 total tokens reported; zero reported cached/reasoning tokens. Total experiment wall including both preflights is 26.407 s; this excludes waiting for the credential handoffs. Actual account billing remains unknown. All four responses, including the first protocol-defective run, remain part of the result. The second task-owned manifest at `.agent-local/eo68-benchmark/experiment-9a21a1381adc8513/manifest.json` has SHA-256 `f365bc225dbbb9aa9843d4391252d1d0b02d2798fb1c12d42cc7ae55c0324352`; its source response SHA-256 is `081aa226be74d7138aa3ec055da9e915812b626827aa60150b48fa4e45d78e33`, and graph response SHA-256 is `e4136bd854b0f80a5223728aedbca9a9d718b2584e21368629dd381f96fbfff0`. The second FIFO was cleaned. Twelve local tests passed with the corrected protocol, including a mock graph request and actual Java oracle; mock output is not a model result.
 
-Across both requests per arm, the diff arm used 4,443 prompt and 153 completion tokens (4,596 total), reported 0 reasoning and 0 cached tokens, and spent 4.307 s in arm wall time. The graph arm used 4,527 prompt and 3,046 completion tokens (7,573 total), reported 0 reasoning and 0 cached tokens, and spent 16.947 s in arm wall time. The two baseline preflights together took 5.149 s and are included in the 26.407 s total experiment wall above, along with other experiment overhead. Both arms had 0 accepted proposals out of 2 requests; neither produced a compiled model candidate. Cost or time per success is undefined. No performance percentage or general preference is inferred from failed proposals.
+Across both requests per arm:
+
+| Arm | Prompt | Completion | Total | Reasoning | Cached | Arm wall | Accepted |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Diff | 4,443 | 153 | 4,596 | 0 | 0 | 4.307 s | 0/2 |
+| PXP2 + source scaffold | 4,527 | 3,046 | 7,573 | 0 | 0 | 16.947 s | 0/2 |
+
+Wall sums use unrounded manifest values (the sums of rounded table entries can differ by 0.001 s). The two baseline preflights together took 5.149 s and are included in the 26.407 s total experiment wall above, along with other experiment overhead. Both arms had 0 accepted proposals out of 2 requests; neither produced a compiled model candidate. Cost or time per success is undefined. No performance percentage or general preference is inferred from failed proposals.
