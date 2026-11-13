@@ -49,13 +49,39 @@ class HarnessTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.runpy('pass')
 
     def test_timeout_kills_grandchild(self):
-        marker = str(Path(self.tmp.name) / 'survived')
-        program = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',%r]); time.sleep(3)" % ("import time; time.sleep(1); open(%r,'w').write('bad')" % marker)
-        r = self.runpy(program, timeout=.15)
-        self.assertEqual(r['status'], 'timeout')
-        self.assertIsNone(r['tree_cpu_seconds'])
-        time.sleep(1.1)
-        self.assertFalse(Path(marker).exists())
+        marker = Path(self.tmp.name) / 'survived'
+        ready = Path(self.tmp.name) / 'grandchild-ready'
+        parent = Path(self.tmp.name) / 'parent-ready'
+        grand = ("import json,os,time; open(%r,'w').write(json.dumps({'pid':os.getpid(),"
+                 "'pgid':os.getpgrp(),'started':time.monotonic()})); time.sleep(3); "
+                 "open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp(),"
+                 "'created':time.monotonic()}))") % (str(ready), str(marker))
+        program = ("import json,os,subprocess,sys,time; c=subprocess.Popen([sys.executable,'-c',%r]); "
+                   "open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp(),"
+                   "'child':c.pid,'started':time.monotonic()})); time.sleep(6)") % (grand, str(parent))
+        start = time.monotonic()
+        r = self.runpy(program, timeout=1.5)
+        reason = self.ledger.db.execute('SELECT reason FROM attempts WHERE id=?', (r['id'],)).fetchone()[0]
+        time.sleep(3.2)
+        info = json.loads(ready.read_text()) if ready.exists() else None
+        parent_info = json.loads(parent.read_text()) if parent.exists() else None
+        canary = json.loads(marker.read_text()) if marker.exists() else None
+        observed_process = None
+        if info:
+            observed_process = subprocess.run(['ps', '-o', 'pid=,ppid=,pgid=,stat=', '-p', str(info['pid'])],
+                                              capture_output=True, text=True).stdout.strip()
+        diagnostic = {'result': r, 'reason': reason, 'start': start, 'observed': time.monotonic(),
+                      'parent': parent_info, 'grandchild': info, 'marker': canary,
+                      'ps_pid_ppid_pgid_state': observed_process}
+        self.assertEqual(r['status'], 'timeout', diagnostic)
+        self.assertEqual(reason, 'deadline', diagnostic)
+        self.assertIsNotNone(parent_info, diagnostic)
+        self.assertIsNotNone(info, diagnostic)
+        self.assertEqual(info['pid'], parent_info['child'], diagnostic)
+        self.assertEqual(info['pgid'], parent_info['pid'], diagnostic)
+        self.assertEqual(parent_info['pgid'], parent_info['pid'], diagnostic)
+        self.assertIsNone(r['tree_cpu_seconds'], diagnostic)
+        self.assertIsNone(canary, diagnostic)
 
     def test_exclusive_ledger_and_interrupted_restart(self):
         with self.ledger.exclusive():
