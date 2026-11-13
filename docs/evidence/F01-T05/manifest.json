@@ -1,0 +1,42 @@
+{
+  "task": "F01-T05",
+  "run_id": "F01-T05-local-001",
+  "pre_run_remote_commit": "5fd195da523b99fdfc369513169c334ff6dc08ec",
+  "base_main": "320b338ef46f69c7b56a18d9dc6821390cd541c2",
+  "date": "2026-11-13",
+  "hashes_sha256": {
+    "experiments/f01-t05/profile.py": "21f7beadd3967ac9a190b2f381d6f4945b9b4c57fd4646f0e14083d27e9c4485",
+    "experiments/f01-t05/protocol.md": "d515ad3086d6c98b5b72828e189829eb1bb812f3e5d60980ca96b19587b58f80",
+    "experiments/f01-t05/watchdog.py": "ac7488b0b45216893c3db42b99afdbcc826fc5c9d0b57084bbba540a87793991",
+    "docs/evidence/F01-T03/model-0.6b-manifest.json": "3ee390c51a1149b72294952bc728fba0985705ded08a16a032c109fffbd47696",
+    "docs/evidence/F01-T05/run.json": "e7484322a61bbb2f79ad24ee35661511dc41c54e61b481a5aaf383aa5f0c5caa",
+    "docs/evidence/F01-T05/watchdog.json": "a9dc90ba650a91f79bbf88bbb474ec674e1aacd5bf9aee704803e1bd59bca012"
+  },
+  "model_revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+  "model_manifest_all_9_size_and_sha256_match_before_use": true,
+  "data_config": "inline arrays and settings in profile.py; protected by profile.py hash",
+  "seed": 42,
+  "batch": 4,
+  "sequence_length": 16,
+  "learning_rate": 0.0001,
+  "steps": 10,
+  "checkpoint_location_git_excluded": ".agent-local/f01-t05/checkpoint.safetensors",
+  "checkpoint_sha256": "ab3c61af2cc74e1f627612f238815378d79c348e5d29340166decc0adf7c9b1d",
+  "attempts": 1,
+  "hardware": "Apple M4; 10 CPU, 8 Metal GPU; 16 GiB unified memory; macOS 26.6.2",
+  "environment": "Python 3.14.4; MLX 0.32.4; MLX-LM 0.32.2; reused F01-T03 environment",
+  "disk_before": "f01-t03 2.1 GiB; f01-t02 570 MiB; free 85 GiB; rounded du values",
+  "disk_after_new_task": "36 KiB rounded; checkpoint retained",
+  "new_cash_spend_usd": 0,
+  "oracle": {
+    "ten_steps": true,
+    "trainable_keys_only_embedding_and_head": true,
+    "checkpoint_equal": true
+  },
+  "limitations": [
+    "Prior setup cost/amortization unknown",
+    "No GPU kernel timing",
+    "No total system RAM measurement",
+    "No external GPU throughput or full training duration measured"
+  ]
+}

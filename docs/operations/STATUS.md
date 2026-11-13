@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02/T03 main üzerinde tamamlandı. F01-T04 araştırması bağımsız incelemeden geçti ve merge bekliyor; F01-T05 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 tamamlandı; F01-T01–T04 main üzerinde tamamlandı. F01-T05 yerel profil ve koşullu fiyat senaryoları bağımsız inceleme bekliyor; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -84,3 +84,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Doğrulanmış başlangıç main `1a504994b7dce79d0b074b2e1cb2d43c4ad49123`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838294627). [F01-T04 issue #17](https://github.com/caglarkc/ai-native-language/issues/17), `research/F01-T04-semantic-inventory` dalı; sabit head `c5de17859de999ac50e0093b6060586076120184` [bağımsız ajan incelemesinden](https://github.com/caglarkc/ai-native-language/pull/18#issuecomment-6841236294) sınırlı envanter olarak geçti; son metadata/CI ve merge bekliyor. T04 `completed`, T05 `ready`; G01–G15 `not_run`.
 - 17 × 12 alan özeti, planın 79 alt gereksinimi için 1.343 hedef kaydı ve 17 × 17 değerlendirilmemiş aktarım yönü; çoğu alt kayıt için resmi kaynak/uygulanabilirlik açık boşluk; dört yetenek ayrı `unverified`. D08/D11 seçenekleri, kaynak sürümü sınırları ve sonraki deneyler araştırma kaydıdır; ürün semantiği veya mimari kararı değildir.
 - Tek yazıcı semantik araştırmacısı GPT-6.1 Terra/high; Fast araç şemasında yok, doğrulanmadı. Sabit head incelemesinde yazıcı bekler. İndirme, kurulum, model çalıştırması veya yeni ücret yok; önceki cache korunur. Sonraki iş: metadata incelemesi ve CI, uygun merge/smoke; sonra F01-T05. R01 açık ve 1.322 alt gereksinim araştırma boşluğu sürüyor.
+
+## F01-T05 çalışma kaydı — 2026-11-13
+
+- Başlangıç main `320b338ef46f69c7b56a18d9dc6821390cd541c2`; [T04 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/18#issuecomment-6841260702); [issue #19](https://github.com/caglarkc/ai-native-language/issues/19), `research/F01-T05-budget`. Ön kayıt ve sabit kod remote `5fd195da523b99fdfc369513169c334ff6dc08ec`, ölçümden önce yöneticice doğrulandı. T05 kanıtı ve D10/D12 bağımsız inceleme bekler; G01 not_run.
+- Tek sentetik yerel koşu 10 adım, checkpoint eşitliği ve sınırlı trainable anahtar oracle'larını sağladı. Süre ve bellek kapsamları, fiyat senaryoları ve bilinmeyen tam eğitim/veri maliyeti [kanıtta](../evidence/F01-T05-budget.md). Yeni harcama 0; önceden kurulu ortamın amortismanı, elektrik ve cihaz maliyeti bilinmiyor. Checkpoint incelemeye kadar Git dışında korunuyor.
+- Tek yazıcı budget research ajanı GPT-6.1 Terra/high; Fast doğrulanmadı. Sabit head bağımsız incelemesinde yazıcı bekler. T03 1/4 ve VJP hatası, T04 1.322 açık alt gereksinim ve dış GPU maliyeti bilinmezliği sürer. Sonraki iş: bağımsız inceleme, CI ve yönetici merge kararı, ardından ayrı G01 değerlendirmesi; [indeks](../evidence/G01-index.md) kapı geçişi değildir.

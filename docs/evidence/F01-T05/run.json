@@ -1,0 +1,77 @@
+{
+  "steps": [
+    {
+      "step": 0,
+      "sync_wall_seconds": 0.8117072909999479,
+      "loss": 0.8262644410133362
+    },
+    {
+      "step": 1,
+      "sync_wall_seconds": 0.14771762500004115,
+      "loss": 0.7555839419364929
+    },
+    {
+      "step": 2,
+      "sync_wall_seconds": 0.3010913329999312,
+      "loss": 0.7215476632118225
+    },
+    {
+      "step": 3,
+      "sync_wall_seconds": 0.3280062080002608,
+      "loss": 0.6930556297302246
+    },
+    {
+      "step": 4,
+      "sync_wall_seconds": 0.2700577499999781,
+      "loss": 0.6664688587188721
+    },
+    {
+      "step": 5,
+      "sync_wall_seconds": 0.26245174999985466,
+      "loss": 0.6411609649658203
+    },
+    {
+      "step": 6,
+      "sync_wall_seconds": 0.256257457999709,
+      "loss": 0.616947591304779
+    },
+    {
+      "step": 7,
+      "sync_wall_seconds": 0.29409820799992303,
+      "loss": 0.5937158465385437
+    },
+    {
+      "step": 8,
+      "sync_wall_seconds": 0.27515520799988735,
+      "loss": 0.5713782906532288
+    },
+    {
+      "step": 9,
+      "sync_wall_seconds": 0.273495790999732,
+      "loss": 0.5498695373535156
+    }
+  ],
+  "failure": null,
+  "status": "completed",
+  "process_wall_seconds_so_far": 5.626075915999536,
+  "process_cpu_seconds_so_far": 3.251688,
+  "load_sync_wall_seconds": 0.84274941700005,
+  "synthetic_data_prepare_sync_wall_seconds": 0.000464792000457237,
+  "changed": {
+    "embed.weight": true,
+    "head.weight": true,
+    "head.bias": true
+  },
+  "trainable_keys": [
+    "embed.weight",
+    "head.weight",
+    "head.bias"
+  ],
+  "checkpoint_save_sync_wall_seconds": 0.0016187920000447775,
+  "checkpoint_load_sync_wall_seconds": 0.00042504200064286124,
+  "checkpoint_equal": true,
+  "checkpoint_bytes": 24821,
+  "checkpoint_sha256": "ab3c61af2cc74e1f627612f238815378d79c348e5d29340166decc0adf7c9b1d",
+  "allocator_peak_bytes": 3312016140,
+  "peak_process_rss_bytes": 1556856832
+}

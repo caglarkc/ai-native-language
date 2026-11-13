@@ -487,8 +487,8 @@
       "phase": "F01",
       "title": "GPU ve veri maliyetini ölç",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "budget research agent",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T04"
@@ -496,9 +496,14 @@
       "deliverables": "budget-model.json; kısa donanım deneyi",
       "acceptance": "Gerçek ölçüm ve tarihli fiyatla eğitim senaryoları hesaplanmış",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
-      "commit": null,
-      "run_ids": [],
+      "evidence": [
+        "docs/evidence/F01-T05-budget.md",
+        "docs/evidence/F01-T05/manifest.json"
+      ],
+      "commit": "5fd195da523b99fdfc369513169c334ff6dc08ec",
+      "run_ids": [
+        "F01-T05-local-001"
+      ],
       "estimated_effort": null,
       "actual_effort": null
     },

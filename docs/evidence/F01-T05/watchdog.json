@@ -1,0 +1,14 @@
+{
+  "returncode": 0,
+  "timeout": false,
+  "stdout": "",
+  "stderr": "",
+  "command": [
+    ".agent-local/f01-t03/venv/bin/python",
+    "experiments/f01-t05/profile.py",
+    ".agent-local/f01-t03/model-0.6b",
+    ".agent-local/f01-t05/run.json",
+    ".agent-local/f01-t05/checkpoint.safetensors"
+  ],
+  "process_wall_seconds_upper_bound": 5.981075624999903
+}
