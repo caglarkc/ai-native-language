@@ -1,4 +1,4 @@
-"""Javac-bound P 0.2 importer for a single no-argument scalar/text entry."""
+"""Javac-bound P 0.2 importer for a single explicit primitive-parameter entry."""
 import json
 import re
 import secrets
@@ -9,7 +9,7 @@ from .codec import fail
 from .schema_v02 import validate
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20):
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','Java source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
@@ -28,8 +28,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     try: parsed=json.loads(done.stdout)
     except (ValueError,UnicodeError): fail('INVALID_FORMAT','extractor response')
     methods=parsed.get('methods',[])
-    entries=[m for m in methods if m['public'] and not m['params']]
-    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','one public no-argument entry required')
+    entries=[m for m in methods if m['public'] and (entry_signature is None or m['signature']==entry_signature)]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one public entry signature')
     issued=set()
     def ident():
         while True:
@@ -170,6 +170,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
         for param,t in zip(method['params'],parameter_types):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statement(method['body'],scope)})
-    entry_id=signatures[entries[0]['signature']][0];result=ident()
-    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+[{'op':'call','id':result,'callee':entry_id,'args':[]},{'op':'return','value':result}]}
+    entry_id,entry_types,_=signatures[entries[0]['signature']]
+    if any(t not in ('bool','i32','i64') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
+    inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types];result=ident()
+    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]}
     return validate(program)
