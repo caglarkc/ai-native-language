@@ -135,3 +135,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - [PR #26 bağımsız ajan inceleme kaydı](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841771708): core `4670eedba182c96d060ee74b4526ccff686940bb` ve profil `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` PASS, açık P1/P2 bildirilmedi. Aynı hesap bağımsız ajan incelemesi ayrı insan onayı değildir. T03 tamamlandı; son metadata head ve CI kontrolü, yönetici merge kararı ve merge sonrası smoke bekler.
 - T04 hazır; G02–G15 not_run. Şema/API/profil 0.1 normatif tasarım kararıdır, ürün implementasyonu, hedef uyumluluğu, gerçek model veya crash testi kanıtı değildir. Sonraki görev T04 split/kör manifest mühürlemesidir. Tek yazıcı metadata için schema_contract GPT-6.1 Terra/high; Fast doğrulanmadı.
+
+## F02-T04 ön kayıt — 2026-11-13
+
+- Başlangıç main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841792268). [T04 issue #27](https://github.com/caglarkc/ai-native-language/issues/27), `data/F02-T04-split-seal`. T04 in_progress, G02–G15 not_run.
+- [Ön kayıt](../data/F02-T04-preregister.md) ve [gerçek üç açık kaynak dosyasının hash/hak adayları](../data/F02-T04-public-sources.json) yalnız ön hazırlıktır. Fiili kör rezerv ve bütün splitler üzerinde sızıntı denetimi henüz yok; üç dosya 96 pilot veya final benchmark değildir. Kaynak dosyaları `data/raw/` altında Git dışıdır. Yeni ücret ve GPU yok.
+- Tek yazıcı split_design GPT-6.1 Terra/high, Fast doğrulanmadı. Sabit ön kayıt commit ve push sonrası yönetici yazıcı kilidini bağımsız temiz bağlamlı emanetçiye devredecek; o final kaynak rezervini hazırlayıp içerik göstermeyen kanıt iletecek. Paylaşılan hesapta bu prosedürel körlüktür, bağımsız insan veya teknik erişim koruması iddiası değildir. Ardından bütün kaynaklarda gerçek denetim ve bağımsız inceleme gerekir.

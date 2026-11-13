@@ -579,8 +579,8 @@
       "phase": "F02",
       "title": "Test verisi bölümlerini kilitle",
       "owner_role": "Teknik lider",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "split_design",
+      "status": "in_progress",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T03"
@@ -588,7 +588,10 @@
       "deliverables": "dataset-split-manifest; kör test manifesti",
       "acceptance": "Repo ve zaman bazlı sızıntı denetimi tamam",
       "fallback": "Eksik tasarım arayüzü varsa ilgili ADR'ye dön. Sonradan anlamı değiştiren opcode aynı sürümle yayımlanmaz.",
-      "evidence": [],
+      "evidence": [
+        "docs/data/F02-T04-preregister.md",
+        "docs/data/F02-T04-public-sources.json"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
