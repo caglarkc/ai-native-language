@@ -29,9 +29,13 @@ def materialize(program):
     _id(program['programId']);_id(program['revision'])
     if not isinstance(program['classes'],list) or not isinstance(program['instructions'],list): fail('INVALID_PROGRAM','0.2 tables')
     if len(program['classes'])>10000: fail('RESOURCE_LIMIT','0.2 class count')
-    classes={}; class_ids=[]; field_count=0
+    classes={}; class_ids=[]; class_names=set(); field_count=0
     for cls in program['classes']:
-        if not isinstance(cls,dict) or set(cls)!={'id','fields'} or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
+        if not isinstance(cls,dict) or set(cls) not in ({'id','fields'},{'id','name','fields'}) or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
+        if 'name' in cls and (not isinstance(cls['name'],str) or not cls['name'] or len(cls['name'].encode('utf-8'))>4096): fail('INVALID_PROGRAM','0.2 class name')
+        if 'name' in cls:
+            if cls['name'] in class_names: fail('INVALID_PROGRAM','duplicate 0.2 class name')
+            class_names.add(cls['name'])
         cid=_id(cls['id']);class_ids.append(cid); fields={}; names=[]
         field_count+=len(cls['fields'])
         if field_count>1000000: fail('RESOURCE_LIMIT','0.2 field count')

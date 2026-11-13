@@ -38,33 +38,59 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text'}
-    def expression(x,region,depth=0):
+    def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
+        if kind=='parameter':
+            if x['name'] not in scope: fail('UNRESOLVED_BINDING','Java local')
+            return scope[x['name']]
         if kind=='literal':
             result=ident()
             if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)})
             else: region.append({'op':'const','id':result,'type':{'kind':typ},'value':x['value']=='true' if typ=='bool' else x['value']})
             return result,typ
         if kind=='binary':
-            left,lt=expression(x['left'],region,depth+1);right,rt=expression(x['right'],region,depth+1)
+            left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
         if kind=='length':
-            text,t=expression(x['text'],region,depth+1)
+            text,t=expression(x['text'],region,scope,depth+1)
             if t!='text': fail('INVALID_PROGRAM','text receiver')
             result=ident();region.append({'op':'length','id':result,'text':text});return result,'i32'
         fail('UNSUPPORTED_FEATURE','Java 0.2 expression')
-    def statement(node,depth=0):
+    def statement(node,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','control depth')
         region=[]
         if node['kind']=='return':
-            value,_=expression(node['expression'],region);region.append({'op':'return','value':value})
+            value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
         elif node['kind']=='if':
-            condition,t=expression(node['condition'],region)
+            condition,t=expression(node['condition'],region,scope)
             if t!='bool': fail('INVALID_PROGRAM','condition type')
-            region.append({'op':'if','condition':condition,'then':statement(node['then'],depth+1),'else':statement(node['else'],depth+1)})
+            region.append({'op':'if','condition':condition,'then':statement(node['then'],dict(scope),depth+1),'else':statement(node['else'],dict(scope),depth+1)})
+        elif node['kind']=='loop':
+            names=[]
+            for item in node['initializers']:
+                name=item['name']
+                if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
+                value,t=expression(item['expression'],region,scope)
+                if t!=mapping[item['type']]: fail('INVALID_PROGRAM','Java local type')
+                scope[name]=(value,t);names.append(name)
+            state=[];inner={}
+            for name in names:
+                value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
+            condition_region=[];test,t=expression(node['condition'],condition_region,inner)
+            if t!='bool': fail('INVALID_PROGRAM','Java loop condition')
+            body=[]
+            for item in node['assignments']:
+                name=item['name']
+                if name not in inner: fail('UNRESOLVED_BINDING','Java loop local')
+                value,t=expression(item['expression'],body,inner)
+                if t!=inner[name][1]: fail('INVALID_PROGRAM','Java assignment type')
+                inner[name]=(value,t)
+            region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[inner[n][0] for n in names]})
+            for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+            region.extend(statement(node['after'],scope,depth+1))
         else: fail('UNSUPPORTED_FEATURE','Java 0.2 statement')
         return region
-    program={'programId':program_id,'revision':revision,'classes':[],'instructions':statement(methods[0]['body'])}
+    program={'programId':program_id,'revision':revision,'classes':[],'instructions':statement(methods[0]['body'],{})}
     return validate(program)
