@@ -25,4 +25,23 @@ class ControllerTest(unittest.TestCase):
   needle='return u.active() && u.exportPermission() && d.readable() && !d.archived();'
   for name,body in [('print','System.out.println("PASS"); return false;'),('exit','System.exit(0); return true;'),('wrong','return true;')]:
    with self.subTest(canary=name): self.assertEqual('fail',self.run_candidate('access',{'AccessPolicy.java':source.replace(needle,body)})['status'])
+ def test_review_mutants(self):
+  planner = SOLUTIONS['planner']['DependencyPlanner.java'].replace(
+   'visit(g,root,state,out);', 'visit(g,"r",state,out);')
+  result = self.run_candidate('planner', {'DependencyPlanner.java': planner})
+  self.assertEqual('fail', result['status'])
+  for case in ('other-root', 'other-cycle', 'other-missing'):
+   self.assertFalse(result['results'][case]['pass'], case)
+  names = dict(SOLUTIONS['names'])
+  names['NameDisplay.java'] = names['NameDisplay.java'].replace(
+   'return String.join', 'if (names == null) return "bad"; return String.join')
+  result = self.run_candidate('names', names)
+  self.assertEqual('fail', result['status'])
+  self.assertFalse(result['results']['display-null']['pass'])
+  names = dict(SOLUTIONS['names'])
+  names['NameNormalizer.java'] = names['NameNormalizer.java'].replace(
+   '.toLowerCase(Locale.ROOT)', '.toLowerCase()')
+  result = self.run_candidate('names', names)
+  self.assertEqual('fail', result['status'])
+  self.assertFalse(result['results']['turkish-locale']['pass'])
 if __name__=='__main__': unittest.main(verbosity=2)

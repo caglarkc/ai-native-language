@@ -13,8 +13,8 @@ FILES = {
 CASES = {
  'access': {str(i): f'{str((i & 7)==7 and not (i & 8)).lower()}:{str(bool(i&1)).lower()}:{str(bool(i&2)).lower()}:{str(bool(i&4)).lower()}:{str(bool(i&8)).lower()}' for i in range(16)},
  'price': {'old':'301','checkout':'225','receipt':'301','zero':'301','full':'0','round':'201','empty':'0','low':'IllegalArgumentException','high':'IllegalArgumentException'},
- 'planner': {'missing':'r','diamond':'c/a/b/r','unreachable':'a/r','cycle':'IllegalArgumentException','self':'IllegalArgumentException'},
- 'names': {'null':'[]','empty':'[]','unicode':'[i, i̇, z, é]','display':'alice, bob','alias':'[ B , a]|[a, b, z]'},
+ 'planner': {'missing':'r','diamond':'c/a/b/r','unreachable':'a/r','cycle':'IllegalArgumentException','self':'IllegalArgumentException','other-root':'leaf/b/z/start','other-cycle':'IllegalArgumentException','other-missing':'solo'},
+ 'names': {'null':'[]','empty':'[]','unicode':'[i, i̇, z, é]','turkish-locale':'[i, i̇, z, é]','display':'alice, bob','display-null':'','alias':'[ B , a]|[a, b, z]'},
 }
 def evaluate(task, source, java_home, timeout=5):
     if task not in FILES: raise ValueError('unknown task')
