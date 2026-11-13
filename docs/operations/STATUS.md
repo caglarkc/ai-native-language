@@ -96,3 +96,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - [Bağımsız Terra/high ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/20#issuecomment-6841347175) `c83d9333cf57e2d2df11638eefdfc50c500c5029` üzerinde T05 ve G01 araştırma kriterini geçti; yönetici kabul etti. F01 tamamlandı, G01 geçti; F02 ve F02-T01 hazır, G02–G15 not_run. Bu ayrı insan onayı veya ürün/mimari tamamlanması değildir. PR merge ve CI bekler.
 - 1.322 alt gereksinim boşluğu, 289 aktarım yönü, model 1/4 exact, tek-token VJP ve serving eksikleri, R01, tam eğitim/veri maliyeti ve veri/yayın hakları açık. [Kapı raporu](../evidence/G01-index.md) sınırları ve bağımsız tekrar ölçümünü içerir. A100 fiyat senaryosu saatlik $2.09 Secure Cloud ile düzeltilmiştir.
 - Yazıcı metadata güncellemesinden sonra sabit head incelemesi için bekler; checkpoint merge onayına kadar korunur. Sonraki iş yönetici diff/CI/merge kararı ve sonrası F02.
+
+## F02-T01 çalışma kaydı — 2026-11-13
+
+- Başlangıç main `d872833820322cd3f5d05805ad8969c950101ac1`; [G01 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/20#issuecomment-6841368288). [Issue #21](https://github.com/caglarkc/ai-native-language/issues/21), `docs/F02-T01-architecture-decisions` dalı. F02 sürüyor; T01 incelemede, T02–T04 planlı, G02–G15 `not_run`.
+- [D01–D12 karar paketi 0.1](../decisions/F02-T01-architecture.md) yalnız sınırları belirli prototip seçimlerini kaydeder; temsil kazananı, güçlü baseline, ürün modeli, özel serving ve gerçek eğitim bütçesi açık. [Kanıt ve kapsam](../evidence/F02-T01-architecture.md). F01 semantik boşlukları ve R01 sürer.
+- Tek yazıcı mimari entegrasyon ajanı GPT-6.1 Terra/high, Fast doğrulanmadı. Bağımsız sabit-head incelemesinde yazıcı bekler; aynı hesap incelemesi ayrı insan onayı değildir. Yeni deney, indirme, ürün testi veya nakit harcama yok. Sonraki iş PR/CI ve bağımsız inceleme; kabul sonrası T02, ardından T03 ve T04. G02 bu paketle kapanmaz.
