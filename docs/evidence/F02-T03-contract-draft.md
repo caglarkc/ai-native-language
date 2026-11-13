@@ -22,3 +22,13 @@ D02 üç adayı karşılaştırma için korunur; 0.6B sadece harness kontrolüd�
 - P2 17 profil ve Java oracle: [hedef profilleri](../profiles/F02-T03-target-profiles-v0.1.md) alan/etki/native/bridge/reject, sürüm ve F12 sahiplerini ayırır; Java saf/exception oracle minimum profilde, mutable log testi açık F05 genişletme önkoşuluna bağlıdır. Tam 79 gereksinim ve 289 yön yükümlülüğü korunur.
 
 `python3 scripts/validate_f02_contract_draft.py` statik örnek framing, iki event roundtrip ve rollback hedef hash farkını kontrol eder; product interpreter/codec veya crash testi değildir. Önceki f7598b4 incelemesi tasarımı dondurmayı reddetmiştir; düzeltmelerin bağımsız tekrar incelemesi beklenir.
+
+## a3dcbee yeniden inceleme delta düzeltmesi
+
+Profil incelemesi `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` üzerinde önceki iki P2'nin kapandığını ve yeni bulgu olmadığını bildirdi; core incelemesi eski dört P1/P2 düzeltmelerini uygun bulurken iki yeni bulgu bildirdi. Bu kayıt yeni head için inceleme PASS'i değildir.
+
+- P1: Snapshot ve bundle dosyalarının fsync'i yanında nihai ad/rename parent dizinleri ve yeni WAL dizin girdileri COMMIT fsync öncesi kalıcılaştırılır. Başarısızsa karar yazılmaz; commit öncesi ve sonrası crash pencereleri T09/T21 not_run oracle'ına eklendi.
+- P2: 12 API işlemi için required `operation` discriminator, tam izinli isimler, payload ve route eşleşmesi, yanlış/eksik/unknown hata davranışı ve hash ile aynı alanın kullanılması yazıldı.
+- Statik helper yalnız iki örnek geri kurma, bir attribute mismatch negatif örneği ve rollback hash farkını inceler; genel event doğrulayıcı değildir. Yanlış mode, position, expectedType ve missing table gibi durumlar F06 için açık not_run negatif oracle'lardır. Java T04 tablosunda yan etkili argüman testi F05 genişleme koşuluyla hizalandı.
+
+Yeni head için bağımsız core delta incelemesi ve CI beklenir; T03 in_review, G02 not_run.

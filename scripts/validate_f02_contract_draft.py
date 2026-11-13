@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check proposed fixture framing and target coverage; not product conformance."""
+"""Check narrow examples only; not an event validator or product conformance test."""
 import copy
 import hashlib
 import json
@@ -102,4 +102,4 @@ def transaction_hash(payload):
     obj = {'projectId': '1' * 32, 'operation': 'rollback', 'payload': payload}
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 assert transaction_hash({'program': '2' * 32, 'targetRevision': '3' * 32}) != transaction_hash({'program': '2' * 32, 'targetRevision': '4' * 32})
-print('PASS: proposal target coverage, fixture framing and sample event roundtrips; not product conformance.')
+print('PASS: fixture framing, two sample reconstructions, one attribute negative, rollback hash difference and profile coverage only; not event validation or product conformance.')

@@ -125,3 +125,8 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - `f7598b4acdbb8a0ecacca3c1e75c9737ac3e95bb` üzerinde iki bağımsız inceleme dondurmayı reddetti. Dört P1 ve kabul edilen P2 bulguları [kanıtta](../evidence/F02-T03-contract-draft.md) ve ilgili sözleşmelerde düzeltildi; bu kayıt yeni head için inceleme PASS'i değildir. T03 `in_review`, commit alanı null; T04 planned, G02–G15 not_run.
 - Olay kimliği ve geri kurma, rollback payload hash, WAL/ledger recovery, modelden bağımsız core bundle, ayrı candidate tabloları, staging/R/migration ve 17 dil profil sınırları yeni sabit head'de yeniden incelenecek. Saf Java oracle'ı ve F05 sonrası etkili oracle ayrıldı; G09 ve full G12 kapsamı korunur.
 - Statik plan/kapsam, örnek paket ve örnek event kontrolleri geçti; bunlar gerçek codec/semantik/crash/model/platform testleri değildir. Yeni ücretli kaynak, GPU veya ürün deneyi yok. Tek yazıcı schema_contract GPT-6.1 Terra/high; Fast doğrulanmadı. Bağımsız yeniden incelemede yazıcı bekler.
+
+## F02-T03 yeniden inceleme düzeltmesi — 2026-11-13
+
+- Profil incelemesi `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` için önceki profil P2'lerini kapattı; core incelemesi önceki düzeltmeleri uygun buldu ve iki yeni bulgu bildirdi. Snapshot/manifest ve yeni WAL dosya adları için COMMIT öncesi parent dizin fsync koşulu ile API `operation` ayırıcısı düzeltildi; ayrıntı [kanıtta](../evidence/F02-T03-contract-draft.md). Yeni head için core delta incelemesi beklenir.
+- Örnek statik helper genel olay doğrulayıcısı değildir; eksik event negatif kontrolleri F06 not_run oracle'larıdır. T03 in_review, commit null; G02 not_run. Yeni ürün testi, GPU veya ücretli kaynak kullanılmadı.

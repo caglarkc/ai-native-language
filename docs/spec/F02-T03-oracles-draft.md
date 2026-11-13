@@ -5,7 +5,7 @@ Tüm satırlar **not_run**. Tasarım incelemesi ürün testi değildir. Fixture'
 | Grup / sahip | Girdi ve beklenen sonuç | Bağımsız oracle |
 |---|---|---|
 | T01–T03 / F04 | geçerli minimal P; Unicode/uzun literal, büyük kimlik; eksik bölüm, bozuk checksum, taşan uzunluk, unknown kritik işlem ve sınır+1 girdisi | yayımlanmış byte vektörü, bağımsız decoder; bozuk girdide açık ret ve sınırlı kaynak |
-| T04 / F04–F05 | 32 bit max+1, sıfıra bölme, kısa devre ve yan etkili iki argüman | Java 21 derleyici/runtime'ın dönüş, istisna ve sıralı gözlenebilir olay izi |
+| T04 / F04–F05 | 32 bit max+1, sıfıra bölme ve kısa devre (minimum); yan etkili iki argüman yalnız F05 effect genişlemesi sonrası | Java 21 derleyici/runtime'ın dönüş ve istisnası; effect genişlemesinde sıralı yan etki izi |
 | T05 / F05 | aynı Java proje girdisini R ile no-op ve R olmadan emit | ayrı byte eşitliği ve derlenmiş davranış/iz karşılaştırması; ikisi ayrı sonuç |
 | T06 / F05 | shadowing, overload, eksik bağımlılık ve çok modüllü build | javac gerçek bağlama/diagnostics; çözümlenmemiş bağlama açık ret |
 | T07–T08 / F06 | aynı tipli adayların permütasyonu, 500+ aday, ad/tip/kapsam/kullanım değişimi | bağımsız kalıcı kimlik tablosu; yanlış kimlik ve stale cache sıfır |
@@ -32,3 +32,7 @@ Tüm örneklerin durumu `not_run`; seed kullanılmayan deterministik vektörlerd
 9. Aynı P'nin sadece operation ID ve result ID'si değiştirilmiş iki sürümünün event akışları farklıdır; her akış özgün P'ye birebir decode olur. Ayrı role/scope/type olan iki ref ayrı CandidateTable ister; yanlış tablo/indis `INVALID_PROGRAM`. Opcode attribute/ref uyuşmazlığı ve literal değer/tablo uyuşmazlığı da ret. F06/T07,T10.
 10. Model/checkpoint/codebook hiç yokken geçerli core bundle ile P decode/validate/emit başarılı olmalı; aynı ortamda model işi eksik ModelBundle nedeniyle `INCOMPATIBLE_BUNDLE`. Bunlar bağımsız F04/F05/F06 test tasarımlarıdır, not_run.
 11. import/decode stage'inin lease süresi dolunca aktivasyon `STALE_REVISION`; migration target core ve kaynak revision doğrulandıktan sonra yalnız typed activation yoluyla aktif olur; stale/mismatched lease/core, yetersiz yetki veya iptal hiçbir aktif P değişikliği yapmaz. F04/F05/F13.
+
+12. Yeni snapshot ve core manifest dosyası fsync edilmiş, fakat yeni dosya adı/parent dizin fsync edilmemiş durumda güç kesilirse WAL COMMIT yazılmamış olmalı, recovery eski snapshot'ı seçmeli. Tüm dosya ve ilgili parent dizin fsync sonrası COMMIT fsync tamamlandığında pointer güncellenmeden çökme simüle edilir; recovery yeni dosya adını ve içeriğini bulup hash doğrulamalı ve yeni revision+ledger'ı birlikte yeniden kurmalıdır. Yeni oluşturulan WAL dosya ve ata dizin girdileri için de aynı sıra zorunludur. F04/F13 T09/T21, not_run.
+13. Operation eksik veya payload başka operasyon alanları içeriyorsa `INVALID_FORMAT`; bilinmeyen operation `UNSUPPORTED_FEATURE`, route/operation eşleşmezse `INVALID_FORMAT`. Hash aynı açık operation alanını içerir; `rollback` ve başka işlem için aynı transactionId aynı yük metniyle dahi `CONFLICT`. F03/F04 API oracle, not_run.
+14. F06 olay doğrulayıcısı opcode mode yanlış, position 999, yanlış expectedType ve eksik candidateTable gibi her bozuk akışı reddetmeli; bunlar mevcut statik örnek geri kurma helper'ının kapsamı değildir. F06/T07,T10, not_run.
