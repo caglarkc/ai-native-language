@@ -186,3 +186,8 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Tek yazıcı baseline_oracles GPT-6.1 Terra/high; Fast araç şemasında yok/doğrulanmadı. Draft PR ve sabit head incelemesi sonrası yazıcı devriyle gerçek A/B adapter, model/hak manifesti, izolasyon, ön kayıt kilidi ve temiz ortam doğrulaması bekleniyor. Model çıkarımı, GPU, indirme veya yeni ücret yok.
 
 - F03-T04 ilk bağımsız incelemesindeki iki P2 ve yönetici locale eksikliği için farklı planner root/cycle, display null ve Türkçe varsayılan locale kontrolleri eklendi; üç gerçek mutant reddedildi, oracle-only doğru çözümler ve canary'lerle 3 test geçti. [Kanıt](../evidence/F03-T04-baselines.md). Yeni head bağımsız delta incelemesi bekler; görev in_progress, G03 not_run, ön kayıt kilitli değil.
+
+## F03-T04 adapter ara çalışması — 2026-11-13
+
+- [PR #36](https://github.com/caglarkc/ai-native-language/pull/36) kapsamında bağımsız `baseline_review` ajanı `782832686937c3e5e006bf687ed6c7a68c4a87f4` DEV oracle düzeltmelerini PASS olarak doğruladı; ayrı insan onayı veya G03 kabulü değildir. T04 in_progress, commit null, G03 not_run.
+- Model ve araç [hakları](../evidence/F03-T04-rights.md) ve [ön kayıt taslağı](../experiments/F03-T04-preregister.md) güncellendi. Diff ve iki LST işlemine ilişkin sınırlı 3 test PASS, ilk derleme hatası ve henüz desteklenmeyen yollar [kanıtta](../evidence/F03-T04-baselines.md). Model/GPU/indirme yapılmadı. Yalıtım, model adapteri, global bütçe ve temiz tekrar tamamlanmadan deney başlatılamaz.
