@@ -15,9 +15,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
         if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
+    def check_nominal(t):
+        if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','nominal class')
+        if t.kind=='array': check_nominal(t.element)
     for fields in classes.values():
-        for t in fields.values():
-            if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','field nominal class')
+        for t in fields.values(): check_nominal(t)
     issued=set(); value_types={}; functions={}; count=0
     def record(op,keys):
         if not isinstance(op,dict) or set(op)!=set(keys): fail('INVALID_PROGRAM','operation fields')
@@ -28,7 +30,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not isinstance(key,str) or key not in scope: fail('UNRESOLVED_BINDING','region value')
         return scope[key]
     def compatible(actual,expected):
-        return actual==expected or (actual.kind in ('text','ref') and actual.kind==expected.kind and actual.nominal==expected.nominal and not actual.nullable and expected.nullable)
+        return actual==expected or (actual.kind in ('text','ref','array') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -43,10 +45,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='const':
                 record(op,('op','id','type','value')); t=op['type'];v=op['value']
                 if not isinstance(t,Type): fail('INVALID_PROGRAM','constant type')
-                if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','constant nominal class')
+                check_nominal(t)
                 if t.kind=='bool': valid=type(v) is bool
                 elif t.kind in ('i32','i64'): valid=type(v) is int and -(1<<(int(t.kind[1:])-1))<=v<(1<<(int(t.kind[1:])-1))
-                elif t.kind in ('ref','text'): valid=t.nullable and v is None
+                elif t.kind in ('ref','text','array'): valid=t.nullable and v is None
                 else: valid=False
                 if not valid: fail('INVALID_PROGRAM','constant value')
                 new_id(op['id']);scope[op['id']]=t
@@ -65,7 +67,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
                 if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
-                if kind=='eq' and left.kind not in ('bool','i32','i64','text','ref'): fail('INVALID_PROGRAM','equality operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
             elif kind in ('concat','length','charAt'):
                 fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
@@ -73,6 +75,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if any(resolve(scope,i).kind!='text' or kind=='concat' and resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
                 if kind=='charAt' and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind=='concat' else 'i32')
+            elif kind=='arrayNew':
+                record(op,('op','id','element','length'));element=op['element']
+                if not isinstance(element,Type) or resolve(scope,op['length'])!=Type('i32'): fail('INVALID_PROGRAM','array allocation type')
+                check_nominal(element)
+                if element.kind in ('ref','text','array') and not element.nullable: fail('UNSUPPORTED_FEATURE','array reference element nullability')
+                new_id(op['id']);scope[op['id']]=Type('array',element=element)
+            elif kind in ('arrayLength','arrayLoad','arrayStore'):
+                record(op,('op','id','array') if kind=='arrayLength' else ('op','id','array','index') if kind=='arrayLoad' else ('op','array','index','value'))
+                array=resolve(scope,op['array'])
+                if array.kind!='array': fail('INVALID_PROGRAM','array operand')
+                if kind!='arrayLength' and resolve(scope,op['index'])!=Type('i32'): fail('INVALID_PROGRAM','array index type')
+                if kind=='arrayStore':
+                    if not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array element type')
+                else: new_id(op['id']);scope[op['id']]=Type('i32') if kind=='arrayLength' else array.element
             elif kind=='alloc':
                 record(op,('op','id','class','fields')); name=op['class']; fields=op['fields']
                 if not isinstance(name,str) or name not in classes or not isinstance(fields,dict) or set(fields)!=set(classes[name]): fail('UNRESOLVED_BINDING','class fields')
@@ -126,10 +142,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if isinstance(op,dict) and op.get('op')=='function':
             record(op,('op','id','params','returns','body'));new_id(op['id'])
             if not isinstance(op['params'],list) or not isinstance(op['returns'],Type): fail('INVALID_PROGRAM','function signature')
-            if op['returns'].kind=='ref' and op['returns'].nominal not in classes: fail('UNRESOLVED_BINDING','return class')
+            check_nominal(op['returns'])
             for param in op['params']:
                 record(param,('id','type'));new_id(param['id'])
-                if not isinstance(param['type'],Type) or param['type'].kind=='ref' and param['type'].nominal not in classes: fail('INVALID_PROGRAM','parameter type')
+                if not isinstance(param['type'],Type): fail('INVALID_PROGRAM','parameter type')
+                check_nominal(param['type'])
             functions[op['id']]=op
     def terminates(region):
         for op in region:
@@ -180,6 +197,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='arrayNew': scope[op['id']]=heap.allocate_array(op['element'],scope[op['length']])
+                elif kind=='arrayLength': scope[op['id']]=heap.array_length(scope[op['array']])
+                elif kind=='arrayLoad': scope[op['id']]=heap.array_load(scope[op['array']],scope[op['index']])
+                elif kind=='arrayStore': heap.array_store(scope[op['array']],scope[op['index']],scope[op['value']])
                 elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])

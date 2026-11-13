@@ -41,7 +41,11 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text'}
     class_ids={item['name']:ident() for item in parsed.get('classes',[])}
     mapping.update({name:'ref:'+cid for name,cid in class_ids.items()})
+    base_types=list(mapping.items())
+    for raw,kind in base_types:
+        for depth in range(1,5): mapping[raw+'[]'*depth]='array:'*depth+kind
     def descriptor(kind):
+        if kind.startswith('array:'): return {'kind':'array','element':descriptor(kind[6:]),'nullable':True}
         if kind=='text': return {'kind':'text','nullable':True}
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
         return {'kind':kind}
@@ -62,11 +66,24 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)})
             else: region.append({'op':'const','id':result,'type':{'kind':typ},'value':x['value']=='true' if typ=='bool' else x['value']})
             return result,typ
+        if kind=='arrayNew':
+            if not typ.startswith('array:'): fail('INVALID_PROGRAM','array type')
+            length,t=expression(x['length'],region,scope,depth+1)
+            if t!='i32': fail('INVALID_PROGRAM','array length type')
+            result=ident();region.append({'op':'arrayNew','id':result,'element':descriptor(typ[6:]),'length':length});return result,typ
+        if kind=='arrayLength':
+            array,t=expression(x['array'],region,scope,depth+1)
+            if not t.startswith('array:'): fail('INVALID_PROGRAM','array receiver')
+            result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
+        if kind=='arrayLoad':
+            array,t=expression(x['array'],region,scope,depth+1);index,index_type=expression(x['index'],region,scope,depth+1)
+            if not t.startswith('array:') or index_type!='i32': fail('INVALID_PROGRAM','array load type')
+            result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,typ
         if kind=='alloc':
             if x['type'] not in class_fields: fail('UNRESOLVED_BINDING','Java class')
             fields={}
             for name,t in class_fields[x['type']].items():
-                value=ident();default=False if t=='bool' else None if t=='text' or t.startswith('ref:') else '0'
+                value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
             result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields})
             for initializer in class_initializers[x['type']]:
@@ -101,6 +118,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             value,t=expression(node['expression'],region,scope)
             if t!=mapping[node['type']]: fail('INVALID_PROGRAM','Java local type')
             scope[name]=(value,t)
+        elif node['kind']=='arrayStore':
+            array,t=expression(node['array'],region,scope);index,index_type=expression(node['index'],region,scope);value,_=expression(node['value'],region,scope)
+            if not t.startswith('array:') or index_type!='i32': fail('INVALID_PROGRAM','array store type')
+            region.append({'op':'arrayStore','array':array,'index':index,'value':value})
         elif node['kind']=='store':
             obj,t=expression(node['object'],region,scope)
             if not t.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')

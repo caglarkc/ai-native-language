@@ -27,6 +27,13 @@ def emit_python(program):
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len(_text('+v(op['text'])+').units)')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
+            elif kind=='arrayNew':
+                scope[op['id']]=Type('array',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_array('+repr(op['element'])+', '+v(op['length'])+')')
+            elif kind=='arrayLength':
+                scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _heap.array_length('+v(op['array'])+')')
+            elif kind=='arrayLoad':
+                scope[op['id']]=scope[op['array']].element;lines.append(prefix+v(op['id'])+' = _heap.array_load('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayStore': lines.append(prefix+'_heap.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')')
             elif kind=='alloc':
                 scope[op['id']]=Type('ref',op['class']);fields='{'+', '.join(repr(k)+': '+v(x) for k,x in op['fields'].items())+'}'
                 lines.append(prefix+v(op['id'])+' = _heap.allocate('+repr(op['class'])+', '+fields+')')

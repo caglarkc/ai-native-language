@@ -25,9 +25,15 @@ class Extract {
     }
     return b.append('"').toString();
   }
+  static boolean supportedType(String t) {
+    if(Set.of("int","long","boolean").contains(t)) return true;
+    if(!extended) return false;
+    if(t.equals("java.lang.String") || nestedClasses.containsKey(t)) return true;
+    return t.endsWith("[]") && supportedType(t.substring(0,t.length()-2));
+  }
   static String type(TreePath path) {
     String t=trees.getTypeMirror(path).toString();
-    if(!Set.of("int","long","boolean").contains(t) && !(extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t)))) throw new IllegalArgumentException("unsupported type");
+    if(!supportedType(t)) throw new IllegalArgumentException("unsupported type");
     return t;
   }
   static String signature(ExecutableElement e) {
@@ -45,6 +51,20 @@ class Extract {
     }
     if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
       long v=-n.longValue(); return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(Long.toString(v))+"}";
+    }
+    if(extended && t instanceof NewArrayTree array && array.getInitializers()==null && array.getDimensions().size()==1) {
+      TreePath length=new TreePath(path,array.getDimensions().get(0));
+      if(!type(length).equals("int")) throw new IllegalArgumentException("array length type");
+      return "{\"kind\":\"arrayNew\",\"type\":"+q(ty)+",\"length\":"+expression(length,depth+1)+"}";
+    }
+    if(extended && t instanceof ArrayAccessTree access) {
+      TreePath array=new TreePath(path,access.getExpression());TreePath index=new TreePath(path,access.getIndex());
+      if(!type(index).equals("int")) throw new IllegalArgumentException("array index type");
+      return "{\"kind\":\"arrayLoad\",\"type\":"+q(ty)+",\"array\":"+expression(array,depth+1)+",\"index\":"+expression(index,depth+1)+"}";
+    }
+    if(extended && t instanceof MemberSelectTree select && select.getIdentifier().contentEquals("length")) {
+      TreePath receiver=new TreePath(path,select.getExpression());
+      if(type(receiver).endsWith("[]")) return "{\"kind\":\"arrayLength\",\"type\":\"int\",\"array\":"+expression(receiver,depth+1)+"}";
     }
     if(extended && t instanceof NewClassTree creation && creation.getEnclosingExpression()==null && creation.getArguments().isEmpty() && creation.getClassBody()==null && nestedClasses.containsKey(ty)) {
       return "{\"kind\":\"alloc\",\"type\":"+q(ty)+"}";
@@ -128,6 +148,11 @@ class Extract {
       String result="{\"kind\":\"local\",\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(element.asType().toString())+",\"expression\":"+expression(value,0)+"}";
       visibleVariables.add(element);return result;
     }
+    if(extended && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof ArrayAccessTree access) {
+      TreePath ap=new TreePath(path,assignment);TreePath xp=new TreePath(ap,access);TreePath value=new TreePath(ap,assignment.getExpression());TreePath array=new TreePath(xp,access.getExpression());TreePath index=new TreePath(xp,access.getIndex());
+      if(!type(xp).equals(type(value)) || !type(index).equals("int") || !(assignment.getExpression() instanceof LiteralTree || assignment.getExpression() instanceof IdentifierTree)) throw new IllegalArgumentException("array assignment");
+      return "{\"kind\":\"arrayStore\",\"array\":"+expression(array,0)+",\"index\":"+expression(index,0)+",\"value\":"+expression(value,0)+"}";
+    }
     if(extended && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof MemberSelectTree field) {
       TreePath ap=new TreePath(path,assignment);TreePath fp=new TreePath(ap,field);TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
       if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !nestedClasses.containsKey(variable.getEnclosingElement().toString()) || variable.getModifiers().contains(Modifier.STATIC) || !type(fp).equals(type(value))) throw new IllegalArgumentException("field assignment");
@@ -143,7 +168,7 @@ class Extract {
       for(CatchTree clause:attempt.getCatches()) {
         TreePath catchPath=new TreePath(path,clause); TreePath parameterPath=new TreePath(catchPath,clause.getParameter()); Element variable=trees.getElement(parameterPath);
         String exceptionType=variable.asType().toString();
-        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException").contains(exceptionType)) throw new IllegalArgumentException("exception type");
+        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException","java.lang.ArrayIndexOutOfBoundsException","java.lang.NegativeArraySizeException").contains(exceptionType)) throw new IllegalArgumentException("exception type");
         handlers.add("{\"type\":"+q(exceptionType)+",\"body\":"+statement(new TreePath(catchPath,clause.getBlock()),returnType,depth+1)+"}");
       }
       String cleanup="null";
@@ -193,7 +218,7 @@ class Extract {
           if(field instanceof MethodTree method && method.getName().contentEquals("<init>")) continue;
           if(!(field instanceof VariableTree variable)) throw new IllegalArgumentException("nested class member");
           Element element=trees.getElement(new TreePath(np,variable));String ft=element.asType().toString();
-          if(!Set.of("int","long","boolean","java.lang.String").contains(ft) && !nestedClasses.containsKey(ft)) throw new IllegalArgumentException("field type");
+          if(!supportedType(ft)) throw new IllegalArgumentException("field type");
           fields.add("{\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(ft)+"}");
         }
         StringJoiner initializers=new StringJoiner(",","[","]");
@@ -215,9 +240,9 @@ class Extract {
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
         if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || m.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
-        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret) && !(extended && (ret.equals("java.lang.String") || nestedClasses.containsKey(ret)))) throw new IllegalArgumentException("return type");
+        String ret=e.getReturnType().toString(); if(!supportedType(ret)) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
-        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt) && !(extended && (pt.equals("java.lang.String") || nestedClasses.containsKey(pt)))) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
+        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!supportedType(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         visibleVariables=new HashSet<>(e.getParameters());
         TreePath body=new TreePath(mp,m.getBody());
         methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");

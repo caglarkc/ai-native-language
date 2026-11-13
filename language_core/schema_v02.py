@@ -16,12 +16,14 @@ def _id(value):
     if not isinstance(value,str) or not ID.fullmatch(value): fail('INVALID_PROGRAM','0.2 ID')
     return value
 
-def _type(value):
+def _type(value,depth=0):
+    if depth>32: fail('RESOURCE_LIMIT','array type depth')
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
     if kind in ('bool','i32','i64') and set(value)=={'kind'}: return Type(kind)
     if kind=='text' and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
+    if kind=='array' and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
 def materialize(program):
@@ -61,6 +63,7 @@ def materialize(program):
                     if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 function parameter')
                     out['params'].append({'id':param['id'],'type':_type(param['type'])})
                 out['returns']=_type(node.get('returns'));out['body']=region(node.get('body'),depth+1)
+            elif node.get('op')=='arrayNew': out['element']=_type(node.get('element'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
                 if t.kind in ('i32','i64'):

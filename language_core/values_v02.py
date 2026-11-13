@@ -40,9 +40,14 @@ class Type:
     kind: str
     nominal: Optional[str] = None
     nullable: bool = False
+    element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','ref'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','ref','array'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
+        if self.kind=='array':
+            if not isinstance(self.element,Type) or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
+            if self.element.kind in ('ref','text','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
+        elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
@@ -57,7 +62,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._objects={}; self._events=[]
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._objects={}; self._arrays={}; self._array_elements=0; self._events=[]
     def define_class(self, nominal, fields):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -68,7 +73,7 @@ class Heap:
         self._events.append(event)
     def _check(self,t,value):
         if value is None:
-            if t.kind in ('ref','text') and t.nullable: return
+            if t.kind in ('ref','text','array') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
@@ -76,6 +81,9 @@ class Heap:
         if t.kind=='ref' and isinstance(value,Ref):
             obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if obj is not None and obj[0]==t.nominal: return
+        if t.kind=='array' and isinstance(value,Ref):
+            array=self._arrays.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
+            if array is not None and array[0]==t.element: return
         fail('INVALID_PROGRAM','value type mismatch')
     def _object(self,ref):
         if ref is None: raise VMThrow('java.lang.NullPointerException')
@@ -85,10 +93,10 @@ class Heap:
         if nominal not in self._classes: fail('UNRESOLVED_BINDING','class not defined')
         schema=self._classes[nominal]
         if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
-        if len(self._objects)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         for name,t in schema.items(): self._check(t,fields[name])
         identifier=secrets.token_hex(16)
-        while identifier in self._objects: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays: identifier=secrets.token_hex(16)
         self._log(('allocate',identifier,nominal)); self._objects[identifier]=(nominal,dict(fields)); return Ref(self._heap_id,identifier)
     def load(self,ref,field):
         nominal,values=self._object(ref)
@@ -99,6 +107,32 @@ class Heap:
         if not isinstance(field,str) or field not in self._classes[nominal]: fail('UNRESOLVED_BINDING','field not defined')
         self._check(self._classes[nominal][field],value)
         self._log(('store',ref.object_id,field)); values[field]=value
+    def allocate_array(self,element,length):
+        if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
+        Type('array',nullable=False,element=element)
+        if length<0: raise VMThrow('java.lang.NegativeArraySizeException')
+        if len(self._objects)+len(self._arrays)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
+        identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays: identifier=secrets.token_hex(16)
+        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64') else None
+        self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
+        return Ref(self._heap_id,identifier)
+    def _array(self,ref):
+        if ref is None: raise VMThrow('java.lang.NullPointerException')
+        if not isinstance(ref,Ref) or ref.heap_id!=self._heap_id or not isinstance(ref.object_id,str) or ref.object_id not in self._arrays: fail('INVALID_PROGRAM','invalid array reference')
+        return self._arrays[ref.object_id]
+    def array_length(self,ref):
+        _,values=self._array(ref);self._log(('array_length',ref.object_id));return len(values)
+    def array_load(self,ref,index):
+        _,values=self._array(ref)
+        if type(index) is not int: fail('INVALID_PROGRAM','array index')
+        if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
+        self._log(('array_load',ref.object_id,index));return values[index]
+    def array_store(self,ref,index,value):
+        element,values=self._array(ref)
+        if type(index) is not int: fail('INVALID_PROGRAM','array index')
+        if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
+        self._check(element,value);self._log(('array_store',ref.object_id,index));values[index]=value
     def events(self): return tuple(self._events)
 
 @dataclass(frozen=True)
