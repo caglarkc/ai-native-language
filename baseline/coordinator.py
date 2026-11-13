@@ -1,7 +1,6 @@
-"""F03 initial-attempt coordinator. No source execution or acceptance here.
+"""F03 coordinator; sandbox and independent review guards deny execution.
 
-Sandbox/review guards currently deny execution. Visible tests, repairs and the
-independent final oracle require a future isolated runner and are not implemented.
+The guarded visible and oracle runners are provisional and not yet approved.
 """
 import hashlib
 import json

@@ -53,11 +53,10 @@ class CoordinatorTest(unittest.TestCase):
                 result=assess_candidate(plan,staged,None,None)
                 self.assertEqual(result,{'status':'terminal','candidate':candidate,'accepted':True,'oracle_result':True})
                 self.assertNotIn('feedback',result)
-    def test_unimplemented_runners_remain_closed(self):
+    def test_runners_remain_closed(self):
         from baseline.sandbox import checks
-        with patch('baseline.sandbox.checks.require_ready'):
-            with self.assertRaisesRegex(RuntimeError,'not implemented'): checks.run_visible('access',None,None,None,None)
-            with self.assertRaisesRegex(RuntimeError,'not implemented'): checks.run_oracle('access',None,None,None,None)
+        with self.assertRaisesRegex(RuntimeError,'sandbox has not passed'): checks.run_visible('access',None,None,None,None)
+        with self.assertRaisesRegex(RuntimeError,'sandbox has not passed'): checks.run_oracle('access',None,None,None,None)
 
     def test_repair_submission_uses_repair_budget_kind(self):
         from baseline.coordinator import submit_repair

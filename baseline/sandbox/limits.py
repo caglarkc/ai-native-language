@@ -116,7 +116,7 @@ def observe(program,args,readable,scratch,*,timeout,rss_limit_bytes,output_limit
         code=p.wait(timeout=1)
         if reason is None and samples==0: reason='interrupted'
         status=reason or ('completed' if code==0 else 'failed')
-        return {'status':status,'exit_code':code,'stdout':bytes(chunks['stdout']),'stderr':bytes(chunks['stderr']),
+        return {'status':status,'exit_code':code,'child_pid':p.pid,'stdout':bytes(chunks['stdout']),'stderr':bytes(chunks['stderr']),
                 'peak_direct_child_rss_bytes':peak if samples else None,'rss_samples':samples,
                 'rss_sampling_interval_seconds':.02,'rss_limit_bytes':rss_limit_bytes,
                 'assertions':'disabled','jvm_heap_limit_bytes':128*1024**2,'direct_buffer_limit_bytes':32*1024**2,

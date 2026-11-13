@@ -231,3 +231,7 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - `3f6b567` saf sonuç review PASS atfedildi. Dar sandbox trusted canary'leri, gerçek Ledger timeout ve düşük eşikli sampled RSS/bounded-output observer için 6 test PASS; -Xint/heap/direct limitler JVM kapsamındadır, native RAM hard limit değildir. [Kanıt](../evidence/F03-T04-baselines.md) başarısız teşhis, overshoot ve same-UID/OS sınırlarını korur. Observer gerçek visible/oracle runner'a bağlı değil; guard kapalı ve G03 not_run, model/GPU/push yok.
 
 - `be11522` bağımsız sandbox review P2, `-ea` geçişiyle JVM semantiğinin değişmesiydi. Açık Java/javac komut şeması ve sabit `-da` ile düzeltildi; ilk `--` oracle-vaka regex başarısızlığı giderildi, 7 trusted sandbox testi PASS. [Kanıt](../evidence/F03-T04-baselines.md); bağımsız delta review bekler, guard ve G03 kapalı, model/GPU/push yok.
+
+F03-T04: bağımsız sandbox komut şeması delta incelemesi `2f7dc4f1fbb63a836e054b62f5041e48d3975c3d` için 8 hedefli testle PASS; gerçek runner entegrasyonu ve G03 açık, guard kapalı.
+
+F03-T04 runner: bütçeli guarded visible/oracle bağlantısı inceleme adayı; 35 hedefli test PASS, başarı entegrasyonu mock, gerçek Ledger ile kapalı guard başarısızlığı kaydedildi. Tam entegrasyon bağımsız incelemesi, gerçek çalıştırma ve G03 henüz yapılmadı; guard kapalı.
