@@ -1,12 +1,15 @@
 """F03-T03 CPU-only supervisor. The ledger is the budget authority, not the child."""
 import contextlib
 import fcntl
+import math
 import json
 import os
 import signal
 import sqlite3
+import secrets
 import subprocess
 import time
+import sys
 from pathlib import Path
 
 LIMITS = {'wall_seconds': 1800.0, 'gpu_seconds': 600.0, 'tools': 100, 'repairs': 3, 'retries': 2}
@@ -35,9 +38,33 @@ def event_counts(events):
 
 
 class Ledger:
-    def __init__(self, path, manifest, limits=None):
+    def __init__(self, path, manifest, limits=None, *, authority_root=None):
         validate_manifest(manifest)
-        self.path = Path(path)
+        self.path = Path(path).resolve()
+        # The stable authority binds an experiment identity to exactly one ledger path.
+        authority = Path(authority_root).resolve() if authority_root else Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
+        authority.mkdir(parents=True, exist_ok=True)
+        registry = sqlite3.connect(authority / 'registry.sqlite', timeout=30, isolation_level=None)
+        try:
+            registry.execute('PRAGMA synchronous=FULL')
+            registry.execute('CREATE TABLE IF NOT EXISTS bindings (identity TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, token TEXT NOT NULL)')
+            identity = json.dumps([manifest['run_id'], manifest['task_id'], manifest['arm']], separators=(',', ':'))
+            registry.execute('BEGIN IMMEDIATE')
+            previous = registry.execute('SELECT path, token FROM bindings WHERE identity=?', (identity,)).fetchone()
+            if previous and (previous[0] != str(self.path) or not self.path.is_file()):
+                raise RuntimeError('identity already bound or ledger missing; budget cannot reset')
+            token = previous[1] if previous else secrets.token_hex(32)
+            registry.execute('INSERT OR IGNORE INTO bindings VALUES (?, ?, ?)', (identity, str(self.path), token))
+            bound = registry.execute('SELECT path FROM bindings WHERE identity=?', (identity,)).fetchone()
+            if not bound or bound[0] != str(self.path):
+                raise RuntimeError('ledger path already bound')
+            registry.execute('COMMIT')
+        except BaseException:
+            if registry.in_transaction:
+                registry.execute('ROLLBACK')
+            raise
+        finally:
+            registry.close()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = open(str(self.path) + '.lock', 'a+b')
         self.db = sqlite3.connect(self.path, timeout=0, isolation_level=None)
@@ -53,17 +80,26 @@ class Ledger:
                 if k not in LIMITS or isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= LIMITS[k]:
                     raise ValueError('limits may only be lowered')
                 self.limits[k] = v
-        with self.exclusive():
-            m = json.dumps(manifest, sort_keys=True, separators=(',', ':'))
-            for k, v in [('manifest', m), ('limits', json.dumps(self.limits, sort_keys=True))]:
-                old = self.db.execute('SELECT value FROM meta WHERE key=?', (k,)).fetchone()
-                if old and old[0] != v:
-                    raise ValueError('ledger identity or limits changed')
-                self.db.execute('INSERT OR IGNORE INTO meta VALUES (?, ?)', (k, v))
-            self.db.execute("INSERT OR IGNORE INTO meta VALUES ('monotonic_start', ?)", (str(time.monotonic()),))
-            self.db.execute("INSERT OR IGNORE INTO meta VALUES ('boot_epoch', ?)", (str(time.time() - time.monotonic()),))
-            # A previously running supervisor may have died before it could reap children.
-            self.db.execute("UPDATE attempts SET status='interrupted', reason='supervisor lost; cost unknown' WHERE status='running'")
+        try:
+            with self.exclusive():
+                token_row = self.db.execute("SELECT value FROM meta WHERE key='authority_token'").fetchone()
+                if previous and (not token_row or token_row[0] != token):
+                    raise RuntimeError('registered ledger missing authority token; budget cannot reset')
+                self.db.execute("INSERT OR IGNORE INTO meta VALUES ('authority_token', ?)", (token,))
+                m = json.dumps(manifest, sort_keys=True, separators=(',', ':'))
+                for k, v in [('manifest', m), ('limits', json.dumps(self.limits, sort_keys=True))]:
+                    old = self.db.execute('SELECT value FROM meta WHERE key=?', (k,)).fetchone()
+                    if old and old[0] != v:
+                        raise ValueError('ledger identity or limits changed')
+                    self.db.execute('INSERT OR IGNORE INTO meta VALUES (?, ?)', (k, v))
+                self.db.execute("INSERT OR IGNORE INTO meta VALUES ('monotonic_start', ?)", (str(time.monotonic()),))
+                self.db.execute("INSERT OR IGNORE INTO meta VALUES ('boot_epoch', ?)", (str(time.time() - time.monotonic()),))
+                # A previously running supervisor may have died before it could reap children.
+                self.db.execute("UPDATE attempts SET status='interrupted', reason='supervisor lost; cost unknown' WHERE status='running'")
+
+        except BaseException:
+            self.close()
+            raise
 
     @contextlib.contextmanager
     def exclusive(self):
@@ -101,11 +137,14 @@ class Ledger:
     def totals(self):
         rows = self.db.execute('SELECT kind, wall, status, gpu_allocated_wall, gpu_declared FROM attempts').fetchall()
         final = self.db.execute("SELECT value FROM meta WHERE key='final_wall_seconds'").fetchone()
-        return {'wall_seconds': float(final[0]) if final else self.elapsed(),
-                'attempt_wall_seconds': sum(r[1] or 0 for r in rows), 'gpu_allocated_wall_upper_seconds': sum(r[3] or 0 for r in rows), 'finalized': bool(final), 'tools': len(rows),
+        complete = all(r[1] is not None and (not r[4] or r[3] is not None) for r in rows)
+        return {'wall_seconds': (float(final[0]) if final else self.elapsed()) if complete else None,
+                'known_attempt_wall_subtotal_seconds': sum(r[1] for r in rows if r[1] is not None),
+                'attempt_wall_seconds': sum(r[1] for r in rows) if complete else None,
+                'gpu_allocated_wall_upper_seconds': sum(r[3] for r in rows if r[4]) if complete else None, 'finalized': bool(final), 'tools': len(rows),
                 'repairs': sum(r[0] == 'repair' for r in rows),
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
-                'complete': all(r[1] is not None and (not r[4] or r[3] is not None) for r in rows)}
+                'complete': complete}
 
     def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None):
         if not isinstance(gpu, bool):
@@ -114,7 +153,7 @@ class Ledger:
             raise ValueError('invalid kind or component')
         if kind == 'transient_retry' and (not reported or not reported.get('transient_reason')):
             raise ValueError('transient retry requires reason')
-        if not command or not all(isinstance(x, str) for x in command):
+        if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
         with self.exclusive():
             totals = self.totals()
@@ -125,7 +164,7 @@ class Ledger:
             if totals['tools'] >= self.limits['tools'] or (kind == 'repair' and totals['repairs'] >= self.limits['repairs']) or (kind == 'transient_retry' and totals['retries'] >= self.limits['retries']):
                 raise RuntimeError('shared budget exhausted')
             remaining = self.limits['wall_seconds'] - totals['wall_seconds']
-            if timeout is not None and timeout <= 0:
+            if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0):
                 raise ValueError('timeout must be positive')
             # Reserve a small shutdown margin; scheduler pauses can still overshoot.
             gpu_remaining = self.limits['gpu_seconds'] - totals['gpu_allocated_wall_upper_seconds'] if gpu else remaining
@@ -136,7 +175,8 @@ class Ledger:
             now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             cur = self.db.execute("INSERT INTO attempts(kind,component,started_utc,status,reported,gpu_declared) VALUES (?,?,?,'running',?,?)", (kind, component, now, json.dumps(reported) if reported is not None else None, int(gpu)))
             aid = cur.lastrowid
-            child = None
+            watcher = None
+            control_w = None
             status, code, cpu, reason = 'failed', None, None, None
             cancelled = False
             old_handlers = {}
@@ -146,41 +186,39 @@ class Ledger:
             try:
                 for sig in (signal.SIGTERM, signal.SIGINT):
                     old_handlers[sig] = signal.signal(sig, cancel)
-                child = subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                while True:
-                    pid, wait_status, usage = os.wait4(child.pid, os.WNOHANG)
-                    if pid:
-                        code = os.waitstatus_to_exitcode(wait_status)
-                        child.returncode = code
-                        cpu = usage.ru_utime + usage.ru_stime
-                        status = 'completed' if code == 0 else 'failed'
-                        break
-                    if cancelled or time.monotonic() - start >= deadline:
-                        status = 'cancelled' if cancelled else 'timeout'
-                        reason = 'signal' if cancelled else 'deadline'
-                        break
-                    time.sleep(min(0.01, max(0, deadline - (time.monotonic() - start))))
+                control_r, control_w = os.pipe()
+                try:
+                    watcher = subprocess.Popen([sys.executable, '-m', 'metrics.watchdog', str(control_r)],
+                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                               pass_fds=(control_r,))
+                finally:
+                    os.close(control_r)
+                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline}) + '\n').encode())
+                watcher.stdin.close()
+                while watcher.poll() is None:
+                    if cancelled and control_w is not None:
+                        os.close(control_w)
+                        control_w = None
+                    time.sleep(.01)
+                response = json.loads(watcher.stdout.read())
+                watcher.stdout.close()
+                status, code, cpu, reason = (response[k] for k in ('status', 'exit_code', 'direct_child_cpu_seconds', 'reason'))
             except BaseException as e:
                 reason = type(e).__name__
-                status = 'failed'
+                status = 'interrupted'
             finally:
-                if child:
-                    # Kill the entire group even after normal exit: descendants cannot outlive the attempt.
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    if code is None:
-                        try:
-                            _, ws, usage = os.wait4(child.pid, 0)
-                            code = os.waitstatus_to_exitcode(ws)
-                            child.returncode = code
-                            cpu = usage.ru_utime + usage.ru_stime
-                        except ChildProcessError:
-                            pass
+                if control_w is not None:
+                    os.close(control_w)
+                if watcher is not None:
+                    if watcher.poll() is None:
+                        watcher.wait()
+                    if watcher.stdout and not watcher.stdout.closed:
+                        watcher.stdout.close()
+                    if watcher.stdin and not watcher.stdin.closed:
+                        watcher.stdin.close()
                 for sig, handler in old_handlers.items():
                     signal.signal(sig, handler)
-                wall = time.monotonic() - start
+                wall = None if status == 'interrupted' else time.monotonic() - start
                 self.db.execute('UPDATE attempts SET ended_utc=?, wall=?, status=?, exit_code=?, direct_child_cpu=?, reason=?, gpu_allocated_wall=? WHERE id=?',
                                 (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), wall, status, code, cpu, reason, wall if gpu else None, aid))
             return {'id': aid, 'status': status, 'exit_code': code, 'wall_seconds': wall, 'direct_child_cpu_seconds': cpu,
@@ -201,18 +239,21 @@ def summarize(tasks):
         accepted = t['accepted']
         if not isinstance(accepted, bool) or (accepted and (t['outcome'] != 'completed' or not t.get('oracle_ref'))):
             raise ValueError('accepted task requires completed independent oracle reference')
-        success = accepted and (arm in 'AB' or (t.get('pure_p') is True and not t.get('fallback_used', False)))
+        if accepted and arm in {'C', 'D', 'E'} and (not isinstance(t.get('pure_p'), bool) or not isinstance(t.get('fallback_used'), bool)):
+            raise ValueError('product acceptance requires explicit pure_p and fallback booleans')
+        success = accepted and (arm in {'A', 'B'} or (t.get('pure_p') is True and t.get('fallback_used') is False))
         arms.setdefault(arm, []).append((t, success))
     result = {}
     for arm, records in arms.items():
         n = len(records)
         successes = sum(s for _, s in records)
         times = [t.get('wall_seconds') for t, _ in records]
+        if any(x is not None and (isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x < 0) for x in times):
+            raise ValueError('wall duration must be finite, nonnegative or null')
         complete = all(isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 for x in times)
         closed_tasks = [t for t, _ in records if t['outcome'] == 'completed']
         closed = sorted(t['wall_seconds'] for t in closed_tasks if isinstance(t.get('wall_seconds'), (int, float)) and not isinstance(t['wall_seconds'], bool) and t['wall_seconds'] >= 0)
         closed_complete = len(closed) == len(closed_tasks)
-        import math
         result[arm] = {'assigned': n, 'successes': successes, 'success_fraction': successes / n,
                        'timeout_fraction': sum(t['outcome'] == 'timeout' for t, _ in records) / n,
                        'all_wall_seconds': sum(times) if complete else None,

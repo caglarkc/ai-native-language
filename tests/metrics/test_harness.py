@@ -22,7 +22,8 @@ class HarnessTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=ROOT / '.agent-local')
         self.path = str(Path(self.tmp.name) / 'ledger.sqlite')
-        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1})
+        self.authority = str(Path(self.tmp.name) / 'authority')
+        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
 
     def tearDown(self):
         self.ledger.close()
@@ -39,7 +40,7 @@ class HarnessTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.runpy('pass', kind='repair')
         with self.assertRaises(RuntimeError): self.runpy('pass', kind='transient_retry', reported={'transient_reason': 'x'})
         self.ledger.close()
-        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1})
+        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
         self.assertEqual(self.ledger.totals()['tools'], 4)
         self.assertGreater(self.ledger.totals()['wall_seconds'], 0)
         total = self.ledger.finalize()
@@ -57,15 +58,17 @@ class HarnessTests(unittest.TestCase):
 
     def test_exclusive_ledger_and_interrupted_restart(self):
         with self.ledger.exclusive():
-            with self.assertRaises(RuntimeError): Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1})
+            with self.assertRaises(RuntimeError): Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
         self.ledger.db.execute("INSERT INTO attempts(kind,component,started_utc,status,gpu_declared) VALUES('tool','test','now','running',0)")
         self.ledger.close()
-        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1})
+        self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
         self.assertFalse(self.ledger.totals()['complete'])
+        self.assertIsNone(self.ledger.totals()['attempt_wall_seconds'])
+        self.assertIsNone(self.ledger.totals()['gpu_allocated_wall_upper_seconds'])
         with self.assertRaises(RuntimeError): self.runpy('pass')
 
     def test_signal_cancel(self):
-        req = {'ledger': str(Path(self.tmp.name) / 'cancel.sqlite'), 'manifest': manifest(), 'command': [sys.executable, '-c', 'import time; time.sleep(3)']}
+        req = {'ledger': str(Path(self.tmp.name) / 'cancel.sqlite'), 'manifest': dict(manifest(), run_id='cancel-synthetic'), 'authority_root': self.authority, 'command': [sys.executable, '-c', 'import time; time.sleep(3)']}
         path = Path(self.tmp.name) / 'req.json'; path.write_text(json.dumps(req))
         p = subprocess.Popen([sys.executable, '-m', 'metrics', str(path)], cwd=ROOT, stdout=subprocess.PIPE, text=True)
         try:
@@ -82,13 +85,78 @@ class HarnessTests(unittest.TestCase):
     def test_simulated_gpu_allocation_upper_bound_and_cap(self):
         self.ledger.close()
         path = str(Path(self.tmp.name) / 'gpu.sqlite')
-        self.ledger = Ledger(path, manifest(), {'wall_seconds': 5, 'gpu_seconds': .4})
+        self.ledger = Ledger(path, dict(manifest(), run_id='gpu-synthetic'), {'wall_seconds': 5, 'gpu_seconds': .4}, authority_root=self.authority)
         r = self.runpy('import time; time.sleep(2)', gpu=True)
         self.assertEqual(r['status'], 'timeout')
         self.assertIsNone(r['gpu_kernel_seconds'])
         self.assertGreater(r['gpu_allocated_wall_upper_seconds'], 0)
         self.assertLess(r['gpu_allocated_wall_upper_seconds'], .4)
         with self.assertRaises(RuntimeError): self.runpy('pass', gpu=True)
+
+    def test_supervisor_sigkill_stops_owned_process_and_restart_fails_closed(self):
+        base = Path(self.tmp.name)
+        marker, ready = base / 'survived', base / 'ready'
+        worker = "import time; open(%r,'w').write('ready'); time.sleep(1); open(%r,'w').write('bad')" % (str(ready), str(marker))
+        path = str(base / 'crash.sqlite')
+        request = {'ledger': path, 'manifest': dict(manifest(), run_id='crash'), 'authority_root': self.authority,
+                   'command': [sys.executable, '-c', worker]}
+        req = base / 'crash.json'; req.write_text(json.dumps(request))
+        p = subprocess.Popen([sys.executable, '-m', 'metrics', str(req)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(200):
+                if ready.exists(): break
+                if p.poll() is not None: self.fail('supervisor exited before worker started')
+                time.sleep(.01)
+            self.assertTrue(ready.exists())
+            p.kill(); p.wait(timeout=2)
+            time.sleep(1.2)
+            self.assertFalse(marker.exists(), 'owned worker survived supervisor death')
+            recovered = Ledger(path, request['manifest'], authority_root=self.authority)
+            try:
+                self.assertEqual(recovered.db.execute('SELECT status FROM attempts').fetchone()[0], 'interrupted')
+                self.assertIsNone(recovered.totals()['attempt_wall_seconds'])
+                with self.assertRaises(RuntimeError): recovered.run([sys.executable, '-c', 'pass'])
+            finally: recovered.close()
+        finally:
+            if p.poll() is None: p.kill(); p.wait()
+
+    def test_identity_cannot_reset_at_other_path_across_process(self):
+        request = {'ledger': str(Path(self.tmp.name) / 'other.sqlite'), 'manifest': manifest(),
+                   'authority_root': self.authority, 'command': [sys.executable, '-c', 'pass']}
+        req = Path(self.tmp.name) / 'other.json'; req.write_text(json.dumps(request))
+        p = subprocess.run([sys.executable, '-m', 'metrics', str(req)], cwd=ROOT, capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn('identity already bound', p.stderr)
+        self.assertFalse(Path(request['ledger']).exists())
+
+    def test_replaced_ledger_cannot_reset_budget(self):
+        self.ledger.close()
+        Path(self.path).unlink()
+        Path(self.path).touch()
+        with self.assertRaises(RuntimeError):
+            Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
+        # Restore an object for tearDown; the authority cannot be used for a new run.
+        self.ledger = Ledger(str(Path(self.tmp.name) / 'different.sqlite'), dict(manifest(), run_id='different'), authority_root=self.authority)
+
+    def test_competing_processes_cannot_bind_two_paths(self):
+        base = Path(self.tmp.name)
+        processes = []
+        for i in range(2):
+            request = {'ledger': str(base / ('race%d.sqlite' % i)),
+                       'manifest': dict(manifest(), run_id='race'), 'authority_root': self.authority,
+                       'command': [sys.executable, '-c', 'import time; time.sleep(.15)']}
+            req = base / ('race%d.json' % i); req.write_text(json.dumps(request))
+            processes.append(subprocess.Popen([sys.executable, '-m', 'metrics', str(req)], cwd=ROOT,
+                                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        outcomes = [p.communicate(timeout=5) for p in processes]
+        self.assertEqual(sorted(p.returncode for p in processes), [0, 1], outcomes)
+        self.assertEqual(sum('"status": "completed"' in out for out, _ in outcomes), 1)
+
+    def test_invalid_command_and_timeout_before_launch(self):
+        with self.assertRaises(ValueError): self.ledger.run('echo')
+        for value in (float('nan'), float('inf'), -1, True):
+            with self.assertRaises(ValueError): self.runpy('pass', timeout=value)
+        self.assertEqual(self.ledger.totals()['tools'], 0)
 
     def test_events_and_aggregate(self):
         self.assertEqual(event_counts([{'eventVersion':'0.1','position':0,'role':'forced'}, {'eventVersion':'0.1','position':1,'role':'draft'}])['draft'], 1)
@@ -103,6 +171,15 @@ class HarnessTests(unittest.TestCase):
         self.assertIsNone(x['E']['wall_seconds_per_success'])
         self.assertEqual(x['E']['timeout_fraction'], .5)
         self.assertEqual(x['E']['completed_p95_seconds'], 4)
+        tasks[2].pop('fallback_used')
+        with self.assertRaises(ValueError): summarize(tasks)
+        tasks[2]['fallback_used'] = None
+        with self.assertRaises(ValueError): summarize(tasks)
+        tasks[2]['fallback_used'] = True
+        tasks[1]['wall_seconds'] = float('inf')
+        with self.assertRaises(ValueError): summarize(tasks)
+        tasks[1]['wall_seconds'] = float('nan')
+        with self.assertRaises(ValueError): summarize(tasks)
         tasks[1]['wall_seconds'] = None
         self.assertIsNone(summarize(tasks)['A']['all_wall_seconds'])
 

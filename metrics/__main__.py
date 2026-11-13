@@ -11,7 +11,7 @@ with open(a.request, encoding='utf-8') as f:
 if req.get('action') == 'summarize':
     print(json.dumps(summarize(req['tasks']), sort_keys=True))
 else:
-    ledger = Ledger(req['ledger'], req['manifest'], req.get('limits'))
+    ledger = Ledger(req['ledger'], req['manifest'], req.get('limits'), authority_root=req.get('authority_root'))
     try:
         if req.get('action') == 'finalize':
             print(json.dumps({'wall_seconds': ledger.finalize(), 'totals': ledger.totals()}, sort_keys=True))
