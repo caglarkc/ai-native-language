@@ -1,0 +1,56 @@
+"""Direct experimental P 0.2 region lowering to standalone JavaScript."""
+import json
+from .codec import fail
+from .schema_v02 import materialize
+from .values_v02 import Type
+
+def emit_javascript(program):
+    classes,instructions=materialize(program)
+    def v(key): return '_v'+key
+    def q(value): return json.dumps(value,ensure_ascii=True,separators=(',',':'))
+    lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _charAt(s,i) { if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
+    def emit(region,scope,indent):
+        for op in region:
+            kind=op['op'];prefix=indent
+            if kind=='const':
+                scope[op['id']]=op['type']; value=op['value'];expr='null' if value is None else ('true' if value else 'false') if type(value) is bool else str(value)+'n';lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
+            elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')
+            elif kind in ('add','sub','mul','div','eq','lt'):
+                left=v(op['left']);right=v(op['right']);t=scope[op['left']]
+                if kind=='eq': expr='_textEq('+left+', '+right+')' if t.kind=='text' else left+' === '+right;out=Type('bool')
+                elif kind=='lt': expr=left+' < '+right;out=Type('bool')
+                elif kind=='div': expr='_div('+left+', '+right+', '+t.kind[1:]+')';out=t
+                else: expr='BigInt.asIntN('+t.kind[1:]+', '+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+')';out=t
+                scope[op['id']]=out;lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
+            elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+v(op['left'])+'.concat('+v(op['right'])+'));')
+            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt('+v(op['text'])+'.length);')
+            elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _charAt('+v(op['text'])+', '+v(op['index'])+');')
+            elif kind=='alloc':
+                scope[op['id']]=Type('ref',op['class']);fields='Object.fromEntries(['+', '.join('['+q(k)+', '+v(x)+']' for k,x in op['fields'].items())+'])'
+                lines.append(prefix+'let '+v(op['id'])+' = _heap.allocate('+q(op['class'])+', '+fields+');')
+            elif kind=='load':
+                t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+'let '+v(op['id'])+' = _heap.load('+v(op['object'])+', '+q(op['field'])+');')
+            elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+q(op['field'])+', '+v(op['value'])+');')
+            elif kind=='throw': lines.append(prefix+'throw new VMThrow('+q(op['type'])+');')
+            elif kind=='return': lines.append(prefix+'return {kind:"return",value:'+v(op['value'])+'};')
+            elif kind=='if':
+                lines.append(prefix+'if ('+v(op['condition'])+') {');emit(op['then'],dict(scope),indent+'  ');lines.append(prefix+'} else {');emit(op['else'],dict(scope),indent+'  ');lines.append(prefix+'}')
+            elif kind=='loop':
+                loop_scope=dict(scope)
+                for item in op['state']:
+                    loop_scope[item['id']]=scope[item['initial']];lines.append(prefix+'let '+v(item['id'])+' = '+v(item['initial'])+';')
+                lines.append(prefix+'while (true) {');emit(op['condition'],loop_scope,indent+'  ');lines.append(indent+'  if (!'+v(op['test'])+') break;');emit(op['body'],loop_scope,indent+'  ')
+                if op['state']: lines.append(indent+'  ['+', '.join(v(x['id']) for x in op['state'])+'] = ['+', '.join(v(x) for x in op['next'])+'];')
+                lines.append(prefix+'}')
+                for item in op['state']: scope[item['result']]=loop_scope[item['id']];lines.append(prefix+'let '+v(item['result'])+' = '+v(item['id'])+';')
+            elif kind=='try':
+                lines.append(prefix+'try {');emit(op['body'],dict(scope),indent+'  ');lines.append(prefix+'}')
+                if op['handlers']:
+                    lines.append(prefix+'catch (_error) {');lines.append(indent+'  if (!(_error instanceof VMThrow)) throw _error;')
+                    for index,(name,body) in enumerate(op['handlers'].items()):
+                        lines.append(indent+'  '+('if' if index==0 else 'else if')+' (_error.type === '+q(name)+') {');emit(body,dict(scope),indent+'    ');lines.append(indent+'  }')
+                    lines.extend([indent+'  else { throw _error; }',prefix+'}'])
+                lines.append(prefix+'finally {');emit(op['finally'],dict(scope),indent+'  ');lines.append(prefix+'}')
+            else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
+    emit(instructions,{},'  ');lines += ['  return {kind:"normal",value:null};', '}', 'function run() {', '  const events = []; let sequence = 0;', '  const heap = {', '    allocate(type,fields) { const object = {id: ++sequence, type, fields: {...fields}}; events.push(["allocate",object.id,type]); return object; },', '    load(object,field) { if (object === null) throw new VMThrow("java.lang.NullPointerException"); events.push(["load",object.id,field]); return object.fields[field]; },', '    store(object,field,value) { if (object === null) throw new VMThrow("java.lang.NullPointerException"); events.push(["store",object.id,field]); object.fields[field] = value; }', '  };', '  try { return {result:_execute(heap),events}; }', '  catch (error) { if (!(error instanceof VMThrow)) throw error; return {result:{kind:"throw",value:error.type},events}; }', '}', 'module.exports = {run, VMThrow};']
+    return '\n'.join(lines)+'\n'
