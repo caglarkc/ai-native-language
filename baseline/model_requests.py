@@ -44,4 +44,4 @@ def prepare_request(task,arm,source,scratch,attempt,budget,ledger,*,lst_classpat
     fd=os.open(req,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
     return {'request_path':req,'output_path':output,'receipt_path':receipt,'request_sha256':hashlib.sha256(data).hexdigest(),
-            'command':[str(WORKER),'-m','baseline.adapters.model_worker',str(req)],'locators':locators}
+            'command':[str(WORKER),'-I','-S','-B',str(ROOT/'baseline/local_bootstrap.py'),str(req)],'locators':locators}

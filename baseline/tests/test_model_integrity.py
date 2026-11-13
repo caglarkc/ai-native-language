@@ -86,7 +86,7 @@ class LocalStorageScopeTest(unittest.TestCase):
         from baseline import model_integrity as m
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve();classes=root/'classes';classes.mkdir();jar=root/'fixed.jar';jar.write_bytes(b'x')
-            with patch.object(m,'LOCAL_TASK_ROOT',root),patch.object(m,'local_jar_paths',return_value=[jar]):
+            with patch.object(m,'LOCAL_TASK_ROOT',root),patch.object(m,'local_jar_paths',return_value=[jar]),patch('baseline.runtime_integrity.require_classes'),patch('baseline.runtime_integrity.require_runtime'):
                 m.require_local_classpath(str(classes)+os.pathsep+str(jar))
                 for bad in (str(classes),str(classes)+os.pathsep+str(jar)+os.pathsep+'/tmp/extra',str(root.parent)+os.pathsep+str(jar)):
                     with self.subTest(bad=bad),self.assertRaises(ValueError):m.require_local_classpath(bad)

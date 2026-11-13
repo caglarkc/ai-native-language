@@ -18,7 +18,7 @@ class ModelRequestsTest(unittest.TestCase):
                 req=json.loads(item['request_path'].read_text())
                 self.assertEqual(req['model_path'],str(MODEL_PATH)); self.assertEqual(req['messages'],messages)
                 self.assertEqual((req['seed'],req['max_tokens'],req['max_input_tokens']),(42,1024,4096))
-                self.assertEqual(item['command'][1:3],['-m','baseline.adapters.model_worker'])
+                self.assertEqual(item['command'][1:5],['-I','-S','-B',str(ROOT/'baseline/local_bootstrap.py')])
                 self.assertFalse(item['output_path'].exists()); self.assertFalse(item['receipt_path'].exists())
                 with self.assertRaisesRegex(ValueError,'already exist'): prepare_request('access','A',scratch,scratch,0,None,None,lst_classpath='unused')
                 self.assertEqual(prepared.call_count,1)

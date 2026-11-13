@@ -51,11 +51,11 @@ def validate_permit_fd(command,kind,component,gpu,fd,key_fd):
     sandbox=(kind=='tool' and component in ('visible_test','oracle') and len(command)==10 and key_fd is None
              and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-4] in ('A','B')
              and command[-3]==component and command[-2] in ('remote','runtime') and command[-1]==str(fd))
-    local=(gpu and kind in ('initial','repair') and component=='model' and key_fd is None and len(command) in (7,8)
+    local=(gpu and kind in ('initial','repair') and component=='model' and key_fd is None and len(command) in (9,10)
            and command[0]==str(Path(__file__).resolve().parents[1]/'.agent-local/f01-t03/venv/bin/python')
-           and command[1:3]==['-m','baseline.adapters.model_worker'] and command[4] in ('access','price','planner','names')
-           and command[5] in ('A','B') and command[6]==str(fd)
-           and (len(command)==7 or (len(command[7])==64 and all(c in '0123456789abcdef' for c in command[7]))))
+           and command[1:5]==['-I','-S','-B',str(Path(__file__).resolve().parents[1]/'baseline/local_bootstrap.py')] and command[6] in ('access','price','planner','names')
+           and command[7] in ('A','B') and command[8]==str(fd)
+           and (len(command)==9 or (len(command[9])==64 and all(c in '0123456789abcdef' for c in command[9]))))
     if not ((not gpu and (remote or sandbox)) or local):raise ValueError('guard descriptor scope mismatch')
     try: mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
     except OSError as exc:raise ValueError('invalid guard descriptor') from exc

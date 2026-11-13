@@ -20,10 +20,10 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
     repo=Path(__file__).resolve().parents[1]
     worker_python=repo/'.agent-local/f01-t03/venv/bin/python'
     if Path.cwd().resolve()!=repo: return False
-    if (not isinstance(command,list) or len(command)!=7 or command[0]!=str(worker_python)
-            or command[1:3]!=['-m','baseline.adapters.model_worker']): return False
+    if (not isinstance(command,list) or len(command)!=9 or command[0]!=str(worker_python)
+            or command[1:5]!=['-I','-S','-B',str(repo/'baseline/local_bootstrap.py')]): return False
     try:
-        request_path=Path(command[3])
+        request_path=Path(command[5])
         if not request_path.is_absolute() or not request_path.parent.resolve().is_relative_to((repo/'.agent-local/f03-t04').resolve()): return False
         fd=os.open(request_path,os.O_RDONLY|os.O_NOFOLLOW)
         try:

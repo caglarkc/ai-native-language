@@ -1,0 +1,67 @@
+{
+  "classes": {
+    "entries": 6,
+    "sha256": "f54ea128a97f80b9a6396735a6e6d25d2961ed3dce10c963c51b537e967f069d"
+  },
+  "packages": [
+    "annotated_doc-0.0.6.dist-info",
+    "annotated_types-0.8.0.dist-info",
+    "anyio-4.16.0.dist-info",
+    "click-8.5.1.dist-info",
+    "filelock-4.2.10.dist-info",
+    "fsspec-2026.9.0.dist-info",
+    "h11-0.16.0.dist-info",
+    "hf_xet-1.8.0.dist-info",
+    "httpcore2-2.16.0.dist-info",
+    "httpx2-2.16.0.dist-info",
+    "huggingface_hub-2.4.0.dist-info",
+    "idna-3.20.dist-info",
+    "jinja2-3.1.6.dist-info",
+    "markdown_it_py-4.3.0.dist-info",
+    "markupsafe-3.0.4.dist-info",
+    "mdurl-0.1.2.dist-info",
+    "mlx-0.32.4.dist-info",
+    "mlx_lm-0.32.2.dist-info",
+    "mlx_metal-0.32.4.dist-info",
+    "numpy-2.5.4.dist-info",
+    "packaging-26.3.dist-info",
+    "pip-26.0.1.dist-info",
+    "protobuf-7.36.2.dist-info",
+    "pydantic-2.14.3.dist-info",
+    "pydantic_core-2.50.4.dist-info",
+    "pygments-2.21.0.dist-info",
+    "pyyaml-6.0.3.dist-info",
+    "regex-2026.11.9.dist-info",
+    "rich-15.0.0.dist-info",
+    "safetensors-0.8.0.dist-info",
+    "sentencepiece-0.2.3.dist-info",
+    "shellingham-1.5.4.dist-info",
+    "tokenizers-0.23.3.dist-info",
+    "tqdm-4.70.1.dist-info",
+    "transformers-5.22.2.dist-info",
+    "truststore-0.10.5.dist-info",
+    "typer-0.29.1.dist-info",
+    "typing_extensions-4.16.0.dist-info",
+    "typing_inspection-0.4.5.dist-info"
+  ],
+  "schema": "1.0",
+  "sources": {
+    "baseline/adapters/LstEdit.java": "66899a9e0c08cc7290ff3b93ce7b9bc49a1fefd741b4df3168d2a5e1e44aa482",
+    "baseline/adapters/LstInspect.java": "3ac08964f623eaae59464f71a832bd58abc7d269db57562f82ac90310011e13d",
+    "baseline/adapters/LstNewClass.java": "8938aa89b518e72ad3cdb81dee511010f61c83ec820aeb6b008db1f0ae36a7b3"
+  },
+  "trees": {
+    "jdk": {
+      "entries": 542,
+      "sha256": "ceda443a7a44b07758ff00c214e2727937d9e05ae3f284997f1490a668c46ab1"
+    },
+    "python": {
+      "entries": 3864,
+      "sha256": "2509299a58447aeb9c8ed206e1fa82c67ea0e931252dd9978b1e7ca2b3bec76f"
+    },
+    "venv": {
+      "entries": 13356,
+      "sha256": "1a7274405de1f2f6e7860e7d78af382da87953ed77e338da5f68f1dad3d1ee83"
+    }
+  }
+}

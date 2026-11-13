@@ -22,11 +22,11 @@ class LocalRuntimeTest(unittest.TestCase):
         read,write=os.pipe();os.close(write)
         try:
             executable=str(Path(__file__).resolve().parents[2]/'.agent-local/f01-t03/venv/bin/python')
-            cmd=[executable,'-m','baseline.adapters.model_worker','request','access','A',str(read)]
+            cmd=[executable,'-I','-S','-B',str(Path(__file__).resolve().parents[2]/'baseline/local_bootstrap.py'),'request','access','A',str(read)]
             validate_permit_fd(cmd,'initial','model',True,read,None)
             validate_permit_fd([*cmd,'a'*64],'initial','model',True,read,None)
             with self.assertRaises(ValueError):validate_permit_fd([*cmd,'bad-nonce'],'initial','model',True,read,None)
-            for index,value in ((0,sys.executable),(4,'private'),(5,'C')):
+            for index,value in ((0,sys.executable),(6,'private'),(7,'C')):
                 bad=list(cmd);bad[index]=value
                 with self.subTest(index=index),self.assertRaises(ValueError):validate_permit_fd(bad,'initial','model',True,read,None)
         finally:os.close(read)

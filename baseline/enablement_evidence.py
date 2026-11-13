@@ -17,7 +17,7 @@ CHECKS={'java-clean':'Java clean environment','plan-integrity':'Plan integrity',
 SCOPES=frozenset({'sandbox','runner','protocol','rights'})
 CANARIES=frozenset({'compile_visible_oracle','timeout_cleanup','output_bound','rss_observation','network_dns_localhost','unix_socket','process_launch','outside_canary','input_write','oracle_write','path_link_escape','receipt_binding'})
 # File digests are in addition to the clean exact-commit check, not replacements.
-REQUIRED=frozenset({'baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/guard_context.py','baseline/remote_capability.py','baseline/sandbox/check_worker.py','metrics/harness.py','metrics/watchdog.py','baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
+REQUIRED=frozenset({'baseline/runtime_integrity.py','baseline/local_bootstrap.py','docs/experiments/F03-T04-runtime-manifest.json','baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/guard_context.py','baseline/remote_capability.py','baseline/sandbox/check_worker.py','metrics/harness.py','metrics/watchdog.py','baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'baseline/sandbox/guard.py','baseline/sandbox/profile.py','baseline/sandbox/limits.py',
  'baseline/sandbox/checks.py','baseline/review_guard.py',
  'docs/experiments/F03-T04-preregister.md','docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
@@ -29,7 +29,7 @@ REQUIRED=frozenset({'baseline/local_budget.py','baseline/local_download.py','bas
    'names':('NameNormalizer.java','NameDisplay.java','VisibleTest.java','PROMPT.md')}.items() for name in names})
 # Remote protocol is independent of unimplemented local-weights manifests.
 REMOTE_REQUIRED=frozenset((REQUIRED-{
- 'baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
+ 'baseline/runtime_integrity.py','baseline/local_bootstrap.py','docs/experiments/F03-T04-runtime-manifest.json','baseline/local_budget.py','baseline/local_download.py','baseline/model_integrity.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
  'docs/experiments/F03-T04-preregister.md','docs/evidence/F03-T04-local-download.json','docs/decisions/F03-T04-local-model-v1.md'}) | {
  'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py','baseline/remote_gpu_policy.py',

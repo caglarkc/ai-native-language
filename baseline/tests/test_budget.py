@@ -201,12 +201,12 @@ class GpuPolicyTest(unittest.TestCase):
             import hashlib
             digest=hashlib.sha256(request.read_bytes()).hexdigest()
             python=ROOT/'.agent-local/f01-t03/venv/bin/python'
-            cmd=[str(python),'-m','baseline.adapters.model_worker',str(request),'access','A','3']
+            cmd=[str(python),'-I','-S','-B',str(ROOT/'baseline/local_bootstrap.py'),str(request),'access','A','3']
             self.assertTrue(_is_gpu_worker(cmd,receipt,output,digest))
             self.assertFalse(_is_gpu_worker(cmd,receipt,root/'other-output',digest))
             request.write_text(request.read_text().replace('1024','1000'))
             self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))
-            link=root/'link.json'; link.symlink_to(request); cmd[3]=str(link)
+            link=root/'link.json'; link.symlink_to(request); cmd[5]=str(link)
             self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))
 
     def test_no_sandbox_proof_blocks_gpu_before_reservation(self):

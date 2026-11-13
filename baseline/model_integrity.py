@@ -208,6 +208,8 @@ def require_local_classpath(classpath):
     classes=Path(parts[0]);root=LOCAL_TASK_ROOT.resolve()
     if not classes.is_absolute() or classes.is_symlink() or not classes.is_dir() or classes!=classes.resolve() or not classes.is_relative_to(root):
         raise ValueError('classes outside task storage')
+    from baseline.runtime_integrity import require_classes,require_runtime
+    require_classes(classes);require_runtime()
 
 
 def local_storage_bytes(limit=16*1024**3):
