@@ -26,10 +26,13 @@ class Extract {
     return b.append('"').toString();
   }
   static boolean supportedType(String t) {
+    int dimensions=0;
+    while(t.endsWith("[]")) {
+      if(!extended || ++dimensions>4) return false;
+      t=t.substring(0,t.length()-2);
+    }
     if(Set.of("int","long","boolean").contains(t)) return true;
-    if(!extended) return false;
-    if(t.equals("java.lang.String") || nestedClasses.containsKey(t)) return true;
-    return t.endsWith("[]") && supportedType(t.substring(0,t.length()-2));
+    return extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t));
   }
   static String type(TreePath path) {
     String t=trees.getTypeMirror(path).toString();
