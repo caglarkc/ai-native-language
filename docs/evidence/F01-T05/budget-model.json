@@ -4,10 +4,10 @@
   "pricing_observed_date": "2026-11-13",
   "source": "https://www.runpod.io/pricing",
   "source_updated_date": "2026-11-12",
-  "scope": "Displayed Pod hourly prices; configuration, cloud tier, region, actual availability, minimums and taxes must be verified before purchase. No order placed.",
+  "scope": "Pod hourly listing, observed 2026-11-13. A100 PCIe 80 GB, 117 GB RAM, 8 vCPU: Secure Cloud $2.09/h; Community Cloud from $1.19/h (not used in scenarios). RTX 4090 24 GB, 41 GB RAM, 6 vCPU: displayed $0.89/h; its tier was not independently established. Region, availability, minimums and taxes require verification; no order placed.",
   "rates_usd": {
     "rtx_4090_24gb_per_gpu_hour": 0.89,
-    "a100_pcie_80gb_per_gpu_hour": 1.79,
+    "a100_pcie_80gb_per_gpu_hour": 2.09,
     "container_gb_month": 0.1,
     "volume_running_gb_month": 0.1,
     "volume_idle_gb_month": 0.2,
@@ -28,10 +28,11 @@
     {
       "gpu": "A100 PCIe",
       "hypothetical_billed_gpu_hours": 10,
-      "gpu_usd": 17.9,
+      "gpu_usd": 20.9,
       "network_storage_gb_months_under_1tb": 100,
       "storage_usd": 7.0,
-      "known_subtotal_usd": 24.9
+      "known_subtotal_usd": 27.9,
+      "tier": "Secure Cloud"
     },
     {
       "gpu": "RTX 4090",
@@ -44,10 +45,11 @@
     {
       "gpu": "A100 PCIe",
       "hypothetical_billed_gpu_hours": 100,
-      "gpu_usd": 179.0,
+      "gpu_usd": 209.0,
       "network_storage_gb_months_under_1tb": 100,
       "storage_usd": 7.0,
-      "known_subtotal_usd": 186.0
+      "known_subtotal_usd": 216.0,
+      "tier": "Secure Cloud"
     }
   ],
   "unknown_costs": [
@@ -59,5 +61,6 @@
     "Device ownership, electricity and prior setup amortization"
   ],
   "measurement": "docs/evidence/F01-T05/run.json; local M4 profile is not CUDA throughput and cannot estimate full training duration",
-  "authorization": "No new monetary spend or cloud rental authorized by this task."
+  "authorization": "No new monetary spend or cloud rental authorized by this task.",
+  "a100_correction_history": "Initial PR used $1.79/h from a preliminary retrieval without retained independently verifiable dated snapshot; unsupported and superseded. Recheck of official current page on 2026-11-13 shows Secure Cloud $2.09/h and Community Cloud from $1.19/h; no inference that a price change occurred."
 }
