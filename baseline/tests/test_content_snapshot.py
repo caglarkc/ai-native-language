@@ -1,0 +1,26 @@
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from baseline import content_snapshot as c
+
+class ContentSnapshotTest(unittest.TestCase):
+    def test_hash_change_missing_symlink_and_hardlink(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);folder=root/'safe';folder.mkdir();p=folder/'prompt';p.write_bytes(b'first')
+            with patch.object(c,'ROOT',root),patch.object(c,'REQUIRED',{'safe/prompt'}):
+                self.assertEqual(c.collect(),{'safe/prompt':hashlib.sha256(b'first').hexdigest()})
+                p.write_bytes(b'second');self.assertNotEqual(c.collect()['safe/prompt'],hashlib.sha256(b'first').hexdigest())
+                p.unlink()
+                with self.assertRaises(OSError):c.collect()
+                outside=root/'outside';outside.write_bytes(b'other');p.symlink_to(outside)
+                with self.assertRaises(OSError):c.collect()
+                p.unlink();os.link(outside,p)
+                with self.assertRaises(ValueError):c.collect()
+    def test_parent_symlink_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);actual=root/'actual';actual.mkdir();(actual/'prompt').write_text('x');(root/'safe').symlink_to(actual,target_is_directory=True)
+            with patch.object(c,'ROOT',root),patch.object(c,'REQUIRED',{'safe/prompt'}):
+                with self.assertRaises(ValueError):c.collect()
