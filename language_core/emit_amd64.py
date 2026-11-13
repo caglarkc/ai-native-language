@@ -5,10 +5,10 @@ return uses RAX for value bits and RDX for error (0 success, 1 division by zero)
 No stack arguments, ref values, external calls or non-SysV targets are supported.
 """
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_amd64(p):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; lits={x['id']:x for x in p['literals']}; ops={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; syms={x['id']:x for x in p['symbols']}; funcs=[f for m in p['modules'] for f in m['functions']]
     exported={sid for m in p['modules'] for sid in m['exports']}
     registers64=['%rdi','%rsi','%rdx','%rcx','%r8','%r9']; registers32=['%edi','%esi','%edx','%ecx','%r8d','%r9d']

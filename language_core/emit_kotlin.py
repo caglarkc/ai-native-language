@@ -1,9 +1,9 @@
 """Experimental Kotlin/JVM primitive CFG lowering; compiler/oracle pending."""
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_kotlin(p):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
     exported={sid for m in p['modules'] for sid in m['exports']}
     kt={'i32':'Int','i64':'Long','bool':'Boolean','unit':'Unit'}

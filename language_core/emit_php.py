@@ -1,9 +1,9 @@
 """Experimental PHP portable-min lowering; requires PHP GMP extension."""
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_php(p):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
     def ty(t):
         k=types[t]['kind']

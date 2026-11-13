@@ -1,9 +1,9 @@
 """Experimental Lua 5.5 integer CFG lowering; 64-bit integer runtime required."""
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_lua(p):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; funcs=[f for m in p['modules'] for f in m['functions']]
     exported={sid for m in p['modules'] for sid in m['exports']}
     def var(x): return '_v'+x

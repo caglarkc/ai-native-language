@@ -4,10 +4,10 @@ A tagged PResult represents return or the supported division exception. Signed
 arithmetic never invokes C signed-overflow or signed-division undefined behavior.
 """
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_c(p, *, cpp=False):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}; funcs=[f for m in p['modules'] for f in m['functions']]
     exported={sid for m in p['modules'] for sid in m['exports']}
     value_types={q['id']:q['type'] for b in p['blocks'] for q in b['parameters']}

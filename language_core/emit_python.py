@@ -1,9 +1,9 @@
 """Experimental portable-min Python lowering; independent verification pending."""
 from .codec import fail
-from .graph import validate
+from .emission import validate_emittable
 
 def emit_python(p):
-    validate(p)
+    validate_emittable(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}
     def var(x): return '_v'+x
     def fun(x): return 'f'+x

@@ -23,6 +23,7 @@ from .emit_r import emit_r
 from .emit_amd64 import emit_amd64
 from .import_python import import_python
 from .import_java import import_java
+from .emission import export_map
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -34,6 +35,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
+    mapping=sub.add_parser('export-map'); mapping.add_argument('program'); mapping.add_argument('--target',required=True)
     imp=sub.add_parser('import-python'); imp.add_argument('source'); imp.add_argument('--output',required=True)
     jimp=sub.add_parser('import-java'); jimp.add_argument('source'); jimp.add_argument('--java'); jimp.add_argument('--output',required=True)
     emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript','ruby','kotlin','go','swift','dart','c','cpp','rust','csharp','php','lua','r','amd64-sysv'),required=True); emit.add_argument('--output',required=True)
@@ -42,6 +44,8 @@ def main(argv=None):
         if args.command=='inspect':
             sections=decode(read_bounded(args.package))
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
+        elif args.command=='export-map':
+            print(canonical(export_map(parse(read_bounded(args.program)),args.target)).decode())
         else:
             if args.command in ('import-python','import-java'):
                 try: source=read_bounded(args.source).decode('utf-8')
