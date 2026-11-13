@@ -106,6 +106,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
             if [t for _,t in operands]!=expected or returns!=typ: fail('INVALID_PROGRAM','Java call type')
             result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[value for value,_ in operands]});return result,typ
+        if kind=='charAt':
+            text,t=expression(x['text'],region,scope,depth+1);index,index_type=expression(x['index'],region,scope,depth+1)
+            if t!='text' or index_type!='i32': fail('INVALID_PROGRAM','charAt arguments')
+            result=ident();region.append({'op':'charAt','id':result,'text':text,'index':index});return result,'i32'
         if kind=='length':
             text,t=expression(x['text'],region,scope,depth+1)
             if t!='text': fail('INVALID_PROGRAM','text receiver')
