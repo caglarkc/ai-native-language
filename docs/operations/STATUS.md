@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00 ve F01/G01 tamamlandı; F02-T01 ve T02 main üzerinde tamamlandı. F02-T03 bağımsız ajan incelemesinden geçti ve tamamlandı, T04 hazır; PR #26 CI ve merge bekliyor; G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00 ve F01/G01 main üzerinde tamamlandı; F02/T04 ve G02 bağımsız incelemeyle geçti, PR #28 metadata/CI ve merge bekliyor. Son doğrulanmış main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`; sıradaki F03-T01 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -147,3 +147,8 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Başlangıç main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`; [issue #27](https://github.com/caglarkc/ai-native-language/issues/27), [PR #28](https://github.com/caglarkc/ai-native-language/pull/28). T04 `in_review`, commit null; G02–G15 not_run. [Split indeksi](../data/F02-T04-dataset-split-manifest.md), [görev kanıtı](../evidence/F02-T04-split.md), [G02 hazır kanıt indeksi](../evidence/G02-index.md).
 - Emanetçi 3 aile/12 dosya gerçek kör rezervi ve sızıntı denetimini kaydetti. `bd73d51ff7a8a9f46efc665c41478387569f313c` için [bağımsız seal_review ajanı](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6841985915) PASS bildirdi; ayrı insan onayı değildir. Hak sırası olayı, 4 dosya karantinası ve sayım/semantik sınırlar kayıtlıdır. F07 görev/oracle ve F10 final N belirlemesi yapılmadı.
 - Tek yazıcı split_design GPT-6.1 Terra/high, Fast doğrulanmadı; private materyal açılmadan public entegrasyon ve testler sürüyor. Sabit PR head üzerinde bağımsız T04/G02 değerlendirmesi ve CI gereklidir. Eğitim, GPU ve yeni ücret yok.
+
+## F02-T04 / G02 kabul — 2026-11-13
+
+- [PR #28](https://github.com/caglarkc/ai-native-language/pull/28), başlangıç main `3054d3b5eca18c77a3a63d854d5aa69c47f35e2f`. [Bağımsız G02_review](https://github.com/caglarkc/ai-native-language/pull/28#issuecomment-6842007712) `ae2edeb45ba4f4510ef8a74016727dc6515ef005` için T04/G02 PASS; yönetici kabul etti. İnceleme aynı hesapla ayrı ajan bağlamıdır, ayrı insan onayı değildir. T04 completed, G02 passed; metadata head ve CI/merge bekler.
+- G02 tasarım/protokol tutarlılığıdır; ürün testi değildir. Kör rezerv, ilk karantina olayı, kısıtlı sızıntı denetimi ve F07/F10/F14 işleri [kanıtta](../evidence/F02-T04-split.md). F03-T01 hazır; G03–G15 not_run. Tek yazıcı split_design GPT-6.1 Terra/high, Fast doğrulanmadı; sonraki iş metadata kontrolü, CI ve merge kararı, sonrası F03-T01.

@@ -1,5 +1,5 @@
 {
-  "state": "preliminary_not_audited",
+  "state": "reviewed_limited_source_and_split_audit",
   "records": [
     {
       "id": "public-train",
@@ -93,6 +93,6 @@
     }
   ],
   "rights_review": "2026-11-13; source headers and matching revision license/NOTICE reviewed; Commons Numbers third party Complex/Gamma terms outside chosen core path; all other files/components require separate review.",
-  "lineage_caveat": "Different upstreams are candidate families; fork/derivative/duplicate relationships remain to be audited.",
+  "lineage_caveat": "GitHub public metadata reported fork=false for all three upstreams; ancestry or derivative history cannot be established exhaustively. Emanetçi denetimi kayıtlı dosya ve bilinen F01/F02 kapsamıyla sınırlıdır.",
   "known_dev": "experiments/F01-T01, experiments/F01-T02, experiments/f01-t03 and docs/spec/F02-T03-oracles-draft.md are dev-known; enumerate actual readable material during audit."
 }
