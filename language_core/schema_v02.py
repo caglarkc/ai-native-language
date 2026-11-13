@@ -21,7 +21,7 @@ def _type(value,depth=0):
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
     if kind in ('bool','i32','i64','unit') and set(value)=={'kind'}: return Type(kind)
-    if kind=='text' and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
+    if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
     if kind=='array' and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
     fail('UNSUPPORTED_FEATURE','0.2 type shape')

@@ -51,17 +51,39 @@ class Text:
         return self.units[index]
 
 @dataclass(frozen=True)
+class UnicodeText:
+    """Python str code points, including independently stored surrogates."""
+    points: tuple[int,...]
+    def __post_init__(self):
+        if not isinstance(self.points,tuple) or len(self.points)>1000000 or any(type(v) is not int or not 0<=v<=0x10ffff for v in self.points): fail('INVALID_PROGRAM','invalid Unicode code points')
+    @classmethod
+    def from_string(cls,value):
+        if not isinstance(value,str): fail('INVALID_PROGRAM','Unicode text')
+        if len(value)>1000000: fail('RESOURCE_LIMIT','text limit')
+        return cls(tuple(ord(c) for c in value))
+    def to_string(self): return ''.join(chr(x) for x in self.points)
+    def concat(self,other):
+        if not isinstance(other,UnicodeText): fail('INVALID_PROGRAM','Unicode text operand')
+        if len(self.points)+len(other.points)>1000000: fail('RESOURCE_LIMIT','text limit')
+        return UnicodeText(self.points+other.points)
+    def at(self,index):
+        if type(index) is not int: fail('INVALID_PROGRAM','text index')
+        if index<0: index+=len(self.points)
+        if not 0<=index<len(self.points): raise VMThrow('python.IndexError')
+        return UnicodeText((self.points[index],))
+
+@dataclass(frozen=True)
 class Type:
     kind: str
     nominal: Optional[str] = None
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
-            if self.element.kind in ('ref','text','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
+            if self.element.kind in ('ref','text','unicode','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
@@ -88,11 +110,12 @@ class Heap:
         self._events.append(event)
     def _check(self,t,value):
         if value is None:
-            if t.kind in ('ref','text','array') and t.nullable: return
+            if t.kind in ('ref','text','unicode','array') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
         if t.kind=='text' and isinstance(value,Text): return
+        if t.kind=='unicode' and isinstance(value,UnicodeText): return
         if t.kind=='ref' and isinstance(value,Ref):
             obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if obj is not None and obj[0]==t.nominal: return

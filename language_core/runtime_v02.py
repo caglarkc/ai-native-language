@@ -6,7 +6,7 @@ separate work. No user-provided Python callback is executed by this evaluator.
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, Type, VMThrow, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, Type, VMThrow, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -30,7 +30,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not isinstance(key,str) or key not in scope: fail('UNRESOLVED_BINDING','region value')
         return scope[key]
     def compatible(actual,expected):
-        return actual==expected or (actual.kind in ('text','ref','array') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
+        return actual==expected or (actual.kind in ('text','unicode','ref','array') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
     def handler_items(handlers):
         if isinstance(handlers,dict):
             if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
@@ -53,7 +53,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -64,7 +64,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 check_nominal(t)
                 if t.kind=='bool': valid=type(v) is bool
                 elif t.kind in ('i32','i64'): valid=type(v) is int and -(1<<(int(t.kind[1:])-1))<=v<(1<<(int(t.kind[1:])-1))
-                elif t.kind in ('ref','text','array'): valid=t.nullable and v is None
+                elif t.kind in ('ref','text','unicode','array'): valid=t.nullable and v is None
                 else: valid=False
                 if not valid: fail('INVALID_PROGRAM','constant value')
                 new_id(op['id']);scope[op['id']]=t
@@ -87,8 +87,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
                 if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
-                if kind=='eq' and left.kind not in ('bool','i32','i64','text','ref','array'): fail('INVALID_PROGRAM','equality operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
+            elif kind=='unicode':
+                record(op,('op','id','points'))
+                if not isinstance(op['points'],list): fail('INVALID_PROGRAM','Unicode points')
+                if len(op['points'])>1000000: fail('RESOURCE_LIMIT','Unicode limit')
+                UnicodeText(tuple(op['points']));new_id(op['id']);scope[op['id']]=Type('unicode')
+            elif kind in ('unicodeConcat','unicodeLength','unicodeAt','unicodeEquals'):
+                fields=('op','id','left','right') if kind in ('unicodeConcat','unicodeEquals') else ('op','id','text','index') if kind=='unicodeAt' else ('op','id','text')
+                record(op,fields);values=[op['left'],op['right']] if kind in ('unicodeConcat','unicodeEquals') else [op['text']]
+                if any(resolve(scope,x).kind!='unicode' or resolve(scope,x).nullable for x in values): fail('INVALID_PROGRAM','Unicode input')
+                if kind=='unicodeAt' and resolve(scope,op['index'])!=Type('i32'): fail('INVALID_PROGRAM','Unicode index')
+                new_id(op['id']);scope[op['id']]=Type('bool' if kind=='unicodeEquals' else 'i32' if kind=='unicodeLength' else 'unicode')
             elif kind=='textEquals':
                 record(op,('op','id','left','right'))
                 if resolve(scope,op['left']).kind!='text' or resolve(scope,op['right']).kind!='text': fail('INVALID_PROGRAM','text equality input')
@@ -103,7 +114,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','element','length'));element=op['element']
                 if not isinstance(element,Type) or resolve(scope,op['length'])!=Type('i32'): fail('INVALID_PROGRAM','array allocation type')
                 check_nominal(element)
-                if element.kind in ('ref','text','array') and not element.nullable: fail('UNSUPPORTED_FEATURE','array reference element nullability')
+                if element.kind in ('ref','text','unicode','array') and not element.nullable: fail('UNSUPPORTED_FEATURE','array reference element nullability')
                 new_id(op['id']);scope[op['id']]=Type('array',element=element)
             elif kind in ('arrayLength','arrayLoad','arrayStore'):
                 record(op,('op','id','array') if kind=='arrayLength' else ('op','id','array','index') if kind=='arrayLoad' else ('op','array','index','value'))
@@ -235,6 +246,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     for t,value in zip(input_types,arguments):
         if t.kind=='bool': valid=type(value) is bool
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
+        elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
@@ -268,6 +280,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         t=scope['__types__'][op['left']];bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='unicode': scope[op['id']]=UnicodeText(tuple(op['points']))
+                elif kind=='unicodeConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
+                elif kind=='unicodeLength': scope[op['id']]=len(scope[op['text']].points)
+                elif kind=='unicodeAt': scope[op['id']]=scope[op['text']].at(scope[op['index']])
+                elif kind=='unicodeEquals': scope[op['id']]=scope[op['left']]==scope[op['right']]
                 elif kind=='textEquals':
                     if scope[op['left']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['left']]==scope[op['right']]
