@@ -168,5 +168,24 @@
     }
   ],
   "fixture_source": "https://docs.spring.io/spring-boot/4.0/system-requirements.html",
-  "scenario_ownership_note": "F09-T01 gerçek değişiklik zincirini, F09-T02 parçalı iş ve bağlamı, F09-T03 beslenme uygulamasını, F10-T01 senaryo çeşitliliği olan pilotu ve F10-T04 bağımsız kabul kararını üstlenir. Bu bağlama görev başlıklarını genişleterek yeni uygulama iddiası oluşturmaz."
+  "scenario_ownership_note": "F09-T01 gerçek değişiklik zincirini, F09-T02 parçalı iş ve bağlamı, F09-T03 beslenme uygulamasını, F10-T01 senaryo çeşitliliği olan pilotu ve F10-T04 bağımsız kabul kararını üstlenir. Bu bağlama görev başlıklarını genişleterek yeni uygulama iddiası oluşturmaz.",
+  "F02_T03_environment_proposal": {
+    "status": "reviewed_contract_not_support_evidence",
+    "host": [
+      "Ubuntu 24.04.5 LTS x86-64",
+      "macOS 26.6 arm64"
+    ],
+    "fixture": {
+      "jdk": "Eclipse Temurin 21.0.13+9",
+      "maven": "3.9.11",
+      "spring_boot": "4.0.9",
+      "spring_framework": "7.0.10",
+      "thymeleaf": "3.1.5.RELEASE",
+      "thymeleaf_spring6": "3.1.5.RELEASE",
+      "h2": "2.4.240"
+    },
+    "evidence": "docs/contracts/F02-T03-fixture-draft.md",
+    "owners": "F03 environment, F05 import/build, F09 actual UI/persistence and pure P",
+    "tests": "not_run"
+  }
 }

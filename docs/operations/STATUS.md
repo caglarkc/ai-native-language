@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01–T04 main üzerinde tamamlandı. F01-T05 ve G01 bağımsız incelemeden geçti, PR merge bekliyor; F02 ve F02-T01 hazır, G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00 ve F01/G01 tamamlandı; F02-T01 ve T02 main üzerinde tamamlandı. F02-T03 bağımsız ajan incelemesinden geçti ve tamamlandı, T04 hazır; PR #26 CI ve merge bekliyor; G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -113,3 +113,25 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - [PR #24 bağımsız Terra/high ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841513462) içerik head `0b511c1981569ee0f87f9397e38979f6d7a7bff4` üzerinde PASS; iki P2 düzeltildi, açık P1/P2 yok. Bu ayrı insan onayı değildir. T02 tamamlandı, T03 hazır; G02–G15 not_run. Metadata head ve CI incelemesi, yönetici merge kararı ve merge sonrası smoke bekliyor.
 - Sonraki yazıcı `schema_contract` F02-T03 için bekliyor; tek checkout kilidi metadata kontrolünden sonra yönetici tarafından devredilir. Fast araç arayüzünde yok ve doğrulanmadı; yeni ürün testi, eğitim veya harcama yok.
+
+## F02-T03 sözleşme taslağı — 2026-11-13
+
+- Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [T02 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841524530); [issue #25](https://github.com/caglarkc/ai-native-language/issues/25). Şema, API, işlem, trace, model, Java, hedef/platform ve fixture sınırları ile gelecekteki oracle örnekleri taslaktır. Şema dondurulmuş, T03 tamamlanmış veya G02 geçmiş değildir.
+- Öneri ve resmi kaynaklar bağımsız inceleme bekler; hedef ve fixture davranışı sonraki kapılarda doğrulanır. T04 bu iş tamamlanana kadar planlı. Yeni ürün testi, kurulum, eğitim, GPU veya ücretli harcama yok.
+- Tek yazıcı schema_contract, GPT-6.1 Terra/high; Fast doğrulanmadı. Sabit head bağımsız tasarım incelemesi sırasında yazıcı bekler. T03'ü sabit head üzerinde bağımsız değerlendir; bulgular kapanmadan tamamlandı sayma.
+
+## F02-T03 inceleme düzeltmeleri — 2026-11-13
+
+- `f7598b4acdbb8a0ecacca3c1e75c9737ac3e95bb` üzerinde iki bağımsız inceleme dondurmayı reddetti. Dört P1 ve kabul edilen P2 bulguları [kanıtta](../evidence/F02-T03-contract-draft.md) ve ilgili sözleşmelerde düzeltildi; bu kayıt yeni head için inceleme PASS'i değildir. T03 `in_review`, commit alanı null; T04 planned, G02–G15 not_run.
+- Olay kimliği ve geri kurma, rollback payload hash, WAL/ledger recovery, modelden bağımsız core bundle, ayrı candidate tabloları, staging/R/migration ve 17 dil profil sınırları yeni sabit head'de yeniden incelenecek. Saf Java oracle'ı ve F05 sonrası etkili oracle ayrıldı; G09 ve full G12 kapsamı korunur.
+- Statik plan/kapsam, örnek paket ve örnek event kontrolleri geçti; bunlar gerçek codec/semantik/crash/model/platform testleri değildir. Yeni ücretli kaynak, GPU veya ürün deneyi yok. Tek yazıcı schema_contract GPT-6.1 Terra/high; Fast doğrulanmadı. Bağımsız yeniden incelemede yazıcı bekler.
+
+## F02-T03 yeniden inceleme düzeltmesi — 2026-11-13
+
+- Profil incelemesi `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` için önceki profil P2'lerini kapattı; core incelemesi önceki düzeltmeleri uygun buldu ve iki yeni bulgu bildirdi. Snapshot/manifest ve yeni WAL dosya adları için COMMIT öncesi parent dizin fsync koşulu ile API `operation` ayırıcısı düzeltildi; ayrıntı [kanıtta](../evidence/F02-T03-contract-draft.md). Yeni head için core delta incelemesi beklenir.
+- Örnek statik helper genel olay doğrulayıcısı değildir; eksik event negatif kontrolleri F06 not_run oracle'larıdır. T03 in_review, commit null; G02 not_run. Yeni ürün testi, GPU veya ücretli kaynak kullanılmadı.
+
+## F02-T03 kabul ve sonraki iş — 2026-11-13
+
+- [PR #26 bağımsız ajan inceleme kaydı](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841771708): core `4670eedba182c96d060ee74b4526ccff686940bb` ve profil `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` PASS, açık P1/P2 bildirilmedi. Aynı hesap bağımsız ajan incelemesi ayrı insan onayı değildir. T03 tamamlandı; son metadata head ve CI kontrolü, yönetici merge kararı ve merge sonrası smoke bekler.
+- T04 hazır; G02–G15 not_run. Şema/API/profil 0.1 normatif tasarım kararıdır, ürün implementasyonu, hedef uyumluluğu, gerçek model veya crash testi kanıtı değildir. Sonraki görev T04 split/kör manifest mühürlemesidir. Tek yazıcı metadata için schema_contract GPT-6.1 Terra/high; Fast doğrulanmadı.
