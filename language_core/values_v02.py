@@ -1,0 +1,102 @@
+"""Experimental Java-like text, object identity and exception primitives.
+
+These are isolated 0.2 design primitives, not 0.1 graph operations or a claim
+that Java objects/exceptions are supported by the package codec or emitters.
+"""
+from dataclasses import dataclass
+from typing import Optional
+import secrets
+from .codec import fail
+
+class VMThrow(Exception):
+    def __init__(self, type_name):
+        self.type_name=type_name
+        super().__init__(type_name)
+
+@dataclass(frozen=True)
+class Text:
+    """UTF-16 code units; unpaired surrogates remain valid Java text values."""
+    units: tuple[int,...]
+    def __post_init__(self):
+        if not isinstance(self.units,tuple) or len(self.units)>1000000 or any(type(v) is not int or not 0<=v<=65535 for v in self.units): fail('INVALID_PROGRAM','invalid UTF-16 code units')
+    @classmethod
+    def from_string(cls,value):
+        if not isinstance(value,str): fail('INVALID_PROGRAM','text must be string')
+        if len(value)>1000000: fail('RESOURCE_LIMIT','text limit')
+        raw=value.encode('utf-16-le','surrogatepass')
+        if len(raw)>2000000: fail('RESOURCE_LIMIT','text limit')
+        return cls(tuple(raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)))
+    def concat(self, other):
+        if not isinstance(other,Text): fail('INVALID_PROGRAM','text operand')
+        if len(self.units)+len(other.units)>1000000: fail('RESOURCE_LIMIT','text limit')
+        return Text(self.units+other.units)
+    def char_at(self,index):
+        if type(index) is not int: fail('INVALID_PROGRAM','text index type')
+        if not 0<=index<len(self.units): raise VMThrow('java.lang.StringIndexOutOfBoundsException')
+        return self.units[index]
+
+@dataclass(frozen=True)
+class Type:
+    kind: str
+    nominal: Optional[str] = None
+    nullable: bool = False
+    def __post_init__(self):
+        if self.kind not in ('bool','i32','i64','text','ref'): fail('UNSUPPORTED_FEATURE','value type')
+        if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
+        if self.kind=='ref':
+            if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
+        elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
+        if self.kind in ('bool','i32','i64') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+
+@dataclass(frozen=True)
+class Ref:
+    heap_id: str
+    object_id: str
+
+class Heap:
+    """Bounded in-memory object store; identity and mutation are explicit."""
+    def __init__(self, *, max_objects=10000, max_events=100000):
+        if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._objects={}; self._events=[]
+    def define_class(self, nominal, fields):
+        if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
+        if nominal in self._classes: fail('CONFLICT','class already defined')
+        if len(fields)>4096 or any(not isinstance(name,str) or not name or len(name)>4096 or not isinstance(t,Type) for name,t in fields.items()): fail('INVALID_PROGRAM','field definition')
+        self._classes[nominal]=dict(fields)
+    def _log(self,event):
+        if len(self._events)>=self._max_events: fail('RESOURCE_LIMIT','effect trace limit')
+        self._events.append(event)
+    def _check(self,t,value):
+        if value is None:
+            if t.kind in ('ref','text') and t.nullable: return
+            fail('INVALID_PROGRAM','null value')
+        if t.kind=='bool' and type(value) is bool: return
+        if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
+        if t.kind=='text' and isinstance(value,Text): return
+        if t.kind=='ref' and isinstance(value,Ref):
+            obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
+            if obj is not None and obj[0]==t.nominal: return
+        fail('INVALID_PROGRAM','value type mismatch')
+    def _object(self,ref):
+        if ref is None: raise VMThrow('java.lang.NullPointerException')
+        if not isinstance(ref,Ref) or ref.heap_id!=self._heap_id or not isinstance(ref.object_id,str) or ref.object_id not in self._objects: fail('INVALID_PROGRAM','invalid object reference')
+        return self._objects[ref.object_id]
+    def allocate(self, nominal, fields):
+        if nominal not in self._classes: fail('UNRESOLVED_BINDING','class not defined')
+        schema=self._classes[nominal]
+        if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
+        if len(self._objects)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        for name,t in schema.items(): self._check(t,fields[name])
+        identifier=secrets.token_hex(16)
+        while identifier in self._objects: identifier=secrets.token_hex(16)
+        self._log(('allocate',identifier,nominal)); self._objects[identifier]=(nominal,dict(fields)); return Ref(self._heap_id,identifier)
+    def load(self,ref,field):
+        nominal,values=self._object(ref)
+        if not isinstance(field,str) or field not in self._classes[nominal]: fail('UNRESOLVED_BINDING','field not defined')
+        self._log(('load',ref.object_id,field)); return values[field]
+    def store(self,ref,field,value):
+        nominal,values=self._object(ref)
+        if not isinstance(field,str) or field not in self._classes[nominal]: fail('UNRESOLVED_BINDING','field not defined')
+        self._check(self._classes[nominal][field],value)
+        self._log(('store',ref.object_id,field)); values[field]=value
+    def events(self): return tuple(self._events)
