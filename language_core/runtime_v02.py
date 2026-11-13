@@ -118,16 +118,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','type','entry','args','blocks'))
                 if not isinstance(op['type'],Type) or not isinstance(op['args'],list) or not isinstance(op['blocks'],list): fail('INVALID_PROGRAM','CFG fields')
                 check_nominal(op['type']); blocks={}
+                if len(op['blocks'])>1024: fail('RESOURCE_LIMIT','CFG block limit')
+                param_count=0
                 for block in op['blocks']:
                     record(block,('id','params','body','term'));new_id(block['id'])
                     if not isinstance(block['params'],list): fail('INVALID_PROGRAM','CFG parameters')
+                    param_count+=len(block['params'])
+                    if param_count>100000: fail('RESOURCE_LIMIT','CFG parameter limit')
                     for param in block['params']:
                         record(param,('id','type'));new_id(param['id'])
                         if not isinstance(param['type'],Type): fail('INVALID_PROGRAM','CFG parameter type')
                         check_nominal(param['type'])
                     blocks[block['id']]=block
                 if [b['id'] for b in op['blocks']]!=sorted(blocks): fail('INVALID_PROGRAM','CFG block order')
-                if op['entry'] not in blocks: fail('UNRESOLVED_BINDING','CFG entry')
+                if not isinstance(op['entry'],str) or op['entry'] not in blocks: fail('UNRESOLVED_BINDING','CFG entry')
                 def edge(target,args,local):
                     if not isinstance(target,str) or target not in blocks or not isinstance(args,list): fail('UNRESOLVED_BINDING','CFG target')
                     expected=blocks[target]['params']
