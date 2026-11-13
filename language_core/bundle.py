@@ -9,7 +9,10 @@ HASH=re.compile(r'[0-9a-f]{64}\Z')
 def _object(v, fields):
     if not isinstance(v,dict) or set(v)!=set(fields): fail('INVALID_FORMAT','manifest fields')
 def _text(v):
-    if not isinstance(v,str) or not 1<=len(v.encode('utf-8'))<=256: fail('INVALID_FORMAT','manifest identifier')
+    if not isinstance(v,str): fail('INVALID_FORMAT','manifest identifier')
+    try: size=len(v.encode('utf-8'))
+    except UnicodeError: fail('INVALID_FORMAT','manifest identifier Unicode')
+    if not 1<=size<=256: fail('INVALID_FORMAT','manifest identifier')
 def _hash(v):
     if not isinstance(v,str) or not HASH.fullmatch(v): fail('INVALID_FORMAT','manifest hash')
 def core_hash(core):
