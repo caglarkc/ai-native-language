@@ -93,6 +93,21 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             obj,obj_type=expression(x['object'],region,scope,depth+1)
             if not obj_type.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
             result=ident();region.append({'op':'load','id':result,'object':obj,'field':x['field']});return result,typ
+        if kind=='not':
+            value,t=expression(x['value'],region,scope,depth+1)
+            if t!='bool': fail('INVALID_PROGRAM','boolean operand')
+            result=ident();region.append({'op':'not','id':result,'value':value});return result,'bool'
+        if kind=='logical':
+            left,t=expression(x['left'],region,scope,depth+1)
+            if t!='bool': fail('INVALID_PROGRAM','boolean operand')
+            entry=ident();yes=ident();no=ident();result=ident();literal=ident();right_region=[]
+            right,rt=expression(x['right'],right_region,scope,depth+1)
+            if rt!='bool': fail('INVALID_PROGRAM','boolean operand')
+            is_and=x['operator']=='and';constant={'op':'const','id':literal,'type':{'kind':'bool'},'value':not is_and}
+            yes_body=right_region if is_and else [constant];yes_value=right if is_and else literal
+            no_body=[constant] if is_and else right_region;no_value=literal if is_and else right
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},{'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
         if kind=='textEquals':
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!='text' or rt!='text': fail('INVALID_PROGRAM','text equality')

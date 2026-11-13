@@ -23,6 +23,7 @@ def emit_javascript(program):
             elif kind=='const':
                 scope[op['id']]=op['type']; value=op['value'];expr='null' if value is None else ('true' if value else 'false') if type(value) is bool else str(value)+'n';lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')
+            elif kind=='not': scope[op['id']]=Type('bool');lines.append(prefix+'let '+v(op['id'])+' = !'+v(op['value'])+';')
             elif kind in ('add','sub','mul','div','eq','lt'):
                 left=v(op['left']);right=v(op['right']);t=scope[op['left']]
                 if kind=='eq': expr='_textEq('+left+', '+right+')' if t.kind in ('text','unicode') else left+' === '+right;out=Type('bool')

@@ -52,6 +52,12 @@ class Extract {
       Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && v instanceof String))) throw new IllegalArgumentException("literal");
       return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";
     }
+    if(extended && t instanceof UnaryTree u && u.getKind()==Tree.Kind.LOGICAL_COMPLEMENT) {
+      return "{\"kind\":\"not\",\"type\":\"boolean\",\"value\":"+expression(new TreePath(path,u.getExpression()),depth+1)+"}";
+    }
+    if(extended && t instanceof BinaryTree b && (t.getKind()==Tree.Kind.CONDITIONAL_AND || t.getKind()==Tree.Kind.CONDITIONAL_OR)) {
+      return "{\"kind\":\"logical\",\"type\":\"boolean\",\"operator\":"+q(t.getKind()==Tree.Kind.CONDITIONAL_AND ? "and" : "or")+",\"left\":"+expression(new TreePath(path,b.getLeftOperand()),depth+1)+",\"right\":"+expression(new TreePath(path,b.getRightOperand()),depth+1)+"}";
+    }
     if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
       long v=-n.longValue(); return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(Long.toString(v))+"}";
     }

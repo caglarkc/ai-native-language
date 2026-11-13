@@ -83,6 +83,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 else:
                     if fn['returns']==Type('unit'): fail('INVALID_PROGRAM','unit value')
                     new_id(op['id']);scope[op['id']]=fn['returns']
+            elif kind=='not':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('bool'): fail('INVALID_PROGRAM','boolean operand')
+                new_id(op['id']);scope[op['id']]=Type('bool')
             elif kind in ('add','sub','mul','div','eq','lt'):
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
@@ -270,6 +274,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
                     if kind=='call': scope[op['id']]=outcome.value
                 elif kind=='const': scope[op['id']]=op['value']
+                elif kind=='not': scope[op['id']]=not scope[op['value']]
                 elif kind in ('add','sub','mul','div','eq','lt'):
                     a=scope[op['left']];b=scope[op['right']]
                     if kind=='eq': result=a==b

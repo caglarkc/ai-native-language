@@ -20,6 +20,7 @@ def emit_python(program):
             elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')')
             elif kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text('+repr(tuple(op['units']))+')')
+            elif kind=='not': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = not '+v(op['value']))
             elif kind in ('add','sub','mul','div','eq','lt'):
                 left=v(op['left']);right=v(op['right']);t=scope[op['left']]
                 if kind=='eq': expr=left+' == '+right;out=Type('bool')
