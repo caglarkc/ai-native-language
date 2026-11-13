@@ -465,8 +465,8 @@
       "phase": "F01",
       "title": "17 dil semantik envanterini çıkar",
       "owner_role": "Dil ve model araştırmacısı",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "GPT-6.1 Terra/high (Fast doğrulanmadı)",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T03"
@@ -474,8 +474,10 @@
       "deliverables": "capability-matrix.json; resmi kaynak bağlantıları",
       "acceptance": "Her gereksinim çekirdek profil runtime veya açık eksik olarak sınıflanmış",
       "fallback": "Kanıt yetersizse küçük deney tasarla. Tek modeldeki başarısızlığı tüm fikrin imkânsızlığı sayma; ortak semantik çekirdeği değiştirmeden alternatif gösterimi sına.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F01-T04-semantics.md"
+      ],
+      "commit": "c5de17859de999ac50e0093b6060586076120184",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -486,7 +488,7 @@
       "title": "GPU ve veri maliyetini ölç",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T04"

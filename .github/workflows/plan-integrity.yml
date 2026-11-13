@@ -27,3 +27,5 @@ jobs:
         run: python3 scripts/validate_f00_risks.py
       - name: Check representation research fixtures
         run: python3 -m unittest discover -s experiments/F01-T01 -p 'test_*.py' -v
+      - name: Validate semantic inventory traceability
+        run: python3 scripts/validate_f01_semantics.py
