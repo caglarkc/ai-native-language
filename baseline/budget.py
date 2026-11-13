@@ -45,8 +45,12 @@ def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
 
 
 def _require_gpu_permit(command,task,arm,permit_fd,kind,component):
-    if permit_fd is None or command[4:6]!=[task,arm]:raise ValueError('GPU requires a scoped local permit')
+    # Validate the entire fixed bootstrap schema and descriptor before trusting
+    # positional scope. The request itself is bound by _is_gpu_worker.
     validate_permit_fd(command,kind,component,True,permit_fd,None)
+    if (permit_fd is None or not isinstance(command,list) or len(command)!=9
+        or command[6:8]!=[task,arm] or command[8]!=str(permit_fd)):
+        raise ValueError('GPU requires a scoped local permit')
 
 
 class GlobalBudget:
