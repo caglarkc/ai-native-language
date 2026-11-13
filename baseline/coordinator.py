@@ -8,25 +8,44 @@ import json
 from pathlib import Path
 from baseline.edit_service import apply
 from baseline.launch_guard import _read, artifact_preflight
-from baseline.model_requests import prepare_request
+from baseline.model_requests import prepare_request, ROOT
+from baseline.feedback import VisibleFeedback,candidate_digest
 
 
 def prepare_initial(task,arm,source,scratch,budget,ledger,*,lst_classpath):
     item=prepare_request(task,arm,source,scratch,0,budget,ledger,lst_classpath=lst_classpath)
     return {'task':task,'arm':arm,'source':Path(source),'scratch':Path(scratch),
-            'request':item,'lst_classpath':lst_classpath}
+            'request':item,'lst_classpath':lst_classpath,'attempt':0}
+
+
+def prepare_repair(task,arm,candidate,scratch,attempt,feedback,budget,ledger,*,lst_classpath):
+    if type(attempt) is not int or not 1<=attempt<=3: raise ValueError('repair limit')
+    item=prepare_request(task,arm,candidate,scratch,attempt,budget,ledger,lst_classpath=lst_classpath,visible_feedback=feedback)
+    return {'task':task,'arm':arm,'source':Path(candidate),'scratch':Path(scratch),
+            'request':item,'lst_classpath':lst_classpath,'attempt':attempt}
 
 
 def submit_initial(plan,budget,ledger,candidates,*,manifest_sha256):
+    if plan.get('attempt',0)!=0: raise ValueError('not an initial attempt')
+    return _submit(plan,budget,ledger,candidates,manifest_sha256=manifest_sha256)
+
+
+def submit_repair(plan,budget,ledger,candidates,*,manifest_sha256):
+    if type(plan.get('attempt')) is not int or not 1<=plan['attempt']<=3: raise ValueError('not a repair')
+    return _submit(plan,budget,ledger,candidates,manifest_sha256=manifest_sha256)
+
+
+def _submit(plan,budget,ledger,candidates,*,manifest_sha256):
     """Submit only after independent gates pass; stage result without accepting it."""
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()
     req=plan['request']; task=plan['task']; arm=plan['arm']
-    proof=plan['scratch']/(task+'-'+arm+'-0.integrity.json')
+    attempt=plan.get('attempt',0)
+    proof=plan['scratch']/(task+'-'+arm+'-'+str(attempt)+'.integrity.json')
     ticket=artifact_preflight(budget,ledger,task=task,arm=arm,manifest_sha256=manifest_sha256,
                               request_sha256=req['request_sha256'],proof_path=proof)
-    result=budget.run(ledger,req['command'],task=task,arm=arm,kind='initial',component='model',gpu=True,
+    result=budget.run(ledger,req['command'],task=task,arm=arm,kind='initial' if attempt==0 else 'repair',component='model',gpu=True,
                       gpu_receipt=req['receipt_path'],gpu_output=req['output_path'],
                       gpu_request_sha256=req['request_sha256'],gpu_integrity_ticket=ticket)
     if result.get('status')!='completed' or result.get('global_status')!='completed':
@@ -39,3 +58,28 @@ def submit_initial(plan,budget,ledger,candidates,*,manifest_sha256):
                            req['locators'],budget,ledger,lst_classpath=plan['lst_classpath'])
     return {'status':'candidate_staged','candidate':candidate,'file_sha256':hashes,
             'accepted':False,'oracle_result':None,'model_result':result}
+
+
+def assess_candidate(plan,staged,budget,ledger):
+    """A failed visible check is repair input; independent oracle is terminal only."""
+    from baseline.sandbox.guard import require_ready
+    from baseline.review_guard import require_reviewed
+    from baseline.sandbox.checks import run_visible,run_oracle
+    require_ready(); require_reviewed()
+    if staged.get('status')!='candidate_staged' or staged.get('accepted') is not False: raise ValueError('invalid staged candidate')
+    candidate=Path(staged['candidate']); task=plan['task'];arm=plan['arm']
+    if not candidate.is_absolute() or candidate.is_symlink() or not candidate.resolve().is_relative_to((ROOT/'.agent-local/f03-t04').resolve()): raise ValueError('candidate outside task storage')
+    identity=candidate_digest(task,candidate)
+    visible=run_visible(task,candidate,plan['scratch'],budget,ledger)
+    if candidate_digest(task,candidate)!=identity: raise RuntimeError('candidate changed during visible test')
+    if not isinstance(visible,dict) or set(visible)!={'status','detail'}: raise ValueError('invalid visible result')
+    if visible['status'] in ('compile_failure','test_failure','timeout'):
+        feedback=VisibleFeedback(task,arm,identity,visible['status'],visible['detail'])
+        feedback.render(task,arm)
+        return {'status':'repair_limit_exhausted' if plan.get('attempt',0)>=3 else 'needs_repair','candidate':candidate,'feedback':feedback,'accepted':False,'oracle_result':None}
+    if visible['status']!='pass' or visible['detail']!='': raise ValueError('invalid visible status')
+    # Oracle details stay in its own restricted ledger/artifacts, never model feedback.
+    oracle=run_oracle(task,candidate,plan['scratch'],budget,ledger)
+    if candidate_digest(task,candidate)!=identity: raise RuntimeError('candidate changed during oracle')
+    if not isinstance(oracle,dict) or set(oracle)!={'passed'} or type(oracle['passed']) is not bool: raise ValueError('invalid oracle result')
+    return {'status':'terminal','candidate':candidate,'accepted':oracle['passed'],'oracle_result':oracle['passed']}
