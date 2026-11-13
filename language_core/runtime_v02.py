@@ -234,7 +234,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if not isinstance(arguments,list) or len(arguments)!=len(input_types): fail('INVALID_PROGRAM','input arity')
     for t,value in zip(input_types,arguments):
         if t.kind=='bool': valid=type(value) is bool
-        elif t.kind=='text': valid=isinstance(value,Text) or t.nullable and value is None
+        elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
