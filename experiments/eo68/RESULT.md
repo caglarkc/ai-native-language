@@ -14,3 +14,16 @@ Provider usage reported zero cached and reasoning tokens for both. Input counts 
 Task-owned `.agent-local/eo68-benchmark/experiment-634fd61c28cb510a/` preserves public request/response and original binary graph artifacts with no credential or authorization headers. Manifest SHA-256 `1ee2febb5675950f38af2227203ffb8d7d2ed8b298a5eb0e1b17bbf4317d872c`; diff response `8b9a681a24b088684b54333ce219be246f245a7f837aa2ef8654f5d9d6b3dcfc`; graph response `53fc11814e474f3bc2b56cf6b16c8f044b1fb246003a44062d802f827fd02711`; preflight `ddd2b1431f735e9616449f17edb8f846558abd5ab6a19380cc4e131df41a9cdb`. The original PXP2 graph in each arm has SHA-256 `0c077d006baaaa9d8ba29f57a5ee926c32ce1d0e1b7802a7c1001930ed366164`. FIFO cleanup was observed.
 
 Before the real run, 11 local tests passed, including baseline failure and trusted test-only correct diff and PXP2 implementations against real `Edge` and the independent oracle; these controls are not model results. Graph integration retains the original source scaffold (`source_fallback=true`), uses a compile stub for the unused import, and is not a full upstream build, full P representation, F02 round trip, or G03 acceptance. The issue itself publicly reveals the solution and may have contaminated model training.
+
+## Second controlled run
+
+With the output format instructions clarified in harness commit `967436a`, the same public inputs, task, model, limits, arm order, oracle and no-repair budget were used for one additional call per arm. The original baseline again failed as expected (preflight 1.957 s). Both responses finished with `stop` and both proposals were rejected before candidate compilation:
+
+| Arm | Rejection | Input tokens | Output tokens | Total tokens | Model wall | Total wall |
+|---|---|---:|---:|---:|---:|---:|
+| Source diff | hunk line/preimage mismatch | 2,242 | 77 | 2,319 | 2.609 s | 2.614 s |
+| PXP2 with source scaffold | invalid JSON syntax | 2,302 | 1,539 | 3,841 | 9.352 s | 9.353 s |
+
+The diff claims the hunk begins at line 118 but its context belongs around line 131; this harness requires exact locations and does not silently relocate a patch. The graph now includes the requested proposal wrapper but its JSON parser reports an expected comma at character 1,431 (zero-based). Neither was repaired or retried and no model output was compiled. Rejection application time is included in total wall but was not measured separately.
+
+Across both runs: 8,970 prompt, 3,199 completion, and 12,169 total tokens reported; zero reported cached/reasoning tokens. Total experiment wall including both preflights is 26.407 s; this excludes waiting for the credential handoffs. Actual account billing remains unknown. All four responses, including the first protocol-defective run, remain part of the result. The second task-owned manifest at `.agent-local/eo68-benchmark/experiment-9a21a1381adc8513/manifest.json` has SHA-256 `f365bc225dbbb9aa9843d4391252d1d0b02d2798fb1c12d42cc7ae55c0324352`; its source response SHA-256 is `081aa226be74d7138aa3ec055da9e915812b626827aa60150b48fa4e45d78e33`, and graph response SHA-256 is `e4136bd854b0f80a5223728aedbca9a9d718b2584e21368629dd381f96fbfff0`. The second FIFO was cleaned. Twelve local tests passed with the corrected protocol, including a mock graph request and actual Java oracle; mock output is not a model result.
