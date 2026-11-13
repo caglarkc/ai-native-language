@@ -12,6 +12,7 @@ class Extract {
   static boolean extended;
   static TypeElement owner;
   static Set<Element> visibleVariables;
+  static Map<String,ClassTree> nestedClasses=new LinkedHashMap<>();
   static String q(String value) {
     StringBuilder b=new StringBuilder("\"");
     for (int i=0;i<value.length();i++) {
@@ -24,7 +25,7 @@ class Extract {
   }
   static String type(TreePath path) {
     String t=trees.getTypeMirror(path).toString();
-    if(!Set.of("int","long","boolean").contains(t) && !(extended && t.equals("java.lang.String"))) throw new IllegalArgumentException("unsupported type");
+    if(!Set.of("int","long","boolean").contains(t) && !(extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t)))) throw new IllegalArgumentException("unsupported type");
     return t;
   }
   static String signature(ExecutableElement e) {
@@ -42,6 +43,15 @@ class Extract {
     }
     if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
       long v=-n.longValue(); return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(Long.toString(v))+"}";
+    }
+    if(extended && t instanceof NewClassTree creation && creation.getEnclosingExpression()==null && creation.getArguments().isEmpty() && creation.getClassBody()==null && nestedClasses.containsKey(ty)) {
+      return "{\"kind\":\"alloc\",\"type\":"+q(ty)+"}";
+    }
+    if(extended && t instanceof MemberSelectTree field) {
+      Element element=trees.getElement(path);
+      if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !nestedClasses.containsKey(variable.getEnclosingElement().toString()) || variable.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("field binding");
+      TreePath receiver=new TreePath(path,field.getExpression());
+      return "{\"kind\":\"load\",\"type\":"+q(ty)+",\"field\":"+q(variable.getSimpleName().toString())+",\"object\":"+expression(receiver,depth+1)+"}";
     }
     if(t instanceof IdentifierTree) {
       Element e=trees.getElement(path);
@@ -103,7 +113,23 @@ class Extract {
         }
         return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1)+"}";
       }
+      if(extended && count>0) {
+        StringJoiner statements=new StringJoiner(",","[","]");
+        for(StatementTree item:block.getStatements()) statements.add(statement(new TreePath(path,item),returnType,depth+1));
+        return "{\"kind\":\"sequence\",\"items\":"+statements+"}";
+      }
       throw new IllegalArgumentException("block form");
+    }
+    if(extended && t instanceof VariableTree variable && variable.getInitializer()!=null && variable.getModifiers().getAnnotations().isEmpty()) {
+      Element element=trees.getElement(path);TreePath value=new TreePath(path,variable.getInitializer());
+      if(element==null || element.getKind()!=ElementKind.LOCAL_VARIABLE || !type(value).equals(element.asType().toString())) throw new IllegalArgumentException("local binding");
+      String result="{\"kind\":\"local\",\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(element.asType().toString())+",\"expression\":"+expression(value,0)+"}";
+      visibleVariables.add(element);return result;
+    }
+    if(extended && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof MemberSelectTree field) {
+      TreePath ap=new TreePath(path,assignment);TreePath fp=new TreePath(ap,field);TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
+      if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !nestedClasses.containsKey(variable.getEnclosingElement().toString()) || variable.getModifiers().contains(Modifier.STATIC) || !type(fp).equals(type(value))) throw new IllegalArgumentException("field assignment");
+      return "{\"kind\":\"store\",\"field\":"+q(variable.getSimpleName().toString())+",\"object\":"+expression(new TreePath(fp,field.getExpression()),0)+",\"value\":"+expression(value,0)+"}";
     }
     if(t instanceof ReturnTree r && r.getExpression()!=null) {
       TreePath ep=new TreePath(path,r.getExpression());
@@ -142,23 +168,43 @@ class Extract {
       JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,List.of(input));
       CompilationUnitTree unit=task.parse().iterator().next();
       if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
+      if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
+        if(nested.getKind()!=Tree.Kind.CLASS || !nested.getModifiers().getFlags().contains(Modifier.STATIC) || nested.getModifiers().getFlags().contains(Modifier.ABSTRACT) || nested.getExtendsClause()!=null || !nested.getImplementsClause().isEmpty() || !nested.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class form");
+        for(Tree field:nested.getMembers()) if(!(field instanceof VariableTree variable) || variable.getInitializer()!=null || variable.getModifiers().getFlags().contains(Modifier.STATIC) || variable.getModifiers().getFlags().contains(Modifier.FINAL) || variable.getModifiers().getFlags().contains(Modifier.VOLATILE) || !variable.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class field");
+      }
       task.analyze();
       if(diagnostics.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) throw new IllegalArgumentException("javac errors");
       trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp);
+      StringJoiner classes=new StringJoiner(",","[","]");
+      if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
+        TreePath np=new TreePath(cp,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);
+      }
+      if(extended) for(var entry:nestedClasses.entrySet()) {
+        ClassTree nested=entry.getValue();TreePath np=new TreePath(cp,nested);StringJoiner fields=new StringJoiner(",","[","]");
+        for(Tree field:nested.getMembers()) {
+          if(field instanceof MethodTree method && method.getName().contentEquals("<init>")) continue;
+          if(!(field instanceof VariableTree variable)) throw new IllegalArgumentException("nested class member");
+          Element element=trees.getElement(new TreePath(np,variable));String ft=element.asType().toString();
+          if(!Set.of("int","long","boolean","java.lang.String").contains(ft) && !nestedClasses.containsKey(ft)) throw new IllegalArgumentException("field type");
+          fields.add("{\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(ft)+"}");
+        }
+        classes.add("{\"name\":"+q(entry.getKey())+",\"fields\":"+fields+"}");
+      }
       StringJoiner methods=new StringJoiner(",","[","]");
       for(Tree member:cls.getMembers()) {
+        if(extended && member instanceof ClassTree) continue;
         if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
-        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
-        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret) && !(extended && ret.equals("java.lang.String"))) throw new IllegalArgumentException("return type");
+        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || m.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
+        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret) && !(extended && (ret.equals("java.lang.String") || nestedClasses.containsKey(ret)))) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
-        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt) && !(extended && pt.equals("java.lang.String"))) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
+        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt) && !(extended && (pt.equals("java.lang.String") || nestedClasses.containsKey(pt)))) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         visibleVariables=new HashSet<>(e.getParameters());
         TreePath body=new TreePath(mp,m.getBody());
         methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
       }
-      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"methods\":"+methods+"}");
+      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
   }
 }

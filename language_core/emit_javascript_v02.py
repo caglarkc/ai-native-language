@@ -9,7 +9,7 @@ def emit_javascript(program):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
     def q(value): return json.dumps(value,ensure_ascii=True,separators=(',',':'))
-    lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _charAt(s,i) { if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
+    lines=['class VMThrow extends Error { constructor(type) { super(type); this.type = type; } }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _text(s) { if (s === null) throw new VMThrow("java.lang.NullPointerException"); return s; }', 'function _charAt(s,i) { s = _text(s); if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap) {']
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
@@ -27,7 +27,7 @@ def emit_javascript(program):
                 else: expr='BigInt.asIntN('+t.kind[1:]+', '+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+')';out=t
                 scope[op['id']]=out;lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+v(op['left'])+'.concat('+v(op['right'])+'));')
-            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt('+v(op['text'])+'.length);')
+            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt(_text('+v(op['text'])+').length);')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _charAt('+v(op['text'])+', '+v(op['index'])+');')
             elif kind=='alloc':
                 scope[op['id']]=Type('ref',op['class']);fields='Object.fromEntries(['+', '.join('['+q(k)+', '+v(x)+']' for k,x in op['fields'].items())+'])'

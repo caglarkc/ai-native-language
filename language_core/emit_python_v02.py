@@ -7,7 +7,7 @@ def emit_python(program):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
+    lines=['from language_core.values_v02 import Heap, Text, Type, VMThrow, Completion', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap):']
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
@@ -25,8 +25,8 @@ def emit_python(program):
                 else: expr='_wrap('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+', '+t.kind[1:]+')';out=t
                 scope[op['id']]=out;lines.append(prefix+v(op['id'])+' = '+expr)
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
-            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.units)')
-            elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.char_at('+v(op['index'])+')')
+            elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len(_text('+v(op['text'])+').units)')
+            elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
             elif kind=='alloc':
                 scope[op['id']]=Type('ref',op['class']);fields='{'+', '.join(repr(k)+': '+v(x) for k,x in op['fields'].items())+'}'
                 lines.append(prefix+v(op['id'])+' = _heap.allocate('+repr(op['class'])+', '+fields+')')

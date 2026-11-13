@@ -70,7 +70,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind in ('concat','length','charAt'):
                 fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind=='charAt' else ('op','id','text')
                 record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
-                if any(resolve(scope,i).kind!='text' or resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
+                if any(resolve(scope,i).kind!='text' or kind=='concat' and resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
                 if kind=='charAt' and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind=='concat' else 'i32')
             elif kind=='alloc':
@@ -174,8 +174,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
                 elif kind=='concat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
-                elif kind=='length': scope[op['id']]=len(scope[op['text']].units)
-                elif kind=='charAt': scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='length':
+                    if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=len(scope[op['text']].units)
+                elif kind=='charAt':
+                    if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
                 elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])

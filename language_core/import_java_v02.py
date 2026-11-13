@@ -39,7 +39,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text'}
-    def descriptor(kind): return {'kind':'text','nullable':False} if kind=='text' else {'kind':kind}
+    class_ids={item['name']:ident() for item in parsed.get('classes',[])}
+    mapping.update({name:'ref:'+cid for name,cid in class_ids.items()})
+    def descriptor(kind):
+        if kind=='text': return {'kind':'text','nullable':True}
+        if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
+        return {'kind':kind}
+    classes=[];class_fields={}
+    for item in parsed.get('classes',[]):
+        fields={field['name']:mapping[field['type']] for field in item['fields']};class_fields[item['name']]=fields
+        classes.append({'id':class_ids[item['name']],'name':item['name'],'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
+    classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
@@ -52,6 +62,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)})
             else: region.append({'op':'const','id':result,'type':{'kind':typ},'value':x['value']=='true' if typ=='bool' else x['value']})
             return result,typ
+        if kind=='alloc':
+            if x['type'] not in class_fields: fail('UNRESOLVED_BINDING','Java class')
+            fields={}
+            for name,t in class_fields[x['type']].items():
+                value=ident();default=False if t=='bool' else None if t=='text' or t.startswith('ref:') else '0'
+                region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
+            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});return result,typ
+        if kind=='load':
+            obj,obj_type=expression(x['object'],region,scope,depth+1)
+            if not obj_type.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
+            result=ident();region.append({'op':'load','id':result,'object':obj,'field':x['field']});return result,typ
         if kind=='binary':
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
@@ -69,7 +90,19 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
     def statement(node,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','control depth')
         region=[]
-        if node['kind']=='return':
+        if node['kind']=='sequence':
+            for item in node['items']: region.extend(statement(item,scope,depth+1))
+        elif node['kind']=='local':
+            name=node['name']
+            if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
+            value,t=expression(node['expression'],region,scope)
+            if t!=mapping[node['type']]: fail('INVALID_PROGRAM','Java local type')
+            scope[name]=(value,t)
+        elif node['kind']=='store':
+            obj,t=expression(node['object'],region,scope)
+            if not t.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
+            value,_=expression(node['value'],region,scope);region.append({'op':'store','object':obj,'field':node['field'],'value':value})
+        elif node['kind']=='return':
             value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
         elif node['kind']=='if':
             condition,t=expression(node['condition'],region,scope)
@@ -114,5 +147,5 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statement(method['body'],scope)})
     entry_id=signatures[entries[0]['signature']][0];result=ident()
-    program={'programId':program_id,'revision':revision,'classes':[],'instructions':definitions+[{'op':'call','id':result,'callee':entry_id,'args':[]},{'op':'return','value':result}]}
+    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+[{'op':'call','id':result,'callee':entry_id,'args':[]},{'op':'return','value':result}]}
     return validate(program)
