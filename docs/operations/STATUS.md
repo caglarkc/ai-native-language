@@ -261,3 +261,5 @@ F03-T04: `fe86ea6` incelemesi tutarlılık şemasında base branch ve CI gerçek
 F03-T04: bağımsız `877cb3ede3030b73fa3243112b85fe6ae1484ca3` schema delta PASS. Salt okunur canlı CI kolektörü `877cb3e` için main base, iki gerçek checkout merge ve ayrı GitGuardian head scope doğruladı; sabit dosya hash kolektörü ve 14 sentetik test PASS. Yönetici review kaynağı, eksik model manifesti, snapshot bütünleme ve child guard bağlama açık; guard kapalı, G03 not_run.
 
 F03-T04: bağımsız `950ec52a6b919dc4ff4282f36f7b757ffec2a5e9` canlı CI/collector delta PASS atfedildi. İndirme öncesi pinned identity metadata ile indirme sonrası zorunlu runtime SHA-256 manifesti ayrıldı; sahici yönetici review comment'i için salt okunur kaynak adapteri hazır, 21 sentetik test PASS. Manager review/atomik bağlama/guard incelemesi ve runtime manifest açık, model/GPU/indirme yok, G03 not_run.
+
+F03-T04: `903abc368f00bf7e7b2cf2686f83dceec5ca124d` review duplicate JSON key P2; iç içe tüm anahtarları fail-closed reddeden düzeltme ve 22 hedefli test PASS. Delta review bekler; manager yorumunun hesap kimliği, ajan kimliğinin kriptografik ispatı değildir. Guard kapalı, G03 not_run.

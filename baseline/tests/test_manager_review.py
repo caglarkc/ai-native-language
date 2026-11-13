@@ -22,3 +22,12 @@ class ReviewSourceTest(unittest.TestCase):
         with patch.object(m,'_api',return_value=record),self.assertRaises(ValueError):m.fetch(42)
         for invalid in (0,True,'42'):
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):m.fetch(invalid)
+    def test_duplicate_head_and_nested_scope_and_file_keys_rejected(self):
+        review=facts()['review'];raw=json.dumps(review)
+        for key in ('head','sandbox',next(iter(review['files']))):
+            token=json.dumps(key)+':'
+            altered=raw.replace(token,token+'"conflicting", '+token,1)
+            self.assertNotEqual(altered,raw)
+            record=comment();record['body']=m.MARKER+altered
+            with self.subTest(key=key),patch.object(m,'_api',return_value=record):
+                with self.assertRaisesRegex(ValueError,'invalid review body'):m.fetch(42)
