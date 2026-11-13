@@ -28,7 +28,7 @@ Bir özellik alt görevlere ayrılır; her başarılı alt görevden sonra P sü
 
 Tam ürün; dil standardı, binary araç zinciri, importer ve emitter'lar, runtime köprüleri, uyarlanmış model, bağlam/düzenleme motoru, CLI/SDK/API, inceleme arayüzü, Git entegrasyonu, kurulum/dağıtım, kurtarma araçları, belgeler ve bağımsız test paketidir.
 
-Hedefler: JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R. Her biri için dil sürümü, platform ve destek özellikleri sözleşmede izlenir; aday profil destek kanıtı değildir ve eksik özellikler F12/G12 kapsamında doğrulanır. Assembly ayrıca ISA, ABI, işletim sistemi ve assembler biçimiyle tanımlanır.
+Hedefler: JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R. Her biri için kesin dil sürümü, hedef platform ve taahhüt edilen özellik sınırı F00–F02 kapsamında belirlenir. F02-T03 sahibi teknik lider, dil/backend sahipleriyle birincil kaynakları doğrulayarak sürüm, platform, araç zinciri ve sınır kararlarını sürümlü profil/matris teslimine bağlar; eksikler G02 öncesinde açıkça çözülür. Aday matris uygulama desteği kanıtı değildir; gerçek implementasyon ve her yeteneğin uygunluğu F12/G12'de ayrıca sınanır. Tüm runtime'ları bu aşamada kurmak şart değildir. Host OS sürümleri ve Java fixture bağımlılık/kalıcılık uyumu F02 sözleşmesinde karara bağlanır; hedef platform hosttan ayrıdır. Assembly ayrıca ISA, ABI, işletim sistemi ve assembler biçimiyle tanımlanır.
 
 “Bir dilden içeri alma”, “o dilin bütün yapılarında düzenleme”, “ortak çekirdeği o dile üretme” ve “başka kaynak profilini o dile taşıma” ayrı yeteneklerdir. Her dil için bu dört durum ayrı raporlanır. 17 emitter bulunması, bütün mevcut projelerin her hedefe kayıpsız taşınabildiği anlamına gelmez.
 
@@ -575,6 +575,10 @@ Depo durumu, model kayıtları ve deney sonuçları operasyonel gerçek kaynakt�
 # 12 Donanım bütçesi ve takvim
 
 Yetkili yeni nakit harcama **0**; mevcut Apple M4, 16 GiB birleşik bellek ve göreve ait 16 GiB disk/artefakt sınırı geçerlidir. Sınırlar RAM ile diski ayrı ölçer. Gizli bilgi, ham özel veri, checkpoint veya ağırlık Git'e girmez. Kaynak ve işlem bazlı haklar kullanımdan önce doğrulanır. Ücretli altyapı veya kapsamlı eğitim için somut maliyet ve ayrı yetki gerekir.
+
+Teknik lider, platform ve model mühendisleriyle F03 ölçüm harness'ini ve F08 ön kayıtlı eğitim deneyini görevlendirir: model yükleme, context büyümesi, pointer belleği, activation, gradient, optimizer durumu, yeni embedding/head, KV, veri yükleme buffer'ları ve checkpoint boyutu ilgili donanım ve gerçek iş yükünde ayrı ölçülür. Eksik ölçüm kaynak yeterliliği kanıtı değildir; tam eğitime geçiş öncesinde yeniden profil ve karar gerekir.
+
+Eğitim maliyeti ölçülen GPU-saat × tarihli birim fiyat + depolama/egress + veri hazırlama ve değerlendirme maliyetidir; toplam ürün maliyeti ayrıca derleyici geliştirme, backend bakımı, servis, tekrar eğitim ve destek maliyetlerini içerir. Bilinmeyen bileşenler tahmin edilmeden açık kalır. Model ve veri sahipleri güncel maliyet kanıtını hazırlar, teknik lider bütçe kararını kaydeder. Mikro deney → küçük hizalama → karşılaştırmalı pilot → kazanan adayı büyütme → çok dilli eğitim dilimlerinin her biri önceki ilgili kapının kanıtına, önceden kayıtlı kaynak ölçümüne ve gerekiyorsa ayrı ücret yetkisine bağlıdır. Bu sıralama yeni harcama veya eğitim yetkisi vermez; kötü öğrenme eğrisi daha büyük kaynakla otomatik sürdürülmez.
 
 F01-T05'te 4×16 sentetik dizi, 10 adım ve frozen 0.6B gövdesiyle yaklaşık 5,98 sn süreç duvarı ve 3,31 GB MLX allocator peak gözlendi; GPU kernel süresi, sistem toplam RAM'i, tam eğitim/veri emeği ve hedef GPU throughput'u ölçülmedi. Bu mikro deneyden tam eğitim, maliyet veya teslim tarihi çıkarılmaz. Tüm denemeler, fallback ve değerlendirmeler dahil gerçek maliyet kaydedilir; düşük kanıtta ön kayıtlı küçük ayırt edici deney yapılır.
 

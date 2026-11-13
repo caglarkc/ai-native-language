@@ -5,3 +5,5 @@ Başlangıç main `9bca62bf46f4e314ac0589526429ef9ea78e7aac`; [F02-T01 merge ve 
 Bağımlılık zinciri, F02-T04 → F07-T01 bağı, açık kararların görev sahipleri ve test tetikleyicileri, bağımsız oracle ve migration işleri plan 1.1'de kayıtlıdır. F03-T01 mevcut checkout kanıtını tazeler. F00 eşikleri, 76 görev, 16 kapı ve 17 hedef korunur. Ölçülmeyen süre ve maliyetler bilinmiyor olarak tutulur; 0 yeni harcama, 16 GiB bellek ve göreve ait 16 GiB disk sınırları ayrı belirtilir. Eğitim ve ürün uygulaması başlatılmadı.
 
 Doğrulama ve bağımsız inceleme PR üzerinde izlenir; bu kayıt gelecek merge SHA veya henüz çalıştırılmamış smoke sonucu iddia etmez.
+
+Bağımsız incelemede iki P2 bulgu kabul edildi: ilk revizyon gelecekte gereken ayrıntılı bellek/eğitim ve ürün maliyeti ölçümlerini düşürmüş, ayrıca dil sürümü/platform sınırının F02 kararını F12 destek doğrulamasına kaydırmıştı. Plan, bu ölçüm ve maliyet dilimlerini sahip ve tetikleyicileriyle geri getirir; T03/G02 öncesi birincil kaynaklı profil ve sınır kararını, F12'deki gerçek destek kanıtından ayırır. Bunlar yapılmış ölçüm veya kurulmuş runtime iddiası değildir.
