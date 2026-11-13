@@ -24,7 +24,17 @@
       "sources": [
         "https://ecma-international.org/publications-and-standards/standards/ecma-262/",
         "https://nodejs.org/en/blog/release"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "ES2026 (ECMA-262 edition 17)",
+        "toolchain_runtime": "Node.js 26.13.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://nodejs.org/en/blog/release/v26.13.1/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Python",
@@ -38,7 +48,17 @@
       },
       "sources": [
         "https://www.python.org/downloads/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "3.15.2",
+        "toolchain_runtime": "CPython 3.15.2",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://www.python.org/downloads/release/python-3152/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "TypeScript",
@@ -52,7 +72,17 @@
       },
       "sources": [
         "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-6-0.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "6.0.3",
+        "toolchain_runtime": "TypeScript 6.0.3 / Node.js 26.13.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://github.com/microsoft/TypeScript/releases/tag/v6.0.3",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Java",
@@ -66,7 +96,17 @@
       },
       "sources": [
         "https://docs.oracle.com/javase/specs/jls/se21/html/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "21",
+        "toolchain_runtime": "Eclipse Temurin JDK 21.0.13+9",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://github.com/adoptium/temurin21-binaries/releases",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "C#",
@@ -81,7 +121,17 @@
       "sources": [
         "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-14",
         "https://learn.microsoft.com/en-us/lifecycle/products/microsoft-net-and-net-core"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "14",
+        "toolchain_runtime": ".NET SDK 10.0.100 / runtime 10.0.0",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.0/10.0.0.md",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "C++",
@@ -96,7 +146,17 @@
       "sources": [
         "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
         "https://gcc.gnu.org/projects/cxx-status.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "C++23",
+        "toolchain_runtime": "GCC 16.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "C",
@@ -111,7 +171,17 @@
       "sources": [
         "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
         "https://gcc.gnu.org/projects/c-status.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "C23",
+        "toolchain_runtime": "GCC 16.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Rust",
@@ -125,7 +195,17 @@
       },
       "sources": [
         "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "edition 2024",
+        "toolchain_runtime": "rustc/cargo 1.100.0",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "PHP",
@@ -139,7 +219,17 @@
       },
       "sources": [
         "https://www.php.net/supported-versions.php"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "8.5",
+        "toolchain_runtime": "PHP 8.5.12",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://www.php.net/downloads.php?source=Y",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Go",
@@ -153,7 +243,17 @@
       },
       "sources": [
         "https://go.dev/dl/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "1.27",
+        "toolchain_runtime": "Go 1.27.4",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://go.dev/dl/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Kotlin",
@@ -167,7 +267,17 @@
       },
       "sources": [
         "https://kotlinlang.org/docs/releases.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "2.4",
+        "toolchain_runtime": "Kotlin 2.4.21 / JVM 21",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://kotlinlang.org/docs/releases.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Lua",
@@ -181,7 +291,17 @@
       },
       "sources": [
         "https://lua.org/versions.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "5.5",
+        "toolchain_runtime": "Lua 5.5.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://www.lua.org/versions.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Assembly",
@@ -195,7 +315,17 @@
       },
       "sources": [
         "https://sourceware.org/pipermail/binutils/2026-February/148149.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "x86-64 AT&T",
+        "toolchain_runtime": "GNU as 2.46, ELF, System V AMD64 ABI",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://sourceware.org/pipermail/binutils/2026-February/148149.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Swift",
@@ -209,7 +339,17 @@
       },
       "sources": [
         "https://www.swift.org/blog/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "6.4",
+        "toolchain_runtime": "Swift 6.4.1",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://www.swift.org/install/linux/ubuntu/24_04/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Ruby",
@@ -223,7 +363,17 @@
       },
       "sources": [
         "https://www.ruby-lang.org/en/downloads/releases/"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "4.0",
+        "toolchain_runtime": "CRuby 4.0.9",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://www.ruby-lang.org/en/news/2026/10/23/ruby-4-0-9-released/",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "Dart",
@@ -237,7 +387,17 @@
       },
       "sources": [
         "https://dart.dev/changelog"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "3.14",
+        "toolchain_runtime": "Dart SDK/VM 3.14.0",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://dart.dev/changelog",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     },
     {
       "language": "R",
@@ -251,9 +411,20 @@
       },
       "sources": [
         "https://cran.r-project.org/sources.html"
-      ]
+      ],
+      "F02_T03_proposal": {
+        "language_version": "4.6.2",
+        "toolchain_runtime": "R runtime 4.6.2",
+        "target_os": "Ubuntu 24.04.5 LTS",
+        "target_arch": "x86-64",
+        "source": "https://cran.r-project.org/sources.html",
+        "status": "in_review_not_support_evidence",
+        "capability_owner": "F12",
+        "capability_evidence": "not_run"
+      }
     }
   ],
   "source_date": "2026-11-13",
-  "source_limit": "Resmi sürüm kaynakları adayları belirlemeye yarar; kurulum, özellik kapsamı veya platform uyumluluğunu ispatlamaz. Özellikle ES2026 özelliklerinin Node üzerinde tam uygulanması varsayılmaz."
+  "source_limit": "Resmi sürüm kaynakları adayları belirlemeye yarar; kurulum, özellik kapsamı veya platform uyumluluğunu ispatlamaz. Özellikle ES2026 özelliklerinin Node üzerinde tam uygulanması varsayılmaz.",
+  "F02_T03_proposal_note": "Sürüm ve platform önerisi bağımsız incelemede; tüm import/edit/emit/transfer yetenekleri ve 289 yön ayrı F12 kanıtını bekler. F00 adayları ve önceki araştırma kaydı korunur."
 }
