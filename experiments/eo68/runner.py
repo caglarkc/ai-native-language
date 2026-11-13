@@ -16,8 +16,8 @@ TASK=sandbox.TASK
 REV='bd1b5dbffd4e30466bcfe1f0bef43ae2386c708f'
 REQUEST='Düzelt: Edge.compareTo, ağırlıkları taşma olmadan doğru sıralasın. Yalnız bu metot değişsin; null davranışı korunsun.'
 FORMATS={
- 'diff':'Return only a unified diff with exact headers --- a/kruskal.java and +++ b/kruskal.java. Modify only the compareTo body.',
- 'graph':'Return only JSON {"base_revision":"<supplied base_revision>","kind":"replaceProgram","program":<complete graph object>}. Modify only compare(left:i32,right:i32)->i32 in the supplied PXP2 graph; the bridge assigns left=this.weight and right=compareEdge.weight and replaces only the compareTo body.'}
+ 'diff':'Return only a unified diff with exact headers --- a/kruskal.java and +++ b/kruskal.java. Hunk header line numbers must identify the actual original lines. Old and new hunk counts must exactly count context plus removed or added lines, respectively; all context and removed lines must exactly match the source. Modify only the compareTo body.',
+ 'graph':'Return only JSON {"base_revision":"<supplied base_revision>","kind":"replaceProgram","program":<complete graph object>}. Modify only compare(left:i32,right:i32)->i32 in the supplied PXP2 graph; the bridge assigns left=this.weight and right=compareEdge.weight and replaces only the compareTo body. Every node ID must be a unique nonzero 32-digit lowercase hexadecimal ID. A const value must match its declared i32 or bool type. Operations and terminators may refer only to values available in the same block; use block parameters for values passed from other blocks.'}
 
 def digest(data):return hashlib.sha256(data).hexdigest()
 def write(path,data):
@@ -112,6 +112,16 @@ def execute(key):
         out=root/arm;out.mkdir(mode=0o700);(out/'check').mkdir(mode=0o700)
         result=run_arm(arm,key,source,issue,out,deadline);results.append(result)
         if result.get('http_status') in (402,429):break
-    manifest={'revision':REV,'source_sha256':digest(source),'issue_sha256':digest(issue.encode()),'arms':results,'preflight':preflight_info,'experiment_wall_seconds':time.monotonic()-experiment_start,'repair_limit':0,'calls_per_arm':1,'free_endpoint_claim':'NVIDIA catalog; account billing not measured'}
+    prior=TASK/'experiment-634fd61c28cb510a'/'manifest.json'
+    prior_bytes=prior.read_bytes()
+    if digest(prior_bytes)!='1ee2febb5675950f38af2227203ffb8d7d2ed8b298a5eb0e1b17bbf4317d872c':raise ValueError('prior experiment mismatch')
+    old=core.parse(prior_bytes)
+    all_arms=old['arms']+results
+    totals={k:sum(a['usage'][k] for a in all_arms) if all(type(a['usage'][k]) is int for a in all_arms) else None
+            for k in ('prompt_tokens','completion_tokens','total_tokens','reasoning_tokens','cached_tokens')}
+    manifest={'aggregate_usage':totals,'prior_manifest_sha256':digest(prior_bytes),'prior_arms':old['arms'],
+              'combined_experiment_wall_seconds':old['experiment_wall_seconds']+time.monotonic()-experiment_start,
+              'prior_setup_defect':'graph proposal wrapper fields were not explicitly enumerated',
+              'revision':REV,'source_sha256':digest(source),'issue_sha256':digest(issue.encode()),'arms':results,'preflight':preflight_info,'experiment_wall_seconds':time.monotonic()-experiment_start,'repair_limit':0,'calls_per_arm':1,'free_endpoint_claim':'NVIDIA catalog; account billing not measured'}
     write(root/'manifest.json',json.dumps(manifest,indent=2,sort_keys=True).encode()+b'\n')
     print(json.dumps({'directory':str(root),'arms':[{'arm':r['arm'],'status':r['status'],'usage':r['usage'],'wall':r['total_wall_seconds']} for r in results]}),flush=True)

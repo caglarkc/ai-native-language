@@ -15,6 +15,9 @@ class Benchmark(unittest.TestCase):
   a,b=(json.loads(runner.pack(self.source,self.issue,k)) for k in ('diff','graph'))
   self.assertEqual(a['messages'][1],b['messages'][1]);self.assertEqual(a['max_tokens'],2048);self.assertEqual(a['reasoning_effort'],'none')
   self.assertEqual((a['model'],a['max_tokens']),(b['model'],b['max_tokens']))
+  self.assertIn('counts must exactly count',a['messages'][0]['content'])
+  for required in ('base_revision','replaceProgram','program','32-digit','same block','const'):
+   self.assertIn(required,b['messages'][0]['content'])
   self.assertLess(len(runner.pack(self.source,self.issue,'diff')),16000)
  def test_diff_preimage_and_escape(self):
   fixed=self.source.replace(b'this.weight - compareEdge.weight',b'Integer.compare(this.weight, compareEdge.weight)')
@@ -66,6 +69,15 @@ class Benchmark(unittest.TestCase):
     r=runner.run_arm('diff','fake',self.source,self.issue,p,__import__('time').monotonic()+1000)
    self.assertEqual(r['status'],'passed');self.assertEqual(r['usage']['total_tokens'],168)
    self.assertTrue((p/'response.json').exists());self.assertEqual((p/'candidate.java').read_bytes(),fixed)
+ def test_mock_graph_chain_preserves_real_baseline_failure(self):
+  g=adapter.original_graph(self.source);proposal={'base_revision':core.revision(g),'kind':'replaceProgram','program':g}
+  response=json.dumps({'choices':[{'finish_reason':'stop','message':{'content':json.dumps(proposal)}}], 'usage':{'prompt_tokens':1,'completion_tokens':2,'total_tokens':3}}).encode()
+  with tempfile.TemporaryDirectory(dir=runner.TASK) as tmp:
+   p=Path(tmp);(p/'check').mkdir()
+   with patch.object(runner,'request',return_value=(response,None)) as call:
+    r=runner.run_arm('graph','fake',self.source,self.issue,p,__import__('time').monotonic()+1000)
+   self.assertEqual(call.call_count,1);self.assertEqual(r['status'],'failed');self.assertTrue(r['source_fallback'])
+   self.assertEqual(core.decode((p/'updated.pxp2').read_bytes()),g)
  def test_length_is_recorded_without_apply(self):
   response=json.dumps({'choices':[{'finish_reason':'length','message':{'content':'partial'}}]}).encode()
   with tempfile.TemporaryDirectory(dir=runner.TASK) as tmp:
