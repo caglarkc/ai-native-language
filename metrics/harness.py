@@ -15,6 +15,10 @@ from pathlib import Path
 LIMITS = {'wall_seconds': 1800.0, 'gpu_seconds': 600.0, 'tools': 100, 'repairs': 3, 'retries': 2}
 ROLES = {'input', 'output', 'forced', 'draft'}
 
+
+class LedgerLimitNotStarted(RuntimeError):
+    """A ledger limit rejected this attempt before an attempt or child was created."""
+
 DEFAULT_AUTHORITY = Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
 
 
@@ -229,7 +233,7 @@ class Ledger:
             if not totals['complete']:
                 raise RuntimeError('interrupted ledger has unknown cost; no restart allowed')
             if totals['tools'] >= self.limits['tools'] or (kind == 'repair' and totals['repairs'] >= self.limits['repairs']) or (kind == 'transient_retry' and totals['retries'] >= self.limits['retries']):
-                raise RuntimeError('shared budget exhausted')
+                raise LedgerLimitNotStarted('shared budget exhausted')
             remaining = self.limits['wall_seconds'] - totals['wall_seconds']
             if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0):
                 raise ValueError('timeout must be positive')

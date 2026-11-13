@@ -10,6 +10,7 @@ import secrets
 from pathlib import Path
 import sqlite3
 import time
+from metrics.harness import LedgerLimitNotStarted
 
 
 class GlobalBudget:
@@ -41,7 +42,11 @@ class GlobalBudget:
                   'wall_limit':str(wall_limit),'gpu_limit':str(gpu_limit),'finalized':'0'}
             self.db.executemany('INSERT INTO meta VALUES (?,?)',rows.items())
         self.run_id=run_id; self.wall_limit=wall_limit; self.gpu_limit=gpu_limit
-        self.verify()
+        try:
+            self.verify()
+        except BaseException:
+            self.close()
+            raise
 
     def close(self): self.db.close(); self.lock.close()
 
@@ -55,7 +60,7 @@ class GlobalBudget:
             if elapsed < 0 or abs((time.time()-time.monotonic())-float(meta['boot']))>2: raise RuntimeError('clock continuity unknown')
             if meta['finalized']!='0': raise RuntimeError('global budget finalized')
             if self.db.execute("SELECT count(*) FROM reservations WHERE status IN ('running','interrupted')").fetchone()[0]: raise RuntimeError('unresolved reservation; global cost unknown')
-            gpu=sum(x[0] for x in self.db.execute('SELECT gpu_wall FROM reservations WHERE gpu=1'))
+            gpu=sum(x[0] for x in self.db.execute("SELECT gpu_wall FROM reservations WHERE gpu=1 AND status!='not_started'"))
             return elapsed,gpu
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
@@ -81,6 +86,10 @@ class GlobalBudget:
             reservation=cur.lastrowid
             try:
                 result=ledger.run(command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported)
+            except LedgerLimitNotStarted:
+                # This exception is emitted under the task ledger lock before its attempt row exists.
+                self.db.execute("UPDATE reservations SET status='not_started',wall=0,gpu_wall=? WHERE id=?",(0 if gpu else None,reservation))
+                raise
             except BaseException:
                 self.db.execute("UPDATE reservations SET status='interrupted' WHERE id=?",(reservation,))
                 raise

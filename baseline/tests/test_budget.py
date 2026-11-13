@@ -43,3 +43,65 @@ class BudgetTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError): g.finalize()
                 with self.assertRaises(RuntimeError): g.run(a,[sys.executable,'-c','pass'],task='x',arm='A')
             finally: g.close(); a.close()
+
+    def test_task_limit_rejection_does_not_block_other_arm(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),{'tools':1},authority_root=auth)
+            b=Ledger(root/'b.sqlite',manifest('x','B'),authority_root=auth)
+            try:
+                self.assertEqual(g.run(a,[sys.executable,'-c','pass'],task='x',arm='A')['status'],'completed')
+                with self.assertRaisesRegex(RuntimeError,'shared budget exhausted'):
+                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused')
+                self.assertEqual(g.db.execute('SELECT status,wall,gpu_wall FROM reservations ORDER BY id').fetchall()[-1],('not_started',0,0))
+                self.assertEqual(g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')['status'],'completed')
+            finally: g.close(); a.close(); b.close()
+
+    def test_ambiguous_error_after_start_remains_blocked(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
+            b=Ledger(root/'b.sqlite',manifest('x','B'),authority_root=auth)
+            original=a.run
+            def start_then_lose_result(*args,**kwargs):
+                original(*args,**kwargs)
+                raise RuntimeError('coordinator lost result after process started')
+            try:
+                with patch.object(a,'run',side_effect=start_then_lose_result):
+                    with self.assertRaisesRegex(RuntimeError,'lost result'):
+                        g.run(a,[sys.executable,'-c','pass'],task='x',arm='A')
+                self.assertEqual(g.db.execute('SELECT status FROM reservations').fetchone()[0],'interrupted')
+                self.assertEqual(a.totals()['tools'],1)
+                with self.assertRaisesRegex(RuntimeError,'unresolved reservation'):
+                    g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')
+            finally: g.close(); a.close(); b.close()
+
+    def test_real_coordinator_crash_after_started_process_blocks_resume(self):
+        import subprocess
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d); auth=root/'authority'; initialize_authority(auth)
+            g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10); g.close()
+            ledger=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth); ledger.close()
+            marker=root/'started'
+            script='''import os,sys
+from baseline.budget import GlobalBudget
+from baseline.tests.test_budget import manifest
+from metrics.harness import Ledger
+root,auth,marker=sys.argv[1:]
+g=GlobalBudget(auth,'budget-test',wall_limit=30,gpu_limit=10)
+a=Ledger(root+'/a.sqlite',manifest('x','A'),authority_root=auth)
+real=a.run
+def lose(*args,**kwargs):
+    real(*args,**kwargs)
+    os._exit(77)
+a.run=lose
+child="from pathlib import Path; Path(%r).write_text('started')" % marker
+g.run(a,[sys.executable,'-c',child],task='x',arm='A')
+'''
+            p=subprocess.run([sys.executable,'-c',script,str(root),str(auth),str(marker)],capture_output=True,text=True,timeout=15)
+            self.assertEqual(p.returncode,77,p.stderr); self.assertEqual(marker.read_text(),'started')
+            with self.assertRaisesRegex(RuntimeError,'unresolved reservation'):
+                GlobalBudget(auth,'budget-test',wall_limit=30,gpu_limit=10)
