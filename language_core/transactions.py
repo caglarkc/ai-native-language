@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import secrets
+import re
 from .codec import canonical, fail
 from .graph import validate
 
@@ -24,14 +25,18 @@ class MemoryProject:
         validate(program); self._active=copy.deepcopy(program); self._history={program['revision']:copy.deepcopy(program)}; self._ledger={}; self._issued=identities(program)
     def snapshot(self): return copy.deepcopy(self._active)
     def _once(self, txid, payload, expected, action, *, restoring=False):
-        if not isinstance(txid,str) or not txid: fail('INVALID_FORMAT','transaction ID')
+        if not isinstance(txid,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',txid): fail('INVALID_FORMAT','transaction ID')
         h=digest(payload)
         if txid in self._ledger:
             old,result=self._ledger[txid]
             if old != h: fail('CONFLICT','transaction ID reused')
             return copy.deepcopy(result)
         if expected != self._active['revision']: fail('STALE_REVISION','revision changed')
-        candidate=action(copy.deepcopy(self._active)); validate(candidate)
+        try: candidate=action(copy.deepcopy(self._active))
+        except (KeyError,TypeError,IndexError,AttributeError) as exc:
+            from .codec import CoreError
+            raise CoreError('INVALID_PROGRAM','malformed transaction') from exc
+        validate(candidate)
         if not restoring and (identities(candidate)-identities(self._active)) & self._issued: fail('CONFLICT','historical ID reused')
         revision=new_id()
         while revision in self._issued or revision in identities(candidate) or revision=='0'*32: revision=new_id()
