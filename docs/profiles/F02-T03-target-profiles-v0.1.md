@@ -1,4 +1,4 @@
-# 17 hedefin sürümlü başlangıç profilleri — 0.1 inceleme sözleşmesi
+# 17 hedefin sürümlü başlangıç profilleri — 0.1 sözleşmesi
 
 Bu tabloda her profil adı `language-min/0.1` ve kesin dil/toolchain/OS tuple'ı [sürüm matrisi](../contracts/F02-T03-targets-draft.md) ile birlikte kimliktir. Tümü `unverified`; aşağıdaki yollar uygulama veya davranış sonucu değildir. F12 her dilde implementasyon, gerçek kaynak derleyici/runtime, bağımsız olay izi, import/edit/emit ve izin verilen her transfer yönünü sınar. **G12 yalnız bu küçük profillerin geçişiyle kapanmaz:** plan §4'ün bütün 79 alt gereksinimi, 1.343 capability kaydı ve 289 yön için sürümlü kapsam, eksiklerin çözümü ve planın tam ürün kabulü korunur. Retler 0.1 başlangıç profiline aittir, geleceğin zorunlu özelliklerini iptal etmez. Profil değişikliği yeni sürüm ve karşılaştırmalı oracle gerektirir.
 
@@ -24,4 +24,4 @@ Ortak `portable-min/0.1` şeması bool, i32/i64, unit, sıralı static function,
 | Dart [language](https://dart.dev/language) | bool/control N; seçili VM'de sayı width/overflow/division B | static binding N adayı; JS backend bu profile dahil değil, bilinmeyen etki R. |
 | R [language definition](https://cran.r-project.org/doc/manuals/r-release/R-lang.html) | scalar bool/control koşullu; integer/NA/vector ve i64 B | NA/vektör P scalar ile eşit değildir; scalar kanıtı ve doğru bridge yoksa R; scope/runtime etkileri R. |
 
-Dil profilinin sürüm ve platformu taahhüt sınırı, gerçek uygulama desteği ve gerçek bridge kanıtı ayrı alanlardır. Yukarıdaki tüm `N`/`B` yolları yalnız tasarım taahhüdü, başarılı test sayılmaz. Her target için F12 dil/backend sahibi, T04/T16 semantik oracle, T06 binding ve T17 bridge maliyet testi üstlenir. G12 için F12-05 aktarım yönlerini bağımsız doğrular; olmayan doğrulama `not_run` kalır.
+Dil profilinin sürüm ve platformu taahhüt sınırı, gerçek uygulama desteği ve gerçek bridge kanıtı ayrı alanlardır. Yukarıdaki tüm `N`/`B` yolları bağımsız incelenmiş tasarım taahhüdü, başarılı test sayılmaz. Her target için F12 dil/backend sahibi, T04/T16 semantik oracle, T06 binding ve T17 bridge maliyet testi üstlenir. G12 için F12-05 aktarım yönlerini bağımsız doğrular; olmayan doğrulama `not_run` kalır.

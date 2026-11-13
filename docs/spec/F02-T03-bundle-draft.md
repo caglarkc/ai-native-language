@@ -1,6 +1,6 @@
-# Birlikte sürüm ve model olayı — F02-T03 inceleme sözleşmesi
+# Birlikte sürüm ve model olayı — F02-T03 sözleşmesi 0.1
 
-Tasarım incelemededir; implementasyon veya eğitim kanıtı değildir. SHA-256 yalnız gerçek artefaktlardan hesaplanır; gelecekteki model, codebook ve compiler özetleri uydurulmaz. Manifest kanonik JSON; kimlik/sürüm 1–256 UTF-8 bayt, hash 64 küçük hex karakterdir. Manifest kimliği kendi alanı dışında, kanonik baytlarının SHA-256 özetidir. Bütün required alanlar ve gerçek artefakt özetleri doğrulanmadan ilgili operasyon çalıştırılmaz.
+Bağımsız ajan incelemesinden geçmiş normatif tasarım 0.1; implementasyon veya eğitim kanıtı değildir. SHA-256 yalnız gerçek artefaktlardan hesaplanır; gelecekteki model, codebook ve compiler özetleri uydurulmaz. Manifest kanonik JSON; kimlik/sürüm 1–256 UTF-8 bayt, hash 64 küçük hex karakterdir. Manifest kimliği kendi alanı dışında, kanonik baytlarının SHA-256 özetidir. Bütün required alanlar ve gerçek artefakt özetleri doğrulanmadan ilgili operasyon çalıştırılmaz.
 
 ## Çekirdek ve model bundle'ları
 

@@ -31,7 +31,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://nodejs.org/en/blog/release/v26.13.1/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -55,7 +55,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://www.python.org/downloads/release/python-3152/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -79,7 +79,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://github.com/microsoft/TypeScript/releases/tag/v6.0.3",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -103,7 +103,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://github.com/adoptium/temurin21-binaries/releases",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -128,7 +128,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.0/10.0.0.md",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -153,7 +153,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -178,7 +178,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://gcc.gnu.org/pipermail/gcc-announce/2026/000190.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -202,7 +202,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -226,7 +226,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://www.php.net/downloads.php?source=Y",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -250,7 +250,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://go.dev/dl/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -274,7 +274,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://kotlinlang.org/docs/releases.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -298,7 +298,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://www.lua.org/versions.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -322,7 +322,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://sourceware.org/pipermail/binutils/2026-February/148149.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -346,7 +346,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://www.swift.org/install/linux/ubuntu/24_04/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -370,7 +370,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://www.ruby-lang.org/en/news/2026/10/23/ruby-4-0-9-released/",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -394,7 +394,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://dart.dev/changelog",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -418,7 +418,7 @@
         "target_os": "Ubuntu 24.04.5 LTS",
         "target_arch": "x86-64",
         "source": "https://cran.r-project.org/sources.html",
-        "status": "in_review_not_support_evidence",
+        "status": "reviewed_contract_not_support_evidence",
         "capability_owner": "F12",
         "capability_evidence": "not_run"
       }
@@ -426,5 +426,5 @@
   ],
   "source_date": "2026-11-13",
   "source_limit": "Resmi sürüm kaynakları adayları belirlemeye yarar; kurulum, özellik kapsamı veya platform uyumluluğunu ispatlamaz. Özellikle ES2026 özelliklerinin Node üzerinde tam uygulanması varsayılmaz.",
-  "F02_T03_proposal_note": "Sürüm ve platform önerisi bağımsız incelemede; tüm import/edit/emit/transfer yetenekleri ve 289 yön ayrı F12 kanıtını bekler. F00 adayları ve önceki araştırma kaydı korunur."
+  "F02_T03_proposal_note": "Sürüm ve platform sözleşmesi 0.1 bağımsız ajan incelemesinden geçti; tüm import/edit/emit/transfer yetenekleri ve 289 yön ayrı F12 kanıtını bekler. F00 adayları ve önceki araştırma kaydı korunur."
 }

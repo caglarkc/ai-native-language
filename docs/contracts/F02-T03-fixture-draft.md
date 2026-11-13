@@ -1,8 +1,8 @@
-# F02-T03 referans fixture bağımlılık kararı — taslak
+# F02-T03 referans fixture bağımlılık sözleşmesi 0.1
 
 Tarih 2026-11-13. Kaynaklarla doğrulanan sürüm varlığı ve deklarasyonlar çalışma kanıtı değildir. Aday fixture Java 21, Spring Boot 4.0.9, Thymeleaf, dosya tabanlı H2 ile spor uygulamasıdır; F00 senaryoları ve G09 şartı korunur.
 
-| Bileşen | Önerilen tam koordinat | Kaynak / sınır |
+| Bileşen | Seçilmiş tam koordinat | Kaynak / sınır |
 |---|---|---|
 | Dil ve JDK | Java dil 21, Eclipse Temurin JDK `21.0.13+9` | [JLS 21](https://docs.oracle.com/javase/specs/jls/se21/html/); JDK dağıtımı ve patch dil sürümünden ayrı |
 | Build | Apache Maven 3.9.11 | [Maven 3.9.11](https://maven.apache.org/docs/3.9.11/release-notes.html); Boot'un minimumu ≥3.6.3, seçili sürüm minimumdan ayrı |

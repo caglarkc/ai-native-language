@@ -1,8 +1,8 @@
-# Hedef sürüm/platform önerisi — F02-T03
+# Hedef sürüm/platform sözleşmesi 0.1 — F02-T03
 
-2026-11-13 kaynak gözlemi, taslak: Bu tablo F00 adaylarına ilişkin sürüm kararlarını incelemeye sunar; tek başına dil desteği veya 17×17 transfer kanıtı değildir. İlk referans hedef ortamı Linux Ubuntu 24.04.5 x86-64'dür; Assembly ayrıca ELF/SysV AMD64 belirtir. macOS arm64 ve Linux x86-64 **ürün hostları** ayrı test edilir; üretilen hedef bu hostlarla aynı olmak zorunda değildir. Kaynaklar sürüm varlığını gösterir, seçili araçların belirli host ve özellik kombinasyonunu burada test etmez. [Dil başına sürümlü tür/kontrol/bağlama/etki ve native/köprü/ret sınırları](../profiles/F02-T03-target-profiles-v0.1.md) bu seçimlerin parçasıdır; bunlar henüz uygulama desteği değildir; F12 profilleri dört ayrı import/edit/emit/transfer durumunu ve her yönü ayrı kanıtlamakla yükümlüdür.
+2026-11-13 kaynak gözlemi, bağımsız incelenmiş 0.1 sözleşmesi: Bu tablo F00 adaylarına ilişkin sürüm kararlarını kaydeder; tek başına dil desteği veya 17×17 transfer kanıtı değildir. İlk referans hedef ortamı Linux Ubuntu 24.04.5 x86-64'dür; Assembly ayrıca ELF/SysV AMD64 belirtir. macOS arm64 ve Linux x86-64 **ürün hostları** ayrı test edilir; üretilen hedef bu hostlarla aynı olmak zorunda değildir. Kaynaklar sürüm varlığını gösterir, seçili araçların belirli host ve özellik kombinasyonunu burada test etmez. [Dil başına sürümlü tür/kontrol/bağlama/etki ve native/köprü/ret sınırları](../profiles/F02-T03-target-profiles-v0.1.md) bu seçimlerin parçasıdır; bunlar henüz uygulama desteği değildir; F12 profilleri dört ayrı import/edit/emit/transfer durumunu ve her yönü ayrı kanıtlamakla yükümlüdür.
 
-| Hedef | Dil ve kesin araç / runtime önerisi | Resmi kaynak ve açık sınır |
+| Hedef | Dil ve kesin araç / runtime seçimi | Resmi kaynak ve açık sınır |
 |---|---|---|
 | JavaScript | ECMAScript 2026, ECMA-262 17. baskı; Node 26.13.1 | [standart](https://ecma-international.org/publications-and-standards/standards/ecma-262/), [Node sürümü](https://nodejs.org/en/blog/release/v26.13.1/); tüm ES2026 özelliklerinin Node'da eşdeğerliği varsayılmaz |
 | Python | Python 3.15.2, CPython 3.15.2 | [Python](https://www.python.org/downloads/release/python-3152/) |
@@ -22,4 +22,4 @@
 | Dart | Dart SDK/VM 3.14.0 | [sürüm notları](https://dart.dev/changelog) |
 | R | R 4.6.2 | [resmi kaynak](https://cran.r-project.org/sources.html) |
 
-F12 her dil için platformun lib/ABI ve desteklenen özelliklerini gerçek araçlarla doğrular. Makine öğrenimi ve ortak dilin kendi host kapsamı ayrı: Ubuntu 24.04.5 x86-64 ve macOS 26.6 arm64 önerisi [Ubuntu](https://wiki.ubuntu.com/Releases), [Apple](https://developer.apple.com/documentation/macos-release-notes) ile sürüm varlığı açısından incelenir; temiz kurulum, platform ve donanım uyumu F13 testidir. Bu öneri F00 matrisini değiştirmez; kesin commit ancak tüm satırlar ve profile etkileri incelendikten sonra yapılır.
+F12 her dil için platformun lib/ABI ve desteklenen özelliklerini gerçek araçlarla doğrular. Makine öğrenimi ve ortak dilin kendi host kapsamı ayrı: Ubuntu 24.04.5 x86-64 ve macOS 26.6 arm64 seçimi [Ubuntu](https://wiki.ubuntu.com/Releases), [Apple](https://developer.apple.com/documentation/macos-release-notes) ile sürüm varlığı açısından incelenir; temiz kurulum, platform ve donanım uyumu F13 testidir. Seçimler F00 matrisindeki F02-T03 alanlarında kaydedilir; F00 adayları ve doğrulanmamış yetenek kayıtları korunur.

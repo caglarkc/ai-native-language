@@ -1,8 +1,8 @@
 # F02-T03 — inceleme kanıtı
 
-Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [issue #25](https://github.com/caglarkc/ai-native-language/issues/25). Şema, API, Java profili, bundle ve hedef/fixture sözleşmeleri tasarımdır; T03 `in_review`, commit alanı null ve G02 `not_run`. Bağımsız inceleme, CI ve diğer F02 görevleri tamamlanmadan G02 geçmez.
+Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [issue #25](https://github.com/caglarkc/ai-native-language/issues/25). Şema, API, Java profili, bundle ve hedef/fixture sözleşmeleri bağımsız ajan incelemesinden geçmiş normatif tasarım 0.1'dir; T03 `completed`, incelenen içerik commit `4670eedba182c96d060ee74b4526ccff686940bb`, G02 `not_run`. [İki ajan inceleme kaydı](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841771708) ayrı insan onayı değildir; CI, merge ve diğer F02 görevleri tamamlanmadan G02 geçmez.
 
-- [Şema önerisi](../spec/F02-T03-schema-proposal.md): binary framing, tipli P ve operation/region, sınırlar, bilinmeyen uzantılar, R/trace ve örnek byte vektörü.
+- [Şema sözleşmesi](../spec/F02-T03-schema-proposal.md): binary framing, tipli P ve operation/region, sınırlar, bilinmeyen uzantılar, R/trace ve örnek byte vektörü.
 - [API sözleşmesi](../spec/F02-T03-contract-draft.md), [model ve bundle](../spec/F02-T03-bundle-draft.md), [Java profili](../profiles/F02-T03-java21-draft.md) ve [öngörülen bağımsız oracle'lar](../spec/F02-T03-oracles-draft.md).
 - [17 hedef/platform](../contracts/F02-T03-targets-draft.md) ve [fixture bağımlılıkları](../contracts/F02-T03-fixture-draft.md) resmi kaynaklarla adayları kaydeder; seçili sürümün varlığı kurulum veya davranış kanıtı değildir. Java, Spring, H2 ve Thymeleaf kombinasyonu F03/F05/F09'da ayrıca incelenecek. F00 capability durumları unverified ve G12 not_run kalır.
 - Statik kontrol: `python3 scripts/validate_plan.py`, `python3 scripts/validate_f00_scope.py`, `python3 scripts/validate_f02_contract_draft.py` ve `git diff --check` geçti; yeni statik kontrol öneri paketinin framing, uzunluk, JSON ve SHA alanlarını ve 17 hedef kaydını inceler. Bu kontroller ürün codec/semantik testleri değildir; gelecekteki oracle'lar not_run.
@@ -36,3 +36,7 @@ Yeni head için bağımsız core delta incelemesi ve CI beklenir; T03 in_review,
 ## 32ee0eb dar çökme penceresi düzeltmesi
 
 Core delta incelemesi `32ee0eb7df763a3f415b8d426eecb556e30d9cc5` için önce PASS bildirdi; daha sonra yönetici ve incelemeci COMMIT append ile fsync dönüşü arasındaki P2 çökme belirsizliğini doğruladı. İptal yalnız append başlamadan eski sonucu garanti eder; append sonrası belirsizlik `COMMIT_PENDING`/recovery ile çözülür, recovery valid tam COMMIT varsa yeni, yoksa eski snapshot seçer; başarılı fsync dönüşü yeni durumu garanti eder. İki crash penceresi için T09/T21 not_run oracle eklendi. Yeni head dar delta incelemesi bekler; ürün crash testi yapılmadı.
+
+## Nihai inceleme ve durum
+
+[Bağımsız ajan inceleme kaydı](https://github.com/caglarkc/ai-native-language/pull/26#issuecomment-6841771708): schema_review GPT-6.1 Terra/high core `32ee0eb7df763a3f415b8d426eecb556e30d9cc5` incelemesi ve `4670eedba182c96d060ee74b4526ccff686940bb` crash delta PASS; profile_review GPT-6.1 Terra/high profil `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` PASS. Açık P1/P2 bildirilmedi, ayrı insan onayı yoktur. Durum ve sözleşme başlıkları metadata güncellemesidir; kod veya ürün test sonucu değildir. CI/merge bekler; T04 hazır, G02 not_run.

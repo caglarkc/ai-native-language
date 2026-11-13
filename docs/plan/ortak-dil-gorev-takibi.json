@@ -558,7 +558,7 @@
       "title": "Şema API ve hata sözleşmelerini dondur",
       "owner_role": "Teknik lider",
       "assignee": "schema_contract",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T02"
@@ -569,7 +569,7 @@
       "evidence": [
         "docs/evidence/F02-T03-contract-draft.md"
       ],
-      "commit": null,
+      "commit": "4670eedba182c96d060ee74b4526ccff686940bb",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -580,7 +580,7 @@
       "title": "Test verisi bölümlerini kilitle",
       "owner_role": "Teknik lider",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T03"
