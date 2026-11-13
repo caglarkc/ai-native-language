@@ -32,3 +32,7 @@ Profil incelemesi `a3dcbeed717e902facaa58ed53ae2d4e0858d35e` üzerinde önceki i
 - Statik helper yalnız iki örnek geri kurma, bir attribute mismatch negatif örneği ve rollback hash farkını inceler; genel event doğrulayıcı değildir. Yanlış mode, position, expectedType ve missing table gibi durumlar F06 için açık not_run negatif oracle'lardır. Java T04 tablosunda yan etkili argüman testi F05 genişleme koşuluyla hizalandı.
 
 Yeni head için bağımsız core delta incelemesi ve CI beklenir; T03 in_review, G02 not_run.
+
+## 32ee0eb dar çökme penceresi düzeltmesi
+
+Core delta incelemesi `32ee0eb7df763a3f415b8d426eecb556e30d9cc5` için önce PASS bildirdi; daha sonra yönetici ve incelemeci COMMIT append ile fsync dönüşü arasındaki P2 çökme belirsizliğini doğruladı. İptal yalnız append başlamadan eski sonucu garanti eder; append sonrası belirsizlik `COMMIT_PENDING`/recovery ile çözülür, recovery valid tam COMMIT varsa yeni, yoksa eski snapshot seçer; başarılı fsync dönüşü yeni durumu garanti eder. İki crash penceresi için T09/T21 not_run oracle eklendi. Yeni head dar delta incelemesi bekler; ürün crash testi yapılmadı.
