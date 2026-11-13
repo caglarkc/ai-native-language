@@ -224,6 +224,9 @@ def validate(p, dependencies=None):
         raise CoreError("INVALID_PROGRAM", "malformed graph") from exc
 
 def run(p, function, arguments, *, dependencies=None, max_steps=100000, max_depth=128):
+    if type(max_steps) is not int or not 0<=max_steps<=1000000 or type(max_depth) is not int or not 0<=max_depth<=128: fail('RESOURCE_LIMIT','execution limits')
+    if not isinstance(arguments,list): fail('INVALID_FORMAT','arguments must be a list')
+    _id(function)
     validate(p, dependencies)
     types = {x['id']:x for x in p['types']}; lits={x['id']:x for x in p['literals']}; ops={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}
     defs={f['symbol']:f for m in p['modules'] for f in m['functions']}; syms={s['id']:s for s in p['symbols']}; steps=0; trace=[]
