@@ -20,6 +20,14 @@ class ModelIntegrityTest(unittest.TestCase):
     def test_incomplete_manifest_rejected_without_download(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
             with self.assertRaisesRegex(ValueError,'identity mismatch'): verify_9b(d,{'model':'other','revision':'x','files':{}})
+    def test_provider_git_blob_identity_is_distinct_from_sha256(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d);data=b'example';(root/'a').write_bytes(data)
+            meta={'a':{'size':len(data),'sha256':hashlib.sha256(data).hexdigest()}}
+            oid=hashlib.sha1(b'blob 7\0'+data).hexdigest()
+            self.assertEqual(_verify_files(root,meta,20,{'a':(7,oid)}),7)
+            with self.assertRaisesRegex(ValueError,'Git blob mismatch'): _verify_files(root,meta,20,{'a':(7,'0'*40)})
+            with self.assertRaisesRegex(ValueError,'Git blob size mismatch'): _verify_files(root,meta,20,{'a':(6,oid)})
     def test_all_task_owned_files_count_and_symlink_fail(self):
         from baseline.model_integrity import task_storage_bytes
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
