@@ -7,6 +7,7 @@ bind it to the process that runs the checks. Same-UID actors and a compromised
 coordinator remain inside the trust boundary.
 """
 import re
+import hashlib
 
 SHA40=re.compile(r'^[0-9a-f]{40}$')
 SHA256=re.compile(r'^[0-9a-f]{64}$')
@@ -14,6 +15,7 @@ PR='https://github.com/caglarkc/ai-native-language/pull/36'
 BRANCH='feat/F03-T04-baselines'
 CHECKS={'java-clean':'Java clean environment','plan-integrity':'Plan integrity','GitGuardian Security Checks':''}
 SCOPES=frozenset({'sandbox','runner','protocol','rights'})
+CANARIES=frozenset({'compile_visible_oracle','timeout_cleanup','output_bound','rss_observation','network_dns_localhost','unix_socket','process_launch','outside_canary','input_write','oracle_write','path_link_escape','receipt_binding'})
 # File digests are in addition to the clean exact-commit check, not replacements.
 REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'baseline/sandbox/guard.py','baseline/sandbox/profile.py','baseline/sandbox/limits.py',
@@ -33,7 +35,7 @@ REMOTE_REQUIRED=frozenset((REQUIRED-{
  'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py',
  'baseline/remote_coordinator.py','baseline/remote_readiness.py','baseline/remote_capability.py','baseline/guard_context.py',
  'baseline/sandbox/check_worker.py','metrics/watchdog.py','baseline/enablement_snapshot.py',
- 'baseline/content_snapshot.py','baseline/enablement_evidence.py','baseline/budget.py','metrics/harness.py',
+ 'baseline/content_snapshot.py','baseline/enablement_evidence.py','baseline/canary_source.py','baseline/budget.py','metrics/harness.py',
  'docs/experiments/F03-T04-remote-preregister.md'})
 
 
@@ -46,7 +48,7 @@ def verify_facts(snapshot,*,stage='runtime'):
     agent identity. Never call this with caller-written JSON as an authority.
     """
     if stage not in ('predownload','runtime','remote'): raise ValueError('invalid evidence stage')
-    if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','base_branch','merge_sha','merge_parents','clean','url','branch','state','files','review','checks','environment'}:
+    if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','base_branch','merge_sha','merge_parents','clean','url','branch','state','files','review','canary','checks','environment'}:
         raise ValueError('invalid evidence fields')
     head=snapshot['local_head'];base=snapshot['base_sha']
     if (not isinstance(head,str) or not SHA40.fullmatch(head) or snapshot['remote_head']!=head
@@ -62,7 +64,7 @@ def verify_facts(snapshot,*,stage='runtime'):
     if stage=='predownload' and 'docs/experiments/F03-T04-model-manifest.json' in files: raise ValueError('runtime manifest in predownload scope')
     if any(not isinstance(k,str) or not isinstance(v,str) or not SHA256.fullmatch(v) for k,v in files.items()): raise ValueError('invalid file hashes')
     review=snapshot['review']
-    if (not isinstance(review,dict) or set(review)!={'head','base','manager','agent','scopes','files','sandbox_environment'}
+    if (not isinstance(review,dict) or set(review)!={'head','base','manager','agent','scopes','files','sandbox_environment','canary'}
         or review['head']!=head or review['base']!=base or review['manager']!='caglarkc'
         or not isinstance(review['agent'],str) or not review['agent'].strip()
         or not isinstance(review['scopes'],dict) or set(review['scopes'])!=SCOPES
@@ -74,6 +76,28 @@ def verify_facts(snapshot,*,stage='runtime'):
         or any(not isinstance(environment[k],str) or not SHA256.fullmatch(environment[k]) for k in ('jdk_sha256','profile_sha256'))
         or snapshot['environment']!=environment):
         raise ValueError('invalid reviewed sandbox environment')
+    pointer=review['canary'];canary=snapshot['canary']
+    if (not isinstance(pointer,dict) or set(pointer)!={'comment_id','sha256'}
+        or type(pointer['comment_id']) is not int or pointer['comment_id']<=0
+        or not isinstance(pointer['sha256'],str) or not SHA256.fullmatch(pointer['sha256'])
+        or not isinstance(canary,dict) or set(canary)!={'comment_id','url','created_at','sha256','record'}
+        or canary['comment_id']!=pointer['comment_id'] or canary['sha256']!=pointer['sha256']
+        or canary['url']!=PR+'#issuecomment-'+str(pointer['comment_id'])
+        or not isinstance(canary['created_at'],str) or not canary['created_at']):
+        raise ValueError('canary evidence source mismatch')
+    record=canary['record']
+    if (not isinstance(record,dict) or set(record)!={'head','environment','run_id','observed_by','cases'}
+        or record['head']!=head or record['environment']!=environment
+        or not isinstance(record['run_id'],str) or not re.fullmatch(r'[0-9a-f]{32}',record['run_id'])
+        or record['observed_by']!='caglarkc' or not isinstance(record['cases'],dict)
+        or set(record['cases'])!=CANARIES):raise ValueError('canary run scope mismatch')
+    for case in record['cases'].values():
+        if (not isinstance(case,dict) or set(case)!={'status','evidence','sha256'} or case['status']!='PASS'
+            or not isinstance(case['evidence'],str) or not case['evidence'].strip()
+            or len(case['evidence'].encode('utf-8'))>4096 or not isinstance(case['sha256'],str)
+            or not SHA256.fullmatch(case['sha256'])
+            or hashlib.sha256(case['evidence'].encode('utf-8')).hexdigest()!=case['sha256']):
+            raise ValueError('missing, failed or changed canary evidence')
     checks=snapshot['checks']
     if not isinstance(checks,dict) or set(checks)!=set(CHECKS): raise ValueError('missing or extra checks')
     check_ids=set();run_ids=set();job_ids=set()

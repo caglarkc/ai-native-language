@@ -10,7 +10,7 @@ from baseline.ci_collector import _api
 MARKER='F03-T04-REVIEW-V1\n'
 ISSUE='https://api.github.com/repos/caglarkc/ai-native-language/issues/36'
 HTML='https://github.com/caglarkc/ai-native-language/pull/36#issuecomment-'
-FIELDS={'head','base','manager','agent','scopes','files','sandbox_environment'}
+FIELDS={'head','base','manager','agent','scopes','files','sandbox_environment','canary'}
 
 
 def _unique_object(pairs):

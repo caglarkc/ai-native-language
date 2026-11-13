@@ -1,14 +1,17 @@
 """Synthetic consistency tests, never evidence of a real approval."""
 import unittest
-from baseline.enablement_evidence import CHECKS,PR,BRANCH,REQUIRED,verify_facts
+import hashlib
+from baseline.enablement_evidence import CHECKS,PR,BRANCH,REQUIRED,CANARIES,verify_facts
 
 
 def facts():
     head='a'*40;base='b'*40;merge='f'*40;files={name:'c'*64 for name in REQUIRED}
     environment={'os':'test','architecture':'arm64','jdk_sha256':'d'*64,'profile_sha256':'e'*64}
-    return {'local_head':head,'remote_head':head,'base_sha':base,'base_branch':'main','merge_sha':merge,'merge_parents':[base,head],'clean':True,'url':PR,'branch':BRANCH,'state':'OPEN','files':files,'environment':dict(environment),
+    cases={name:{'status':'PASS','evidence':'synthetic canary observation','sha256':hashlib.sha256(b'synthetic canary observation').hexdigest()} for name in CANARIES}
+    canary={'comment_id':43,'url':PR+'#issuecomment-43','created_at':'test','sha256':'9'*64,'record':{'head':head,'environment':dict(environment),'run_id':'8'*32,'observed_by':'caglarkc','cases':cases}}
+    return {'local_head':head,'remote_head':head,'base_sha':base,'base_branch':'main','merge_sha':merge,'merge_parents':[base,head],'clean':True,'url':PR,'branch':BRANCH,'state':'OPEN','files':files,'environment':dict(environment),'canary':canary,
             'review':{'head':head,'base':base,'manager':'caglarkc','agent':'baseline_review','scopes':dict.fromkeys(('sandbox','runner','protocol','rights'),'PASS'),
-                      'files':dict(files),'sandbox_environment':environment},
+                      'files':dict(files),'sandbox_environment':environment,'canary':{'comment_id':43,'sha256':'9'*64}},
             'checks':{name:{'status':'COMPLETED','conclusion':'SUCCESS','head':head,'base':base,'workflow':workflow,'source':'github-actions' if workflow else 'gitguardian',
                             'check_id':100+i,'run_id':200+i if workflow else None,'job_id':100+i if workflow else None,
                             'event':'pull_request' if workflow else None,'tested_sha':merge if workflow else head,
@@ -61,3 +64,26 @@ class RemoteEvidenceTest(unittest.TestCase):
         name='baseline/remote_worker.py'
         del snapshot['files'][name]; del snapshot['review']['files'][name]
         with self.assertRaises(ValueError):verify_facts(snapshot,stage='remote')
+
+class CanaryEvidenceTest(unittest.TestCase):
+    def test_owner_pass_without_canary_is_not_enough(self):
+        value=facts();del value['review']['canary']
+        with self.assertRaises(ValueError):verify_facts(value)
+        value=facts();del value['canary']
+        with self.assertRaises(ValueError):verify_facts(value)
+    def test_canary_scope_failure_or_evidence_change_fails_closed(self):
+        import copy
+        changes=[('head','f'*40),('run_id',''),('observed_by','other')]
+        for field,value in changes:
+            sample=facts();sample['canary']['record'][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):verify_facts(sample)
+        sample=facts();sample['canary']['record']['environment']['jdk_sha256']='f'*64
+        with self.assertRaises(ValueError):verify_facts(sample)
+        for name in CANARIES:
+            for field,value in (('status','FAIL'),('evidence','changed'),('sha256','f'*64)):
+                sample=facts();sample['canary']['record']['cases'][name][field]=value
+                with self.subTest(case=name,field=field),self.assertRaises(ValueError):verify_facts(sample)
+            sample=facts();del sample['canary']['record']['cases'][name]
+            with self.subTest(missing=name),self.assertRaises(ValueError):verify_facts(sample)
+        sample=facts();sample['review']['canary']['sha256']='f'*64
+        with self.assertRaises(ValueError):verify_facts(sample)

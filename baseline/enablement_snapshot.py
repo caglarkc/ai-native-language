@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import platform
 import stat
-from baseline import ci_collector,content_snapshot,manager_review,remote_snapshot
+from baseline import canary_source,ci_collector,content_snapshot,manager_review,remote_snapshot
 from baseline.enablement_evidence import BRANCH,PR,verify_facts
 from baseline.sandbox.profile import JDK,ROOT
 
@@ -54,13 +54,15 @@ def capture(comment_id,*,stage='runtime'):
     if not first['heads_match'] or not first['clean_tracked_and_untracked']:raise ValueError('local/remote state not ready')
     files=content_snapshot.collect(stage=stage)
     host=environment();ci=ci_collector.collect();review=manager_review.fetch(comment_id)
+    canary=canary_source.fetch(review['review']['canary']['comment_id'])
     snapshot={'local_head':first['local_head'],'remote_head':ci['remote_head'],'base_sha':ci['base_sha'],
               'base_branch':ci['base_branch'],'merge_sha':ci['merge_sha'],'merge_parents':ci['merge_parents'],
               'clean':first['clean_tracked_and_untracked'],'url':PR,'branch':BRANCH,'state':'OPEN',
-              'files':files,'review':review['review'],'checks':ci['checks'],'environment':host}
+              'files':files,'review':review['review'],'canary':canary,'checks':ci['checks'],'environment':host}
     verify_facts(snapshot,stage=stage)
     second=remote_snapshot.observe()
     if (first!=second or files!=content_snapshot.collect(stage=stage) or host!=environment()
-        or ci!=ci_collector.collect() or review!=manager_review.fetch(comment_id)):
+        or ci!=ci_collector.collect() or review!=manager_review.fetch(comment_id)
+        or canary!=canary_source.fetch(review['review']['canary']['comment_id'])):
         raise ValueError('evidence changed during collection')
     return {'stage':stage,'snapshot':snapshot,'review_source':{k:review[k] for k in ('comment_id','url','created_at')}}
