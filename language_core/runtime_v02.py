@@ -78,6 +78,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='store':
                     if not compatible(resolve(scope,op['value']),t): fail('INVALID_PROGRAM','field type')
                 else: new_id(op['id']);scope[op['id']]=t
+            elif kind=='loop':
+                record(op,('op','state','condition','test','body','next'));state=op['state'];next_values=op['next']
+                if not isinstance(state,list) or not isinstance(next_values,list) or len(state)!=len(next_values): fail('INVALID_PROGRAM','loop state')
+                loop_scope=TypeScope(scope);result_types=[]
+                for item in state:
+                    record(item,('id','initial','result'));t=resolve(scope,item['initial']);new_id(item['id']);new_id(item['result']);loop_scope[item['id']]=t;result_types.append(t)
+                check(op['condition'],loop_scope,depth+1)
+                if resolve(loop_scope,op['test'])!=Type('bool'): fail('INVALID_PROGRAM','loop condition')
+                body_scope=TypeScope(loop_scope);check(op['body'],body_scope,depth+1)
+                for key,t in zip(next_values,result_types):
+                    if not compatible(resolve(body_scope,key),t): fail('INVALID_PROGRAM','loop next type')
+                for item,t in zip(state,result_types): scope[item['result']]=t
             elif kind=='if':
                 record(op,('op','condition','then','else'))
                 if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
@@ -129,6 +141,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='return': return Completion.returning(scope[op['value']])
+                elif kind=='loop':
+                    state_values=[scope[item['initial']] for item in op['state']]
+                    while True:
+                        if remaining<=0: fail('RESOURCE_LIMIT','step limit')
+                        remaining-=1;local=dict(scope)
+                        for item,value in zip(op['state'],state_values): local[item['id']]=value
+                        outcome=execute(op['condition'],local)
+                        if outcome.kind!='normal': return outcome
+                        if not local[op['test']]: break
+                        outcome=execute(op['body'],local)
+                        if outcome.kind!='normal': return outcome
+                        state_values=[local[key] for key in op['next']]
+                    for item,value in zip(op['state'],state_values): scope[item['result']]=value
                 elif kind=='if':
                     branch=execute(op['then'] if scope[op['condition']] else op['else'],dict(scope))
                     if branch.kind!='normal': return branch

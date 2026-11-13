@@ -59,6 +59,7 @@ def materialize(program):
                 if not isinstance(handlers,dict): fail('INVALID_PROGRAM','0.2 handlers')
                 out['handlers']={k:region(v,depth+1) for k,v in handlers.items()};out['finally']=region(node.get('finally'),depth+1)
             elif node.get('op')=='if': out['then']=region(node.get('then'),depth+1);out['else']=region(node.get('else'),depth+1)
+            elif node.get('op')=='loop': out['condition']=region(node.get('condition'),depth+1);out['body']=region(node.get('body'),depth+1)
             result.append(out)
         return result
     instructions=region(program['instructions']);evaluate(classes,instructions,validate_only=True)

@@ -31,6 +31,17 @@ def emit_python(program):
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
             elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
             elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
+            elif kind=='loop':
+                loop_scope=dict(scope)
+                for item in op['state']:
+                    loop_scope[item['id']]=scope[item['initial']];lines.append(prefix+v(item['id'])+' = '+v(item['initial']))
+                lines.append(prefix+'while True:');emit(op['condition'],loop_scope,indent+'    ')
+                lines.append(indent+'    if not '+v(op['test'])+':');lines.append(indent+'        break')
+                emit(op['body'],loop_scope,indent+'    ')
+                if len(op['state'])==1: lines.append(indent+'    '+v(op['state'][0]['id'])+' = '+v(op['next'][0]))
+                elif op['state']: lines.append(indent+'    '+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
+                for item in op['state']:
+                    scope[item['result']]=loop_scope[item['id']];lines.append(prefix+v(item['result'])+' = '+v(item['id']))
             elif kind=='if':
                 lines.append(prefix+'if '+v(op['condition'])+':');emit(op['then'],dict(scope),indent+'    ');lines.append(prefix+'else:');emit(op['else'],dict(scope),indent+'    ')
             elif kind=='try':
