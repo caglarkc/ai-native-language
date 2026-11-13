@@ -1,8 +1,8 @@
 """Experimental source-to-P importer for a deliberately small Python subset.
 
 Only annotated scalar functions with a single return expression are accepted.
-Arithmetic and calls are rejected because Python integers/effects do not match
-portable-min semantics without an explicit source-level bridge.
+Arithmetic is accepted only through explicitly imported portable integer bridge
+functions; statically bound calls to functions in the same module are accepted.
 """
 import ast
 import secrets
@@ -27,7 +27,7 @@ def import_python(source, *, program_id=None):
     elif not isinstance(program_id,str) or len(program_id)!=32 or any(x not in '0123456789abcdef' for x in program_id) or program_id=='0'*32: fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     rev=ident(); module=ident(); primitive={k:ident() for k in ('bool','i32','i64','unit')}; type_records=[{'id':v,'kind':k} for k,v in primitive.items()]; symbols=[]; modules=[]; literals=[]; operations=[]; regions=[]; blocks=[]; functions=[]
-    future_annotations=any(isinstance(n,ast.ImportFrom) and n.module=='__future__' and any(a.name=='annotations' for a in n.names) for n in tree.body)
+    future_annotations=any(isinstance(n,ast.ImportFrom) and n.module=='__future__' and n.level==0 and any(a.name=='annotations' for a in n.names) for n in tree.body)
     def annotation(node):
         if isinstance(node,ast.Name):
             key=node.id
@@ -36,12 +36,18 @@ def import_python(source, *, program_id=None):
         else: fail('UNSUPPORTED_FEATURE','explicit scalar annotation required')
         if key not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return primitive[key]
-    defs=[]; names=set()
+    defs=[]; names=set(); imports=set()
+    bridge={op+'_'+kind:(op,primitive[kind]) for op in ('add','sub','mul','div') for kind in ('i32','i64')}
     for node in tree.body:
-        if isinstance(node,ast.ImportFrom) and node.module=='__future__' and [(a.name,a.asname) for a in node.names]==[('annotations',None)]: continue
+        if isinstance(node,ast.ImportFrom) and node.module=='__future__' and node.level==0 and [(a.name,a.asname) for a in node.names]==[('annotations',None)]: continue
+        if isinstance(node,ast.ImportFrom) and node.module=='language_core.runtime' and node.level==0:
+            for item in node.names:
+                if item.asname is not None or item.name not in bridge or item.name in imports: fail('UNSUPPORTED_FEATURE','runtime bridge import')
+                imports.add(item.name)
+            continue
         if not isinstance(node,ast.FunctionDef) or node.decorator_list or getattr(node,'type_params',[]):
             fail('UNSUPPORTED_FEATURE','only plain functions supported')
-        if node.name in names: fail('INVALID_PROGRAM','duplicate function name')
+        if node.name in names or node.name in ('bool','i32','i64','unit'): fail('INVALID_PROGRAM','duplicate or reserved function name')
         names.add(node.name)
         a=node.args
         if a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64: fail('UNSUPPORTED_FEATURE','parameter form')
@@ -49,6 +55,8 @@ def import_python(source, *, program_id=None):
         params=[annotation(x.annotation) for x in a.args]; ret=annotation(node.returns); tid=ident(); sid=ident()
         type_records.append({'id':tid,'kind':'function','params':params,'returns':ret}); symbols.append({'id':sid,'name':node.name,'scope':module,'type':tid,'kind':'function'}); defs.append((node,sid,params,ret))
     if len(defs)>1000: fail('RESOURCE_LIMIT','function count')
+    if names & imports: fail('INVALID_PROGRAM','function shadows runtime bridge')
+    signatures={node.name:(sid,params,ret) for node,sid,params,ret in defs}
     for node,sid,params,ret in defs:
         bid=ident(); region=ident(); args=[]; names_to_values={}; opids=[]
         for arg,t in zip(node.args.args,params):
@@ -66,6 +74,21 @@ def import_python(source, *, program_id=None):
                 else: fail('UNSUPPORTED_FEATURE','literal')
                 lid=ident(); oid=ident(); vid=ident(); literals.append({'id':lid,'type':t,'value':data}); operations.append({'id':oid,'opcode':'const','inputs':[],'result':{'id':vid,'type':t},'attributes':{'literal':lid},'regions':[]}); opids.append(oid); return vid,t
             if isinstance(expr,ast.UnaryOp) and isinstance(expr.op,ast.USub) and isinstance(expr.operand,ast.Constant) and type(expr.operand.value) is int: return expression(ast.Constant(value=-expr.operand.value),depth+1)
+            if isinstance(expr,ast.Call) and isinstance(expr.func,ast.Name) and not expr.keywords:
+                name=expr.func.id
+                if name in names_to_values: fail('UNRESOLVED_BINDING','local shadows call target')
+                if name in imports:
+                    code,expected=bridge[name]
+                    if len(expr.args)!=2: fail('INVALID_PROGRAM','bridge arity')
+                    operands=[expression(arg,depth+1) for arg in expr.args]
+                    if any(t!=expected for _,t in operands): fail('INVALID_PROGRAM','bridge operand type')
+                    oid=ident(); vid=ident(); operations.append({'id':oid,'opcode':code,'inputs':[v for v,_ in operands],'result':{'id':vid,'type':expected},'attributes':{},'regions':[]}); opids.append(oid); return vid,expected
+                if name in signatures:
+                    callee,params,returns=signatures[name]
+                    operands=[expression(arg,depth+1) for arg in expr.args]
+                    if [t for _,t in operands]!=params: fail('INVALID_PROGRAM','call signature')
+                    oid=ident(); vid=ident(); operations.append({'id':oid,'opcode':'call','inputs':[v for v,_ in operands],'result':{'id':vid,'type':returns},'attributes':{'callee':callee},'regions':[]}); opids.append(oid); return vid,returns
+                fail('UNRESOLVED_BINDING','unknown Python call')
             if isinstance(expr,ast.Compare) and len(expr.ops)==1 and isinstance(expr.ops[0],(ast.Eq,ast.Lt)):
                 left,lt=expression(expr.left,depth+1); right,rt=expression(expr.comparators[0],depth+1)
                 if lt!=rt or (isinstance(expr.ops[0],ast.Lt) and lt not in (primitive['i32'],primitive['i64'])): fail('INVALID_PROGRAM','comparison types')
