@@ -5,6 +5,7 @@ from .graph import validate
 def emit_kotlin(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
+    exported={sid for m in p['modules'] for sid in m['exports']}
     kt={'i32':'Int','i64':'Long','bool':'Boolean','unit':'Unit'}
     def ty(t):
         k=types[t]['kind']
@@ -22,7 +23,7 @@ def emit_kotlin(p):
     for m in p['modules']:
         for f in m['functions']:
             ft=types[symbols[f['symbol']]['type']]; region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
-            lines.append('  @JvmStatic fun '+fun(f['symbol'])+'('+', '.join('_a'+str(i)+': '+ty(t) for i,t in enumerate(ft['params']))+'): '+ty(ft['returns'])+' {')
+            lines.append(('  @JvmStatic fun ' if f['symbol'] in exported else '  private fun ')+fun(f['symbol'])+'('+', '.join('_a'+str(i)+': '+ty(t) for i,t in enumerate(ft['params']))+'): '+ty(ft['returns'])+' {')
             values={}
             for bid in ids:
                 b=blocks[bid]

@@ -10,6 +10,7 @@ from .graph import validate
 def emit_amd64(p):
     validate(p)
     types={x['id']:x for x in p['types']}; lits={x['id']:x for x in p['literals']}; ops={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; syms={x['id']:x for x in p['symbols']}; funcs=[f for m in p['modules'] for f in m['functions']]
+    exported={sid for m in p['modules'] for sid in m['exports']}
     registers64=['%rdi','%rsi','%rdx','%rcx','%r8','%r9']; registers32=['%edi','%esi','%edx','%ecx','%r8d','%r9d']
     def fun(x): return 'f'+x
     lines=['.text']
@@ -36,7 +37,8 @@ def emit_amd64(p):
             for i,q in enumerate(blocks[target]['parameters']):
                 lines.append('  movq '+str(temps[i])+'(%rbp), %rax'); save(q['id'])
             lines.append('  jmp '+prefix+'_b'+target)
-        lines += ['.globl '+fun(f['symbol']), '.type '+fun(f['symbol'])+', @function',fun(f['symbol'])+':','  pushq %rbp','  movq %rsp, %rbp']
+        if f['symbol'] in exported: lines.append('.globl '+fun(f['symbol']))
+        lines += ['.type '+fun(f['symbol'])+', @function',fun(f['symbol'])+':','  pushq %rbp','  movq %rsp, %rbp']
         if frame: lines.append('  subq $'+str(frame)+', %rsp')
         for i,q in enumerate(entry['parameters']): lines.append('  mov'+('q '+registers64[i] if kind(q['id'])=='i64' else 'l '+registers32[i])+', '+slot(q['id']))
         lines.append('  jmp '+prefix+'_b'+f['entry'])

@@ -5,6 +5,7 @@ from .graph import validate
 def emit_csharp(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
+    exported={sid for m in p['modules'] for sid in m['exports']}
     ct={'i32':'int','i64':'long','bool':'bool','unit':'void'}
     def ty(t):
         k=types[t]['kind']
@@ -22,7 +23,7 @@ def emit_csharp(p):
     for m in p['modules']:
         for f in m['functions']:
             ft=types[symbols[f['symbol']]['type']]; region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
-            lines.append('  public static '+ty(ft['returns'])+' '+fun(f['symbol'])+'('+', '.join(ty(t)+' _a'+str(i) for i,t in enumerate(ft['params']))+') {')
+            lines.append(('  public static ' if f['symbol'] in exported else '  private static ')+ty(ft['returns'])+' '+fun(f['symbol'])+'('+', '.join(ty(t)+' _a'+str(i) for i,t in enumerate(ft['params']))+') {')
             values={}
             for bid in ids:
                 b=blocks[bid]

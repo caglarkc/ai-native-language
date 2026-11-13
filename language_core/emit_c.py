@@ -9,6 +9,7 @@ from .graph import validate
 def emit_c(p, *, cpp=False):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}; funcs=[f for m in p['modules'] for f in m['functions']]
+    exported={sid for m in p['modules'] for sid in m['exports']}
     value_types={q['id']:q['type'] for b in p['blocks'] for q in b['parameters']}
     value_types.update({o['result']['id']:o['result']['type'] for o in p['operations'] if o['result'] is not None})
     ct={'i32':'uint32_t','i64':'uint64_t','bool':'bool'}
@@ -32,7 +33,7 @@ def emit_c(p, *, cpp=False):
     def signature(f):
         ft=types[symbols[f['symbol']]['type']]
         args=', '.join(ty(t)+' _a'+str(i) for i,t in enumerate(ft['params']))
-        return 'PResult '+fun(f['symbol'])+'('+ (args if args else 'void')+')'
+        return ('' if f['symbol'] in exported else 'static ')+'PResult '+fun(f['symbol'])+'('+ (args if args else 'void')+')'
     for f in funcs: lines.append(signature(f)+';')
     for f in funcs:
         region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]

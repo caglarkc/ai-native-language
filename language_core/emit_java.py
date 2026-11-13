@@ -5,6 +5,7 @@ from .graph import validate
 def emit_java(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
+    exported={sid for m in p['modules'] for sid in m['exports']}
     jt={'i32':'int','i64':'long','bool':'boolean','unit':'void'}
     def ty(t):
         k=types[t]['kind']

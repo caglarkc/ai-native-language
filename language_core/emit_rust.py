@@ -5,6 +5,7 @@ from .graph import validate
 def emit_rust(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
+    exported={sid for m in p['modules'] for sid in m['exports']}
     rt={'i32':'i32','i64':'i64','bool':'bool','unit':'()'}
     def ty(t):
         k=types[t]['kind']
@@ -21,7 +22,7 @@ def emit_rust(p):
     for m in p['modules']:
         for f in m['functions']:
             ft=types[symbols[f['symbol']]['type']]; region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
-            lines.append('pub fn '+fun(f['symbol'])+'('+', '.join('_a'+str(i)+': '+ty(t) for i,t in enumerate(ft['params']))+') -> Result<'+ty(ft['returns'])+', ArithmeticException> {')
+            lines.append(('pub fn ' if f['symbol'] in exported else 'fn ')+fun(f['symbol'])+'('+', '.join('_a'+str(i)+': '+ty(t) for i,t in enumerate(ft['params']))+') -> Result<'+ty(ft['returns'])+', ArithmeticException> {')
             values={}
             for bid in ids:
                 b=blocks[bid]
