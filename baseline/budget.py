@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import time
-from metrics.harness import LedgerLimitNotStarted
+from metrics.harness import LedgerLimitNotStarted,validate_capability_fd
 
 
 def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
@@ -98,9 +98,12 @@ class GlobalBudget:
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
 
-    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None, gpu_integrity_ticket=None):
+    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None, gpu_integrity_ticket=None, capability_fd=None):
         if not isinstance(gpu,bool) or arm not in ('A','B') or not task: raise ValueError('invalid scope')
         if kind not in ('initial','tool','repair','transient_retry','fallback'): raise ValueError('invalid operation')
+        if capability_fd is not None:
+            if not isinstance(command,list) or not all(isinstance(x,str) for x in command):raise ValueError('invalid command')
+            validate_capability_fd(command,kind,component,gpu,capability_fd)
         task_root=(Path(__file__).resolve().parents[1]/'.agent-local/f03-t04').resolve()
         if gpu and (gpu_receipt is None or not Path(gpu_receipt).is_absolute() or not Path(gpu_receipt).parent.resolve().is_relative_to(task_root)):
             raise ValueError('GPU receipt outside task storage')
@@ -149,7 +152,8 @@ class GlobalBudget:
             try:
                 safe_env={'PATH':'/usr/bin:/bin','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1',
                           'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'} if gpu else None
-                result=ledger.run([*command,nonce] if gpu else command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported,child_env=safe_env)
+                extra={'capability_fd':capability_fd} if capability_fd is not None else {}
+                result=ledger.run([*command,nonce] if gpu else command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported,child_env=safe_env,**extra)
             except LedgerLimitNotStarted:
                 # This exception is emitted under the task ledger lock before its attempt row exists.
                 self.db.execute("UPDATE reservations SET status='not_started',wall=0,gpu_wall=? WHERE id=?",(0 if gpu else None,reservation))

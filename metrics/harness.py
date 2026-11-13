@@ -7,6 +7,7 @@ import os
 import signal
 import sqlite3
 import secrets
+import stat
 import subprocess
 import time
 import sys
@@ -18,6 +19,23 @@ ROLES = {'input', 'output', 'forced', 'draft'}
 
 class LedgerLimitNotStarted(RuntimeError):
     """A ledger limit rejected this attempt before an attempt or child was created."""
+
+
+def _capability_command_allowed(command,kind,component,gpu,fd):
+    return (not gpu and kind=='tool' and component in ('visible_test','oracle') and len(command)==7
+            and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-1]==str(fd))
+
+
+def validate_capability_fd(command,kind,component,gpu,fd):
+    """Only a read-only pipe for the fixed sandbox worker may be inherited."""
+    if fd is None:return
+    if type(fd) is not int or fd<3 or not _capability_command_allowed(command,kind,component,gpu,fd):
+        raise ValueError('invalid capability descriptor scope')
+    try:
+        mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
+    except OSError as e:raise ValueError('invalid capability descriptor') from e
+    if not stat.S_ISFIFO(mode) or flags & os.O_ACCMODE != os.O_RDONLY:
+        raise ValueError('capability descriptor must be a read-only pipe')
 
 DEFAULT_AUTHORITY = Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
 
@@ -216,7 +234,7 @@ class Ledger:
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
                 'complete': complete}
 
-    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None):
+    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None, capability_fd=None):
         if not isinstance(gpu, bool):
             raise ValueError('gpu must be boolean')
         if kind not in {'initial', 'tool', 'repair', 'transient_retry', 'fallback'} or not component:
@@ -225,6 +243,7 @@ class Ledger:
             raise ValueError('transient retry requires reason')
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
+        validate_capability_fd(command,kind,component,gpu,capability_fd)
         if child_env is not None and (not isinstance(child_env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in child_env.items())):
             raise ValueError('child environment must be string mapping')
         with self.exclusive():
@@ -264,10 +283,10 @@ class Ledger:
                 try:
                     watcher = subprocess.Popen([sys.executable, '-m', 'metrics.watchdog', str(control_r)],
                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                               pass_fds=(control_r,), start_new_session=True)
+                                               pass_fds=(control_r,) if capability_fd is None else (control_r,capability_fd), start_new_session=True)
                 finally:
                     os.close(control_r)
-                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env}) + '\n').encode())
+                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env,'capability_fd':capability_fd}) + '\n').encode())
                 watcher.stdin.close()
                 while watcher.poll() is None:
                     if cancelled and control_w is not None:

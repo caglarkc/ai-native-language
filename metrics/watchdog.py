@@ -1,6 +1,8 @@
 """Independent child owner. EOF of supervisor control pipe stops the process group."""
 import json
 import os
+import fcntl
+import stat
 import select
 import signal
 import subprocess
@@ -69,8 +71,16 @@ def main():
     status, reason = 'failed', None
     cleanup = 'not_started'
     try:
+        capability_fd=config.get('capability_fd')
+        passed=()
+        if capability_fd is not None:
+            if (type(capability_fd) is not int or capability_fd<3 or capability_fd==control
+                or not stat.S_ISFIFO(os.fstat(capability_fd).st_mode)
+                or fcntl.fcntl(capability_fd,fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                raise ValueError('invalid capability descriptor')
+            passed=(capability_fd,)
         child = subprocess.Popen(config['command'], start_new_session=True, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, env=config.get('env'))
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, pass_fds=passed, env=config.get('env'))
         while True:
             # WNOWAIT keeps the group leader's PID reserved until killpg has been issued.
             info = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
