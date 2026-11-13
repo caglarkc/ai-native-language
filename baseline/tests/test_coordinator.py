@@ -41,12 +41,13 @@ class CoordinatorTest(unittest.TestCase):
             root=Path(d); candidate=root/'candidate';candidate.mkdir()
             for n in ('AccessPolicy.java','VisibleTest.java','PROMPT.md'): (candidate/n).write_text(n)
             plan={'task':'access','arm':'A','scratch':root,'attempt':0}
-            staged={'status':'candidate_staged','candidate':candidate,'accepted':False}
+            from baseline.inputs import model_input
+            staged={'status':'candidate_staged','task':'access','arm':'A','attempt':0,'candidate':candidate,'accepted':False,'oracle_result':None,'file_sha256':{n:v['sha256'] for n,v in model_input('access',candidate).items()}}
             with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.sandbox.checks.run_visible',return_value={'status':'test_failure','detail':'visible failed'}),patch('baseline.sandbox.checks.run_oracle') as oracle:
                 result=assess_candidate(plan,staged,None,None)
                 self.assertEqual(result['status'],'needs_repair');self.assertIsNone(result['oracle_result']);oracle.assert_not_called()
                 self.assertEqual(result['feedback'].candidate_sha256,candidate_digest('access',candidate))
-                plan['attempt']=3
+                plan['attempt']=3; staged['attempt']=3
                 self.assertEqual(assess_candidate(plan,staged,None,None)['status'],'repair_limit_exhausted')
             with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.sandbox.checks.run_visible',return_value={'status':'pass','detail':''}),patch('baseline.sandbox.checks.run_oracle',return_value={'passed':True}):
                 result=assess_candidate(plan,staged,None,None)
@@ -72,3 +73,44 @@ class CoordinatorTest(unittest.TestCase):
             with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.coordinator.artifact_preflight',return_value='mock-ticket'),patch('baseline.coordinator.apply',return_value=(root/'candidate',{})):
                 result=submit_repair(plan,budget,object(),root,manifest_sha256='b'*64)
                 self.assertEqual(budget.kind,'repair');self.assertFalse(result['accepted'])
+    def test_stage_mutant_and_wrong_identity_rejected_before_visible(self):
+        from baseline.coordinator import assess_candidate
+        from baseline.inputs import model_input
+        rootbase=ROOT/'.agent-local/f03-t04';rootbase.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=rootbase) as d:
+            root=Path(d);candidate=root/'candidate';candidate.mkdir()
+            for n in ('AccessPolicy.java','VisibleTest.java','PROMPT.md'): (candidate/n).write_text(n)
+            plan={'task':'access','arm':'A','scratch':root,'attempt':0}
+            hashes={n:v['sha256'] for n,v in model_input('access',candidate).items()}
+            staged={'status':'candidate_staged','task':'access','arm':'A','attempt':0,'candidate':candidate,'file_sha256':hashes,'accepted':False,'oracle_result':None}
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.sandbox.checks.run_visible',return_value={'status':'pass','detail':''}) as visible,patch('baseline.sandbox.checks.run_oracle',return_value={'passed':True}) as oracle:
+                (candidate/'AccessPolicy.java').write_text('mutant')
+                with self.assertRaisesRegex(ValueError,'file identity mismatch'): assess_candidate(plan,staged,None,None)
+                visible.assert_not_called();oracle.assert_not_called()
+                (candidate/'AccessPolicy.java').write_text('AccessPolicy.java')
+                variants=[{'task':'price'},{'arm':'B'},{'attempt':1},{'file_sha256':{}},{'file_sha256':{**hashes,'extra':'0'*64}},{'accepted':True}]
+                for override in variants:
+                    bad=dict(staged);bad.update(override)
+                    with self.subTest(override=override),self.assertRaises(ValueError): assess_candidate(plan,bad,None,None)
+                missing=dict(staged);del missing['oracle_result']
+                with self.assertRaises(ValueError):assess_candidate(plan,missing,None,None)
+                visible.assert_not_called();oracle.assert_not_called()
+    def test_stage_mutation_during_checks_never_accepts(self):
+        from baseline.coordinator import assess_candidate
+        from baseline.inputs import model_input
+        rootbase=ROOT/'.agent-local/f03-t04';rootbase.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=rootbase) as d:
+            root=Path(d);candidate=root/'candidate';candidate.mkdir()
+            for n in ('AccessPolicy.java','VisibleTest.java','PROMPT.md'): (candidate/n).write_text(n)
+            plan={'task':'access','arm':'A','scratch':root,'attempt':0}
+            staged={'status':'candidate_staged','task':'access','arm':'A','attempt':0,'candidate':candidate,'file_sha256':{n:v['sha256'] for n,v in model_input('access',candidate).items()},'accepted':False,'oracle_result':None}
+            def mutate_visible(*args):
+                (candidate/'AccessPolicy.java').write_text('changed during visible');return {'status':'pass','detail':''}
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.sandbox.checks.run_visible',side_effect=mutate_visible),patch('baseline.sandbox.checks.run_oracle') as oracle:
+                with self.assertRaisesRegex(ValueError,'file identity mismatch'): assess_candidate(plan,staged,None,None)
+                oracle.assert_not_called()
+            (candidate/'AccessPolicy.java').write_text('AccessPolicy.java')
+            def mutate_oracle(*args):
+                (candidate/'AccessPolicy.java').write_text('changed during oracle');return {'passed':True}
+            with patch('baseline.sandbox.guard.require_ready'),patch('baseline.review_guard.require_reviewed'),patch('baseline.sandbox.checks.run_visible',return_value={'status':'pass','detail':''}),patch('baseline.sandbox.checks.run_oracle',side_effect=mutate_oracle):
+                with self.assertRaisesRegex(ValueError,'file identity mismatch'): assess_candidate(plan,staged,None,None)
