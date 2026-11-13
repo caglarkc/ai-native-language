@@ -23,7 +23,7 @@ class BudgetTest(unittest.TestCase):
             try:
                 receipt=root/'receipt.json'; output=root/'model-output'
                 code="import json,os,sys,hashlib;open(%r,'wb').write(b'test');open(%r,'w').write(json.dumps({'status':'completed','synchronization_confirmed':True,'worker_pid':os.getpid(),'receipt_nonce':sys.argv[-1],'output_sha256':hashlib.sha256(b'test').hexdigest()}))" % (str(output),str(receipt))
-                r=g.run(a,[sys.executable,'-c',code],task='x',arm='A',gpu=True,gpu_receipt=receipt,gpu_output=output)
+                r=g.run(a,[sys.executable,'-c',code],task='x',arm='A',gpu=True,gpu_receipt=receipt,gpu_output=output,gpu_request_sha256='a'*64)
                 self.assertEqual(r['status'],'completed'); self.assertGreater(r['gpu_allocated_wall_upper_seconds'],0)
                 g.close(); g=GlobalBudget(auth,'budget-test',wall_limit=30,gpu_limit=10)
                 r=g.run(b,[sys.executable,'-c','raise SystemExit(7)'],task='x',arm='B')
@@ -39,7 +39,7 @@ class BudgetTest(unittest.TestCase):
             g=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
             try:
-                r=g.run(a,[sys.executable,'-c','import time;time.sleep(2)'],task='x',arm='A',gpu=True,timeout=.3,gpu_receipt=root/'never.json',gpu_output=root/'never.out')
+                r=g.run(a,[sys.executable,'-c','import time;time.sleep(2)'],task='x',arm='A',gpu=True,timeout=.3,gpu_receipt=root/'never.json',gpu_output=root/'never.out',gpu_request_sha256='a'*64)
                 self.assertEqual(r['status'],'timeout')
                 self.assertIsNone(r['global_gpu_process_wall_upper_seconds'])
                 with self.assertRaises(RuntimeError): g.finalize()
@@ -55,7 +55,7 @@ class BudgetTest(unittest.TestCase):
             try:
                 self.assertEqual(g.run(a,[sys.executable,'-c','pass'],task='x',arm='A')['status'],'completed')
                 with self.assertRaisesRegex(RuntimeError,'shared budget exhausted'):
-                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused',gpu_output=root/'unused.out')
+                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused',gpu_output=root/'unused.out',gpu_request_sha256='a'*64)
                 self.assertEqual(g.db.execute('SELECT status,wall,gpu_wall FROM reservations ORDER BY id').fetchall()[-1],('not_started',0,0))
                 self.assertEqual(g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')['status'],'completed')
             finally: g.close(); a.close(); b.close()
@@ -135,7 +135,7 @@ g.run(a,[sys.executable,'-c',child],task='x',arm='A')
             try:
                 with patch.object(a,'totals',return_value=totals):
                     with self.assertRaisesRegex(RuntimeError,'wall or GPU budget exhausted'):
-                        g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused',gpu_output=root/'unused.out')
+                        g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'unused',gpu_output=root/'unused.out',gpu_request_sha256='a'*64)
                 self.assertEqual(a.totals()['tools'],0)
                 self.assertEqual(g.db.execute('SELECT status,wall,gpu_wall FROM reservations').fetchone(),('not_started',0,0))
                 self.assertEqual(g.run(b,[sys.executable,'-c','pass'],task='x',arm='B')['status'],'completed')
@@ -161,7 +161,7 @@ open(seen,'w').write(os.getenv('F03_PRIVATE_CANARY','absent'))
 '''
                 try:
                     with patch.dict(os.environ,{'F03_PRIVATE_CANARY':'present'}):
-                        result=g.run(a,[sys.executable,'-c',code,str(output),str(receipt),str(env_seen),kind],task='x',arm='A',gpu=True,gpu_receipt=receipt,gpu_output=output)
+                        result=g.run(a,[sys.executable,'-c',code,str(output),str(receipt),str(env_seen),kind],task='x',arm='A',gpu=True,gpu_receipt=receipt,gpu_output=output,gpu_request_sha256='a'*64)
                     self.assertEqual(result['status'],'completed')
                     self.assertEqual(result['global_status'],'interrupted')
                     self.assertIsNone(result['global_gpu_process_wall_upper_seconds'])
@@ -178,7 +178,7 @@ class GpuPolicyTest(unittest.TestCase):
             a=Ledger(root/'a.sqlite',manifest('x','A'),authority_root=auth)
             try:
                 with self.assertRaisesRegex(ValueError,'pinned local model worker'):
-                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'receipt',gpu_output=root/'output')
+                    g.run(a,[sys.executable,'-c','pass'],task='x',arm='A',gpu=True,gpu_receipt=root/'receipt',gpu_output=root/'output',gpu_request_sha256='a'*64)
                 self.assertEqual(g.db.execute('select count(*) from reservations').fetchone()[0],0)
             finally: g.close(); a.close()
     def test_gpu_worker_request_must_bind_receipt_and_output(self):
@@ -186,10 +186,15 @@ class GpuPolicyTest(unittest.TestCase):
         from baseline.budget import _is_gpu_worker
         with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
             root=Path(d); request=root/'request.json'; receipt=root/'receipt'; output=root/'output'
-            request.write_text(json.dumps({'metrics_path':str(receipt),'output_path':str(output)}))
+            request.write_text(json.dumps({'metrics_path':str(receipt),'output_path':str(output),
+                'model_path':str(ROOT/'.agent-local/f03-t04/model-9b'),'seed':42,'max_tokens':1024,'max_input_tokens':4096}))
+            import hashlib
+            digest=hashlib.sha256(request.read_bytes()).hexdigest()
             python=ROOT/'.agent-local/f01-t03/venv/bin/python'
             cmd=[str(python),'-m','baseline.adapters.model_worker',str(request)]
-            self.assertTrue(_is_gpu_worker(cmd,receipt,output))
-            self.assertFalse(_is_gpu_worker(cmd,receipt,root/'other-output'))
+            self.assertTrue(_is_gpu_worker(cmd,receipt,output,digest))
+            self.assertFalse(_is_gpu_worker(cmd,receipt,root/'other-output',digest))
+            request.write_text(request.read_text().replace('1024','1000'))
+            self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))
             link=root/'link.json'; link.symlink_to(request); cmd[3]=str(link)
-            self.assertFalse(_is_gpu_worker(cmd,receipt,output))
+            self.assertFalse(_is_gpu_worker(cmd,receipt,output,digest))

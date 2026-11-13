@@ -1,0 +1,30 @@
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from baseline.model_integrity import _verify_files,verify_9b
+ROOT=Path(__file__).resolve().parents[2]
+class ModelIntegrityTest(unittest.TestCase):
+    def test_hash_inventory_size_and_links(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d)/'model';root.mkdir();p=root/'a';p.write_bytes(b'example'); meta={'a':{'size':7,'sha256':hashlib.sha256(b'example').hexdigest()}}
+            self.assertEqual(_verify_files(root,meta,20),7)
+            with self.assertRaises(ValueError): _verify_files(root,meta,6)
+            p.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError,'digest mismatch'): _verify_files(root,meta,20)
+            p.unlink(); outside=Path(d)/'outside'; outside.write_bytes(b'example'); os.link(outside,p)
+            with self.assertRaisesRegex(ValueError,'unsafe artifact'): _verify_files(root,meta,20)
+            p.unlink();p.symlink_to(outside)
+            with self.assertRaises(OSError): _verify_files(root,meta,20)
+    def test_incomplete_manifest_rejected_without_download(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            with self.assertRaisesRegex(ValueError,'identity mismatch'): verify_9b(d,{'model':'other','revision':'x','files':{}})
+    def test_all_task_owned_files_count_and_symlink_fail(self):
+        from baseline.model_integrity import task_storage_bytes
+        with tempfile.TemporaryDirectory(dir=ROOT/'.agent-local') as d:
+            root=Path(d);(root/'cache').mkdir();(root/'cache'/'piece').write_bytes(b'12345');(root/'output').write_bytes(b'123')
+            self.assertEqual(task_storage_bytes(root,8),8)
+            with self.assertRaisesRegex(ValueError,'limit exceeded'): task_storage_bytes(root,7)
+            (root/'link').symlink_to(root/'output')
+            with self.assertRaisesRegex(ValueError,'unsafe task storage'): task_storage_bytes(root,8)

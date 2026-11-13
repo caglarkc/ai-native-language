@@ -205,3 +205,7 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Bağımsız `baseline_review` ajanı `5f768a60244cdf7a453af61f5220b7bbfec0097b` aday dizini ve makbuz altpaketini PASS olarak inceledi; 19 hedefli test ve ek olumsuz canary'ler geçti, GPU yolu mock idi. [Kanıt](../evidence/F03-T04-baselines.md). Bu yalnız incelenen altpakettir; ayrı insan onayı değildir. Orchestrator ve güvenli sandbox açık, G03 not_run; push/model/GPU yok.
 
 - A/B ortak görünür bağlam, LST işlem doğrulama ve gerçek Ledger üzerinden inspection/edit servisi için 26 sentetik/fake test PASS; [kanıt](../evidence/F03-T04-baselines.md) ilk binding karşı örneği ve kısmi çözümünü kaydeder. Tüm binding biçimleri ve uçtan uca orchestrator tamamlanmadı; sandbox başarısız, model/GPU/indirme/push yok, G03 not_run.
+
+- Bağımsız `baseline_review` ajanı `7a86da169a32a793facc818a58bd229f162790dc` dar servis delta incelemesini PASS verdi; 7 hedefli test ve dört DEV görev inspection tekrarı [kanıtta](../evidence/F03-T04-baselines.md). Aynı hesaplı ajan incelemesi insan onayı değildir. Sandbox, tam binding, model/orchestrator açık; T04 in_progress ve G03 not_run.
+
+- 7a86da1 bağımsız dar servis PASS kaydedildi. Sabit 9B request ve indirme sonrası offline artifact/disk kontrol taslakları eklendi; 32 sentetik/fake test PASS. [Kanıt](../evidence/F03-T04-baselines.md): bütünlük kontrolü henüz launch gate'e bağlı değil, sandbox ve uçtan uca orchestrator açık. Model/GPU/indirme/push yok; G03 not_run.

@@ -15,7 +15,7 @@ import time
 from metrics.harness import LedgerLimitNotStarted
 
 
-def _is_gpu_worker(command, receipt_path, output_path):
+def _is_gpu_worker(command, receipt_path, output_path, request_sha256):
     """Only the fixed local MLX worker may create a GPU receipt in F03."""
     repo=Path(__file__).resolve().parents[1]
     worker_python=repo/'.agent-local/f01-t03/venv/bin/python'
@@ -29,9 +29,15 @@ def _is_gpu_worker(command, receipt_path, output_path):
         try:
             st=os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>1048576: return False
-            with os.fdopen(fd,'rb',closefd=False) as f: request=json.load(f)
+            with os.fdopen(fd,'rb',closefd=False) as f: request_bytes=f.read(1048577)
+            request=json.loads(request_bytes)
         finally: os.close(fd)
-        return Path(request['metrics_path'])==Path(receipt_path) and Path(request['output_path'])==Path(output_path)
+        return (hashlib.sha256(request_bytes).hexdigest()==request_sha256
+                and Path(request['metrics_path'])==Path(receipt_path) and Path(request['output_path'])==Path(output_path)
+                and request['model_path']==str(repo/'.agent-local/f03-t04/model-9b')
+                and type(request['seed']) is int and request['seed']==42
+                and type(request['max_tokens']) is int and request['max_tokens']==1024
+                and type(request['max_input_tokens']) is int and request['max_input_tokens']==4096)
     except (OSError,ValueError,TypeError,KeyError): return False
 
 
@@ -87,12 +93,13 @@ class GlobalBudget:
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
 
-    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None):
+    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None):
         if not isinstance(gpu,bool) or arm not in ('A','B') or not task: raise ValueError('invalid scope')
         if kind not in ('initial','tool','repair','transient_retry','fallback'): raise ValueError('invalid operation')
         if gpu and (gpu_receipt is None or Path(gpu_receipt).exists() or Path(gpu_receipt).is_symlink()): raise ValueError('new GPU receipt path required')
         if gpu and (gpu_output is None or Path(gpu_output).exists() or Path(gpu_output).is_symlink()): raise ValueError('new GPU output path required')
-        if gpu and not _is_gpu_worker(command,gpu_receipt,gpu_output): raise ValueError('GPU requires the pinned local model worker')
+        if gpu and (not isinstance(gpu_request_sha256,str) or len(gpu_request_sha256)!=64 or any(c not in '0123456789abcdef' for c in gpu_request_sha256)): raise ValueError('GPU request digest required')
+        if gpu and not _is_gpu_worker(command,gpu_receipt,gpu_output,gpu_request_sha256): raise ValueError('GPU requires the pinned local model worker')
         if Path(ledger.authority).resolve()!=self.root: raise RuntimeError('wrong metrics authority')
         manifest=json.loads(ledger.db.execute("SELECT value FROM meta WHERE key='manifest'").fetchone()[0])
         if (manifest['run_id'],manifest['task_id'],manifest['arm'])!=(self.run_id,task,arm): raise RuntimeError('wrong task ledger')
