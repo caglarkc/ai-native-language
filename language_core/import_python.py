@@ -1,6 +1,6 @@
 """Experimental source-to-P importer for a deliberately small Python subset.
 
-Only annotated scalar functions with a single return expression are accepted.
+Annotated scalar functions may contain nested if/else with explicit returns.
 Arithmetic is accepted only through explicitly imported portable integer bridge
 functions; statically bound calls to functions in the same module are accepted.
 """
@@ -51,7 +51,7 @@ def import_python(source, *, program_id=None):
         names.add(node.name)
         a=node.args
         if a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64: fail('UNSUPPORTED_FEATURE','parameter form')
-        if len(node.body)!=1 or not isinstance(node.body[0],ast.Return) or node.body[0].value is None: fail('UNSUPPORTED_FEATURE','function body')
+        if len(node.body)!=1 or not isinstance(node.body[0],(ast.Return,ast.If)): fail('UNSUPPORTED_FEATURE','function body')
         params=[annotation(x.annotation) for x in a.args]; ret=annotation(node.returns); tid=ident(); sid=ident()
         type_records.append({'id':tid,'kind':'function','params':params,'returns':ret}); symbols.append({'id':sid,'name':node.name,'scope':module,'type':tid,'kind':'function'}); defs.append((node,sid,params,ret))
     if len(defs)>1000: fail('RESOURCE_LIMIT','function count')
@@ -94,9 +94,25 @@ def import_python(source, *, program_id=None):
                 if lt!=rt or (isinstance(expr.ops[0],ast.Lt) and lt not in (primitive['i32'],primitive['i64'])): fail('INVALID_PROGRAM','comparison types')
                 oid=ident(); vid=ident(); operations.append({'id':oid,'opcode':'eq' if isinstance(expr.ops[0],ast.Eq) else 'lt','inputs':[left,right],'result':{'id':vid,'type':primitive['bool']},'attributes':{},'regions':[]}); opids.append(oid); return vid,primitive['bool']
             fail('UNSUPPORTED_FEATURE','Python expression or effect')
-        out,t=expression(node.body[0].value)
-        if t!=ret: fail('INVALID_PROGRAM','return annotation mismatch')
-        term=ident(); operations.append({'id':term,'opcode':'return','inputs':[out],'result':None,'attributes':{},'regions':[]}); blocks.append({'id':bid,'parameters':args,'operations':opids,'terminator':term}); regions.append({'id':region,'blocks':[bid]}); functions.append({'symbol':sid,'entry':bid,'regions':[region]})
+        block_order=[]
+        def emit_block(statements, block_id, block_args, depth=0):
+            nonlocal opids
+            if depth>64: fail('RESOURCE_LIMIT','control-flow depth')
+            if len(statements)!=1: fail('UNSUPPORTED_FEATURE','branch must explicitly return')
+            statement=statements[0]; opids=[]; block_order.append(block_id)
+            if isinstance(statement,ast.Return) and statement.value is not None:
+                out,t=expression(statement.value)
+                if t!=ret: fail('INVALID_PROGRAM','return annotation mismatch')
+                term=ident(); operations.append({'id':term,'opcode':'return','inputs':[out],'result':None,'attributes':{},'regions':[]}); blocks.append({'id':block_id,'parameters':block_args,'operations':opids,'terminator':term})
+            elif isinstance(statement,ast.If) and statement.orelse:
+                condition,t=expression(statement.test)
+                if t!=primitive['bool']: fail('INVALID_PROGRAM','condition must be bool')
+                yes=ident(); no=ident(); term=ident()
+                operations.append({'id':term,'opcode':'cond_branch','inputs':[condition],'result':None,'attributes':{'trueTarget':yes,'falseTarget':no,'trueCount':0},'regions':[]}); blocks.append({'id':block_id,'parameters':block_args,'operations':opids,'terminator':term})
+                emit_block(statement.body,yes,[],depth+1); emit_block(statement.orelse,no,[],depth+1)
+            else: fail('UNSUPPORTED_FEATURE','explicit return or if/else required')
+        emit_block(node.body,bid,args)
+        regions.append({'id':region,'blocks':block_order}); functions.append({'symbol':sid,'entry':bid,'regions':[region]})
     modules.append({'id':module,'name':'python_module','imports':[],'exports':[sid for _,sid,_,_ in defs],'functions':functions})
     result={'programId':program_id,'revision':rev,'modules':modules,'types':type_records,'symbols':symbols,'literals':literals,'operations':operations,'regions':regions,'blocks':blocks}
     for name in ('modules','types','symbols','literals','operations','regions','blocks'): result[name].sort(key=lambda x:x['id'])
