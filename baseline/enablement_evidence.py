@@ -34,13 +34,16 @@ def verify_facts(snapshot):
     is manager-attributed agent work, not a claim of human or cryptographic
     agent identity. Never call this with caller-written JSON as an authority.
     """
-    if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','clean','url','branch','state','files','review','checks','environment'}:
+    if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','base_branch','merge_sha','merge_parents','clean','url','branch','state','files','review','checks','environment'}:
         raise ValueError('invalid evidence fields')
     head=snapshot['local_head'];base=snapshot['base_sha']
     if (not isinstance(head,str) or not SHA40.fullmatch(head) or snapshot['remote_head']!=head
         or not isinstance(base,str) or not SHA40.fullmatch(base) or snapshot['clean'] is not True
-        or snapshot['url']!=PR or snapshot['branch']!=BRANCH or snapshot['state']!='OPEN'):
+        or snapshot['url']!=PR or snapshot['branch']!=BRANCH or snapshot['base_branch']!='main' or snapshot['state']!='OPEN'):
         raise ValueError('repository/head/clean mismatch')
+    merge=snapshot['merge_sha']
+    if not isinstance(merge,str) or not SHA40.fullmatch(merge) or merge in (head,base) or snapshot['merge_parents']!=[base,head]:
+        raise ValueError('invalid synthetic merge relationship')
     files=snapshot['files']
     if not isinstance(files,dict) or not REQUIRED.issubset(files): raise ValueError('missing required file hashes')
     if any(not isinstance(k,str) or not isinstance(v,str) or not SHA256.fullmatch(v) for k,v in files.items()): raise ValueError('invalid file hashes')
@@ -59,10 +62,23 @@ def verify_facts(snapshot):
         raise ValueError('invalid reviewed sandbox environment')
     checks=snapshot['checks']
     if not isinstance(checks,dict) or set(checks)!=set(CHECKS): raise ValueError('missing or extra checks')
+    check_ids=set();run_ids=set();job_ids=set()
     for name,workflow in CHECKS.items():
         c=checks[name]
-        if (not isinstance(c,dict) or set(c)!={'status','conclusion','head','base','workflow','source'}
+        if (not isinstance(c,dict) or set(c)!={'status','conclusion','head','base','workflow','source','check_id','run_id','job_id','event','tested_sha','scope_evidence'}
             or c['status']!='COMPLETED' or c['conclusion']!='SUCCESS' or c['head']!=head or c['base']!=base
-            or c['workflow']!=workflow or c['source']!=('github-actions' if workflow else 'gitguardian')):
+            or c['workflow']!=workflow or c['source']!=('github-actions' if workflow else 'gitguardian')
+            or type(c['check_id']) is not int or c['check_id']<=0 or c['check_id'] in check_ids):
             raise ValueError('missing, stale or unsuccessful check')
+        check_ids.add(c['check_id'])
+        if workflow:
+            if (type(c['run_id']) is not int or c['run_id']<=0 or c['run_id'] in run_ids
+                or type(c['job_id']) is not int or c['job_id']<=0 or c['job_id'] in job_ids
+                or c['job_id']!=c['check_id'] or c['event']!='pull_request'
+                or c['tested_sha']!=merge or c['scope_evidence']!='checkout-log-and-merge-parents'):
+                raise ValueError('workflow run or merge scope mismatch')
+            run_ids.add(c['run_id']);job_ids.add(c['job_id'])
+        elif (c['run_id'] is not None or c['job_id'] is not None or c['event'] is not None
+              or c['tested_sha']!=head or c['scope_evidence']!='check-run-head'):
+            raise ValueError('third-party check scope mismatch')
     return True

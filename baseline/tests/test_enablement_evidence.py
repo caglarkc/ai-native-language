@@ -1,16 +1,18 @@
 """Synthetic consistency tests, never evidence of a real approval."""
-import copy
 import unittest
 from baseline.enablement_evidence import CHECKS,PR,BRANCH,REQUIRED,verify_facts
 
 
 def facts():
-    head='a'*40;base='b'*40;files={name:'c'*64 for name in REQUIRED}
+    head='a'*40;base='b'*40;merge='f'*40;files={name:'c'*64 for name in REQUIRED}
     environment={'os':'test','architecture':'arm64','jdk_sha256':'d'*64,'profile_sha256':'e'*64}
-    return {'local_head':head,'remote_head':head,'base_sha':base,'clean':True,'url':PR,'branch':BRANCH,'state':'OPEN','files':files,'environment':dict(environment),
+    return {'local_head':head,'remote_head':head,'base_sha':base,'base_branch':'main','merge_sha':merge,'merge_parents':[base,head],'clean':True,'url':PR,'branch':BRANCH,'state':'OPEN','files':files,'environment':dict(environment),
             'review':{'head':head,'base':base,'manager':'caglarkc','agent':'baseline_review','scopes':dict.fromkeys(('sandbox','runner','protocol','rights'),'PASS'),
                       'files':dict(files),'sandbox_environment':environment},
-            'checks':{name:{'status':'COMPLETED','conclusion':'SUCCESS','head':head,'base':base,'workflow':workflow,'source':'github-actions' if workflow else 'gitguardian'} for name,workflow in CHECKS.items()}}
+            'checks':{name:{'status':'COMPLETED','conclusion':'SUCCESS','head':head,'base':base,'workflow':workflow,'source':'github-actions' if workflow else 'gitguardian',
+                            'check_id':100+i,'run_id':200+i if workflow else None,'job_id':100+i if workflow else None,
+                            'event':'pull_request' if workflow else None,'tested_sha':merge if workflow else head,
+                            'scope_evidence':'checkout-log-and-merge-parents' if workflow else 'check-run-head'} for i,(name,workflow) in enumerate(CHECKS.items())}}
 
 class EvidenceTest(unittest.TestCase):
     def test_complete_synthetic_facts_are_consistent_only(self):self.assertTrue(verify_facts(facts()))
@@ -32,3 +34,18 @@ class EvidenceTest(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(ValueError):verify_facts(x)
         x=facts();del x['checks']['GitGuardian Security Checks']
         with self.assertRaises(ValueError):verify_facts(x)
+    def test_base_branch_and_merge_run_provenance_are_required(self):
+        for key,value in (('base_branch','other'),('merge_sha','0'*40),('merge_parents',['a'*40,'b'*40]),('merge_parents',[])):
+            x=facts();x[key]=value
+            # A different merge hash is rejected by the individual test scope.
+            with self.subTest(key=key),self.assertRaises(ValueError):verify_facts(x)
+        x=facts();del x['base_branch']
+        with self.assertRaises(ValueError):verify_facts(x)
+        for field,value in (('run_id',None),('run_id',True),('run_id',0),('job_id',999),('check_id',999),('event','push'),('tested_sha','a'*40),('scope_evidence','claimed')):
+            x=facts();x['checks']['java-clean'][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):verify_facts(x)
+        x=facts();x['checks']['java-clean']['run_id']=x['checks']['plan-integrity']['run_id']
+        with self.assertRaises(ValueError):verify_facts(x)
+        for field,value in (('tested_sha','f'*40),('scope_evidence','checkout-log-and-merge-parents'),('run_id',1)):
+            x=facts();x['checks']['GitGuardian Security Checks'][field]=value
+            with self.subTest(thirdparty=field),self.assertRaises(ValueError):verify_facts(x)
