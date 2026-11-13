@@ -477,7 +477,7 @@
       "evidence": [
         "docs/evidence/F01-T04-semantics.md"
       ],
-      "commit": null,
+      "commit": "c5de17859de999ac50e0093b6060586076120184",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
