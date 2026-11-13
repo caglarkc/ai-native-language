@@ -75,6 +75,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20):
             condition,t=expression(node['condition'],region,scope)
             if t!='bool': fail('INVALID_PROGRAM','condition type')
             region.append({'op':'if','condition':condition,'then':statement(node['then'],dict(scope),depth+1),'else':statement(node['else'],dict(scope),depth+1)})
+        elif node['kind']=='try':
+            handlers={}
+            for item in node['handlers']:
+                if item['type'] in handlers: fail('INVALID_PROGRAM','duplicate catch')
+                handlers[item['type']]=statement(item['body'],dict(scope),depth+1)
+            cleanup=[] if node['finally'] is None else statement(node['finally'],dict(scope),depth+1)
+            region.append({'op':'try','body':statement(node['body'],dict(scope),depth+1),'handlers':handlers,'finally':cleanup})
         elif node['kind']=='loop':
             names=list(scope)
             for item in node['initializers']:

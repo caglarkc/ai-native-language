@@ -110,6 +110,19 @@ class Extract {
       if(!type(ep).equals(returnType)) throw new IllegalArgumentException("return conversion");
       return "{\"kind\":\"return\",\"expression\":"+expression(ep,0)+"}";
     }
+    if(extended && t instanceof TryTree attempt && attempt.getResources().isEmpty()) {
+      TreePath bodyPath=new TreePath(path,attempt.getBlock()); StringJoiner handlers=new StringJoiner(",","[","]");
+      for(CatchTree clause:attempt.getCatches()) {
+        TreePath catchPath=new TreePath(path,clause); TreePath parameterPath=new TreePath(catchPath,clause.getParameter()); Element variable=trees.getElement(parameterPath);
+        String exceptionType=variable.asType().toString();
+        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException").contains(exceptionType)) throw new IllegalArgumentException("exception type");
+        handlers.add("{\"type\":"+q(exceptionType)+",\"body\":"+statement(new TreePath(catchPath,clause.getBlock()),returnType,depth+1)+"}");
+      }
+      String cleanup="null";
+      if(attempt.getFinallyBlock()!=null && !attempt.getFinallyBlock().getStatements().isEmpty()) cleanup=statement(new TreePath(path,attempt.getFinallyBlock()),returnType,depth+1);
+      if(attempt.getCatches().isEmpty() && attempt.getFinallyBlock()==null) throw new IllegalArgumentException("try form");
+      return "{\"kind\":\"try\",\"body\":"+statement(bodyPath,returnType,depth+1)+",\"handlers\":"+handlers+",\"finally\":"+cleanup+"}";
+    }
     if(t instanceof IfTree branch && branch.getElseStatement()!=null) {
       TreePath condition=new TreePath(path,branch.getCondition());
       if(!type(condition).equals("boolean")) throw new IllegalArgumentException("condition type");
