@@ -36,3 +36,5 @@ Across both requests per arm:
 | PXP2 + source scaffold | 4,527 | 3,046 | 7,573 | 0 | 0 | 16.947 s | 0/2 |
 
 Wall sums use unrounded manifest values (the sums of rounded table entries can differ by 0.001 s). The two baseline preflights together took 5.149 s and are included in the 26.407 s total experiment wall above, along with other experiment overhead. Both arms had 0 accepted proposals out of 2 requests; neither produced a compiled model candidate. Cost or time per success is undefined. No performance percentage or general preference is inferred from failed proposals.
+
+Independent agent review of `abf96b7ca4fb07c4b37aa835229bcbee0525eb9e` passed 12 tests and checked source provenance, preserved responses and reported usage, the Java oracle, and the totals above. The agent identified the trailing-LF provenance clarification now made in the protocol. This is attributed agent review, not human approval; it does not change the experiment outcomes or establish G03 acceptance.
