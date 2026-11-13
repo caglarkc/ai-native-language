@@ -6,6 +6,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
+from types import SimpleNamespace
+from metrics.watchdog import stop_group
 from pathlib import Path
 from metrics.harness import Ledger, event_counts, initialize_authority, summarize
 
@@ -47,6 +50,75 @@ class HarnessTests(unittest.TestCase):
         total = self.ledger.finalize()
         self.assertGreater(total, 0)
         with self.assertRaises(RuntimeError): self.runpy('pass')
+
+    def test_group_verification_requires_known_zombie_snapshot(self):
+        uid = os.getuid()
+        fake_ps = lambda state: SimpleNamespace(stdout=f'777 777 {uid} {state}\n')
+        with mock.patch('metrics.watchdog.os.killpg', side_effect=PermissionError) as kill, \
+             mock.patch('metrics.watchdog.subprocess.run', return_value=fake_ps('Z')):
+            self.assertTrue(stop_group(777, .2))
+            kill.assert_not_called()
+        with mock.patch('metrics.watchdog.os.killpg', side_effect=PermissionError), \
+             mock.patch('metrics.watchdog.subprocess.run', return_value=fake_ps('S')):
+            self.assertFalse(stop_group(777, .03))
+        with mock.patch('metrics.watchdog.os.killpg', side_effect=OSError('unknown')), \
+             mock.patch('metrics.watchdog.subprocess.run', return_value=fake_ps('S')):
+            self.assertFalse(stop_group(777, .1))
+        foreign = SimpleNamespace(stdout=f'777 777 {uid} S\n778 777 {uid + 1} S\n')
+        with mock.patch('metrics.watchdog.os.killpg') as kill, \
+             mock.patch('metrics.watchdog.subprocess.run', return_value=foreign):
+            self.assertFalse(stop_group(777, .1))
+            kill.assert_not_called()
+        with mock.patch('metrics.watchdog.os.killpg'), \
+             mock.patch('metrics.watchdog.subprocess.run', return_value=SimpleNamespace(stdout='bad snapshot')):
+            self.assertFalse(stop_group(777, .1))
+
+    def test_unconfirmed_cleanup_fails_closed(self):
+        # The real watchdog can kill its child, but cannot inspect the group without ps.
+        with mock.patch.dict(os.environ, {'PATH': ''}):
+            result = self.runpy('pass')
+        self.assertEqual(result['status'], 'interrupted')
+        self.assertIsNone(result['wall_seconds'])
+        self.assertFalse(self.ledger.totals()['complete'])
+        self.assertIsNone(self.ledger.totals()['gpu_allocated_wall_upper_seconds'])
+        with self.assertRaises(RuntimeError): self.runpy('pass')
+        with self.assertRaises(RuntimeError): self.ledger.finalize()
+
+    def test_normal_and_nonzero_reap_ready_descendants(self):
+        base = Path(self.tmp.name)
+        for code in (0, 7):
+            ready, marker = base / ('child-ready'+str(code)), base / ('child-marker'+str(code))
+            grand = ("import json,os,time; open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp()})); "
+                     "time.sleep(1.5); open(%r,'w').write('survived')") % (str(ready), str(marker))
+            worker = ("import os,subprocess,sys,time\n"
+                      "c=subprocess.Popen([sys.executable,'-c',%r])\n"
+                      "p=%r\ndeadline=time.monotonic()+2\n"
+                      "while not os.path.exists(p) and time.monotonic()<deadline:\n time.sleep(.01)\n"
+                      "sys.exit(%d if os.path.exists(p) else 99)\n") % (grand, str(ready), code)
+            result = self.runpy(worker)
+            self.assertTrue(ready.exists(), result)
+            self.assertEqual(result['status'], 'completed' if code == 0 else 'failed', result)
+            self.assertEqual(result['exit_code'], code, result)
+            time.sleep(1.7)
+            self.assertFalse(marker.exists(), result)
+
+    def test_bounded_fork_race_has_no_surviving_workers(self):
+        base = Path(self.tmp.name)
+        ready = base / 'fork-ready'
+        markers = [str(base / ('fork-marker%d' % i)) for i in range(3)]
+        worker = ("import json,os,time\npaths=%r\nchildren=[]\n"
+                  "for p in paths:\n pid=os.fork()\n if pid==0:\n  time.sleep(3)\n"
+                  "  open(p,'w').write('survived')\n  os._exit(0)\n children.append(pid)\n"
+                  "open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp(),'children':children}))\n"
+                  "time.sleep(5)\n") % (markers, str(ready))
+        result = self.runpy(worker, timeout=1.5)
+        self.assertTrue(ready.exists(), result)
+        info = json.loads(ready.read_text())
+        self.assertEqual(len(info['children']), 3)
+        self.assertEqual(info['pid'], info['pgid'])
+        self.assertEqual(result['status'], 'timeout', result)
+        time.sleep(3.2)
+        self.assertFalse(any(Path(p).exists() for p in markers), result)
 
     def test_timeout_kills_grandchild(self):
         marker = Path(self.tmp.name) / 'survived'
@@ -156,7 +228,7 @@ class HarnessTests(unittest.TestCase):
         for sig in (signal.SIGTERM, signal.SIGKILL):
             label = str(sig)
             marker, ready = base / ('survived' + label), base / ('ready' + label)
-            worker = "import time; open(%r,'w').write('ready'); time.sleep(1); open(%r,'w').write('bad')" % (str(ready), str(marker))
+            worker = "import os,json,time; open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp()})); time.sleep(1); open(%r,'w').write('bad')" % (str(ready), str(marker))
             path = str(base / ('group' + label + '.sqlite'))
             m = dict(manifest(), run_id='group' + label)
             request = {'ledger': path, 'manifest': m, 'authority_root': self.authority,
@@ -170,6 +242,8 @@ class HarnessTests(unittest.TestCase):
                     if p.poll() is not None: self.fail('group owner exited before worker started')
                     time.sleep(.01)
                 self.assertTrue(ready.exists())
+                worker_info = json.loads(ready.read_text())
+                self.assertEqual(worker_info['pid'], worker_info['pgid'])
                 os.killpg(p.pid, sig)
                 p.wait(timeout=3)
                 time.sleep(1.15)

@@ -270,6 +270,8 @@ class Ledger:
                 response = json.loads(watcher.stdout.read())
                 watcher.stdout.close()
                 status, code, cpu, reason = (response[k] for k in ('status', 'exit_code', 'direct_child_cpu_seconds', 'reason'))
+                if response.get('cleanup') not in {'confirmed', 'not_started'}:
+                    status, reason = 'interrupted', 'process group cleanup unconfirmed'
             except BaseException as e:
                 reason = type(e).__name__
                 status = 'interrupted'
