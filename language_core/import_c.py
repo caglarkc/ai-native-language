@@ -1,4 +1,4 @@
-"""Clang-bound conservative C23 scalar import for Linux AMD64.
+"""Clang-bound conservative C23/C++23 scalar import for Linux AMD64.
 
 Signed arithmetic is intentionally rejected: C overflow is undefined, unlike P.
 """
@@ -10,7 +10,8 @@ import subprocess
 from .codec import fail
 from .graph import validate
 
-def import_c(source, *, clang=None, program_id=None, timeout=20):
+def import_c(source, *, clang=None, program_id=None, timeout=20, language="c"):
+    if language not in ("c","cpp"): fail("UNSUPPORTED_FEATURE","source language")
     if not isinstance(source,str): fail('INVALID_FORMAT','source must be text')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -18,7 +19,7 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
     if '#' in source: fail('UNSUPPORTED_FEATURE','preprocessor is not supported')
     exe=clang or shutil.which('clang')
     if not exe: fail('UNSUPPORTED_FEATURE','clang unavailable')
-    try: done=subprocess.run([exe,'-target','x86_64-unknown-linux-gnu','-x','c','-nostdinc','-std=c2x','-fsyntax-only','-Xclang','-ast-dump=json','-'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    try: done=subprocess.run([exe,'-target','x86_64-unknown-linux-gnu','-x','c' if language=='c' else 'c++','-nostdinc','-std=c2x' if language=='c' else '-std=c++23','-fsyntax-only','-Xclang','-ast-dump=json','-'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','clang deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','clang unavailable')
     if done.returncode!=0: fail('INVALID_FORMAT','C compiler rejected source')
@@ -58,7 +59,7 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind'); children=n.get('inner',[]); typename=n.get('type',{}).get('qualType')
             if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
-                if kind=='ImplicitCastExpr' and n.get('castKind')!='LValueToRValue': fail('UNSUPPORTED_FEATURE','C implicit conversion')
+                if kind=='ImplicitCastExpr' and (n.get('castKind') not in ('LValueToRValue','NoOp') or n.get('type',{}).get('qualType')!=children[0].get('type',{}).get('qualType')): fail('UNSUPPORTED_FEATURE','C implicit conversion')
                 return expr(children[0],depth+1,condition)
             if kind=='DeclRefExpr':
                 ref=n.get('referencedDecl',{}).get('id')
@@ -80,6 +81,8 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
                 oid=ident();vid=ident();records['operations'].append({'id':oid,'opcode':'call','inputs':[v for v,_ in operands],'result':{'id':vid,'type':out},'attributes':{'callee':target_symbol},'regions':[]});order.append(oid);return vid,out
             if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
+            if kind=='CXXBoolLiteralExpr' and typename=='bool':
+                t=primitive['bool']; lid=ident();oid=ident();vid=ident();records['literals'].append({'id':lid,'type':t,'value':n['value']});records['operations'].append({'id':oid,'opcode':'const','inputs':[],'result':{'id':vid,'type':t},'attributes':{'literal':lid},'regions':[]});order.append(oid);return vid,t
             if kind=='IntegerLiteral' and typename in ('int','long'):
                 value=n['value']; t=primitive[mapping[typename]]; bits=32 if typename=='int' else 64
                 if not -(1<<(bits-1))<=int(value)<(1<<(bits-1)): fail('INVALID_PROGRAM','C literal range')
@@ -106,7 +109,7 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
             else: fail('UNSUPPORTED_FEATURE','C statement')
         emit_block(statements[0],bid,values)
         records['regions'].append({'id':region,'blocks':block_order});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
-    records['modules'].append({'id':module,'name':'c_module','imports':[],'exports':[sid for n,_,_,sid,_,_ in defs if n.get('storageClass')!='static'],'functions':functions})
+    records['modules'].append({'id':module,'name':'c_module' if language=='c' else 'cpp_module','imports':[],'exports':[sid for n,_,_,sid,_,_ in defs if n.get('storageClass')!='static'],'functions':functions})
     result={'programId':program_id,'revision':rev,**records}
     for key in records: result[key].sort(key=lambda x:x['id'])
     return validate(result)

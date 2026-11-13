@@ -40,6 +40,7 @@ def main(argv=None):
     imp=sub.add_parser('import-python'); imp.add_argument('source'); imp.add_argument('--output',required=True)
     jimp=sub.add_parser('import-java'); jimp.add_argument('source'); jimp.add_argument('--java'); jimp.add_argument('--output',required=True)
     cimp=sub.add_parser('import-c'); cimp.add_argument('source'); cimp.add_argument('--clang'); cimp.add_argument('--output',required=True)
+    cppimp=sub.add_parser('import-cpp'); cppimp.add_argument('source'); cppimp.add_argument('--clang'); cppimp.add_argument('--output',required=True)
     emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript','ruby','kotlin','go','swift','dart','c','cpp','rust','csharp','php','lua','r','amd64-sysv'),required=True); emit.add_argument('--output',required=True)
     args=parser.parse_args(argv)
     try:
@@ -49,10 +50,10 @@ def main(argv=None):
         elif args.command=='export-map':
             print(canonical(export_map(parse(read_bounded(args.program)),args.target)).decode())
         else:
-            if args.command in ('import-python','import-java','import-c'):
+            if args.command in ('import-python','import-java','import-c','import-cpp'):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
-                result=canonical(import_python(source) if args.command=='import-python' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_c(source,clang=args.clang))
+                result=canonical(import_python(source) if args.command=='import-python' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
             else:
                 p=parse(read_bounded(args.program)); validate(p)
                 result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript,'ruby':emit_ruby,'kotlin':emit_kotlin,'go':emit_go,'swift':emit_swift,'dart':emit_dart,'c':emit_c,'cpp':emit_cpp,'rust':emit_rust,'csharp':emit_csharp,'php':emit_php,'lua':emit_lua,'r':emit_r,'amd64-sysv':emit_amd64}[args.target](p).encode('utf-8')
