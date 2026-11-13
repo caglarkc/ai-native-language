@@ -69,16 +69,28 @@ class HarnessTests(unittest.TestCase):
              mock.patch('metrics.watchdog.subprocess.run', return_value=foreign):
             self.assertFalse(stop_group(777, .1))
             kill.assert_not_called()
-        with mock.patch('metrics.watchdog.os.killpg'), \
+        with mock.patch('metrics.watchdog.os.killpg') as kill, \
              mock.patch('metrics.watchdog.subprocess.run', return_value=SimpleNamespace(stdout='bad snapshot')):
             self.assertFalse(stop_group(777, .1))
+            kill.assert_called_once_with(777, signal.SIGKILL)
 
     def test_unconfirmed_cleanup_fails_closed(self):
-        # The real watchdog can kill its child, but cannot inspect the group without ps.
+        # Snapshot is unavailable while the real owned process remains live.
+        ready = Path(self.tmp.name) / 'unconfirmed-ready'
+        marker = Path(self.tmp.name) / 'unconfirmed-marker'
+        worker = ("import json,os,time; open(%r,'w').write(json.dumps({'pid':os.getpid(),'pgid':os.getpgrp()})); "
+                  "time.sleep(2); open(%r,'w').write('survived'); time.sleep(10)") % (str(ready), str(marker))
         with mock.patch.dict(os.environ, {'PATH': ''}):
-            result = self.runpy('pass')
+            result = self.runpy(worker, timeout=.8)
+        self.assertTrue(ready.exists(), result)
+        info = json.loads(ready.read_text())
+        self.assertEqual(info['pid'], info['pgid'])
         self.assertEqual(result['status'], 'interrupted')
         self.assertIsNone(result['wall_seconds'])
+        time.sleep(2.2)
+        self.assertFalse(marker.exists(), result)
+        ps = subprocess.run(['ps', '-o', 'pid=,pgid=,stat=', '-p', str(info['pid'])], capture_output=True, text=True)
+        self.assertTrue(not ps.stdout.strip() or ps.stdout.strip().split()[-1].startswith('Z'), ps.stdout)
         self.assertFalse(self.ledger.totals()['complete'])
         self.assertIsNone(self.ledger.totals()['gpu_allocated_wall_upper_seconds'])
         with self.assertRaises(RuntimeError): self.runpy('pass')

@@ -9,7 +9,13 @@ import time
 
 
 def stop_group(group_id, max_wait=1.5):
-    """Confirm only zombies remain, keeping the leader PID reserved through inspection."""
+    """Stop the owned group while its unreaped leader reserves the group ID."""
+    def best_effort():
+        try:
+            os.killpg(group_id, signal.SIGKILL)
+        except OSError:
+            pass
+
     end = time.monotonic() + max_wait
     while time.monotonic() < end:
         try:
@@ -21,25 +27,29 @@ def stop_group(group_id, max_wait=1.5):
             for line in snapshot.stdout.splitlines():
                 fields = line.split()
                 if len(fields) != 4:
-                    return False
+                    raise ValueError('invalid snapshot')
                 pid, pgid, uid = map(int, fields[:3])
                 if pgid == group_id:
                     if uid != os.getuid():
+                        # Known foreign membership: never signal the group.
                         return False
                     members.append((pid, fields[3]))
             # The unreaped child reserves the group leader's PID against reuse.
             if not any(pid == group_id for pid, _ in members):
-                return False
+                raise ValueError('owned leader absent from snapshot')
             if all(state.startswith('Z') for _, state in members):
                 return True
-            os.killpg(group_id, signal.SIGKILL)
-        except ProcessLookupError:
-            # Recheck the snapshot, including the still-reserved leader.
-            pass
-        except PermissionError:
-            # A later snapshot may prove the group is zombie-only.
-            pass
         except (OSError, ValueError, subprocess.SubprocessError):
+            # With no trustworthy snapshot, stop the leased group anyway but never
+            # claim verification. An unobserved foreign member could receive the signal.
+            best_effort()
+            return False
+        try:
+            os.killpg(group_id, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            # A later snapshot can still prove the group is zombie-only.
+            pass
+        except OSError:
             return False
         time.sleep(.01)
     return False
