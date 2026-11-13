@@ -225,3 +225,7 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 - Bağımsız `baseline_review` ajanı `6a0e39a769fcf66afba0b7ad608ad07ffd082b84` staged kimlik P2 delta incelemesine PASS verdi; eski mutant test/oracle öncesi reddi ve 9 hedefli test [kanıtta](../evidence/F03-T04-baselines.md). Sandbox, görünür/oracle runner, gerçek model ve G03 açık; same-UID TOCTOU sınırı sürüyor.
 
 - 6a0e39a bağımsız staged identity delta PASS atfedildi. Visible feedback ve DEV oracle karşılaştırması için Java çalıştırmayan saf doğrulayıcılar eklendi; 13 hedefli sentetik/mock test PASS. Dar sandbox hâlâ -6; global read teşhisinde bazı exact JDK/ancestor izinleriyle JVM açılması üretim güvenliği kanıtı değil. [Kanıt](../evidence/F03-T04-baselines.md); sandbox/oracle runner/model ve G03 açık, push yok.
+
+- Bağımsız `baseline_review` ajanı `3f6b5679151812363fa346932bf6d6aa4513d441` saf visible/oracle sonuç doğrulayıcısı delta incelemesine PASS verdi; 13 test ve dört DEV task 16/9/8/7 case kontrollü tekrar [kanıtta](../evidence/F03-T04-baselines.md). Trusted runner/sandbox/model ve G03 hâlâ açık, push yok.
+
+- `3f6b567` saf sonuç review PASS atfedildi. Dar sandbox trusted canary'leri, gerçek Ledger timeout ve düşük eşikli sampled RSS/bounded-output observer için 6 test PASS; -Xint/heap/direct limitler JVM kapsamındadır, native RAM hard limit değildir. [Kanıt](../evidence/F03-T04-baselines.md) başarısız teşhis, overshoot ve same-UID/OS sınırlarını korur. Observer gerçek visible/oracle runner'a bağlı değil; guard kapalı ve G03 not_run, model/GPU/push yok.
