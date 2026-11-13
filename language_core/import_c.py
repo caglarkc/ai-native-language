@@ -64,6 +64,16 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in scope: fail('UNRESOLVED_BINDING','C parameter')
                 return scope[ref]
+            if kind=='CallExpr' and children:
+                callee=children[0]
+                if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
+                target=callee['inner'][0]
+                if target.get('kind')!='DeclRefExpr': fail('UNSUPPORTED_FEATURE','indirect C call')
+                target_id=target.get('referencedDecl',{}).get('id')
+                if target_id not in signatures: fail('UNRESOLVED_BINDING','C call target')
+                target_symbol,expected,out=signatures[target_id]; operands=[expr(x,depth+1) for x in children[1:]]
+                if [t for _,t in operands]!=expected: fail('UNSUPPORTED_FEATURE','C argument conversion')
+                oid=ident();vid=ident();records['operations'].append({'id':oid,'opcode':'call','inputs':[v for v,_ in operands],'result':{'id':vid,'type':out},'attributes':{'callee':target_symbol},'regions':[]});order.append(oid);return vid,out
             if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
             if kind=='IntegerLiteral' and typename in ('int','long'):
