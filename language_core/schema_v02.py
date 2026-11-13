@@ -64,8 +64,9 @@ def materialize(program):
                     if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 function parameter')
                     out['params'].append({'id':param['id'],'type':_type(param['type'])})
                 out['returns']=_type(node.get('returns'));out['body']=region(node.get('body'),depth+1)
-            elif node.get('op')=='cfg':
-                out['type']=_type(node.get('type'));blocks=node.get('blocks')
+            elif node.get('op') in ('cfg','cfgUnit'):
+                if node['op']=='cfg': out['type']=_type(node.get('type'))
+                blocks=node.get('blocks')
                 if not isinstance(blocks,list): fail('INVALID_PROGRAM','0.2 CFG blocks')
                 out['blocks']=[]
                 for block in blocks:

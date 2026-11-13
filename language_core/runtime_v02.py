@@ -123,10 +123,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='store':
                     if not compatible(resolve(scope,op['value']),t): fail('INVALID_PROGRAM','field type')
                 else: new_id(op['id']);scope[op['id']]=t
-            elif kind=='cfg':
-                record(op,('op','id','type','entry','args','blocks'))
-                if not isinstance(op['type'],Type) or not isinstance(op['args'],list) or not isinstance(op['blocks'],list): fail('INVALID_PROGRAM','CFG fields')
-                check_nominal(op['type']); blocks={}
+            elif kind in ('cfg','cfgUnit'):
+                record(op,('op','id','type','entry','args','blocks') if kind=='cfg' else ('op','entry','args','blocks'))
+                result_type=op['type'] if kind=='cfg' else Type('unit')
+                if not isinstance(result_type,Type) or kind=='cfg' and result_type.kind=='unit' or not isinstance(op['args'],list) or not isinstance(op['blocks'],list): fail('INVALID_PROGRAM','CFG fields')
+                check_nominal(result_type); blocks={}
                 if len(op['blocks'])>1024: fail('RESOURCE_LIMIT','CFG block limit')
                 param_count=0
                 for block in op['blocks']:
@@ -153,14 +154,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if not isinstance(term,dict): fail('INVALID_PROGRAM','CFG terminator')
                     if term.get('kind')=='yield':
                         record(term,('kind','value'))
-                        if not compatible(resolve(local,term['value']),op['type']): fail('INVALID_PROGRAM','CFG result type')
+                        if kind=='cfgUnit' or not compatible(resolve(local,term['value']),result_type): fail('INVALID_PROGRAM','CFG result type')
+                    elif term.get('kind')=='yieldUnit':
+                        record(term,('kind',))
+                        if kind!='cfgUnit': fail('INVALID_PROGRAM','CFG unit result')
                     elif term.get('kind')=='jump': record(term,('kind','target','args'));edge(term['target'],term['args'],local)
                     elif term.get('kind')=='branch':
                         record(term,('kind','condition','trueTarget','trueArgs','falseTarget','falseArgs'))
                         if resolve(local,term['condition'])!=Type('bool'): fail('INVALID_PROGRAM','CFG condition')
                         edge(term['trueTarget'],term['trueArgs'],local);edge(term['falseTarget'],term['falseArgs'],local)
                     else: fail('UNSUPPORTED_FEATURE','CFG terminator')
-                new_id(op['id']);scope[op['id']]=op['type']
+                if kind=='cfg': new_id(op['id']);scope[op['id']]=result_type
             elif kind=='loop':
                 record(op,('op','state','condition','test','body','next'));state=op['state'];next_values=op['next']
                 if not isinstance(state,list) or not isinstance(next_values,list) or len(state)!=len(next_values): fail('INVALID_PROGRAM','loop state')
@@ -277,7 +281,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='returnUnit': return Completion.returning()
                 elif kind=='return': return Completion.returning(scope[op['value']])
-                elif kind=='cfg':
+                elif kind in ('cfg','cfgUnit'):
                     blocks={block['id']:block for block in op['blocks']};current=op['entry'];args=[scope[x] for x in op['args']]
                     while True:
                         if remaining<=0: fail('RESOURCE_LIMIT','step limit')
@@ -287,6 +291,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         if outcome.kind!='normal': return outcome
                         term=block['term']
                         if term['kind']=='yield': scope[op['id']]=local[term['value']];break
+                        if term['kind']=='yieldUnit': break
                         if term['kind']=='jump': current=term['target'];args=[local[x] for x in term['args']]
                         else:
                             yes=local[term['condition']];current=term['trueTarget'] if yes else term['falseTarget'];args=[local[x] for x in (term['trueArgs'] if yes else term['falseArgs'])]

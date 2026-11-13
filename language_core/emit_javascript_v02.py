@@ -51,10 +51,10 @@ def emit_javascript(program):
             elif kind=='return': lines.append(prefix+'return {kind:"return",value:'+v(op['value'])+'};')
             elif kind=='if':
                 lines.append(prefix+'if ('+v(op['condition'])+') {');emit(op['then'],dict(scope),indent+'  ');lines.append(prefix+'} else {');emit(op['else'],dict(scope),indent+'  ');lines.append(prefix+'}')
-            elif kind=='cfg':
-                blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])};pc='_pc'+op['id'];params=[param for block in op['blocks'] for param in block['params']]
+            elif kind in ('cfg','cfgUnit'):
+                blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])};pc='_pc'+(op['id'] if kind=='cfg' else op['entry']);params=[param for block in op['blocks'] for param in block['params']]
                 if params: lines.append(prefix+'let '+', '.join(v(x['id']) for x in params)+';')
-                lines.append(prefix+'let '+v(op['id'])+';')
+                if kind=='cfg': lines.append(prefix+'let '+v(op['id'])+';')
                 def edge(target,args,level):
                     values=blocks[target]['params']
                     if values: lines.append(level+'['+', '.join(v(x['id']) for x in values)+'] = ['+', '.join(v(x) for x in args)+'];')
@@ -66,11 +66,13 @@ def emit_javascript(program):
                     local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(indent+'  '+('if' if index==0 else 'else if')+' ('+pc+' === '+str(index)+') {')
                     emit(block['body'],local,indent+'    ');term=block['term'];level=indent+'    '
                     if term['kind']=='yield': lines.append(level+v(op['id'])+' = '+v(term['value'])+';');lines.append(level+'break;')
+                    elif term['kind']=='yieldUnit': lines.append(level+'break;')
                     elif term['kind']=='jump': edge(term['target'],term['args'],level)
                     else:
                         lines.append(level+'if ('+v(term['condition'])+') {');edge(term['trueTarget'],term['trueArgs'],level+'  ');lines.append(level+'} else {');edge(term['falseTarget'],term['falseArgs'],level+'  ');lines.append(level+'}')
                     lines.append(indent+'  }')
-                lines.append(indent+'  else { throw new Error("invalid CFG program counter"); }');lines.append(prefix+'}');scope[op['id']]=op['type']
+                lines.append(indent+'  else { throw new Error("invalid CFG program counter"); }');lines.append(prefix+'}')
+                if kind=='cfg': scope[op['id']]=op['type']
             elif kind=='loop':
                 loop_scope=dict(scope)
                 for item in op['state']:

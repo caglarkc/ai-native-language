@@ -34,7 +34,7 @@ def stage(program, entry_symbol):
             if value!='0'*32 and value not in used: used.add(value);return value
     def typ(identifier):
         kind=types[identifier]['kind']
-        if kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','migration value type')
+        if kind not in ('bool','i32','i64','unit'): fail('UNSUPPORTED_FEATURE','migration value type')
         return {'kind':kind}
     target_functions=[];operation_map=[];region_map=[];alias_map=[]
     value_types={}
@@ -69,26 +69,33 @@ def stage(program, entry_symbol):
             alias_map.extend({'block':bid,'sourceValue':source,'targetParameter':target} for source,target in aliases[bid].items())
             for oid in block['operations']:
                 op=ops[oid];result=op['result']
-                if result is None: fail('UNSUPPORTED_FEATURE','migration unit operation')
-                code=op['opcode'];rid=result['id']
+                code=op['opcode'];rid=result['id'] if result is not None else None
+                if result is None and code!='call': fail('UNSUPPORTED_FEATURE','migration unit operation')
                 if code=='const':
                     lit=literals[op['attributes']['literal']];target={'op':'const','id':rid,'type':typ(lit['type']),'value':lit['value']}
                 elif code in ('add','sub','mul','div','eq','lt'): target={'op':code,'id':rid,'left':mapped(op['inputs'][0]),'right':mapped(op['inputs'][1])}
-                elif code=='call': target={'op':'call','id':rid,'callee':op['attributes']['callee'],'args':[mapped(x) for x in op['inputs']]}
+                elif code=='call': target=({'op':'call','id':rid,'callee':op['attributes']['callee'],'args':[mapped(x) for x in op['inputs']]} if rid is not None else {'op':'callUnit','callee':op['attributes']['callee'],'args':[mapped(x) for x in op['inputs']]})
                 else: fail('UNSUPPORTED_FEATURE','migration operation')
                 body.append(target);operation_map.append({'sourceOperation':oid,'targetValue':rid,'sourceLiteral':op['attributes']['literal'] if code=='const' else None})
             terminal=ops[block['terminator']];code=terminal['opcode'];attributes=terminal['attributes'];inputs=terminal['inputs']
             if code=='return':
-                if len(inputs)!=1: fail('UNSUPPORTED_FEATURE','migration unit return')
-                term={'kind':'yield','value':mapped(inputs[0])}
+                if not inputs: term={'kind':'yieldUnit'}
+                elif len(inputs)==1: term={'kind':'yield','value':mapped(inputs[0])}
+                else: fail('INVALID_PROGRAM','migration return')
             elif code=='branch': term={'kind':'jump','target':attributes['target'],'args':edge(attributes['target'],inputs)}
             elif code=='cond_branch':
                 n=attributes['trueCount'];term={'kind':'branch','condition':mapped(inputs[0]),'trueTarget':attributes['trueTarget'],'trueArgs':edge(attributes['trueTarget'],inputs[1:1+n]),'falseTarget':attributes['falseTarget'],'falseArgs':edge(attributes['falseTarget'],inputs[1+n:])}
             else: fail('UNSUPPORTED_FEATURE','migration terminator')
             operation_map.append({'sourceOperation':terminal['id'],'targetBlock':bid,'sourceLiteral':None});target_blocks.append({'id':bid,'params':[{'id':q['id'],'type':typ(q['type'])} for q in block['parameters']]+[{'id':aliases[bid][value],'type':typ(value_types[value])} for value in sorted(live[bid])],'body':body,'term':term})
-        target_blocks.sort(key=lambda x:x['id']);target_functions.append({'op':'function','id':fid,'params':params,'returns':result_type,'body':[{'op':'cfg','id':cfgid,'type':result_type,'entry':f['entry'],'args':[p['id'] for p in params],'blocks':target_blocks},{'op':'return','value':cfgid}]});region_map.append({'sourceRegion':source_region['id'],'targetCfg':cfgid,'function':fid})
-    signature=types[symbols[entry_symbol]['type']];inputs=[{'op':'input','id':fresh(),'type':typ(t)} for t in signature['params']];result=fresh()
-    target={'programId':program['programId'],'revision':program['revision'],'classes':[],'instructions':target_functions+inputs+[{'op':'call','id':result,'callee':entry_symbol,'args':[i['id'] for i in inputs]},{'op':'return','value':result}]}
+        target_blocks.sort(key=lambda x:x['id'])
+        if result_type['kind']=='unit': cfg={'op':'cfgUnit','entry':f['entry'],'args':[p['id'] for p in params],'blocks':target_blocks}; ending={'op':'returnUnit'};report_cfg=f['entry']
+        else: cfg={'op':'cfg','id':cfgid,'type':result_type,'entry':f['entry'],'args':[p['id'] for p in params],'blocks':target_blocks};ending={'op':'return','value':cfgid};report_cfg=cfgid
+        target_functions.append({'op':'function','id':fid,'params':params,'returns':result_type,'body':[cfg,ending]});region_map.append({'sourceRegion':source_region['id'],'targetCfg':report_cfg,'function':fid})
+    signature=types[symbols[entry_symbol]['type']];inputs=[{'op':'input','id':fresh(),'type':typ(t)} for t in signature['params']]
+    if typ(signature['returns'])['kind']=='unit': entry=[{'op':'callUnit','callee':entry_symbol,'args':[i['id'] for i in inputs]},{'op':'returnUnit'}]
+    else:
+        result=fresh();entry=[{'op':'call','id':result,'callee':entry_symbol,'args':[i['id'] for i in inputs]},{'op':'return','value':result}]
+    target={'programId':program['programId'],'revision':program['revision'],'classes':[],'instructions':target_functions+inputs+entry}
     validate_02(target)
     report={'sourceSemantic':'0.1','targetSemantic':'0.2','sourceHash':digest(program),'targetHash':digest(target),'entrySymbol':entry_symbol,'sourceModules':copy.deepcopy(program['modules']),'sourceTypes':copy.deepcopy(program['types']),'sourceSymbols':copy.deepcopy(program['symbols']),'sourceLiterals':copy.deepcopy(program['literals']),'operationMap':operation_map,'regionMap':region_map,'liveInAliases':alias_map,'status':'unverified','activationAllowed':False}
     return target,report
