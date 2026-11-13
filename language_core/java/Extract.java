@@ -70,8 +70,22 @@ class Extract {
     if(depth>64) throw new IllegalArgumentException("control-flow depth");
     Tree t=path.getLeaf();
     if(t instanceof BlockTree block) {
-      if(block.getStatements().size()!=1) throw new IllegalArgumentException("block form");
-      return statement(new TreePath(path,block.getStatements().get(0)),returnType,depth+1);
+      if(block.getStatements().size()==1) return statement(new TreePath(path,block.getStatements().get(0)),returnType,depth+1);
+      if(block.getStatements().size()==2 && block.getStatements().get(0) instanceof WhileLoopTree loop) {
+        TreePath lp=new TreePath(path,loop); TreePath condition=new TreePath(lp,loop.getCondition());
+        if(!type(condition).equals("boolean")) throw new IllegalArgumentException("loop condition");
+        if(!(loop.getStatement() instanceof BlockTree body) || body.getStatements().isEmpty()) throw new IllegalArgumentException("loop body");
+        TreePath bp=new TreePath(lp,body); StringJoiner assignments=new StringJoiner(",","[","]");
+        for(StatementTree line:body.getStatements()) {
+          if(!(line instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree a) || !(a.getVariable() instanceof IdentifierTree)) throw new IllegalArgumentException("loop assignment");
+          TreePath esp=new TreePath(bp,es); TreePath ap=new TreePath(esp,a); TreePath target=new TreePath(ap,a.getVariable()); TreePath value=new TreePath(ap,a.getExpression());
+          Element element=trees.getElement(target);
+          if(element==null || element.getKind()!=ElementKind.PARAMETER || !type(target).equals(type(value))) throw new IllegalArgumentException("loop binding");
+          assignments.add("{\"name\":"+q(element.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
+        }
+        return "{\"kind\":\"loop\",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+statement(new TreePath(path,block.getStatements().get(1)),returnType,depth+1)+"}";
+      }
+      throw new IllegalArgumentException("block form");
     }
     if(t instanceof ReturnTree r && r.getExpression()!=null) {
       TreePath ep=new TreePath(path,r.getExpression());
@@ -104,7 +118,7 @@ class Extract {
         if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
-        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null || m.getBody().getStatements().size()!=1) throw new IllegalArgumentException("method form");
+        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("method form");
         String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret)) throw new IllegalArgumentException("return type");
         StringJoiner params=new StringJoiner(",","[","]");
         for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
