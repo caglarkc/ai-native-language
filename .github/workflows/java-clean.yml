@@ -1,0 +1,25 @@
+name: Java clean environment
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  java-clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build pinned toolchain image and run isolated smoke
+        run: |
+          docker build -f environment/Dockerfile -t f03-java .
+          mkdir -p .agent-local/f03-t02-ci-output
+          test -z "$(ls -A .agent-local/f03-t02-ci-output)"
+          docker run --rm --network none \
+            --mount type=bind,src="$PWD/tests/java-smoke",dst=/fixture,readonly \
+            --mount type=bind,src="$PWD/scripts/java-smoke.sh",dst=/run-smoke,readonly \
+            --mount type=bind,src="$PWD/.agent-local/f03-t02-ci-output",dst=/output \
+            -e BUILD_DIR=/output -e SMOKE_SOURCE=/fixture/Smoke.java \
+            f03-java /run-smoke

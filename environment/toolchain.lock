@@ -1,0 +1,7 @@
+# F03-T02: no third-party Java dependencies or build plugins.
+# Local macOS aarch64: Temurin 21.0.13+9 archive SHA-256
+local_jdk_archive_sha256=bf036b35b071bfb2f54f2c0af8ee8d88afa95ee6eb3dce02c0f94cfc2524d04a
+local_jdk_version=21.0.13+9
+# Docker Hub official multi-platform index, resolved 2026-11-13.
+container_image=eclipse-temurin:21-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9
+container_linux_amd64_manifest=sha256:2b27f86733ddfbb120ae58625c69efae6618c977893cb6baaa0629786798d2f5

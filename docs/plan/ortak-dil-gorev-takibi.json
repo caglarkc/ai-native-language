@@ -626,7 +626,7 @@
       "title": "Tekrarlanabilir geliştirme ortamını kur",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "ready",
+      "status": "in_review",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T01"
@@ -634,7 +634,9 @@
       "deliverables": "lockfiles; container tanımları; CI",
       "acceptance": "Temiz ortamda build ve test komutları çalışıyor",
       "fallback": "Baseline zayıfsa ürün lehine sonuç çıkarma. Ölçüm bozuksa eğitim değil profiler ve harness düzeltilir.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F03-T02-environment.md"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
