@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01/T02/T03 main üzerinde tamamlandı. Son doğrulanmış main `c3e3d8c2f06746d5720491bf97a25a8faa45b807`; [PR #34 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/34#issuecomment-6842537659). F03-T04 in_progress, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01/T02/T03 main üzerinde tamamlandı. Son doğrulanmış main `7a96114b6f13104ace8b40029855ccde00df776c`; [PR #45](https://github.com/caglarkc/ai-native-language/pull/45). F03-T04 in_progress, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -267,3 +267,22 @@ F03-T04: `903abc368f00bf7e7b2cf2686f83dceec5ca124d` review duplicate JSON key P2
 F03-T04: `a3333dee3a3c6e43dea94bfae64db79297a3c4e9` duplicate-key delta bağımsız PASS. Canlı kaynak/host/JDK/profil verilerini iki kez toplayıp tutarlılık kontrolü yapan ara snapshot ve 25 sentetik test hazır; bu dağıtık atomiklik veya yetki değildir. Runtime manifest/gerçek manager review ve Ledger watchdog `close_fds` üzerinden child guard yetkilendirme hâlâ açık; guard kapalı, G03 not_run.
 
 F03-T04: `aa1865e7510f466bd596ddd4dadf82478298f8fb` binder delta bağımsız PASS. Açık predownload/runtime snapshot ayrımı ve yalnız sabit sandbox worker'a tek read-only pipe descriptor aktarımı taslağı hazır; gerçek Ledger/watchdog sentetik child ile FD seçiciliği ve production worker'ın yetkisiz transport'u reddi doğrulandı, 27 hedefli/19 metrics test PASS. Permit üretimi/tüketimi ve guard bağı yok; model/GPU/indirme yok, G03 not_run.
+Deneysel prototip (`feat/prototype-e2e`): kullanıcı önceliğiyle faz sırasından bağımsız dikey dilim geliştiriliyor. Kalıcı yapılandırılmış P grafiği, açık API/fixture önerisi, kullanıcı diff incelemesi, revision bağlı apply ve sınırlı Java 21 emitter ana plan ürün kabulü değildir; G03–G15 not_run. [Kullanım ve kapsam](../../prototype/README.md). Ücretli API/GPU/model indirme yapılmadı; API gerçek sağlayıcıda henüz sınanmadı.
+
+Prototip işi [issue #37](https://github.com/caglarkc/ai-native-language/issues/37): bağımsız ana plan kapısı değildir; F02 tipli SSA/codec sözleşmesinden sapmalar prototip README'de belirtilir. Yerel fixture Java 21 derleme/çalıştırma geçti; gerçek sağlayıcı/ücretli model denemesi yapılmadı.
+
+Prototip [PR #38](https://github.com/caglarkc/ai-native-language/pull/38) `1a307c0cc0bc425a04ab503acd98bdd874ceb9b3` bağımsız toplu incelemede mock HTTPS/Türkçe istek → önizleme → apply → binary → javac/java zinciri ve 5 test PASS; iki P2 bulundu: Türkçe Java identifier'larının reddi ve boş fixture seçiminin API yoluna düşmesi. Dar Türkçe karakter alt kümesi ve açık fixture/API ayrımı düzeltildi; gerçek API/GPU denenmedi, G03 not_run. Bu, ayrı insan onayı veya ana plan kabulü değildir.
+
+Prototip PR38: bağımsız ajan son doğrulaması `a10f39fdf4ba8345019bfc44b37880baa9423c46` üzerinde PASS; 7 test, Türkçe identifier javac/java, boş fixture ağ çağrısı olmaması ve mock HTTPS ile Türkçe → P → diff → ayrı apply → Java akışı incelendi. Bu atıflı ajan review ayrı insan onayı değildir. Gerçek API denenmedi; ürün tamamlanmış sayılmaz, G03–G15 not_run. PR36 açık ve `d2eb900976fa6e136ed41d715fdd44f24fce8a65` head'i korunuyor.
+
+Deneysel prototip NVIDIA denemesi: kullanıcı yetkisiyle bir sentetik görev için `nvidia/nemotron-3.5-super-vl-120b-a12b` endpoint'i bir kez çağrıldı; P önerisi/preview/ayrı apply/Java21 derleme-çalıştırma ve dört örnek PASS. [Kanıt ve sınırlamalar](../evidence/prototype-nvidia-smoke.md): gerçek token ve hesap faturası ölçülmedi; anahtar/ham istek kaydedilmedi. Model/GPU eğitimi yok; bu tek örnek G03 veya diğer ana plan kapılarını geçirmez.
+
+PR39 `72f01a967d8daeeaa34ee30b6653a01f7710c793` bağımsız ajan toplu incelemesi 11 test, çıktı hashleri ve dört ek Java davranışı için PASS; ham HTTP makbuzu yok, gerçek model çağrısı uygulayıcı/yönetici gözlemidir. İlk Plan CI `test_signal_cancel` boş stdout/JSON hatasıyla FAIL, aynı head ikinci attempt PASS; WAL/handler arası olası zamanlama mekanizması sentetik gösterildi ancak CI kök nedeni kanıtlanmadı. [Kanıt](../evidence/prototype-nvidia-smoke.md). G03 not_run.
+
+PR39 CI fixture düzeltmesi: `test_signal_cancel`, WAL+100 ms yerine signal handler kurulumu sonrası başlayan gerçek child'ın readiness işaretini bekler; üretim metrics kodu değişmedi. Hedefli test 10/10 ve prototip 11/11 PASS. İlk CI hata kök nedeni kesin değil; yeni head CI ve final inceleme bekler.
+
+Deneysel PXP2 kontrol akışı ([issue #40](https://github.com/caglarkc/ai-native-language/issues/40)): PXP1 korunarak ayrı blok-parametreli bool/i32 graph, branch/loop/call ve Java emitter hazırlanıyor; kaynak blob'u değildir. [Kanıt ve F02 farkları](../evidence/prototype-control-flow.md). Yeni model/GPU yok; G03–G15 not_run.
+
+Deneysel PXP2 gerçek NVIDIA ilk denemesi: tek sentetik istek, `max_tokens=500`, `reasoning_effort=none`, `finish_reason=length`; model çıktısı kesildiği için öneri/apply/Java yapılmadı, otomatik tekrar yok. Runner süresi 35.735 s anahtar beklemeyi de kapsar; token/fatura ölçülmedi. [Kanıt](../evidence/prototype-control-flow.md). NVIDIA için explicit 2048 üst sınırı kontrollü denenmek üzere hazırlanıyor; G03 not_run.
+
+PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve tek kontrollü 2048-token denemede toplama yerine küçük koşullu sentetik görev kullanıldı. `finish_reason=stop`, fakat geçerli öneri oluşmadı; preview/apply/Java yok, otomatik tekrar yok. Ham yanıt saklanmadığından kesin ayrıntı bilinmiyor; [kanıt](../evidence/prototype-control-flow.md). Gerçek issue karşılaştırması yapılmadı; G03 not_run.
