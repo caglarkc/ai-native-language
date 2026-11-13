@@ -3,12 +3,12 @@ import copy
 from .codec import canonical, fail
 from .graph import validate
 from .transactions import digest
+from .bundle import core_hash
 
 class Registry:
     def __init__(self): self._cores={}; self._migrations={}
     def register_core(self, manifest):
-        if not isinstance(manifest,dict) or set(manifest)!={'manifestVersion','semanticVersion','codecVersion','profile','compiler','runtime','dependencies','createdFrom'} or manifest['manifestVersion']!='0.1': fail('INCOMPATIBLE_BUNDLE','invalid core manifest')
-        key=digest(manifest); self._cores[key]=copy.deepcopy(manifest); return key
+        key=core_hash(manifest); self._cores[key]=copy.deepcopy(manifest); return key
     def require_core(self, key):
         if key not in self._cores: fail('INCOMPATIBLE_BUNDLE','unknown core bundle')
         return copy.deepcopy(self._cores[key])

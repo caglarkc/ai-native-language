@@ -9,12 +9,21 @@ def digest(obj): return hashlib.sha256(canonical(obj)).hexdigest()
 
 def new_id(): return secrets.token_hex(16)
 
+def identities(program):
+    ids={program['programId'],program['revision']}
+    for table in ('modules','types','symbols','literals','operations','regions','blocks'):
+        for record in program[table]:
+            ids.add(record['id'])
+            if table=='operations' and record['result'] is not None: ids.add(record['result']['id'])
+            if table=='blocks': ids.update(q['id'] for q in record['parameters'])
+    return ids
+
 class MemoryProject:
     """Atomic within one process. Callers must not use this as durable storage."""
     def __init__(self, program):
-        validate(program); self._active=copy.deepcopy(program); self._history={program['revision']:copy.deepcopy(program)}; self._ledger={}
+        validate(program); self._active=copy.deepcopy(program); self._history={program['revision']:copy.deepcopy(program)}; self._ledger={}; self._issued=identities(program)
     def snapshot(self): return copy.deepcopy(self._active)
-    def _once(self, txid, payload, expected, action):
+    def _once(self, txid, payload, expected, action, *, restoring=False):
         if not isinstance(txid,str) or not txid: fail('INVALID_FORMAT','transaction ID')
         h=digest(payload)
         if txid in self._ledger:
@@ -23,10 +32,11 @@ class MemoryProject:
             return copy.deepcopy(result)
         if expected != self._active['revision']: fail('STALE_REVISION','revision changed')
         candidate=action(copy.deepcopy(self._active)); validate(candidate)
+        if not restoring and (identities(candidate)-identities(self._active)) & self._issued: fail('CONFLICT','historical ID reused')
         revision=new_id()
-        while revision in self._history or revision=='0'*32: revision=new_id()
+        while revision in self._issued or revision=='0'*32: revision=new_id()
         candidate['revision']=revision; validate(candidate)
-        self._history[revision]=copy.deepcopy(candidate); self._active=candidate
+        self._issued.update(identities(candidate)); self._history[revision]=copy.deepcopy(candidate); self._active=candidate
         self._ledger[txid]=(h,copy.deepcopy(candidate)); return copy.deepcopy(candidate)
     def apply(self, txid, expected, edits):
         payload={'kind':'edit','expected':expected,'edits':edits}
@@ -69,4 +79,4 @@ class MemoryProject:
         def perform(p):
             if target not in self._history: fail('INVALID_PROGRAM','snapshot not found')
             old=copy.deepcopy(self._history[target]); old['revision']=p['revision']; return old
-        return self._once(txid,payload,expected,perform)
+        return self._once(txid,payload,expected,perform,restoring=True)
