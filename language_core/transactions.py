@@ -34,7 +34,7 @@ class MemoryProject:
         candidate=action(copy.deepcopy(self._active)); validate(candidate)
         if not restoring and (identities(candidate)-identities(self._active)) & self._issued: fail('CONFLICT','historical ID reused')
         revision=new_id()
-        while revision in self._issued or revision=='0'*32: revision=new_id()
+        while revision in self._issued or revision in identities(candidate) or revision=='0'*32: revision=new_id()
         candidate['revision']=revision; validate(candidate)
         self._issued.update(identities(candidate)); self._history[revision]=copy.deepcopy(candidate); self._active=candidate
         self._ledger[txid]=(h,copy.deepcopy(candidate)); return copy.deepcopy(candidate)
@@ -80,3 +80,11 @@ class MemoryProject:
             if target not in self._history: fail('INVALID_PROGRAM','snapshot not found')
             old=copy.deepcopy(self._history[target]); old['revision']=p['revision']; return old
         return self._once(txid,payload,expected,perform,restoring=True)
+
+def diff(before, after):
+    """Produce a deterministic replaceProgram edit; snapshots remain unchanged."""
+    validate(before); validate(after)
+    if before['programId']!=after['programId'] or before['revision']!=after['revision']:
+        fail('CONFLICT','diff requires the same program and base revision')
+    if canonical(before)==canonical(after): return []
+    return [{'kind':'replaceProgram','target':before['programId'],'expectedHash':digest(before),'payload':{'program':copy.deepcopy(after)}}]
