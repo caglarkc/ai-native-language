@@ -5,6 +5,7 @@ from .graph import validate
 def emit_r(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; funcs=[f for m in p['modules'] for f in m['functions']]
+    exported={sid for m in p['modules'] for sid in m['exports']}
     def var(x): return '.v'+x
     def fun(x): return 'f'+x
     def val(l):
@@ -43,6 +44,6 @@ def emit_r(p):
                 lines.append(indent+(var(result['id'])+' <- ' if result else '')+expr)
             lines.append('      }')
         lines += ['      else stop("invalid program counter")', '    }', '  }']
-    lines.append('  list('+', '.join(fun(f['symbol'])+' = '+fun(f['symbol']) for f in funcs)+')')
+    lines.append('  list('+', '.join(fun(f['symbol'])+' = '+fun(f['symbol']) for f in funcs if f['symbol'] in exported)+')')
     lines.append('})')
     return ('\n'.join(lines)+'\n').replace('      }\n      else', '      } else')

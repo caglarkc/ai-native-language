@@ -5,13 +5,16 @@ from .graph import validate
 def emit_javascript(p, *, typescript=False):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; names=[]
+    exported={sid for m in p['modules'] for sid in m['exports']}
     def var(x): return '_v'+x
     def fun(x): return 'f'+x
     div_signature='function _div(a: bigint, b: bigint, bits: number): bigint {' if typescript else 'function _div(a, b, bits) {'
     lines=['class ArithmeticException extends Error {}', div_signature, '  if (b === 0n) throw new ArithmeticException();', '  return BigInt.asIntN(bits, a / b);', '}']
     for m in p['modules']:
         for f in m['functions']:
-            name=fun(f['symbol']); names.append(name); region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
+            name=fun(f['symbol']);
+            if f['symbol'] in exported: names.append(name)
+            region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
             def ts_type(t):
                 kind=types[t]['kind']
                 if kind=='bool': return 'boolean'

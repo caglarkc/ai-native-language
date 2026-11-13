@@ -5,13 +5,14 @@ from .graph import validate
 def emit_dart(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; symbols={x['id']:x for x in p['symbols']}
+    exported={sid for m in p['modules'] for sid in m['exports']}
     dt={'i32':'BigInt','i64':'BigInt','bool':'bool','unit':'void'}
     def ty(t):
         k=types[t]['kind']
         if k not in dt: fail('UNSUPPORTED_FEATURE','Dart emitter type')
         return dt[k]
     def var(x): return '_v'+x
-    def fun(x): return 'f'+x
+    def fun(x): return ('f' if x in exported else '_f')+x
     def val(l):
         k=types[l['type']]['kind']; v=l['value']
         if k=='bool': return 'true' if v else 'false'

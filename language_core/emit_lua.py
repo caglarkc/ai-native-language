@@ -5,6 +5,7 @@ from .graph import validate
 def emit_lua(p):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; funcs=[f for m in p['modules'] for f in m['functions']]
+    exported={sid for m in p['modules'] for sid in m['exports']}
     def var(x): return '_v'+x
     def fun(x): return 'f'+x
     def val(l):
@@ -48,5 +49,5 @@ def emit_lua(p):
                     if code in ('add','sub','mul') and types[result['type']]['kind']=='i32': expr='_wrap32('+expr+')'
                 lines.append(indent+(var(result['id'])+' = ' if result else '')+expr)
         lines += ['      else', '        error("invalid program counter")', '      end', '    until true', '  end', 'end']
-    lines.append('return {'+', '.join(fun(f['symbol'])+' = '+fun(f['symbol']) for f in funcs)+'}')
+    lines.append('return {'+', '.join(fun(f['symbol'])+' = '+fun(f['symbol']) for f in funcs if f['symbol'] in exported)+'}')
     return '\n'.join(lines)+'\n'
