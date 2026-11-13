@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01–T04 main üzerinde tamamlandı. F01-T05 ve G01 bağımsız incelemeden geçti, PR merge bekliyor; F02 ve F02-T01 hazır, G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00 ve F01/G01 tamamlandı; F02-T01 ve T02 main üzerinde tamamlandı. F02-T03 alt paket A taslağı incelemede, T04 planlı; G02–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -113,3 +113,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - [PR #24 bağımsız Terra/high ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841513462) içerik head `0b511c1981569ee0f87f9397e38979f6d7a7bff4` üzerinde PASS; iki P2 düzeltildi, açık P1/P2 yok. Bu ayrı insan onayı değildir. T02 tamamlandı, T03 hazır; G02–G15 not_run. Metadata head ve CI incelemesi, yönetici merge kararı ve merge sonrası smoke bekliyor.
 - Sonraki yazıcı `schema_contract` F02-T03 için bekliyor; tek checkout kilidi metadata kontrolünden sonra yönetici tarafından devredilir. Fast araç arayüzünde yok ve doğrulanmadı; yeni ürün testi, eğitim veya harcama yok.
+
+## F02-T03 alt paket A — 2026-11-13
+
+- Başlangıç main `d5f930442f41575b4e6fff6dc9293d81d3a5020b`; [T02 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841524530); [issue #25](https://github.com/caglarkc/ai-native-language/issues/25). API, işlem, trace ve model sınırları ile gelecekteki oracle örnekleri taslaktır. Şema dondurulmuş, T03 tamamlanmış veya G02 geçmiş değildir.
+- Binary format, çekirdek semantiği, minimum Java profili, 17 hedefin resmi sürüm/platform doğrulaması ve host/fixture uyumu henüz teslim edilmedi. T04 bu iş tamamlanana kadar planlı. Yeni ürün testi, kurulum, eğitim, GPU veya ücretli harcama yok.
+- Tek yazıcı schema_contract, GPT-6.1 Terra/high; Fast doğrulanmadı. Sabit head bağımsız tasarım incelemesi sırasında yazıcı bekler. Önce eksik alt paketleri tamamla ve tüm T03'ü bağımsız değerlendir.
