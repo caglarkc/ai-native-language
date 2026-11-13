@@ -7,3 +7,5 @@ Bağımlılık zinciri, F02-T04 → F07-T01 bağı, açık kararların görev sa
 Doğrulama ve bağımsız inceleme PR üzerinde izlenir; bu kayıt gelecek merge SHA veya henüz çalıştırılmamış smoke sonucu iddia etmez.
 
 Bağımsız incelemede iki P2 bulgu kabul edildi: ilk revizyon gelecekte gereken ayrıntılı bellek/eğitim ve ürün maliyeti ölçümlerini düşürmüş, ayrıca dil sürümü/platform sınırının F02 kararını F12 destek doğrulamasına kaydırmıştı. Plan, bu ölçüm ve maliyet dilimlerini sahip ve tetikleyicileriyle geri getirir; T03/G02 öncesi birincil kaynaklı profil ve sınır kararını, F12'deki gerçek destek kanıtından ayırır. Bunlar yapılmış ölçüm veya kurulmuş runtime iddiası değildir.
+
+[Bağımsız Terra/high ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/24#issuecomment-6841513462) içerik head `0b511c1981569ee0f87f9397e38979f6d7a7bff4` üzerinde önceki kapsam ve düzeltmeleri PASS değerlendirdi; açık P1/P2 yok. Plan doğrulaması 16/76/16/17 ve base–head diff kontrolü geçti. Bu ürün testi, G02 geçişi veya ayrı insan onayı değildir. Son metadata head ve CI ayrıca kontrol edilmelidir.

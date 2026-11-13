@@ -536,7 +536,7 @@
       "title": "İş paketlerini ve takvimi revize et",
       "owner_role": "Teknik lider",
       "assignee": "plan revision agent",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T01"
@@ -547,7 +547,7 @@
       "evidence": [
         "docs/evidence/F02-T02-plan-revision.md"
       ],
-      "commit": null,
+      "commit": "0b511c1981569ee0f87f9397e38979f6d7a7bff4",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -558,7 +558,7 @@
       "title": "Şema API ve hata sözleşmelerini dondur",
       "owner_role": "Teknik lider",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T02"
