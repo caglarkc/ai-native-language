@@ -22,12 +22,15 @@ class LedgerLimitNotStarted(RuntimeError):
 
 
 def _capability_command_allowed(command,kind,component,gpu,fd):
-    return (not gpu and kind=='tool' and component in ('visible_test','oracle') and len(command)==7
-            and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-1]==str(fd))
+    sandbox = (kind=='tool' and component in ('visible_test','oracle') and len(command)==7
+               and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'])
+    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==8
+              and command[:3]==[sys.executable,'-m','baseline.remote_worker'])
+    return not gpu and (sandbox or remote) and command[-1]==str(fd)
 
 
 def validate_capability_fd(command,kind,component,gpu,fd):
-    """Only a read-only pipe for the fixed sandbox worker may be inherited."""
+    """Only a read-only pipe for an explicitly scoped worker may be inherited."""
     if fd is None:return
     if type(fd) is not int or fd<3 or not _capability_command_allowed(command,kind,component,gpu,fd):
         raise ValueError('invalid capability descriptor scope')

@@ -150,8 +150,12 @@ class GlobalBudget:
             if nonce:
                 self.db.execute('UPDATE reservations SET nonce_hash=? WHERE id=?',(hashlib.sha256(nonce.encode()).hexdigest(),reservation))
             try:
-                safe_env={'PATH':'/usr/bin:/bin','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1',
-                          'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'} if gpu else None
+                if component=='remote_model':
+                    if (gpu or capability_fd is None or command[3:5] != [task,arm]): raise ValueError('invalid remote worker scope')
+                    safe_env={'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'}
+                else:
+                    safe_env={'PATH':'/usr/bin:/bin','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1',
+                              'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'} if gpu else None
                 extra={'capability_fd':capability_fd} if capability_fd is not None else {}
                 result=ledger.run([*command,nonce] if gpu else command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported,child_env=safe_env,**extra)
             except LedgerLimitNotStarted:
@@ -181,6 +185,8 @@ class GlobalBudget:
                                 and not isinstance(result['child_pid'],bool) and type(receipt.get('worker_pid')) is int and receipt.get('worker_pid')==result['child_pid'])
                 except (OSError, ValueError, TypeError, KeyError): receipt_ok=False
             complete=receipt_ok and result['status']!='interrupted' and result['wall_seconds'] is not None and (not gpu or (result['status'] in ('completed','failed') and result['gpu_allocated_wall_upper_seconds'] is not None))
+            # Remote completion remains unresolved until a bound receipt is validated.
+            if component=='remote_model': complete=False
             self.db.execute('UPDATE reservations SET status=?,wall=?,gpu_wall=?,attempt_id=?,worker_pid=? WHERE id=?',
                             (result['status'] if complete else 'interrupted',result['wall_seconds'],result['gpu_allocated_wall_upper_seconds'],result['id'],result.get('child_pid'),reservation))
             if not complete:
@@ -193,6 +199,32 @@ class GlobalBudget:
             return result
         finally:
             fcntl.flock(self.lock,fcntl.LOCK_UN)
+
+    def confirm_remote(self, ledger, attempt_id, *, output_path, request_sha256, worker_pid):
+        """Resolve only a completed worker with a bound, definitive response receipt."""
+        fcntl.flock(self.lock,fcntl.LOCK_EX)
+        try:
+            if Path(ledger.authority).resolve()!=self.root: raise RuntimeError('wrong authority')
+            rows=self.db.execute("SELECT id,status,worker_pid,wall FROM reservations WHERE ledger_path=? AND attempt_id=?",(str(ledger.path),attempt_id)).fetchall()
+            if len(rows)!=1 or rows[0][1]!='interrupted' or rows[0][2]!=worker_pid or rows[0][3] is None: raise RuntimeError('remote reservation not unresolved')
+            row=ledger.db.execute("SELECT component,status,exit_code FROM attempts WHERE id=?",(attempt_id,)).fetchone()
+            if row!=('remote_model','completed',0): raise RuntimeError('remote worker did not complete')
+            path=Path(output_path)
+            root=(Path(__file__).resolve().parents[1]/'.agent-local/f03-t04').resolve()
+            if not path.is_absolute() or path.is_symlink() or not path.parent.resolve().is_relative_to(root): raise ValueError('invalid receipt path')
+            fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+            try:
+                st=os.fstat(fd)
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>5*1024**2: raise ValueError('invalid receipt')
+                with os.fdopen(fd,'rb',closefd=False) as f: receipt=json.load(f)
+            finally: os.close(fd)
+            if (receipt.get('worker_pid')!=worker_pid or receipt.get('request_sha256')!=request_sha256
+                    or receipt.get('provider_work_may_continue') is not False or receipt.get('remote_gpu_seconds') is not None
+                    or receipt.get('status') not in ('complete','model_truncated','model_unfinished','invalid_envelope','response_too_large','secret_in_response')):
+                raise RuntimeError('remote response or cost uncertain')
+            self.db.execute("UPDATE reservations SET status='completed' WHERE id=?",(rows[0][0],))
+            return receipt
+        finally: fcntl.flock(self.lock,fcntl.LOCK_UN)
 
     def finalize(self):
         fcntl.flock(self.lock,fcntl.LOCK_EX)
