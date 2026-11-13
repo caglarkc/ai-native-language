@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from baseline import remote_protocol
 from baseline.operations import _unique
+from baseline.feedback import VisibleFeedback, candidate_digest
 from prototype.provider import NVIDIA_URL, NoRedirect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,7 @@ def _key(fd):
     return data.decode('ascii')
 
 
-def exchange(task, arm, request_path, output_path, key_fd, *, opener=None):
+def exchange(task, arm, source, request_path, output_path, key_fd, *, opener=None):
     """Perform exactly one request; transport uncertainty never implies no cost."""
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
@@ -57,7 +58,14 @@ def exchange(task, arm, request_path, output_path, key_fd, *, opener=None):
     try:
         payload = json.loads(raw, object_pairs_hook=_unique)
         visible = json.loads(payload['messages'][1]['content'], object_pairs_hook=_unique)
-        expected = remote_protocol.request(task, ROOT/'baseline/dev'/task, visible['typed_locators'], arm)
+        messages=payload['messages']
+        feedback=None
+        if len(messages)==3:
+            text=json.loads(messages[2]['content'],object_pairs_hook=_unique)
+            if set(text)!={'source','status','detail'} or text['source']!='visible_test': raise ValueError('invalid feedback')
+            feedback=VisibleFeedback(task,arm,candidate_digest(task,source),text['status'],text['detail'])
+        elif len(messages)!=2: raise ValueError('invalid messages')
+        expected = remote_protocol.request(task, source, visible['typed_locators'], arm, feedback)
     except (ValueError, KeyError, TypeError, IndexError, RecursionError):
         raise ValueError('invalid request') from None
     if raw != expected: raise ValueError('request does not match registered DEV context')
@@ -99,7 +107,7 @@ def exchange(task, arm, request_path, output_path, key_fd, *, opener=None):
 
 
 def main():
-    if len(sys.argv) != 6: raise ValueError('task arm request output key-fd required')
-    exchange(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]))
+    if len(sys.argv) != 7: raise ValueError('task arm source request output key-fd required')
+    exchange(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6]))
 
 if __name__ == '__main__': main()

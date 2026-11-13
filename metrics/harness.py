@@ -24,7 +24,7 @@ class LedgerLimitNotStarted(RuntimeError):
 def _capability_command_allowed(command,kind,component,gpu,fd):
     sandbox = (kind=='tool' and component in ('visible_test','oracle') and len(command)==7
                and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'])
-    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==8
+    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==9
               and command[:3]==[sys.executable,'-m','baseline.remote_worker'])
     return not gpu and (sandbox or remote) and command[-1]==str(fd)
 

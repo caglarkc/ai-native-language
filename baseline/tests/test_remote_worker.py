@@ -34,23 +34,35 @@ class RemoteWorkerTest(unittest.TestCase):
     def test_closed_guards_prevent_call(self):
         r=self.pipe(); opener=Opener(b'{}')
         try:
-            with self.assertRaises(RuntimeError): worker.exchange('access','A',self.req,self.out,r,opener=opener)
+            with self.assertRaises(RuntimeError): worker.exchange('access','A',ROOT/'baseline/dev/access',self.req,self.out,r,opener=opener)
             self.assertEqual(opener.calls,0); self.assertFalse(self.out.exists())
         finally: os.close(r)
     def test_single_call_and_secret_redaction(self):
         body=b'{"choices":[{"finish_reason":"stop","message":{"content":"unit\\u002dsecret-12345678"}}]}'
         opener=Opener(body); r=self.pipe()
         with patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'):
-            result=worker.exchange('access','A',self.req,self.out,r,opener=opener)
+            result=worker.exchange('access','A',ROOT/'baseline/dev/access',self.req,self.out,r,opener=opener)
         self.assertEqual(opener.calls,1); self.assertEqual(result['status'],'secret_in_response')
         self.assertNotIn(b'unit-secret-12345678',self.out.read_bytes())
         self.assertIsNone(result['remote_gpu_seconds'])
+    def test_repair_request_reconstructed_from_candidate(self):
+        import shutil
+        from baseline.feedback import VisibleFeedback, candidate_digest
+        candidate=self.root/'candidate'; shutil.copytree(ROOT/'baseline/dev/access',candidate)
+        feedback=VisibleFeedback('access','A',candidate_digest('access',candidate),'test_failure','visible failure')
+        self.req.write_bytes(protocol.request('access',candidate,[],'A',feedback))
+        body=b'{"choices":[{"finish_reason":"stop","message":{"content":"answer"}}]}'
+        opener=Opener(body); r=self.pipe()
+        with patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'):
+            result=worker.exchange('access','A',candidate,self.req,self.out,r,opener=opener)
+        self.assertEqual(result['status'],'complete'); self.assertEqual(opener.calls,1)
+
     def test_changed_payload_cannot_reach_provider(self):
         payload=json.loads(self.req.read_bytes()); payload['messages'][1]['content']='{}'
         self.req.write_text(json.dumps(payload)); opener=Opener(b'{}'); r=self.pipe()
         try:
             with patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'):
-                with self.assertRaises(ValueError): worker.exchange('access','A',self.req,self.out,r,opener=opener)
+                with self.assertRaises(ValueError): worker.exchange('access','A',ROOT/'baseline/dev/access',self.req,self.out,r,opener=opener)
             self.assertEqual(opener.calls,0)
         finally: os.close(r)
 
@@ -70,7 +82,7 @@ class RemoteBudgetTest(unittest.TestCase):
             request=root/'request'; request.write_bytes(protocol.request('access',ROOT/'baseline/dev/access',[],'A'))
             r,w=os.pipe(); os.write(w,b'unit-secret-12345678'); os.close(w)
             try:
-                cmd=[sys.executable,'-m','baseline.remote_worker','access','A',str(request),str(root/'output'),str(r)]
+                cmd=[sys.executable,'-m','baseline.remote_worker','access','A',str(ROOT/'baseline/dev/access'),str(request),str(root/'output'),str(r)]
                 result=budget.run(ledger,cmd,task='access',arm='A',kind='initial',component='remote_model',timeout=10,capability_fd=r)
                 self.assertEqual(result['status'],'failed')
                 self.assertEqual(result['global_status'],'interrupted')

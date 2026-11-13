@@ -31,6 +31,7 @@ class RemoteProtocolTests(unittest.TestCase):
         self.assertEqual(total['calls'], 3)
         self.assertIsNone(total['usage']['total_tokens'])
         self.assertIsNone(total['remote_gpu_seconds'])
+        self.assertIsNone(p.aggregate([{'usage':None}])['usage']['total_tokens'])
         self.assertEqual(total['statuses'], ['complete', 'model_truncated', 'invalid_envelope'])
 
     def test_invalid_counts_and_response(self):
@@ -40,3 +41,17 @@ class RemoteProtocolTests(unittest.TestCase):
         self.assertEqual(p.response(b'x' * (p.MAX_RESPONSE_BYTES + 1))['status'], 'response_too_large')
 
 if __name__ == '__main__': unittest.main()
+
+class RepairContextTests(unittest.TestCase):
+    def test_candidate_feedback_is_bound_and_protected(self):
+        import shutil
+        import tempfile
+        from baseline.feedback import VisibleFeedback,candidate_digest
+        root=ROOT/'.agent-local/f03-t04';root.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as d:
+            candidate=Path(d)/'candidate';shutil.copytree(ROOT/'baseline/dev/access',candidate)
+            feedback=VisibleFeedback('access','B',candidate_digest('access',candidate),'test_failure','visible only')
+            payload=json.loads(p.request('access',candidate,[],'B',feedback))
+            self.assertEqual(json.loads(payload['messages'][2]['content'])['source'],'visible_test')
+            (candidate/'PROMPT.md').write_text('changed')
+            with self.assertRaises(ValueError): p.request('access',candidate,[],'B',feedback)
