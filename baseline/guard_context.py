@@ -1,0 +1,39 @@
+"""Process-local execution context rooted in live review or a scoped pipe.
+
+The coordinator, signing authority, same UID and GitHub evidence are trusted.
+No caller-provided snapshot, environment switch or JSON opens a guard.
+"""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from baseline import remote_capability
+
+_context=ContextVar('f03_execution_context',default=None)
+
+
+def authorized():
+    return _context.get() in ('coordinator','remote_model','visible_test','oracle')
+
+
+@contextmanager
+def coordinator(comment_id):
+    from baseline.enablement_snapshot import capture
+    # Fail before opening any descriptor or executing generated code.
+    remote_capability._key()
+    if not (remote_capability.ROOT/'used.sqlite').is_file(): raise RuntimeError('replay authority missing')
+    observed=capture(comment_id,stage='remote')
+    if observed.get('stage')!='remote':raise RuntimeError('remote evidence unavailable')
+    token=_context.set('coordinator')
+    try:yield
+    finally:_context.reset(token)
+
+
+@contextmanager
+def worker(fd,*,role,task,arm,request_sha256):
+    import os
+    from baseline.remote_worker import _clean_head
+    try:
+        remote_capability.consume(fd,head=_clean_head(),role=role,task=task,arm=arm,request_sha256=request_sha256)
+    finally:os.close(fd)
+    token=_context.set(role)
+    try:yield
+    finally:_context.reset(token)

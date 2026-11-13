@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import unittest
 import tempfile
+from contextlib import nullcontext
 from unittest.mock import patch
 from baseline import remote_coordinator as c
 from baseline.feedback import VisibleFeedback
@@ -11,18 +12,18 @@ class RemoteCoordinatorTest(unittest.TestCase):
         calls=[]
         def pipe():
             r,w=os.pipe(); os.close(w); return r
-        def submit(task,arm,source,locators,scratch,budget,ledger,fd,*,attempt,feedback):
+        def submit(task,arm,source,locators,scratch,budget,ledger,fd,*,comment_id,attempt,feedback):
             calls.append((attempt,feedback))
             return {'receipt':{'status':'complete','roundtrip_seconds':1.,'response':{'finish_reason':'stop','usage':{'total_tokens':10},'content':'model output'}}}
         def assess(plan,stage,budget,ledger):
             if plan['attempt']<3:
                 return {'status':'needs_repair','feedback':VisibleFeedback('access','A','a'*64,'test_failure','visible'),'accepted':False,'oracle_result':None}
             return {'status':'repair_limit_exhausted','accepted':False,'oracle_result':None}
-        with tempfile.TemporaryDirectory() as scratch, patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
+        with tempfile.TemporaryDirectory() as scratch, patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
              patch.object(c,'require_task_headroom'), patch.object(c,'prepare',return_value=([],[])), patch.object(c.remote_submit,'submit',side_effect=submit), \
              patch.object(c,'apply',return_value=(Path('/candidate'),{})), patch.object(c,'assess_candidate',side_effect=assess), \
              patch.object(c,'candidate_digest',return_value='a'*64):
-            result=c.run_task('access','A',scratch,'/candidates',None,None,pipe,lst_classpath='fixture')
+            result=c.run_task('access','A',scratch,'/candidates',None,None,pipe,lst_classpath='fixture',comment_id=1)
         self.assertEqual([x[0] for x in calls],[0,1,2,3])
         self.assertIsNone(calls[0][1]); self.assertTrue(all(x[1].detail=='' for x in calls[1:]))
         self.assertEqual(result['status'],'repair_limit_exhausted'); self.assertFalse(result['accepted'])
@@ -33,10 +34,10 @@ class RemoteCoordinatorTest(unittest.TestCase):
         def pipe():
             r,w=os.pipe(); os.close(w); return r
         response={'receipt':{'status':'model_truncated','roundtrip_seconds':2.,'response':{'finish_reason':'length','usage':None}}}
-        with tempfile.TemporaryDirectory() as scratch, patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
+        with tempfile.TemporaryDirectory() as scratch, patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
              patch.object(c,'require_task_headroom'), patch.object(c,'prepare',return_value=([],[])), patch.object(c.remote_submit,'submit',return_value=response), \
              patch.object(c,'apply') as apply:
-            result=c.run_task('access','B',scratch,'/candidates',None,None,pipe,lst_classpath='fixture')
+            result=c.run_task('access','B',scratch,'/candidates',None,None,pipe,lst_classpath='fixture',comment_id=1)
         apply.assert_not_called(); self.assertEqual(result['status'],'model_truncated')
         self.assertEqual(result['events'][0]['finish_reason'],'length')
 

@@ -32,3 +32,14 @@ class ContentSnapshotTest(unittest.TestCase):
             root=Path(d);actual=root/'actual';actual.mkdir();(actual/'prompt').write_text('x');(root/'safe').symlink_to(actual,target_is_directory=True)
             with patch.object(c,'ROOT',root),patch.object(c,'REQUIRED',{'safe/prompt'}):
                 with self.assertRaises(ValueError):c.collect()
+
+class RemoteContentTest(unittest.TestCase):
+    def test_remote_set_is_independent_and_hash_bound(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);(root/'remote').write_text('one')
+            with patch.object(c,'ROOT',root),patch.object(c,'REMOTE_REQUIRED',{'remote'}):
+                before=c.collect(stage='remote')
+                (root/'remote').write_text('two')
+                self.assertNotEqual(before,c.collect(stage='remote'))
+                (root/'remote').unlink()
+                with self.assertRaises(OSError):c.collect(stage='remote')

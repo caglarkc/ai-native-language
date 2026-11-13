@@ -1,6 +1,6 @@
 # F03-T04 guarded execution — taslak kanıt sözleşmesi
 
-Bu dosya yetki vermez. `baseline/sandbox/guard.py` ve `baseline/review_guard.py` koşulsuz ret vermeye devam eder; değişiklik, kanıt doğrulayıcısı ve bağımsız inceleme olmadan gerçek model veya üretilmiş kod çalıştırılmaz. Testlerdeki process-local patch üretim yetkisi değildir.
+Bu dosya yetki vermez. `baseline/sandbox/guard.py` ve `baseline/review_guard.py` yalnız canlı doğrulanmış process-local kanıt veya scope bağlı tek kullanımlık child capability ile geçebilir; bu yeni uygulama henüz bağımsız incelenmedi ve gerçek kanıtla etkinleştirilmedi. Testlerdeki process-local patch üretim yetkisi değildir.
 
 ## Sabitleme ve uzak kaynak
 
@@ -25,3 +25,10 @@ Gözlenen PR36 remote head `2c5da5245ba84205040e72ca5ae46326f54167f4` için üç
 - Oracle yalnız terminal sonucu üretir; compile/test hatasının görünür feedback'i en fazla üç onarımda kullanılabilir. Başarısız, zaman aşımı veya belirsiz maliyetler silinmez; görev sırası, A/B sırası ve 1800 wall/600 GPU-process-wall global sınırları ön kayıtta sabittir. Prompt veya ayar değişimi mevcut `C` incelemesini geçersiz kılar.
 
 Uygulama ara durumu: `baseline/enablement_evidence.py` yalnız güvenilir koordinatörün zaten topladığı verilerin şekil ve tutarlılığını kontrol eder; kaynak toplama/doğrulama, gerçek yönetici review kaydı ve alt süreçte guard'a güvenli bağlama henüz yapılmadı. Testten veya çağıranın verdiği JSON'dan yetki çıkarmaz. Aynı hesaplı bağımsız ajan çalışmasının sahici süreç ve kapsamını yönetici doğrular; GitHub yorumunun kendisi ajan kimliğini kriptografik kanıtlamaz. Ayrı insan review şartı icat edilmez; güvenilir yönetici/koordinatör ve aynı-UID storage sınırları açıktır.
+
+
+## NVIDIA için yeni C0 adayı — inceleme bekliyor
+
+Uzak model kayıtları [ayrı ön kayıtta](F03-T04-remote-preregister.md); yerel ağırlık manifesti remote kapsamına taşınmaz. `capture(stage="remote")` canlı temiz head, içerik, ortam, üç CI ve manager-atfedilmiş dört kapsamlı inceleme kaydını iki kez karşılaştırır. Kaynak tutarlılığı koordinatörün gerçek inceleme gözlemini veya aynı UID/OS güvenini kriptografik olarak ispatlamaz; GitHub değişimi ve yerel kontrol arasında atomiklik yoktur. C0 ve C0 sonrası oluşturulan owner yorumunda sabit head/base/file hashleri, sandbox/runner/protocol/rights PASS ve gerçek ortam hashleri eşleşmelidir. Eski `f1f6064` delta incelemesi yeni guard/capability kodunu kapsamaz.
+
+`guard_context.coordinator` yalnız gerçek capture ve açık kurulum yapılmış yerel imza/replay authority ile çalışır; child yalnız kısa ömürlü, tek kullanımlık role/task/arm/request hash capability ve temiz gerçek head ile context açar. Authority anahtarı API key değildir, görev kökü dışına veya model bağlamına gitmez; trusted coordinator ve aynı UID altında değiştirilmez varsayılır. Kayıp replay kaydı/authority fail-closed; tek process-local test patch'i yetki değildir. Watchdog yalnız model key ve permit için iki ayrı salt okunur pipe aktarır; Java child ortamı ve descriptorları kısıtlıdır. Ancak bu kod ve tüm bağlama henüz bağımsız incelenmedi; gerçek endpoint kullanımı veya G03 kabulü değildir.

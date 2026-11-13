@@ -25,6 +25,17 @@ REQUIRED=frozenset({'baseline/context.py','baseline/inputs.py','baseline/model_r
    'price':('PriceCalculator.java','Checkout.java','Receipt.java','VisibleTest.java','PROMPT.md'),
    'planner':('DependencyPlanner.java','VisibleTest.java','PROMPT.md'),
    'names':('NameNormalizer.java','NameDisplay.java','VisibleTest.java','PROMPT.md')}.items() for name in names})
+# Remote protocol is independent of unimplemented local-weights manifests.
+REMOTE_REQUIRED=frozenset((REQUIRED-{
+ 'baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
+ 'docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
+ 'docs/experiments/F03-T04-preregister.md'}) | {
+ 'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py',
+ 'baseline/remote_coordinator.py','baseline/remote_readiness.py','baseline/remote_capability.py','baseline/guard_context.py',
+ 'baseline/sandbox/check_worker.py','metrics/watchdog.py','baseline/enablement_snapshot.py',
+ 'baseline/content_snapshot.py','baseline/enablement_evidence.py','baseline/budget.py','metrics/harness.py',
+ 'docs/experiments/F03-T04-remote-preregister.md'})
+
 
 
 def verify_facts(snapshot,*,stage='runtime'):
@@ -34,7 +45,7 @@ def verify_facts(snapshot,*,stage='runtime'):
     is manager-attributed agent work, not a claim of human or cryptographic
     agent identity. Never call this with caller-written JSON as an authority.
     """
-    if stage not in ('predownload','runtime'): raise ValueError('invalid evidence stage')
+    if stage not in ('predownload','runtime','remote'): raise ValueError('invalid evidence stage')
     if not isinstance(snapshot,dict) or set(snapshot)!={'local_head','remote_head','base_sha','base_branch','merge_sha','merge_parents','clean','url','branch','state','files','review','checks','environment'}:
         raise ValueError('invalid evidence fields')
     head=snapshot['local_head'];base=snapshot['base_sha']
@@ -46,7 +57,7 @@ def verify_facts(snapshot,*,stage='runtime'):
     if not isinstance(merge,str) or not SHA40.fullmatch(merge) or merge in (head,base) or snapshot['merge_parents']!=[base,head]:
         raise ValueError('invalid synthetic merge relationship')
     files=snapshot['files']
-    required=REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'}
+    required=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'})
     if not isinstance(files,dict) or not required.issubset(files): raise ValueError('missing required file hashes')
     if stage=='predownload' and 'docs/experiments/F03-T04-model-manifest.json' in files: raise ValueError('runtime manifest in predownload scope')
     if any(not isinstance(k,str) or not isinstance(v,str) or not SHA256.fullmatch(v) for k,v in files.items()): raise ValueError('invalid file hashes')

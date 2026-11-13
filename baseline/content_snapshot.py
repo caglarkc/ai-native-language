@@ -8,16 +8,16 @@ import json
 import os
 from pathlib import Path
 import stat
-from baseline.enablement_evidence import REQUIRED
+from baseline.enablement_evidence import REQUIRED,REMOTE_REQUIRED
 from baseline.model_integrity import verify_identity
 
 ROOT=Path(__file__).resolve().parents[1]
 
 
 def collect(*,stage='runtime'):
-    if stage not in ('predownload','runtime'): raise ValueError('invalid snapshot stage')
+    if stage not in ('predownload','runtime','remote'): raise ValueError('invalid snapshot stage')
     root=ROOT.resolve(strict=True);result={}
-    names=REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'}
+    names=REMOTE_REQUIRED if stage=='remote' else (REQUIRED if stage=='runtime' else REQUIRED-{'docs/experiments/F03-T04-model-manifest.json'})
     for name in sorted(names):
         path=root/name
         if not path.is_relative_to(root) or any(p.is_symlink() for p in path.parents if p!=root and p.is_relative_to(root)):

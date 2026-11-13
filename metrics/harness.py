@@ -24,9 +24,9 @@ class LedgerLimitNotStarted(RuntimeError):
 def _capability_command_allowed(command,kind,component,gpu,fd):
     sandbox = (kind=='tool' and component in ('visible_test','oracle') and len(command)==7
                and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'])
-    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==9
+    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command) in (9,10)
               and command[:3]==[sys.executable,'-m','baseline.remote_worker'])
-    return not gpu and (sandbox or remote) and command[-1]==str(fd)
+    return not gpu and ((sandbox and command[-1]==str(fd)) or (remote and command[8]==str(fd)))
 
 
 def validate_capability_fd(command,kind,component,gpu,fd):
@@ -39,6 +39,22 @@ def validate_capability_fd(command,kind,component,gpu,fd):
     except OSError as e:raise ValueError('invalid capability descriptor') from e
     if not stat.S_ISFIFO(mode) or flags & os.O_ACCMODE != os.O_RDONLY:
         raise ValueError('capability descriptor must be a read-only pipe')
+
+
+def validate_permit_fd(command,kind,component,gpu,fd,key_fd):
+    """Dedicated guard pipe for only the fixed workers, never the secret pipe."""
+    if fd is None:return
+    if type(fd) is not int or fd<3 or fd==key_fd or gpu or not isinstance(command,list):
+        raise ValueError('invalid guard descriptor')
+    remote=(kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==10
+            and command[:3]==[sys.executable,'-m','baseline.remote_worker'] and command[-2:]==[str(key_fd),str(fd)])
+    sandbox=(kind=='tool' and component in ('visible_test','oracle') and len(command)==9 and key_fd is None
+             and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-3] in ('A','B')
+             and command[-2]==component and command[-1]==str(fd))
+    if not (remote or sandbox):raise ValueError('guard descriptor scope mismatch')
+    try: mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
+    except OSError as exc:raise ValueError('invalid guard descriptor') from exc
+    if not stat.S_ISFIFO(mode) or flags&os.O_ACCMODE!=os.O_RDONLY:raise ValueError('guard descriptor must be read-only pipe')
 
 DEFAULT_AUTHORITY = Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
 
@@ -237,7 +253,7 @@ class Ledger:
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
                 'complete': complete}
 
-    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None, capability_fd=None):
+    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None, capability_fd=None, permit_fd=None):
         if not isinstance(gpu, bool):
             raise ValueError('gpu must be boolean')
         if kind not in {'initial', 'tool', 'repair', 'transient_retry', 'fallback'} or not component:
@@ -247,6 +263,7 @@ class Ledger:
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
         validate_capability_fd(command,kind,component,gpu,capability_fd)
+        validate_permit_fd(command,kind,component,gpu,permit_fd,capability_fd)
         if child_env is not None and (not isinstance(child_env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in child_env.items())):
             raise ValueError('child environment must be string mapping')
         with self.exclusive():
@@ -286,10 +303,10 @@ class Ledger:
                 try:
                     watcher = subprocess.Popen([sys.executable, '-m', 'metrics.watchdog', str(control_r)],
                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                               pass_fds=(control_r,) if capability_fd is None else (control_r,capability_fd), start_new_session=True)
+                                               pass_fds=tuple(x for x in (control_r,capability_fd,permit_fd) if x is not None), start_new_session=True)
                 finally:
                     os.close(control_r)
-                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env,'capability_fd':capability_fd}) + '\n').encode())
+                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env,'capability_fd':capability_fd,'permit_fd':permit_fd}) + '\n').encode())
                 watcher.stdin.close()
                 while watcher.poll() is None:
                     if cancelled and control_w is not None:

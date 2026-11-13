@@ -98,7 +98,7 @@ class GlobalBudget:
         except (sqlite3.Error,OSError,KeyError,TypeError,ValueError) as e:
             raise RuntimeError('global budget missing, incomplete or corrupt') from e
 
-    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None, gpu_integrity_ticket=None, capability_fd=None):
+    def run(self, ledger, command, *, task, arm, kind='tool', component='tool', gpu=False, timeout=None, reported=None, gpu_receipt=None, gpu_output=None, gpu_request_sha256=None, gpu_integrity_ticket=None, capability_fd=None, permit_fd=None):
         if not isinstance(gpu,bool) or arm not in ('A','B') or not task: raise ValueError('invalid scope')
         if kind not in ('initial','tool','repair','transient_retry','fallback'): raise ValueError('invalid operation')
         if capability_fd is not None:
@@ -153,10 +153,14 @@ class GlobalBudget:
                 if component=='remote_model':
                     if (gpu or capability_fd is None or command[3:5] != [task,arm]): raise ValueError('invalid remote worker scope')
                     safe_env={'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'}
+                elif component in ('visible_test','oracle') and permit_fd is not None:
+                    safe_env={'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'}
                 else:
                     safe_env={'PATH':'/usr/bin:/bin','HF_HUB_OFFLINE':'1','TRANSFORMERS_OFFLINE':'1',
                               'PYTHONDONTWRITEBYTECODE':'1','PYTHONNOUSERSITE':'1'} if gpu else None
-                extra={'capability_fd':capability_fd} if capability_fd is not None else {}
+                extra={}
+                if capability_fd is not None: extra['capability_fd']=capability_fd
+                if permit_fd is not None: extra['permit_fd']=permit_fd
                 result=ledger.run([*command,nonce] if gpu else command,kind=kind,component=component,gpu=gpu,timeout=deadline,reported=reported,child_env=safe_env,**extra)
             except LedgerLimitNotStarted:
                 # This exception is emitted under the task ledger lock before its attempt row exists.

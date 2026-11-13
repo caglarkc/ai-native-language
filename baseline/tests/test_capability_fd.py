@@ -58,3 +58,38 @@ with open(out,'w') as f:json.dump({'payload':os.read(fd,100).decode(),'hidden_op
                 os.close(read_fd);os.close(high)
                 if write_fd is not None:os.close(write_fd)
                 ledger.close();budget.close()
+
+class DualDescriptorTest(unittest.TestCase):
+    def test_distinct_scoped_read_pipes_only(self):
+        from metrics.harness import validate_permit_fd
+        key_r,key_w=os.pipe();permit_r,permit_w=os.pipe()
+        try:
+            cmd=[sys.executable,'-m','baseline.remote_worker','access','A','source','request','output',str(key_r),str(permit_r)]
+            validate_capability_fd(cmd,'initial','remote_model',False,key_r)
+            validate_permit_fd(cmd,'initial','remote_model',False,permit_r,key_r)
+            for bad in (key_r,permit_w,True):
+                with self.assertRaises(ValueError):validate_permit_fd(cmd,'initial','remote_model',False,bad,key_r)
+            with self.assertRaises(ValueError):validate_permit_fd(cmd,'tool','remote_model',False,permit_r,key_r)
+        finally:
+            for fd in (key_r,key_w,permit_r,permit_w):os.close(fd)
+    def test_watchdog_passes_two_pipes_and_closes_others(self):
+        task=ROOT/'.agent-local/f03-t04';task.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=task) as d:
+            root=Path(d);auth=root/'authority';initialize_authority(auth)
+            budget=GlobalBudget(auth,'budget-test',create=True,wall_limit=30,gpu_limit=10)
+            ledger=Ledger(root/'ledger.sqlite',manifest('access','A'),authority_root=auth)
+            a,aw=os.pipe();b,bw=os.pipe();hidden=os.open(root/'hidden',os.O_CREAT|os.O_WRONLY,0o600)
+            high=fcntl.fcntl(hidden,fcntl.F_DUPFD,200);os.close(hidden);os.set_inheritable(high,True)
+            output=root/'result';os.write(aw,b'one');os.write(bw,b'two');os.close(aw);os.close(bw)
+            script='''import os,sys
+try:os.fstat(int(sys.argv[3])); hidden=True
+except OSError:hidden=False
+open(sys.argv[4],'w').write(os.read(int(sys.argv[1]),10).decode()+os.read(int(sys.argv[2]),10).decode()+str(hidden))
+'''
+            cmd=[sys.executable,'-c',script,str(a),str(b),str(high),str(output)]
+            try:
+                with patch('metrics.harness._capability_command_allowed',return_value=True),patch('metrics.harness.validate_permit_fd'):
+                    result=budget.run(ledger,cmd,task='access',arm='A',kind='tool',component='visible_test',capability_fd=a,permit_fd=b)
+                self.assertEqual(result['status'],'completed');self.assertEqual(output.read_text(),'onetwoFalse')
+            finally:
+                os.close(a);os.close(b);os.close(high);ledger.close();budget.close()

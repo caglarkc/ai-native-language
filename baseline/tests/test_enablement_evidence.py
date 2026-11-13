@@ -49,3 +49,15 @@ class EvidenceTest(unittest.TestCase):
         for field,value in (('tested_sha','f'*40),('scope_evidence','checkout-log-and-merge-parents'),('run_id',1)):
             x=facts();x['checks']['GitGuardian Security Checks'][field]=value
             with self.subTest(thirdparty=field),self.assertRaises(ValueError):verify_facts(x)
+
+class RemoteEvidenceTest(unittest.TestCase):
+    def test_remote_requires_own_exact_scope_not_local_model_manifest(self):
+        from baseline.enablement_evidence import REMOTE_REQUIRED
+        snapshot=facts()
+        files={name:'c'*64 for name in REMOTE_REQUIRED}
+        snapshot['files']=files; snapshot['review']['files']=dict(files)
+        self.assertTrue(verify_facts(snapshot,stage='remote'))
+        self.assertNotIn('docs/experiments/F03-T04-model-manifest.json',files)
+        name='baseline/remote_worker.py'
+        del snapshot['files'][name]; del snapshot['review']['files'][name]
+        with self.assertRaises(ValueError):verify_facts(snapshot,stage='remote')

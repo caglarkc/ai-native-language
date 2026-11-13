@@ -49,7 +49,7 @@ def environment():
 
 def capture(comment_id,*,stage='runtime'):
     """Compare two independently obtained live snapshots; never open guards."""
-    if stage not in ('predownload','runtime'):raise ValueError('invalid evidence stage')
+    if stage not in ('predownload','runtime','remote'):raise ValueError('invalid evidence stage')
     first=remote_snapshot.observe()
     if not first['heads_match'] or not first['clean_tracked_and_untracked']:raise ValueError('local/remote state not ready')
     files=content_snapshot.collect(stage=stage)

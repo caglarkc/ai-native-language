@@ -9,10 +9,11 @@ import os
 from pathlib import Path
 import stat
 import sys
+import subprocess
 import time
 import urllib.error
 import urllib.request
-from baseline import remote_protocol
+from baseline import remote_protocol, remote_capability
 from baseline.operations import _unique
 from baseline.feedback import VisibleFeedback, candidate_digest
 from prototype.provider import NVIDIA_URL, NoRedirect
@@ -43,7 +44,26 @@ def _key(fd):
     return data.decode('ascii')
 
 
-def exchange(task, arm, source, request_path, output_path, key_fd, *, opener=None):
+def _clean_head():
+    head=subprocess.run(['/usr/bin/git','rev-parse','HEAD'],cwd=ROOT,stdin=subprocess.DEVNULL,capture_output=True,text=True,check=True,timeout=10).stdout.strip()
+    dirty=subprocess.run(['/usr/bin/git','status','--porcelain=v1','--untracked-files=all'],cwd=ROOT,stdin=subprocess.DEVNULL,capture_output=True,text=True,check=True,timeout=10).stdout
+    if dirty: raise RuntimeError('repository changed after evidence capture')
+    return head
+
+
+def exchange(task, arm, source, request_path, output_path, key_fd, permit_fd, *, opener=None):
+    from baseline.guard_context import worker
+    request=Path(request_path); output=Path(output_path); root=TASK_ROOT.resolve()
+    for path in (request,output):
+        if not path.is_absolute() or path.is_symlink() or not path.parent.resolve().is_relative_to(root):
+            raise ValueError('worker paths outside task storage')
+    raw=_file(request,remote_protocol.MAX_REQUEST_BYTES)
+    digest=hashlib.sha256(raw).hexdigest()
+    with worker(permit_fd,role='remote_model',task=task,arm=arm,request_sha256=digest):
+        return _exchange(task,arm,source,request_path,output_path,key_fd,expected_sha256=digest,opener=opener)
+
+
+def _exchange(task, arm, source, request_path, output_path, key_fd, *, expected_sha256, opener=None):
     """Perform exactly one request; transport uncertainty never implies no cost."""
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
@@ -55,6 +75,7 @@ def exchange(task, arm, source, request_path, output_path, key_fd, *, opener=Non
             raise ValueError('worker paths outside task storage')
     if output_path.exists(): raise ValueError('output exists')
     raw = _file(request_path, remote_protocol.MAX_REQUEST_BYTES)
+    if hashlib.sha256(raw).hexdigest()!=expected_sha256: raise ValueError('request changed after authorization')
     try:
         payload = json.loads(raw, object_pairs_hook=_unique)
         visible = json.loads(payload['messages'][1]['content'], object_pairs_hook=_unique)
@@ -107,7 +128,7 @@ def exchange(task, arm, source, request_path, output_path, key_fd, *, opener=Non
 
 
 def main():
-    if len(sys.argv) != 7: raise ValueError('task arm source request output key-fd required')
-    exchange(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6]))
+    if len(sys.argv) != 8: raise ValueError('task arm source request output key-fd permit-fd required')
+    exchange(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6]), int(sys.argv[7]))
 
 if __name__ == '__main__': main()

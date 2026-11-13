@@ -84,7 +84,8 @@ def assess_candidate(plan,staged,budget,ledger):
     from baseline.sandbox.checks import run_visible,run_oracle
     require_ready(); require_reviewed()
     candidate,identity=_stage_identity(plan,staged); task=plan['task'];arm=plan['arm']
-    visible=run_visible(task,candidate,plan['scratch'],budget,ledger)
+    extra={'comment_id':plan['comment_id']} if 'comment_id' in plan else {}
+    visible=run_visible(task,candidate,plan['scratch'],budget,ledger,**extra)
     if _stage_identity(plan,staged)!=(candidate,identity): raise RuntimeError('candidate changed during visible test')
     if not isinstance(visible,dict) or set(visible)!={'status','detail'}: raise ValueError('invalid visible result')
     if visible['status'] in ('compile_failure','test_failure','timeout'):
@@ -93,7 +94,7 @@ def assess_candidate(plan,staged,budget,ledger):
         return {'status':'repair_limit_exhausted' if plan.get('attempt',0)>=3 else 'needs_repair','candidate':candidate,'feedback':feedback,'accepted':False,'oracle_result':None}
     if visible['status']!='pass' or visible['detail']!='': raise ValueError('invalid visible status')
     # Oracle details stay in its own restricted ledger/artifacts, never model feedback.
-    oracle=run_oracle(task,candidate,plan['scratch'],budget,ledger)
+    oracle=run_oracle(task,candidate,plan['scratch'],budget,ledger,**extra)
     if _stage_identity(plan,staged)!=(candidate,identity): raise RuntimeError('candidate changed during oracle')
     if not isinstance(oracle,dict) or set(oracle)!={'passed'} or type(oracle['passed']) is not bool: raise ValueError('invalid oracle result')
     return {'status':'terminal','candidate':candidate,'accepted':oracle['passed'],'oracle_result':oracle['passed']}

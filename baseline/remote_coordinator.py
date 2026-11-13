@@ -12,7 +12,13 @@ from baseline.model_integrity import require_task_headroom
 from baseline.remote_worker import TASK_ROOT
 
 
-def run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_classpath):
+def run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_classpath, comment_id):
+    from baseline.guard_context import coordinator
+    with coordinator(comment_id):
+        return _run_task(task,arm,scratch,candidates,budget,ledger,key_pipe,lst_classpath=lst_classpath,comment_id=comment_id)
+
+
+def _run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_classpath, comment_id):
     """Initial generation and up to three visible-failure repairs.
 
     ``key_pipe`` returns a fresh read-only descriptor for each actual call.
@@ -40,7 +46,7 @@ def run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_cl
             raise RuntimeError('repair candidate changed')
         fd=key_pipe()
         try:
-            sent=remote_submit.submit(task,arm,source,locators,scratch,budget,ledger,fd,attempt=attempt,feedback=feedback)
+            sent=remote_submit.submit(task,arm,source,locators,scratch,budget,ledger,fd,comment_id=comment_id,attempt=attempt,feedback=feedback)
         finally:
             os.close(fd)
         receipt=sent['receipt']; response=receipt.get('response')
@@ -60,7 +66,7 @@ def run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_cl
             if not ledger.totals()['complete']: raise RuntimeError('edit accounting uncertain') from exc
             event['status']='invalid_proposal' if isinstance(exc,ValueError) else 'edit_failure'
             return finish(event['status'])
-        plan={'task':task,'arm':arm,'attempt':attempt,'scratch':scratch}
+        plan={'task':task,'arm':arm,'attempt':attempt,'scratch':scratch,'comment_id':comment_id}
         staged={'status':'candidate_staged','task':task,'arm':arm,'attempt':attempt,
                 'candidate':candidate,'file_sha256':hashes,'accepted':False,'oracle_result':None}
         checked=assess_candidate(plan,staged,budget,ledger)
