@@ -1,0 +1,167 @@
+{
+  "status": "candidate_sealed_pending_independent_review",
+  "created_at": "2026-11-13T02:21:17.644493+00:00",
+  "sealed_manifest_sha256": "f3d88fe35acbbecf4ae9c17ed1e60d06f0daa42310625c2f21355f15bc0b94b9",
+  "materialized_inventory_sha256": "11bf2eeb7196c07d090be23c12782440bf7ef0ef756cbc4c05f08494a8da3e18",
+  "files": 12,
+  "families": [
+    {
+      "id": "final-family-01",
+      "commit_time": "2026-11-12T20:14:45Z",
+      "license": "Apache-2.0",
+      "rights_before_materialization": true,
+      "files": [
+        {
+          "id": "final-family-01-file-01",
+          "bytes": 909,
+          "sha256": "184fa7af18683f39c32b8d32fac031650564683873960c475c9ed6345aa66fac"
+        },
+        {
+          "id": "final-family-01-file-02",
+          "bytes": 14717,
+          "sha256": "1637493b3232713908e2656371245d6749fb747f833d1477431e3c1bda8c2043"
+        },
+        {
+          "id": "final-family-01-file-03",
+          "bytes": 46396,
+          "sha256": "841a88027ca123c8b35371453d581769a57cafad7ff6d8c64378950807a93c27"
+        },
+        {
+          "id": "final-family-01-file-04",
+          "bytes": 955,
+          "sha256": "1e39e822888b1000eeb7bac99474e76a743a07b558b06ac1b011fc095e5c125a"
+        }
+      ]
+    },
+    {
+      "id": "final-family-02",
+      "commit_time": "2026-11-12T22:44:00Z",
+      "license": "Apache-2.0",
+      "rights_before_materialization": true,
+      "files": [
+        {
+          "id": "final-family-02-file-01",
+          "bytes": 23502,
+          "sha256": "0ab4f221fc3734650cafd6e6a2095fcdd255fe1bd6e139b0a76aabbca6eefb27"
+        },
+        {
+          "id": "final-family-02-file-02",
+          "bytes": 35010,
+          "sha256": "1df6d81dc5b1f82f8d34c5fe9d23c65dbdcf15f09d256c9c7abb645df45d81a8"
+        },
+        {
+          "id": "final-family-02-file-03",
+          "bytes": 908,
+          "sha256": "f2f59a10f57a9a537c27b0980be89c5faf80415ab8ff20e82beadb220513878e"
+        },
+        {
+          "id": "final-family-02-file-04",
+          "bytes": 5207,
+          "sha256": "66722eee535db563e40d4461c7987f4e117160239057aa39ebabd61f36af8bec"
+        }
+      ]
+    },
+    {
+      "id": "final-family-03",
+      "commit_time": "2026-11-12T13:30:25Z",
+      "license": "Apache-2.0",
+      "rights_before_materialization": true,
+      "files": [
+        {
+          "id": "final-family-03-file-01",
+          "bytes": 11615,
+          "sha256": "4aa1688b067d2fd83f7155e596f88f9b3f2d21e8f8a3abdcfc56e7940089efb5"
+        },
+        {
+          "id": "final-family-03-file-02",
+          "bytes": 67700,
+          "sha256": "0f47f3698d50daa12b690e20710b083a4c0fcc0719f97c42ebe3ada45cd1e760"
+        },
+        {
+          "id": "final-family-03-file-03",
+          "bytes": 4505,
+          "sha256": "2ceec48193080beac9f002bee999406726a4af12b09442375fd5bc4177f78c15"
+        },
+        {
+          "id": "final-family-03-file-04",
+          "bytes": 3473,
+          "sha256": "25896591b00bcbd1c2d27cc5716f825be0e0e044532610d5dd462daea4dce76b"
+        }
+      ]
+    }
+  ],
+  "audit": {
+    "counts": {
+      "train": 1,
+      "validation": 1,
+      "pilot": 1,
+      "final": 12,
+      "known-dev": 44
+    },
+    "fingerprinted": {
+      "train": 1,
+      "validation": 1,
+      "pilot": 1,
+      "final": 12,
+      "known-dev": 43
+    },
+    "quarantined_parse_counts": {
+      "known-dev": 1
+    },
+    "pair_comparisons": 732,
+    "candidate_matches": {},
+    "failures": {},
+    "pair_breakdown": {
+      "public_split_to_public_split": 3,
+      "public_to_final": 36,
+      "public_to_known_dev": 129,
+      "final_to_known_dev": 516,
+      "final_cross_family": 48,
+      "excluded_same_split_known_dev": 903,
+      "excluded_same_family_final": 18,
+      "unscannable_known_fixture_excluded_from_lexical_pairs": 1,
+      "unscannable_fixture_excluded_eligible_pairs": 15
+    }
+  },
+  "derived": {
+    "canonical_json": 17,
+    "canonical_exact_matches": 0,
+    "scanned_string_leaves": 136,
+    "string_candidate_pairs": 0,
+    "short_string_leaves": 604,
+    "decoded_binary_exact_matches": 0,
+    "decoded_binary_bytes": 1823
+  },
+  "incident": {
+    "id": "incident-01",
+    "excluded_families": 1,
+    "excluded_files": 4,
+    "rights_ordering": "root license before; file-header review after materialization",
+    "original_acquisition_time": "unknown",
+    "source_attribution": "privately reconstructed by four immutable tree blob identifiers after interruption",
+    "status": "quarantined_excluded"
+  },
+  "exclusion_count": 4,
+  "limits": [
+    "Shared account and filesystem; procedural blindness only.",
+    "Provider fork flag, owners, README and a 30-commit sample per family do not establish complete derivation history.",
+    "Committer timestamps are not trusted attestations of file origin; prior pretraining is unknown.",
+    "The binary fixture is exact-byte compared; no Java lexical or semantic comparison is claimed for it. Short JSON leaves are not declared clean.",
+    "Lexical comparison does not prove absence of semantic copying; final task oracles and sample-size power analysis are future work."
+  ],
+  "negative_controls": {
+    "test_methods_passed": 5,
+    "checks": [
+      "missing rights",
+      "missing hash",
+      "mismatched hash",
+      "old timestamp",
+      "duplicate family",
+      "altered seal",
+      "exact",
+      "whitespace and renamed file",
+      "shingle containment",
+      "short content"
+    ]
+  }
+}

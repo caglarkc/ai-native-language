@@ -9,7 +9,10 @@ TOKEN = re.compile(r'''(?P<ws>\s+)|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|(?P<quot
 
 
 def fingerprint(path):
-    raw = Path(path).read_bytes()
+    return fingerprint_bytes(Path(path).read_bytes())
+
+
+def fingerprint_bytes(raw):
     s = unicodedata.normalize('NFKC', raw.decode('utf-8'))
     tokens = []
     pos = 0
