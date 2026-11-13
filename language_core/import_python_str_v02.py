@@ -33,7 +33,7 @@ def import_python(source,*,program_id=None,entry_name=None):
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
-        if fn.name in names or fn.name in ('len','str','int','bool') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or len(fn.body)!=1 or not isinstance(fn.body[0],ast.Return) or fn.body[0].value is None: fail('UNSUPPORTED_FEATURE','Python function form')
+        if fn.name in names or fn.name in ('len','str','int','bool') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
@@ -69,10 +69,24 @@ def import_python(source,*,program_id=None,entry_name=None):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python addition')
             result=ident();region.append({'op':'unicodeConcat','id':result,'left':left,'right':right});return result,'unicode'
-        if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],ast.Eq):
+        if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python equality')
-            result=ident();region.append({'op':'unicodeEquals','id':result,'left':left,'right':right});return result,'bool'
+            result=ident();region.append({'op':'unicodeEquals','id':result,'left':left,'right':right})
+            if isinstance(node.ops[0],ast.NotEq):
+                inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
+            return result,'bool'
+        if isinstance(node,ast.BoolOp) and isinstance(node.op,(ast.And,ast.Or)) and len(node.values)>=2:
+            def logical(values,destination,level):
+                if level>64: fail('RESOURCE_LIMIT','boolean depth')
+                left,t=expr(values[0],destination,scope,level+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                if len(values)==1: return left,'bool'
+                right_region=[];right,_=logical(values[1:],right_region,level+1);is_and=isinstance(node.op,ast.And)
+                entry=ident();yes=ident();no=ident();result=ident();literal=ident();constant={'op':'const','id':literal,'type':{'kind':'bool'},'value':not is_and}
+                ybody=right_region if is_and else [constant];yvalue=right if is_and else literal;nbody=[constant] if is_and else right_region;nvalue=literal if is_and else right
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':ybody,'term':{'kind':'yield','value':yvalue}},{'id':no,'params':[],'body':nbody,'term':{'kind':'yield','value':nvalue}}];blocks.sort(key=lambda b:b['id']);destination.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
+            return logical(node.values,region,depth+1)
         if isinstance(node,ast.IfExp):
             condition,ct=expr(node.test,region,scope,depth+1)
             if ct!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
@@ -86,8 +100,20 @@ def import_python(source,*,program_id=None,entry_name=None):
         for arg,t in zip(fn.args.args,kinds):
             if arg.arg in signatures or arg.arg in ('len','str','int','bool'): fail('UNSUPPORTED_FEATURE','call target shadowing')
             value=ident();params.append({'id':value,'type':descriptor(t)});scope[arg.arg]=(value,t)
-        value,t=expr(fn.body[0].value,body,scope)
-        if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
-        body.append({'op':'return','value':value});definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+        def statements(items,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','statement depth')
+            region=[]
+            for item in items:
+                if isinstance(item,ast.Return) and item.value is not None:
+                    value,t=expr(item.value,region,scope)
+                    if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
+                    region.append({'op':'return','value':value})
+                elif isinstance(item,ast.If):
+                    condition,t=expr(item.test,region,scope)
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    region.append({'op':'if','condition':condition,'then':statements(item.body,depth+1),'else':statements(item.orelse,depth+1)})
+                else: fail('UNSUPPORTED_FEATURE','Python str statement')
+            return region
+        body=statements(fn.body);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
     entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
