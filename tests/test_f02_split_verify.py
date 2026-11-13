@@ -15,7 +15,7 @@ class Controls(unittest.TestCase):
    family='family'+str(i);(self.base/family).mkdir();(self.base/family/'license').write_bytes(b'license');files=[]
    for j in range(4):
     b=('class Example%d%d { int value = %d; int answer(){ return value + 3; } }'%(i,j,i*4+j)).encode();locator=family+'/item'+str(j);(self.base/locator).write_bytes(b)
-    files.append({'locator':locator,'bytes':len(b),'sha256':v.digest(b),'id':locator,'review_started_at':'2026-01-01T00:00:00+00:00','review_completed_by':'2026-01-02T00:00:00Z'})
+    files.append({'locator':locator,'bytes':len(b),'sha256':v.digest(b),'id':locator,'review_started_at':'2026-01-01T00:00:00+00:00','review_completed_no_later_than':'2026-01-02T00:00:00Z','review_completion_evidence':'f02_collector_sequential_execution'})
    records.append({'id':family,'license_sha256':v.digest(b'license'),'permissions':{'local_download':'allowed','evaluate':'allowed'},'fork':False,'rights_decision_time':'2026-01-02T00:00:00Z','materialization_time':'2026-01-03T00:00:00+00:00','commit_time':'2025-02-01T00:00:00Z','revision':'a'*40,'license':'Apache-2.0','upstream':'owner/'+family,'files':files})
   self.manifest={'records':records,'lineage_review':[{'id':r['id']} for r in records]}
  def tearDown(self):self.temp.cleanup()
@@ -36,8 +36,9 @@ class Controls(unittest.TestCase):
  def test_time(self):
   for field,value in [('commit_time','2024-01-01T00:00:00Z'),('commit_time','2025-01-01T00:00:00'),('commit_time','2025-01-01T00:30:00+01:00'),('rights_decision_time','invalid'),('materialization_time',None),('rights_decision_time','2026-01-04T00:00:00Z')]:
    m=copy.deepcopy(self.manifest);m['records'][0][field]=value;self.assert_resealed_rejected(m)
-  m=copy.deepcopy(self.manifest);m['records'][0]['files'][0]['review_completed_by']='2026-01-04T00:00:00Z';self.assert_resealed_rejected(m)
+  m=copy.deepcopy(self.manifest);m['records'][0]['files'][0]['review_completed_no_later_than']='2026-01-04T00:00:00Z';self.assert_resealed_rejected(m)
   m=copy.deepcopy(self.manifest);m['records'][0]['files'][0]['review_started_at']=None;self.assert_resealed_rejected(m)
+  m=copy.deepcopy(self.manifest);m['records'][0]['files'][0]['review_completion_evidence']='unsupported';self.assert_resealed_rejected(m)
  def test_family_and_duplicates(self):
   m=copy.deepcopy(self.manifest);m['records'][1]['upstream']=m['records'][0]['upstream'];self.assert_resealed_rejected(m)
   for key in ('id','locator','sha256'):

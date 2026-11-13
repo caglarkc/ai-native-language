@@ -44,7 +44,9 @@ def verify_record(record, base):
         raise ValueError('insufficient files')
     for file in files:
         review_started = utc_time(file.get('review_started_at'))
-        review_completed_by = utc_time(file.get('review_completed_by'))
+        if file.get('review_completion_evidence') != 'f02_collector_sequential_execution':
+            raise ValueError('review completion evidence missing or unsupported')
+        review_completed_by = utc_time(file.get('review_completed_no_later_than'))
         if review_started > review_completed_by or review_completed_by > rights_time:
             raise ValueError('file review after rights decision')
         locator = Path(file['locator'])
