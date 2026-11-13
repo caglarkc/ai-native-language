@@ -4,6 +4,7 @@ import difflib
 import json
 from pathlib import Path
 import sys
+import uuid
 from prototype.core import Invalid,_atomic_write,canonical,encode,read_program,revision,proposed,emit,apply,parse
 from prototype import provider
 
@@ -11,7 +12,7 @@ from prototype import provider
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Deneysel ortak program prototipi')
     sub=parser.add_subparsers(dest='command',required=True)
-    p=sub.add_parser('init');p.add_argument('program');p.add_argument('--class-name',default='Program')
+    p=sub.add_parser('init');p.add_argument('program');p.add_argument('--class-name',default='Program');p.add_argument('--format',choices=('pxp1','pxp2'),default='pxp1');p.add_argument('--program-id')
     p=sub.add_parser('propose');p.add_argument('program');p.add_argument('--request',required=True);p.add_argument('--output',required=True);p.add_argument('--max-completion-tokens',type=int,default=512);p.add_argument('--provider',choices=('openai-compatible','nvidia'),default='openai-compatible')
     mode=p.add_mutually_exclusive_group(required=True);mode.add_argument('--api',action='store_true');mode.add_argument('--fixture')
     p=sub.add_parser('apply');p.add_argument('program');p.add_argument('proposal')
@@ -19,7 +20,9 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         if args.command=='init':
-            p={'version':1,'class':args.class_name,'functions':[]};_atomic_write(args.program,encode(p),exclusive=True)
+            if args.format=='pxp1' and args.program_id is not None:raise Invalid('program-id yalnız PXP2 içindir')
+            p={'version':1,'class':args.class_name,'functions':[]} if args.format=='pxp1' else {'version':2,'program_id':uuid.uuid4().hex if args.program_id is None else args.program_id,'class':args.class_name,'functions':[]}
+            _atomic_write(args.program,encode(p),exclusive=True)
             print('Program oluşturuldu:',revision(p));return 0
         if args.command=='emit':
             p=read_program(args.program);dest=Path(args.output)

@@ -30,6 +30,12 @@ jobs:
       - name: Validate semantic inventory traceability
         run: python3 scripts/validate_f01_semantics.py
 
+      - name: Test experimental structured program and Java emission
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          test -x "$JAVA_HOME_21_X64/bin/javac"
+          JAVA_HOME="$JAVA_HOME_21_X64" PYTHONDONTWRITEBYTECODE=1 python3 -W error::ResourceWarning -m unittest discover -s tests/prototype -v
+
       - name: Test CPU metrics harness and synthetic Java
         run: |
           test -n "$JAVA_HOME_21_X64"

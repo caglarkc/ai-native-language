@@ -13,7 +13,7 @@ import re
 import struct
 import tempfile
 
-MAGIC=b'PXP1'; MAX_BYTES=1_000_000; MAX_NODES=4096; MAX_DEPTH=32
+MAGIC=b'PXP1'; MAGIC2=b'PXP2'; MAX_BYTES=1_000_000; MAX_NODES=4096; MAX_DEPTH=32
 # Deliberate Java-compatible subset: ASCII and Turkish alphabetic characters.
 IDENT=re.compile(r'[A-Za-z_çğıöşüÇĞİÖŞÜ][A-Za-z0-9_çğıöşüÇĞİÖŞÜ]{0,63}\Z')
 KEYWORDS=set('_ abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record sealed permits yield'.split())
@@ -41,6 +41,9 @@ def _name(value):
     return value
 
 def validate(program):
+    if isinstance(program,dict) and type(program.get('version')) is int and program['version']==2:
+        from prototype.graph import validate as validate_graph
+        return validate_graph(program)
     if not isinstance(program,dict) or set(program)!={'version','class','functions'} or type(program['version']) is not int or program['version']!=1:raise Invalid('Geçersiz program alanları')
     _name(program['class']);functions=program['functions']
     if not isinstance(functions,list) or len(functions)>100:raise Invalid('Geçersiz fonksiyon listesi')
@@ -87,13 +90,14 @@ def validate(program):
 def encode(program):
     data=canonical(validate(program))
     if len(data)>MAX_BYTES:raise Invalid('Program çok büyük')
-    return MAGIC+struct.pack('>I',len(data))+hashlib.sha256(data).digest()+data
+    return (MAGIC2 if program['version']==2 else MAGIC)+struct.pack('>I',len(data))+hashlib.sha256(data).digest()+data
 
 def decode(blob):
-    if not isinstance(blob,bytes) or len(blob)<40 or len(blob)>MAX_BYTES+40 or blob[:4]!=MAGIC:raise Invalid('Geçersiz program paketi')
+    if not isinstance(blob,bytes) or len(blob)<40 or len(blob)>MAX_BYTES+40 or blob[:4] not in (MAGIC,MAGIC2):raise Invalid('Geçersiz program paketi')
     length=struct.unpack('>I',blob[4:8])[0];data=blob[40:]
     if length!=len(data) or hashlib.sha256(data).digest()!=blob[8:40]:raise Invalid('Program bütünlüğü bozuk')
     obj=validate(parse(data))
+    if (blob[:4]==MAGIC2)!=(obj['version']==2):raise Invalid('Program sürümü ile paket uyuşmuyor')
     if canonical(obj)!=data:raise Invalid('Kanonik olmayan program')
     return obj
 
@@ -101,6 +105,9 @@ def revision(program):return hashlib.sha256(encode(program)).hexdigest()
 
 def emit(program):
     validate(program)
+    if program['version']==2:
+        from prototype.graph import emit as emit_graph
+        return emit_graph(program)
     def e(n):
         if n['kind']=='int':return str(n['value']) if n['value']!=-2147483648 else '(-2147483647 - 1)'
         if n['kind']=='var':return n['name']
@@ -118,7 +125,10 @@ def emit(program):
 def proposed(program,proposal):
     if not isinstance(proposal,dict) or set(proposal)!={'base_revision','kind','program'} or proposal['kind']!='replaceProgram':raise Invalid('Geçersiz öneri')
     if proposal['base_revision']!=revision(program):raise Invalid('Başlangıç revizyonu değişmiş')
-    return copy.deepcopy(validate(proposal['program']))
+    updated=validate(proposal['program'])
+    if updated['version']!=program['version']:raise Invalid('Program sürümü değiştirilemez')
+    if updated['version']==2 and updated['program_id']!=program['program_id']:raise Invalid('Program kimliği değiştirilemez')
+    return copy.deepcopy(updated)
 
 def _atomic_write(path,data,*,exclusive=False):
     path=Path(path)
