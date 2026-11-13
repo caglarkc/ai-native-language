@@ -1,0 +1,31 @@
+"""Opt-in OpenAI-compatible chat API; no call is made by default."""
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from prototype.core import Invalid,MAX_BYTES,parse,revision
+
+SYSTEM='''You edit a small typed program graph. Return exactly one JSON object with keys base_revision, kind and program. kind must be replaceProgram and base_revision must equal the supplied revision. Program has exactly version=1, class (identifier), functions array. Names use ASCII letters, underscore, or Turkish çğıöşüÇĞİÖŞÜ, followed by those characters or ASCII digits; Java keywords are disallowed. Each function has name, params array of {name,type:"i32"}, body array. A body has zero or more {kind:"let",name,value} and ends with {kind:"return",value}. Expressions are {kind:"int",value:32-bit integer}, {kind:"var",name}, or {kind:"binary",op,left,right}; op is one of + - * / %. Refer only to declared parameters or earlier let names. Do not return Java source, markdown, or extra fields. Complete the Turkish request while preserving unrelated functions.'''
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+def propose(program,request):
+    key=os.environ.get('PROTOTYPE_API_KEY');url=os.environ.get('PROTOTYPE_API_URL');model=os.environ.get('PROTOTYPE_MODEL')
+    if not key or not url or not model:raise Invalid('PROTOTYPE_API_KEY, PROTOTYPE_API_URL ve PROTOTYPE_MODEL ayarlanmalı')
+    try:u=urllib.parse.urlsplit(url)
+    except ValueError:raise Invalid('Geçersiz API adresi') from None
+    if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment:raise Invalid('API adresi HTTPS olmalı')
+    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'temperature':0}
+    data=json.dumps(payload,ensure_ascii=False).encode('utf-8')
+    if len(data)>MAX_BYTES:raise Invalid('API girdisi çok büyük')
+    req=urllib.request.Request(url,data=data,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as response:raw=response.read(MAX_BYTES+1)
+        envelope=parse(raw)
+        content=envelope['choices'][0]['message']['content']
+        if not isinstance(content,str):raise Invalid('API yanıtı metin değil')
+        return parse(content)
+    except (urllib.error.URLError,TimeoutError,OSError,KeyError,IndexError,TypeError,ValueError):
+        raise Invalid('Model API isteği veya yanıtı başarısız; yapılandırmayı kontrol edin') from None

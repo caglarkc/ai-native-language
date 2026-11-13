@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "class": "Program",
+  "functions": [
+    {
+      "name": "topla",
+      "params": [{"name": "a", "type": "i32"}, {"name": "b", "type": "i32"}],
+      "body": [
+        {"kind": "let", "name": "toplam", "value": {"kind": "binary", "op": "+", "left": {"kind": "var", "name": "a"}, "right": {"kind": "var", "name": "b"}}},
+        {"kind": "return", "value": {"kind": "var", "name": "toplam"}}
+      ]
+    }
+  ]
+}
