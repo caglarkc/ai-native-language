@@ -76,6 +76,12 @@ class PrototypeTest(unittest.TestCase):
         payload=json.loads(opener.request.data);self.assertEqual(payload['model'],provider.NVIDIA_MODEL)
         self.assertEqual(payload['max_tokens'],500);self.assertEqual(payload['reasoning_effort'],'none')
         self.assertNotIn('max_completion_tokens',payload);self.assertFalse(payload['stream']);self.assertNotIn(b'sample-secret',opener.request.data)
+        with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret'},clear=True),patch('urllib.request.build_opener',return_value=opener):
+            provider.propose(initial,'topla',max_completion_tokens=2048,provider='nvidia')
+        self.assertEqual(json.loads(opener.request.data)['max_tokens'],2048);self.assertEqual(opener.timeout,180)
+        with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret'},clear=True),patch('urllib.request.build_opener') as never:
+            with self.assertRaises(core.Invalid):provider.propose(initial,'topla',max_completion_tokens=2049,provider='nvidia')
+            never.assert_not_called()
     def test_nvidia_http_credit_error_is_sanitized_and_not_retried(self):
         import urllib.error
         initial={'version':1,'class':'Program','functions':[]}
@@ -98,6 +104,10 @@ class PrototypeTest(unittest.TestCase):
             with self.subTest(choices=choices),patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'https://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
                 opener.return_value.open.return_value=Response({'choices':choices})
                 with self.assertRaises(core.Invalid):provider.propose(initial,'istek')
+        with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret'},clear=True),patch('urllib.request.build_opener') as opener:
+            opener.return_value.open.return_value=Response({'choices':[{'finish_reason':'length','message':{'content':'{}'}}]})
+            with self.assertRaises(core.Invalid):provider.propose(initial,'istek',provider='nvidia',max_completion_tokens=2048)
+            self.assertEqual(opener.return_value.open.call_count,1)
     def test_rejects_bad_api_url_without_call(self):
         with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'http://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
             with self.assertRaises(core.Invalid):provider.propose({'version':1,'class':'Program','functions':[]},'istek')

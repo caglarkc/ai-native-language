@@ -7,3 +7,9 @@ Sentetik `example-cfg.json`, döngü, koşullu dal ve iç çağrı içeren 1..n 
 Yeni model/API çağrısı, model indirme, GPU veya yeni ücretli işlem yapılmadı. Model prompt'u yeni grafiğe uyarlanmıştır; 6000 bayt/512 token sınırları nedeniyle büyük graph çıktıları mümkün olmayabilir ve gerçek sağlayıcıyla PXP2 henüz denenmedi. PR36/F03 dalı ayrı korunur.
 
 Yerel toplu doğrulama: `JAVA_HOME=<mevcut JDK21> PYTHONDONTWRITEBYTECODE=1 python3 -W error::ResourceWarning -m unittest discover -s tests/prototype -v` → 17/17 PASS; Java 21 derleme/çalıştırma dahil. Plan ve F00 veri politikası validator PASS. PR CI işine prototip test adımı eklendi; CI sonucu ayrıca beklenir. Önceki PXP1 testi ve saklama biçimi tekrar sınandı, gerçek PXP1 dosyasını PXP2'ye otomatik çevirdiği iddia edilmez.
+
+## İlk gerçek PXP2 denemesi ve kontrollü sınır değişikliği
+
+NVIDIA `nvidia/nemotron-3.5-super-vl-120b-a12b` ücretsiz endpoint beyanı kapsamında bir sentetik boş PXP2/toplama isteği 500 output token ve `reasoning_effort=none` ile bir kez denendi. Yanıt `finish_reason=length` nedeniyle reddedildi; geçerli öneri, preview, apply veya javac/java oluşmadı, otomatik tekrar yapılmadı. Runner 35.735 s gösterdi; saat gizli anahtar bekleme aşamasından önce başladığından bu değer saf API gecikmesi değildir. Hesabın fatura, kredi ve gerçek token kullanımı ölçülmedi. Task-owned hata kaydı `.agent-local/pxp2-nvidia-od1lsetl/result.json` içinde; anahtar/header/ham istek/ham model yanıtı kaydedilmedi.
+
+Kontrollü iyileştirme: yalnız `nvidia` için açık `--max-completion-tokens` üst sınırı 2048, NVIDIA timeout 180 s; genel sağlayıcı üst sınırı ve her ikisinin varsayılanı 512 kalır. Bu bir parasal tavan değildir. Yeni gerçek denemeye kadar sonuç bilinmiyor; bir sonraki yetkilendirilmiş deneme yalnız aynı sentetik görevle ve tek istekle sınırlıdır.
