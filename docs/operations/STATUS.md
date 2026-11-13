@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02/T03 main üzerinde tamamlandı. F01-T04 araştırması inceleme bekliyor; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00 ve G00 tamamlandı; F01-T01/T02/T03 main üzerinde tamamlandı. F01-T04 araştırması bağımsız incelemeden geçti ve merge bekliyor; F01-T05 hazır; G01–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -81,6 +81,6 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 ## F01-T04 çalışma kaydı — 2026-11-13
 
-- Doğrulanmış başlangıç main `1a504994b7dce79d0b074b2e1cb2d43c4ad49123`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838294627). [F01-T04 issue #17](https://github.com/caglarkc/ai-native-language/issues/17), `research/F01-T04-semantic-inventory` dalı; sabit head bağımsız inceleme ve CI bekliyor. T04 `in_review`, T05 önkoşul bekliyor; G01–G15 `not_run`.
+- Doğrulanmış başlangıç main `1a504994b7dce79d0b074b2e1cb2d43c4ad49123`; [T03 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/16#issuecomment-6838294627). [F01-T04 issue #17](https://github.com/caglarkc/ai-native-language/issues/17), `research/F01-T04-semantic-inventory` dalı; sabit head `c5de17859de999ac50e0093b6060586076120184` [bağımsız ajan incelemesinden](https://github.com/caglarkc/ai-native-language/pull/18#issuecomment-6841236294) sınırlı envanter olarak geçti; son metadata/CI ve merge bekliyor. T04 `completed`, T05 `ready`; G01–G15 `not_run`.
 - 17 × 12 alan özeti, planın 79 alt gereksinimi için 1.343 hedef kaydı ve 17 × 17 değerlendirilmemiş aktarım yönü; çoğu alt kayıt için resmi kaynak/uygulanabilirlik açık boşluk; dört yetenek ayrı `unverified`. D08/D11 seçenekleri, kaynak sürümü sınırları ve sonraki deneyler araştırma kaydıdır; ürün semantiği veya mimari kararı değildir.
-- Tek yazıcı semantik araştırmacısı GPT-6.1 Terra/high; Fast araç şemasında yok, doğrulanmadı. Sabit head incelemesinde yazıcı bekler. İndirme, kurulum, model çalıştırması veya yeni ücret yok; önceki cache korunur. Sonraki iş: bağımsız inceleme ve CI, ardından uygun entegrasyon.
+- Tek yazıcı semantik araştırmacısı GPT-6.1 Terra/high; Fast araç şemasında yok, doğrulanmadı. Sabit head incelemesinde yazıcı bekler. İndirme, kurulum, model çalıştırması veya yeni ücret yok; önceki cache korunur. Sonraki iş: metadata incelemesi ve CI, uygun merge/smoke; sonra F01-T05. R01 açık ve 1.322 alt gereksinim araştırma boşluğu sürüyor.

@@ -466,7 +466,7 @@
       "title": "17 dil semantik envanterini çıkar",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": "GPT-6.1 Terra/high (Fast doğrulanmadı)",
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T03"
@@ -488,7 +488,7 @@
       "title": "GPU ve veri maliyetini ölç",
       "owner_role": "Dil ve model araştırmacısı",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G00",
       "depends_on_tasks": [
         "F01-T04"
