@@ -22,6 +22,7 @@ from .emit_lua import emit_lua
 from .emit_r import emit_r
 from .emit_amd64 import emit_amd64
 from .import_python import import_python
+from .import_java import import_java
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -34,6 +35,7 @@ def main(argv=None):
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
     imp=sub.add_parser('import-python'); imp.add_argument('source'); imp.add_argument('--output',required=True)
+    jimp=sub.add_parser('import-java'); jimp.add_argument('source'); jimp.add_argument('--java'); jimp.add_argument('--output',required=True)
     emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript','ruby','kotlin','go','swift','dart','c','cpp','rust','csharp','php','lua','r','amd64-sysv'),required=True); emit.add_argument('--output',required=True)
     args=parser.parse_args(argv)
     try:
@@ -41,10 +43,10 @@ def main(argv=None):
             sections=decode(read_bounded(args.package))
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
         else:
-            if args.command=='import-python':
+            if args.command in ('import-python','import-java'):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
-                result=canonical(import_python(source))
+                result=canonical(import_python(source) if args.command=='import-python' else import_java(source,Path(args.source).name,java=args.java))
             else:
                 p=parse(read_bounded(args.program)); validate(p)
                 result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript,'ruby':emit_ruby,'kotlin':emit_kotlin,'go':emit_go,'swift':emit_swift,'dart':emit_dart,'c':emit_c,'cpp':emit_cpp,'rust':emit_rust,'csharp':emit_csharp,'php':emit_php,'lua':emit_lua,'r':emit_r,'amd64-sysv':emit_amd64}[args.target](p).encode('utf-8')

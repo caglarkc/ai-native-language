@@ -1,0 +1,99 @@
+// Read-only javac-backed extraction of a conservative static-method subset.
+import com.sun.source.tree.*;
+import com.sun.source.util.*;
+import javax.lang.model.element.*;
+import javax.tools.*;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+class Extract {
+  static Trees trees;
+  static TypeElement owner;
+  static String q(String value) {
+    StringBuilder b=new StringBuilder("\"");
+    for (int i=0;i<value.length();i++) {
+      char c=value.charAt(i);
+      if(c=='"'||c=='\\') b.append('\\').append(c);
+      else if(c<32) b.append(String.format("\\u%04x",(int)c));
+      else b.append(c);
+    }
+    return b.append('"').toString();
+  }
+  static String type(TreePath path) {
+    String t=trees.getTypeMirror(path).toString();
+    if(!Set.of("int","long","boolean").contains(t)) throw new IllegalArgumentException("unsupported type");
+    return t;
+  }
+  static String signature(ExecutableElement e) {
+    StringJoiner s=new StringJoiner(",", e.getSimpleName()+"(", ")");
+    for (VariableElement p:e.getParameters()) s.add(p.asType().toString());
+    return s.toString();
+  }
+  static String expression(TreePath path, int depth) {
+    if(depth>64) throw new IllegalArgumentException("expression depth");
+    Tree t=path.getLeaf(); String ty=type(path);
+    if(t instanceof ParenthesizedTree p) return expression(new TreePath(path,p.getExpression()),depth+1);
+    if(t instanceof LiteralTree l) {
+      Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean)) throw new IllegalArgumentException("literal");
+      return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";
+    }
+    if(t instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) {
+      long v=-n.longValue(); return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(Long.toString(v))+"}";
+    }
+    if(t instanceof IdentifierTree) {
+      Element e=trees.getElement(path);
+      if(e==null || e.getKind()!=ElementKind.PARAMETER) throw new IllegalArgumentException("identifier binding");
+      return "{\"kind\":\"parameter\",\"type\":"+q(ty)+",\"name\":"+q(e.getSimpleName().toString())+"}";
+    }
+    if(t instanceof BinaryTree b) {
+      String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; default -> throw new IllegalArgumentException("binary operator");};
+      TreePath lp=new TreePath(path,b.getLeftOperand()), rp=new TreePath(path,b.getRightOperand());
+      if(!type(lp).equals(type(rp))) throw new IllegalArgumentException("implicit numeric promotion");
+      return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
+    }
+    if(t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree && call.getTypeArguments().isEmpty()) {
+      Element e=trees.getElement(path);
+      if(!(e instanceof ExecutableElement m) || !m.getEnclosingElement().equals(owner) || !m.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("call binding");
+      if(call.getArguments().size()!=m.getParameters().size()) throw new IllegalArgumentException("call arity");
+      StringJoiner args=new StringJoiner(",","[","]");
+      for(int i=0;i<call.getArguments().size();i++) {
+        TreePath ap=new TreePath(path,call.getArguments().get(i));
+        if(!type(ap).equals(m.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("call conversion");
+        args.add(expression(ap,depth+1));
+      }
+      return "{\"kind\":\"call\",\"type\":"+q(ty)+",\"callee\":"+q(signature(m))+",\"args\":"+args+"}";
+    }
+    throw new IllegalArgumentException("unsupported expression");
+  }
+  public static void main(String[] args) throws Exception {
+    try {
+      if(args.length!=1 || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      String source=new String(System.in.readAllBytes(),StandardCharsets.UTF_8);
+      JavaCompiler compiler=ToolProvider.getSystemJavaCompiler();
+      if(compiler==null) throw new IllegalStateException("JDK required");
+      DiagnosticCollector<JavaFileObject> diagnostics=new DiagnosticCollector<>();
+      JavaFileObject input=new SimpleJavaFileObject(URI.create("string:///"+args[0]),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}};
+      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,List.of(input));
+      CompilationUnitTree unit=task.parse().iterator().next();
+      if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
+      task.analyze();
+      if(diagnostics.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) throw new IllegalArgumentException("javac errors");
+      trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp);
+      StringJoiner methods=new StringJoiner(",","[","]");
+      for(Tree member:cls.getMembers()) {
+        if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
+        if(m.getName().contentEquals("<init>")) continue;
+        TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
+        if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null || m.getBody().getStatements().size()!=1 || !(m.getBody().getStatements().get(0) instanceof ReturnTree r) || r.getExpression()==null) throw new IllegalArgumentException("method form");
+        String ret=e.getReturnType().toString(); if(!Set.of("int","long","boolean").contains(ret)) throw new IllegalArgumentException("return type");
+        StringJoiner params=new StringJoiner(",","[","]");
+        for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
+        TreePath body=new TreePath(mp,m.getBody()); TreePath rp=new TreePath(body,r); TreePath ep=new TreePath(rp,r.getExpression());
+        if(!type(ep).equals(ret)) throw new IllegalArgumentException("return conversion");
+        methods.add("{\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"expression\":"+expression(ep,0)+"}");
+      }
+      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"methods\":"+methods+"}");
+    } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
+  }
+}
