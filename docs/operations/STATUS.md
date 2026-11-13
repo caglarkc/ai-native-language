@@ -237,3 +237,5 @@ F03-T04: bağımsız sandbox komut şeması delta incelemesi `2f7dc4f1fbb63a836e
 F03-T04 runner: bütçeli guarded visible/oracle bağlantısı inceleme adayı; 35 hedefli test PASS, başarı entegrasyonu mock, gerçek Ledger ile kapalı guard başarısızlığı kaydedildi. Tam entegrasyon bağımsız incelemesi, gerçek çalıştırma ve G03 henüz yapılmadı; guard kapalı.
 
 F03-T04: `d4e690987e0772ea9b61258b58f5007154b180d9` incelemesinde oracle `failed`/0 makbuzu P2 bulundu; statü/çıkış tutarlılığı sınırda doğrulandı, 30 hedefli test PASS, bağımsız delta incelemesi bekleniyor. Guard kapalı; G03 not_run.
+
+F03-T04: bağımsız `72dfc91e9df55e5ea46b6966ccfcb793f0ec32fc` P2 delta PASS, mock kapsamı ile sınırlı. Ardından yalnız güvenilir sentetik fixture ve test-child guard patch ile gerçek sandbox+worker+Ledger canary: 38 süreç, 16 vakalı pozitif ve negatif oracle değerlendirmeleri ve bütçeli gerçek timeout; 27 hedefli test PASS. Üretim guardı kapalı; bağımsız tam entegrasyon incelemesi ve G03 açık.
