@@ -22,3 +22,22 @@ API isteğinin tamamı, sistem ve kullanıcı içeriği dahil, en fazla 6000 UTF
 Desteklenen çekirdek: tek sınıf, `public static int` fonksiyonları, `i32` parametreler, immutable `let`, son `return`, tamsayı sabiti, ad referansı ve `+ - * / %` ifadeleri. Adlarda ASCII harfleri, `_`, Türkçe `çğıöşüÇĞİÖŞÜ` ve ilk karakter dışında ASCII rakamlar kabul edilir; Java anahtar sözcükleri reddedilir. Bu, Java'nın tüm Unicode identifier kümesi değildir. Yalnız doğrulanan grafik kabul edilir; çağrı, dallanma, döngü, string, nesne, çok dosya, import, ileri tipler ve genel Java henüz desteklenmez. Program değişikliği `replaceProgram` ile atomiktir ve eski revizyona bağlıdır; F02 transaction kimliği, WAL, 128-bit düğüm kimliği, SSA, codec ve bağımsız semantic oracle henüz uygulanmamıştır. Çıktı güvenlik açısından doğrulanır fakat kullanıcı yine öneriyi incelemelidir. G03 ve diğer ana plan kapıları geçilmemiştir.
 
 13 Kasım 2026'da tek bir sentetik görevle NVIDIA endpoint'i denendi: `nvidia/nemotron-3.5-super-vl-120b-a12b`, en çok 500 çıktı tokenı ve `reasoning_effort=none`. Modelin P önerisi önizlendi, dört örnek doğrulandı, ayrı apply ardından Java 21 derlenip çalıştırıldı; toplam süre 2.804 saniyeydi. Katalog ücretsiz endpoint belirtir, fakat bu koşunun gerçek token kullanımı ve hesap faturası ölçülmedi. Ayrıntılar ve çıktı hashleri [deneme kaydında](../docs/evidence/prototype-nvidia-smoke.md); tek örnek genel model kalitesi veya G03 kabulü değildir.
+
+## PXP2: deneysel kontrol akışı grafiği
+
+`--format pxp2` yeni ve ayrı bir PXP2 programı oluşturur. PXP1 varsayılan olmaya, eski PXP1 dosyaları aynı biçimde okunup yazılmaya devam eder; sürümler arası otomatik dönüşüm yoktur ve `replaceProgram` ile sürüm veya PXP2 program kimliği değiştirilemez. PXP2 dosyasının `PXP2` imzası ve SHA-256 bütünlüğü vardır. Program, fonksiyon, blok, blok-parametre, işlem ve sonlandırıcıların snapshot içinde benzersiz sıfır olmayan 128-bit kimlikleri bulunur; düzenleme program kimliğini ve başlangıç revision hash'ini korumalıdır. Snapshot'lar arası tüm düğüm kimliği tarihçesi/yeniden kullanmama ve F02 transaction/WAL henüz uygulanmadı.
+
+PXP2 `i32`/`bool`, sabit, add/sub/mul/div/rem, eq/lt, iç fonksiyon çağrısı, blok-parametreli koşulsuz/koşullu dal ve dönüş destekler. Her operand aynı bloğun parametresi veya önceki sonucudur; bloklar arası değer yalnız tipleri eşleşen dal argümanlarıyla taşınır. Geçersiz kimlikler, tipler, çağrı imzaları, dal hedefleri, erişilemeyen blok ve dönüşü olmayan grafikler reddedilir. Emitter blokları Java `switch` durum makinesine dönüştürür; dal argümanları eşzamanlı aktarılır. Tamsayı taşması ve negatif bölme/kalan Java `int` kurallarıdır. `prototype.interpreter.run` yerel sentetik kontrol için adım/çağrı derinliği sınırı uygular; üretilen Java'nın kendisi zaman/bellek sandbox'ı değildir ve sonsuz döngü veya özyineleme oluşturabilir.
+
+Sentetik örnek (program kimliği sadece bu örnek içindir):
+
+```sh
+python3 -m prototype init /path/to/graph.p --format pxp2 --program-id 00000000000000000000000000000001
+python3 -m prototype propose /path/to/graph.p --request '1 ile n arasındaki sayıları topla' --fixture prototype/example-cfg.json --output /path/to/edit.json
+python3 -m prototype apply /path/to/graph.p /path/to/edit.json
+python3 -m prototype emit /path/to/graph.p --output /path/to/Program.java
+```
+
+Örnek, döngü ve iç fonksiyon çağrısıyla negatif/sıfır girişte 0, pozitif `n` için 1..n toplamını Java i32 taşma davranışıyla hesaplar. Fixture model çıktısı değildir. Model prompt'u PXP2 şeklini de tarif eder, ancak gerçek modelle PXP2 denenmedi; mevcut 6000 bayt girdi ve 512 token çıktı tavanları büyük grafikleri veya tam `replaceProgram` çıktısını engelleyebilir. Böyle durumlar reddedilir, sessiz kesilmez.
+
+PXP2, F02'den esinli deneysel alt kümedir: AIPRG01 codec, F02 tam tablo/region/dominance doğrulaması, 128-bit revision semantiği, migration, idempotent transaction, bağımlılıklar, R/trace ve çoklu dil desteği değildir. Sadece burada belirtilen Java alt kümesi desteklenir; ana plan kapıları ve ürün kabulü geçilmedi.

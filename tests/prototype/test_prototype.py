@@ -12,7 +12,7 @@ from prototype.cli import main
 
 ROOT=Path(__file__).resolve().parents[2]
 GRAPH=json.loads((ROOT/'prototype/example-graph.json').read_text())
-JDK=ROOT/'.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin'
+JDK=Path(os.environ['JAVA_HOME'])/'bin' if os.environ.get('JAVA_HOME') else ROOT/'.agent-local/f01-t02/jdk-21.0.13+9/Contents/Home/bin'
 class PrototypeTest(unittest.TestCase):
     def test_binary_roundtrip_corruption_and_strict_graph(self):
         data=core.encode(GRAPH);self.assertEqual(core.decode(data),GRAPH)

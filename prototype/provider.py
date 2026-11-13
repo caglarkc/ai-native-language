@@ -12,6 +12,7 @@ NVIDIA_URL='https://integrate.api.nvidia.com/v1/chat/completions'
 NVIDIA_MODEL='nvidia/nemotron-3.5-super-vl-120b-a12b'
 
 SYSTEM='''You edit a small typed program graph. Return exactly one JSON object with keys base_revision, kind and program. kind must be replaceProgram and base_revision must equal the supplied revision. Program has exactly version=1, class (identifier), functions array. Names use ASCII letters, underscore, or Turkish çğıöşüÇĞİÖŞÜ, followed by those characters or ASCII digits; Java keywords are disallowed. Each function has name, params array of {name,type:"i32"}, body array. A body has zero or more {kind:"let",name,value} and ends with {kind:"return",value}. Expressions are {kind:"int",value:32-bit integer}, {kind:"var",name}, or {kind:"binary",op,left,right}; op is one of + - * / %. Refer only to declared parameters or earlier let names. Do not return Java source, markdown, or extra fields. Complete the Turkish request while preserving unrelated functions.'''
+SYSTEM_V2='''Return only JSON {"base_revision":revision,"kind":"replaceProgram","program":graph}. Keep version=2 and program_id. Program fields: version,program_id,class,functions. IDs: unique nonzero lowercase 32-digit hex for program,function,block,block parameter,operation,terminator. Function: {id,name,params:[{name,type}],returns,entry,blocks}. Types: i32,bool. Block: {id,params:[{id,type}],ops,term}. Entry parameters match function signature. Each block may use only its own params and earlier operations; pass values on edges. Operations: const {id,opcode:"const",type,value}; binary {id,opcode,type,inputs:[left,right]}: add/sub/mul/div/rem i32->i32, eq same types->bool, lt i32->bool; call {id,opcode:"call",type,callee:function_id,inputs:[ids]}. Terminators: {id,kind:"return",value:id}; {id,kind:"branch",target:block_id,args:[ids]}; {id,kind:"cond_branch",condition:bool_id,if_true:{target,args},if_false:{target,args}}. Edge arguments match target parameter types. All blocks reachable; at least one return. Java i32 overflow/division applies. Names: ASCII, underscore, Turkish letters, noninitial digits; no Java keywords. Preserve unrelated functions. No Java source or markdown.'''
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -27,10 +28,10 @@ def propose(program,request,*,max_completion_tokens=MAX_COMPLETION_TOKENS,provid
     try:u=urllib.parse.urlsplit(url)
     except ValueError:raise Invalid('Geçersiz API adresi') from None
     if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment:raise Invalid('API adresi HTTPS olmalı')
-    payload={'model':model,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False)}], 'stream':False}
+    payload={'model':model,'messages':[{'role':'system','content':SYSTEM_V2 if program.get('version')==2 else SYSTEM},{'role':'user','content':json.dumps({'request':request,'revision':revision(program),'program':program},ensure_ascii=False,separators=(',',':'))}], 'stream':False}
     if provider=='nvidia':payload.update(max_tokens=max_completion_tokens,reasoning_effort='none')
     else:payload.update(max_completion_tokens=max_completion_tokens,n=1)
-    data=json.dumps(payload,ensure_ascii=False).encode('utf-8')
+    data=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode('utf-8')
     if len(data)>MAX_REQUEST_BYTES:raise Invalid('API isteği 6000 UTF-8 bayt sınırını aşıyor')
     req=urllib.request.Request(url,data=data,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
     try:
