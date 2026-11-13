@@ -14,7 +14,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
-        if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
+        if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) or t.kind=='unit' for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
     def check_nominal(t):
         if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','nominal class')
         if t.kind=='array': check_nominal(t.element)
@@ -73,12 +73,16 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(op['units'],list): fail('INVALID_PROGRAM','text units')
                 if len(op['units'])>1000000: fail('RESOURCE_LIMIT','text limit')
                 Text(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('text')
-            elif kind=='call':
-                record(op,('op','id','callee','args'))
+            elif kind in ('call','callUnit'):
+                record(op,('op','id','callee','args') if kind=='call' else ('op','callee','args'))
                 if not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['args'],list): fail('UNRESOLVED_BINDING','function call')
                 fn=functions[op['callee']]
                 if len(op['args'])!=len(fn['params']) or any(not compatible(resolve(scope,arg),param['type']) for arg,param in zip(op['args'],fn['params'])): fail('INVALID_PROGRAM','call signature')
-                new_id(op['id']);scope[op['id']]=fn['returns']
+                if kind=='callUnit':
+                    if fn['returns']!=Type('unit'): fail('INVALID_PROGRAM','unit call return')
+                else:
+                    if fn['returns']==Type('unit'): fail('INVALID_PROGRAM','unit value')
+                    new_id(op['id']);scope[op['id']]=fn['returns']
             elif kind in ('add','sub','mul','div','eq','lt'):
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
@@ -182,6 +186,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='throw':
                 record(op,('op','type'))
                 if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
+            elif kind=='returnUnit':
+                record(op,('op',))
+                if expected_return is not None and expected_return!=Type('unit'): fail('INVALID_PROGRAM','unit return type')
             elif kind=='return':
                 record(op,('op','value'));returned=resolve(scope,op['value'])
                 if expected_return is not None and not compatible(returned,expected_return): fail('INVALID_PROGRAM','function return type')
@@ -199,12 +206,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             check_nominal(op['returns'])
             for param in op['params']:
                 record(param,('id','type'));new_id(param['id'])
-                if not isinstance(param['type'],Type): fail('INVALID_PROGRAM','parameter type')
+                if not isinstance(param['type'],Type) or param['type'].kind=='unit': fail('INVALID_PROGRAM','parameter type')
                 check_nominal(param['type'])
             functions[op['id']]=op
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','throw'): return True
+            if op.get('op') in ('return','returnUnit','throw'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_ in handler_items(op['handlers']))): return True
         return False
@@ -235,13 +242,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             try:
                 if kind=='input': scope[op['id']]=arguments[input_index];input_index+=1
                 elif kind=='function': continue
-                elif kind=='call':
+                elif kind in ('call','callUnit'):
                     fn=functions[op['callee']];local={'__types__':value_types}
                     for param,arg in zip(fn['params'],op['args']): local[param['id']]=scope[arg]
                     outcome=execute(fn['body'],local,depth+1)
                     if outcome.kind=='throw': return outcome
                     if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
-                    scope[op['id']]=outcome.value
+                    if kind=='call': scope[op['id']]=outcome.value
                 elif kind=='const': scope[op['id']]=op['value']
                 elif kind in ('add','sub','mul','div','eq','lt'):
                     a=scope[op['left']];b=scope[op['right']]
@@ -268,6 +275,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
                 elif kind=='throw': return Completion.throwing(op['type'])
+                elif kind=='returnUnit': return Completion.returning()
                 elif kind=='return': return Completion.returning(scope[op['value']])
                 elif kind=='cfg':
                     blocks={block['id']:block for block in op['blocks']};current=op['entry'];args=[scope[x] for x in op['args']]

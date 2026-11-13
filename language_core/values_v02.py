@@ -42,16 +42,16 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','ref','array'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
-            if not isinstance(self.element,Type) or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
+            if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
             if self.element.kind in ('ref','text','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class Ref:
@@ -66,7 +66,7 @@ class Heap:
     def define_class(self, nominal, fields):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
-        if len(fields)>4096 or any(not isinstance(name,str) or not name or len(name)>4096 or not isinstance(t,Type) for name,t in fields.items()): fail('INVALID_PROGRAM','field definition')
+        if len(fields)>4096 or any(not isinstance(name,str) or not name or len(name)>4096 or not isinstance(t,Type) or t.kind=='unit' for name,t in fields.items()): fail('INVALID_PROGRAM','field definition')
         self._classes[nominal]=dict(fields)
     def _log(self,event):
         if len(self._events)>=self._max_events: fail('RESOURCE_LIMIT','effect trace limit')

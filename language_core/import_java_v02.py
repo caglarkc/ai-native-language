@@ -38,7 +38,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text'}
+    revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text','void':'unit'}
     class_ids={item['name']:ident() for item in parsed.get('classes',[])}
     mapping.update({name:'ref:'+cid for name,cid in class_ids.items()})
     base_types=list(mapping.items())
@@ -126,12 +126,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             obj,t=expression(node['object'],region,scope)
             if not t.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
             value,_=expression(node['value'],region,scope);region.append({'op':'store','object':obj,'field':node['field'],'value':value})
+        elif node['kind']=='returnUnit': region.append({'op':'returnUnit'})
+        elif node['kind']=='callUnit':
+            call=node['expression'];callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
+            if returns!='unit' or [t for _,t in operands]!=expected: fail('INVALID_PROGRAM','Java unit call')
+            region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
         elif node['kind']=='return':
             value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
         elif node['kind']=='if':
             condition,t=expression(node['condition'],region,scope)
             if t!='bool': fail('INVALID_PROGRAM','condition type')
-            region.append({'op':'if','condition':condition,'then':statement(node['then'],dict(scope),depth+1),'else':statement(node['else'],dict(scope),depth+1)})
+            region.append({'op':'if','condition':condition,'then':statement(node['then'],dict(scope),depth+1),'else':[] if node['else'] is None else statement(node['else'],dict(scope),depth+1)})
         elif node['kind']=='try':
             handlers=[];seen=set()
             for item in node['handlers']:
@@ -169,9 +174,14 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         fid,parameter_types,returns=signatures[method['signature']];params=[];scope={}
         for param,t in zip(method['params'],parameter_types):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
-        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statement(method['body'],scope)})
-    entry_id,entry_types,_=signatures[entries[0]['signature']]
+        body=statement(method['body'],scope)
+        if returns=='unit': body.append({'op':'returnUnit'})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+    entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
     if any(t not in ('bool','i32','i64','text') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
-    inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types];result=ident()
-    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]}
+    inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]
+    if entry_return=='unit': entry=[{'op':'callUnit','callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'returnUnit'}]
+    else:
+        result=ident();entry=[{'op':'call','id':result,'callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]
+    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+inputs+entry}
     return validate(program)

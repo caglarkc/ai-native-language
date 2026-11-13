@@ -17,6 +17,7 @@ def emit_python(program):
             elif kind=='function': continue
             elif kind=='call':
                 scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value')
+            elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')')
             elif kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text('+repr(tuple(op['units']))+')')
             elif kind in ('add','sub','mul','div','eq','lt'):
@@ -43,6 +44,7 @@ def emit_python(program):
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+v(op['id'])+' = _heap.load('+v(op['object'])+', '+repr(op['field'])+')')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
             elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
+            elif kind=='returnUnit': lines.append(prefix+'return Completion.returning()')
             elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
             elif kind=='cfg':
                 blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])};pc='_pc'+op['id']

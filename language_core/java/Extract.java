@@ -31,7 +31,7 @@ class Extract {
       if(!extended || ++dimensions>4) return false;
       t=t.substring(0,t.length()-2);
     }
-    if(Set.of("int","long","boolean").contains(t)) return true;
+    if(Set.of("int","long","boolean").contains(t) || extended && t.equals("void")) return true;
     return extended && (t.equals("java.lang.String") || nestedClasses.containsKey(t));
   }
   static String type(TreePath path) {
@@ -138,12 +138,19 @@ class Extract {
         }
         return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1)+"}";
       }
+      if(extended && count==0) return "{\"kind\":\"sequence\",\"items\":[]}";
       if(extended && count>0) {
         StringJoiner statements=new StringJoiner(",","[","]");
         for(StatementTree item:block.getStatements()) statements.add(statement(new TreePath(path,item),returnType,depth+1));
         return "{\"kind\":\"sequence\",\"items\":"+statements+"}";
       }
       throw new IllegalArgumentException("block form");
+    }
+    if(extended && t instanceof ReturnTree emptyReturn && emptyReturn.getExpression()==null && returnType.equals("void")) return "{\"kind\":\"returnUnit\"}";
+    if(extended && t instanceof ExpressionStatementTree callStatement && callStatement.getExpression() instanceof MethodInvocationTree) {
+      TreePath callPath=new TreePath(path,callStatement.getExpression());
+      if(!type(callPath).equals("void")) throw new IllegalArgumentException("discarded call result");
+      return "{\"kind\":\"callUnit\",\"expression\":"+expression(callPath,0)+"}";
     }
     if(extended && t instanceof VariableTree variable && variable.getInitializer()!=null && variable.getModifiers().getAnnotations().isEmpty()) {
       Element element=trees.getElement(path);TreePath value=new TreePath(path,variable.getInitializer());
@@ -179,10 +186,11 @@ class Extract {
       if(attempt.getCatches().isEmpty() && attempt.getFinallyBlock()==null) throw new IllegalArgumentException("try form");
       return "{\"kind\":\"try\",\"body\":"+statement(bodyPath,returnType,depth+1)+",\"handlers\":"+handlers+",\"finally\":"+cleanup+"}";
     }
-    if(t instanceof IfTree branch && branch.getElseStatement()!=null) {
+    if(t instanceof IfTree branch && (branch.getElseStatement()!=null || extended)) {
       TreePath condition=new TreePath(path,branch.getCondition());
       if(!type(condition).equals("boolean")) throw new IllegalArgumentException("condition type");
-      return "{\"kind\":\"if\",\"condition\":"+expression(condition,0)+",\"then\":"+statement(new TreePath(path,branch.getThenStatement()),returnType,depth+1)+",\"else\":"+statement(new TreePath(path,branch.getElseStatement()),returnType,depth+1)+"}";
+      String other=branch.getElseStatement()==null ? "null" : statement(new TreePath(path,branch.getElseStatement()),returnType,depth+1);
+      return "{\"kind\":\"if\",\"condition\":"+expression(condition,0)+",\"then\":"+statement(new TreePath(path,branch.getThenStatement()),returnType,depth+1)+",\"else\":"+other+"}";
     }
     throw new IllegalArgumentException("unsupported statement");
   }

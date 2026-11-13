@@ -19,6 +19,7 @@ def emit_javascript(program):
             elif kind=='function': continue
             elif kind=='call':
                 scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+'let '+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value;')
+            elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+');')
             elif kind=='const':
                 scope[op['id']]=op['type']; value=op['value'];expr='null' if value is None else ('true' if value else 'false') if type(value) is bool else str(value)+'n';lines.append(prefix+'let '+v(op['id'])+' = '+expr+';')
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')
@@ -46,6 +47,7 @@ def emit_javascript(program):
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+'let '+v(op['id'])+' = _heap.load('+v(op['object'])+', '+q(op['field'])+');')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+q(op['field'])+', '+v(op['value'])+');')
             elif kind=='throw': lines.append(prefix+'throw new VMThrow('+q(op['type'])+');')
+            elif kind=='returnUnit': lines.append(prefix+'return {kind:"return",value:null};')
             elif kind=='return': lines.append(prefix+'return {kind:"return",value:'+v(op['value'])+'};')
             elif kind=='if':
                 lines.append(prefix+'if ('+v(op['condition'])+') {');emit(op['then'],dict(scope),indent+'  ');lines.append(prefix+'} else {');emit(op['else'],dict(scope),indent+'  ');lines.append(prefix+'}')
