@@ -309,3 +309,5 @@ F00 600 GPU-saniye sınırının NVIDIA hosted endpoint üzerinde uygulanabilirl
 
 
 Kullanıcı kararı: “NVIDIA ile devam et; GPU süresini bilinmiyor kaydet.” [Sınırlı kaynak istisnası v1](../decisions/F03-T04-nvidia-gpu-exception-v1.md) yalnız NVIDIA sentetik DEV iç denemesini kapsar; F00 standart GPU/ekonomik hedefleri, sıfır yeni harcama ve G03 koşulları değişmez. GPU/billing bilinmeyen, raw Generated Content local task-owned; hak/4.12 belirsiz. Yeni karar/kod exact-head review, canary ve CI bekliyor; gerçek API/anahtar henüz yok.
+
+`9526fae` toplu bağımsız inceleme: exception muhasebesinde P1 yok, 43 hedefli tekrar PASS; ilk tekrarın timeout/cancelled sapmasının kesin nedeni bilinmiyor. Ayrı deterministik P2: watchdog launch öncesi süresi dolmuş işi iptal sayıp timeout payını düşürüyordu. Deadline/owner EOF ayrımı ve aynı anda deadline önceliği düzeltildi; 141 F03 ve 22 metrics testi PASS. Yeni head bağımsız inceleme ve kendi canary/CI kanıtını bekliyor; kullanıcı NVIDIA istisnası korunuyor, gerçek API/key yok, G03 not_run.

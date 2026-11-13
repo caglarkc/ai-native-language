@@ -377,4 +377,48 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(self.ledger.run([jdk+'/bin/javac', '--release', '21', '-d', self.tmp.name, str(src)], component='compile')['status'], 'completed')
         self.assertEqual(self.ledger.run([jdk+'/bin/java', '-cp', self.tmp.name, 'Tiny'], component='test')['status'], 'completed')
 
+class WatchdogBeforeLaunchTest(unittest.TestCase):
+    def observe(self, *, expired, owner_gone):
+        with tempfile.TemporaryDirectory() as directory:
+            marker=Path(directory)/'must-not-start'
+            read_fd,write_fd=os.pipe()
+            if owner_gone:
+                os.close(write_fd);write_fd=None
+            try:
+                process=subprocess.Popen([sys.executable,'-m','metrics.watchdog',str(read_fd)],cwd=ROOT,
+                                         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                         pass_fds=(read_fd,),text=True)
+                os.close(read_fd);read_fd=None
+                request={'deadline':time.monotonic()+(-1 if expired else 30),
+                         'command':[sys.executable,'-c','import pathlib,sys;pathlib.Path(sys.argv[1]).write_text("started")',str(marker)]}
+                output,error=process.communicate(json.dumps(request)+'\n',timeout=5)
+                self.assertEqual(process.returncode,0,error);self.assertFalse(marker.exists())
+                result=json.loads(output)
+                self.assertEqual(result['cleanup'],'not_started');self.assertIsNone(result['child_pid'])
+                self.assertIsNone(result['direct_child_cpu_seconds']);self.assertIsNone(result['exit_code'])
+                return result
+            finally:
+                if read_fd is not None:os.close(read_fd)
+                if write_fd is not None:os.close(write_fd)
+
+    def test_expired_deadline_is_timeout_and_counted(self):
+        result=self.observe(expired=True,owner_gone=False)
+        self.assertEqual((result['status'],result['reason']),('timeout','deadline before launch'))
+        report=summarize([{'arm':'A','task_id':'x','outcome':result['status'],'accepted':False,'wall_seconds':None}])
+        self.assertEqual(report['A']['timeout_fraction'],1.0)
+        self.assertIsNone(report['A']['all_wall_seconds'])
+
+    def test_owner_loss_is_cancelled_and_not_timeout(self):
+        result=self.observe(expired=False,owner_gone=True)
+        self.assertEqual((result['status'],result['reason']),('cancelled','owner gone before launch'))
+        report=summarize([{'arm':'A','task_id':'x','outcome':result['status'],'accepted':False,'wall_seconds':None}])
+        self.assertEqual(report['A']['timeout_fraction'],0.0)
+
+    def test_simultaneous_deadline_and_owner_loss_is_timeout(self):
+        result=self.observe(expired=True,owner_gone=True)
+        self.assertEqual((result['status'],result['reason']),('timeout','deadline before launch'))
+        report=summarize([{'arm':'A','task_id':'x','outcome':result['status'],'accepted':False,'wall_seconds':None}])
+        self.assertEqual(report['A']['timeout_fraction'],1.0)
+
+
 if __name__ == '__main__': unittest.main()

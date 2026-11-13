@@ -62,8 +62,15 @@ def main():
     config = json.loads(sys.stdin.readline())
     deadline = config['deadline']
     ready, _, _ = select.select([control], [], [], 0)
-    if time.monotonic() >= deadline or (ready and not os.read(control, 1)):
-        print(json.dumps({'status': 'cancelled', 'exit_code': None, 'direct_child_cpu_seconds': None, 'reason': 'owner gone or deadline elapsed before launch', 'cleanup': 'not_started', 'child_pid': None}), flush=True)
+    # When both are observed at launch, deadline takes precedence: the task
+    # has already exhausted its assigned time, regardless of owner state.
+    expired = time.monotonic() >= deadline
+    owner_gone = bool(ready and not os.read(control, 1)) if not expired else False
+    if expired or owner_gone:
+        print(json.dumps({'status': 'timeout' if expired else 'cancelled', 'exit_code': None,
+                          'direct_child_cpu_seconds': None,
+                          'reason': 'deadline before launch' if expired else 'owner gone before launch',
+                          'cleanup': 'not_started', 'child_pid': None}), flush=True)
         os.close(control)
         return
     child = None
