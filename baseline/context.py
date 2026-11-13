@@ -9,7 +9,9 @@ METHOD=re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*$')
 
 SYSTEM_COMMON=('You are editing a Java 21 project. Complete the Turkish task using only the supplied task files. '
                'Do not change VisibleTest.java or PROMPT.md. Never invent tool results.')
-SYSTEM_A=('Output only one unified diff using a/ and b/ file headers. '
+SYSTEM_A=('Output only one unified diff using --- a/Filename.java and +++ b/Filename.java headers. '
+          'Each @@ -old_start,old_count +new_start,new_count @@ header must use actual line numbers '
+          'and exact counts; context and removed lines must match the supplied source exactly. '
           'Do not rename, delete or edit files outside the listed source filenames.')
 SYSTEM_B=('Output only JSON {"operations":[...]}. Each operation has kind, file, class, method, '
           'parameters, node_sha256 and snippet; replace_statement also has index. '
