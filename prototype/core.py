@@ -14,7 +14,8 @@ import struct
 import tempfile
 
 MAGIC=b'PXP1'; MAX_BYTES=1_000_000; MAX_NODES=4096; MAX_DEPTH=32
-IDENT=re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}\Z')
+# Deliberate Java-compatible subset: ASCII and Turkish alphabetic characters.
+IDENT=re.compile(r'[A-Za-z_çğıöşüÇĞİÖŞÜ][A-Za-z0-9_çğıöşüÇĞİÖŞÜ]{0,63}\Z')
 KEYWORDS=set('_ abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record sealed permits yield'.split())
 OPS={'+','-','*','/','%'}
 OBJECT_METHODS={'getClass','hashCode','equals','clone','toString','notify','notifyAll','wait','finalize'}

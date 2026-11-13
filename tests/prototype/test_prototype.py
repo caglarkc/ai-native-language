@@ -64,3 +64,28 @@ class PrototypeTest(unittest.TestCase):
                 with patch('prototype.provider.propose',return_value=bad):
                     self.assertEqual(main(['propose',str(program),'--request','istek','--output',str(output),'--api']),1)
                 self.assertEqual(program.read_bytes(),before);self.assertFalse(output.exists())
+    def test_empty_fixture_never_calls_provider(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);program=root/'p.bin';output=root/'proposal.json'
+            with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(['init',str(program)]),0);before=program.read_bytes()
+                with patch('prototype.provider.propose') as provider_call:
+                    self.assertEqual(main(['propose',str(program),'--request','topla','--output',str(output),'--fixture','']),1)
+                    provider_call.assert_not_called()
+                self.assertEqual(program.read_bytes(),before);self.assertFalse(output.exists())
+    def test_turkish_identifiers_compile_and_execute(self):
+        if not (JDK/'javac').is_file():self.skipTest('JDK21 not present')
+        graph={'version':1,'class':'Örnek','functions':[{'name':'toplamı','params':[{'name':'sayı','type':'i32'}],
+               'body':[{'kind':'let','name':'değer','value':{'kind':'var','name':'sayı'}},
+                       {'kind':'return','value':{'kind':'var','name':'değer'}}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);program=root/'p.bin';fixture=root/'graph.json';proposal=root/'proposal.json';java=root/'Örnek.java'
+            fixture.write_text(json.dumps(graph,ensure_ascii=False),encoding='utf-8')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['init',str(program),'--class-name','Örnek']),0)
+                self.assertEqual(main(['propose',str(program),'--request','sayıyı döndür','--fixture',str(fixture),'--output',str(proposal)]),0)
+                self.assertEqual(main(['apply',str(program),str(proposal)]),0)
+                self.assertEqual(main(['emit',str(program),'--output',str(java)]),0)
+            (root/'Smoke.java').write_text('class Smoke { public static void main(String[] x) { if (Örnek.toplamı(23)!=23) throw new AssertionError(); } }',encoding='utf-8')
+            subprocess.run([str(JDK/'javac'),'-encoding','UTF-8','-proc:none','--release','21','-d',str(root),str(java),str(root/'Smoke.java')],check=True,capture_output=True,timeout=30)
+            subprocess.run([str(JDK/'java'),'-cp',str(root),'Smoke'],check=True,capture_output=True,timeout=10)

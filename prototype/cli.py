@@ -29,10 +29,11 @@ def main(argv=None):
         if args.command=='apply':
             new=apply(args.program,parse(Path(args.proposal).read_bytes()));print('Değişiklik uygulandı:',revision(new));return 0
         if len(args.request.encode('utf-8'))>16384:raise Invalid('İstek çok büyük')
-        if args.fixture:
+        if args.fixture is not None:
             graph=parse(Path(args.fixture).read_bytes());result={'kind':'replaceProgram','base_revision':revision(p),'program':graph}
             print('Deneme verisi kullanılıyor; model çağrısı yapılmadı.')
-        else:result=provider.propose(p,args.request)
+        elif args.api:result=provider.propose(p,args.request)
+        else:raise Invalid('Bir öneri kaynağı seçilmeli')
         new=proposed(p,result)
         print(''.join(difflib.unified_diff(emit(p).splitlines(keepends=True),emit(new).splitlines(keepends=True),fromfile='önce/'+p['class']+'.java',tofile='öneri/'+new['class']+'.java')),end='')
         _atomic_write(args.output,canonical(result)+b'\n',exclusive=True)
