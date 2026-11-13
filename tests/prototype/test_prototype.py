@@ -42,15 +42,62 @@ class PrototypeTest(unittest.TestCase):
         class Response:
             def __enter__(self):return self
             def __exit__(self,*a):pass
-            def read(self,n):return json.dumps({'choices':[{'message':{'content':json.dumps(edit)}}]}).encode()
+            def read(self,n):return json.dumps({'choices':[{'finish_reason':'stop','message':{'content':json.dumps(edit)}}]}).encode()
         class Opener:
             def open(self,req,timeout):
                 self.request=req;self.timeout=timeout;return Response()
         opener=Opener()
         with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret','PROTOTYPE_API_URL':'https://example.invalid/v1/chat/completions','PROTOTYPE_MODEL':'example'},clear=True),patch('urllib.request.build_opener',return_value=opener):
-            result=provider.propose(initial,'topla')
+            result=provider.propose(initial,'topla',max_completion_tokens=500)
         self.assertEqual(core.proposed(initial,result),GRAPH);self.assertNotIn(b'sample-secret',opener.request.data)
         self.assertEqual(opener.request.get_header('Authorization'),'Bearer sample-secret')
+        payload=json.loads(opener.request.data);self.assertEqual(payload['max_completion_tokens'],500);self.assertEqual(payload['n'],1);self.assertFalse(payload['stream'])
+        self.assertNotIn('temperature',payload)
+        self.assertLessEqual(len(opener.request.data),6000)
+    def test_api_limits_reject_before_network(self):
+        initial={'version':1,'class':'Program','functions':[]}
+        with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'https://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
+            for limit in (0,513,True,-1):
+                with self.subTest(limit=limit),self.assertRaises(core.Invalid):provider.propose(initial,'istek',max_completion_tokens=limit)
+            with self.assertRaisesRegex(core.Invalid,'6000'):provider.propose(initial,'ş'*3000)
+            opener.assert_not_called()
+    def test_nvidia_pinned_endpoint_and_completion_parameter(self):
+        initial={'version':1,'class':'Program','functions':[]};edit={'base_revision':core.revision(initial),'kind':'replaceProgram','program':GRAPH}
+        class Response:
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def read(self,n):return json.dumps({'choices':[{'finish_reason':'stop','message':{'content':json.dumps(edit)}}]}).encode()
+        class Opener:
+            def open(self,req,timeout):self.request=req;self.timeout=timeout;return Response()
+        opener=Opener()
+        with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret','PROTOTYPE_API_URL':'https://other.invalid','PROTOTYPE_MODEL':'other'},clear=True),patch('urllib.request.build_opener',return_value=opener):
+            result=provider.propose(initial,'topla',max_completion_tokens=500,provider='nvidia')
+        self.assertEqual(core.proposed(initial,result),GRAPH);self.assertEqual(opener.request.full_url,provider.NVIDIA_URL)
+        payload=json.loads(opener.request.data);self.assertEqual(payload['model'],provider.NVIDIA_MODEL)
+        self.assertEqual(payload['max_tokens'],500);self.assertEqual(payload['reasoning_effort'],'none')
+        self.assertNotIn('max_completion_tokens',payload);self.assertFalse(payload['stream']);self.assertNotIn(b'sample-secret',opener.request.data)
+    def test_nvidia_http_credit_error_is_sanitized_and_not_retried(self):
+        import urllib.error
+        initial={'version':1,'class':'Program','functions':[]}
+        error=urllib.error.HTTPError(provider.NVIDIA_URL,402,'secret body',{},None)
+        try:
+            with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret'},clear=True),patch('urllib.request.build_opener') as opener:
+                opener.return_value.open.side_effect=error
+                with self.assertRaises(core.Invalid) as caught:provider.propose(initial,'istek',provider='nvidia',max_completion_tokens=500)
+                self.assertIn('402',str(caught.exception));self.assertNotIn('secret',str(caught.exception));self.assertEqual(opener.return_value.open.call_count,1)
+        finally:error.close()
+    def test_api_incomplete_or_ambiguous_response_is_rejected(self):
+        initial={'version':1,'class':'Program','functions':[]}
+        class Response:
+            def __init__(self,envelope):self.envelope=envelope
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def read(self,n):return json.dumps(self.envelope).encode()
+        for choices in ([],[{'finish_reason':'length','message':{'content':'{}'}}],[{'message':{'content':'{}'}}],
+                        [{'finish_reason':'stop','message':{'content':'{}'}},{'finish_reason':'stop','message':{'content':'{}'}}]):
+            with self.subTest(choices=choices),patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'https://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
+                opener.return_value.open.return_value=Response({'choices':choices})
+                with self.assertRaises(core.Invalid):provider.propose(initial,'istek')
     def test_rejects_bad_api_url_without_call(self):
         with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'http://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
             with self.assertRaises(core.Invalid):provider.propose({'version':1,'class':'Program','functions':[]},'istek')
