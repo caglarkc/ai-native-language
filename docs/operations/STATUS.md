@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 bağımsız incelemeden geçti, PR #30 metadata/CI ve merge bekliyor; F03-T02 bağımsız incelemeden geçti, PR #32 metadata/CI ve merge bekliyor; F03-T03 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01 main üzerinde tamamlandı. Son doğrulanmış main `c888b7130adee5a1dd8785d3355a3b0c09bda8d4`; PR #30 merge ve smoke doğrulandı. F03-T02 bağımsız incelemeden geçti, PR #32 metadata/CI ve merge bekliyor; F03-T03 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
