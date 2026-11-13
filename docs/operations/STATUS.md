@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01/T02 main üzerinde tamamlandı. Son doğrulanmış main `793dbcfd587da4dc262e06f3c24e43b561df2822`; [PR #32 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/32#issuecomment-6842139319) doğrulandı. F03-T03 [PR #34](https://github.com/caglarkc/ai-native-language/pull/34) bağımsız ajan incelemesinden geçti ve yönetici içerik kabulü verdi; son metadata/CI ve merge bekliyor. T04 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01, F02/G02 ve F03-T01/T02/T03 main üzerinde tamamlandı. Son doğrulanmış main `c3e3d8c2f06746d5720491bf97a25a8faa45b807`; [PR #34 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/34#issuecomment-6842537659). F03-T04 in_progress, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -178,3 +178,9 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 - Son doğrulanmış main `793dbcfd587da4dc262e06f3c24e43b561df2822`; [PR #32 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/32#issuecomment-6842139319). [PR #34](https://github.com/caglarkc/ai-native-language/pull/34), [issue #33](https://github.com/caglarkc/ai-native-language/issues/33): [bağımsız metrics_review ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/34#issuecomment-6842510239) içerik head `b921fba98aacb5e6a42199581052af7096a921a4` delta PASS, yönetici kabul etti; ayrı insan onayı değildir. T03 completed, commit b921; T04 ready; G03–G15 not_run. Son metadata head ve CI, yönetici merge kararı ve merge sonrası smoke bekler.
 - Yazarın 19 test PASS sonucu, incelemecinin önceki head üzerindeki 19 test ve b921 üzerindeki hedefli tekrar kapsamı, önceki nedeni bilinmeyen canary sonucu ve ölçüm/dış daemon sınırları [kanıtta](../evidence/F03-T03-metrics.md). Gerçek model/token adapter, GPU kernel ve tüm süreç ağacı CPU ölçülmedi. Tek yazıcı metrics_design GPT-6.1 Terra/high; Fast doğrulanmadı. Yeni ücret, indirme, model veya GPU yok.
+
+## F03-T04 DEV oracle hazırlığı — 2026-11-13
+
+- Başlangıç main `c3e3d8c2f06746d5720491bf97a25a8faa45b807`; [PR #34 merge/smoke](https://github.com/caglarkc/ai-native-language/pull/34#issuecomment-6842537659). [Issue #35](https://github.com/caglarkc/ai-native-language/issues/35), `feat/F03-T04-baselines`; görev in_progress, G03–G15 not_run. [Kanıt](../evidence/F03-T04-baselines.md), [ön kayıt taslağı](../experiments/F03-T04-preregister.md).
+- Dört yeni sentetik DEV fixture ve bağımsız oracle self-testleri geçti; başlangıç çözümlerinin beklenen başarısızlıkları ve stdout/exit canary kontrolleri kanıtta. Bunlar model, baseline veya ürün başarısı değil; model kaynakları için güvenli izolasyon henüz kanıtlanmadı. Başlangıç hak sırası gözlemleri kanıtta açık.
+- Tek yazıcı baseline_oracles GPT-6.1 Terra/high; Fast araç şemasında yok/doğrulanmadı. Draft PR ve sabit head incelemesi sonrası yazıcı devriyle gerçek A/B adapter, model/hak manifesti, izolasyon, ön kayıt kilidi ve temiz ortam doğrulaması bekleniyor. Model çıkarımı, GPU, indirme veya yeni ücret yok.
