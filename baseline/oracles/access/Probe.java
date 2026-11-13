@@ -1,0 +1,1 @@
+public class Probe { public static String run(String id) { int i=Integer.parseInt(id); var u=new AccessPolicy.User((i&1)!=0,(i&2)!=0); var d=new AccessPolicy.Document((i&4)!=0,(i&8)!=0); boolean b=AccessPolicy.canExport(u,d); return b+":"+u.active()+":"+u.exportPermission()+":"+d.readable()+":"+d.archived(); } }

@@ -7,6 +7,7 @@ import os
 import signal
 import sqlite3
 import secrets
+import stat
 import subprocess
 import time
 import sys
@@ -14,6 +15,51 @@ from pathlib import Path
 
 LIMITS = {'wall_seconds': 1800.0, 'gpu_seconds': 600.0, 'tools': 100, 'repairs': 3, 'retries': 2}
 ROLES = {'input', 'output', 'forced', 'draft'}
+
+
+class LedgerLimitNotStarted(RuntimeError):
+    """A ledger limit rejected this attempt before an attempt or child was created."""
+
+
+def _capability_command_allowed(command,kind,component,gpu,fd):
+    sandbox = (kind=='tool' and component in ('visible_test','oracle') and len(command)==7
+               and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'])
+    remote = (kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command) in (9,10)
+              and command[:3]==[sys.executable,'-m','baseline.remote_worker'])
+    return not gpu and ((sandbox and command[-1]==str(fd)) or (remote and command[8]==str(fd)))
+
+
+def validate_capability_fd(command,kind,component,gpu,fd):
+    """Only a read-only pipe for an explicitly scoped worker may be inherited."""
+    if fd is None:return
+    if type(fd) is not int or fd<3 or not _capability_command_allowed(command,kind,component,gpu,fd):
+        raise ValueError('invalid capability descriptor scope')
+    try:
+        mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
+    except OSError as e:raise ValueError('invalid capability descriptor') from e
+    if not stat.S_ISFIFO(mode) or flags & os.O_ACCMODE != os.O_RDONLY:
+        raise ValueError('capability descriptor must be a read-only pipe')
+
+
+def validate_permit_fd(command,kind,component,gpu,fd,key_fd):
+    """Dedicated guard pipe for only the fixed workers, never the secret pipe."""
+    if fd is None:return
+    if type(fd) is not int or fd<3 or fd==key_fd or not isinstance(command,list):
+        raise ValueError('invalid guard descriptor')
+    remote=(kind in ('initial','repair','transient_retry') and component=='remote_model' and len(command)==10
+            and command[:3]==[sys.executable,'-m','baseline.remote_worker'] and command[-2:]==[str(key_fd),str(fd)])
+    sandbox=(kind=='tool' and component in ('visible_test','oracle') and len(command)==10 and key_fd is None
+             and command[:3]==[sys.executable,'-m','baseline.sandbox.check_worker'] and command[-4] in ('A','B')
+             and command[-3]==component and command[-2] in ('remote','runtime') and command[-1]==str(fd))
+    local=(gpu and kind in ('initial','repair') and component=='model' and key_fd is None and len(command) in (9,10)
+           and command[0]==str(Path(__file__).resolve().parents[1]/'.agent-local/f01-t03/venv/bin/python')
+           and command[1:5]==['-I','-S','-B',str(Path(__file__).resolve().parents[1]/'baseline/local_bootstrap.py')] and command[6] in ('access','price','planner','names')
+           and command[7] in ('A','B') and command[8]==str(fd)
+           and (len(command)==9 or (len(command[9])==64 and all(c in '0123456789abcdef' for c in command[9]))))
+    if not ((not gpu and (remote or sandbox)) or local):raise ValueError('guard descriptor scope mismatch')
+    try: mode=os.fstat(fd).st_mode;flags=fcntl.fcntl(fd,fcntl.F_GETFL)
+    except OSError as exc:raise ValueError('invalid guard descriptor') from exc
+    if not stat.S_ISFIFO(mode) or flags&os.O_ACCMODE!=os.O_RDONLY:raise ValueError('guard descriptor must be read-only pipe')
 
 DEFAULT_AUTHORITY = Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
 
@@ -201,7 +247,7 @@ class Ledger:
             return elapsed
 
     def totals(self):
-        rows = self.db.execute('SELECT kind, wall, status, gpu_allocated_wall, gpu_declared FROM attempts').fetchall()
+        rows = self.db.execute('SELECT kind, wall, status, gpu_allocated_wall, gpu_declared, component FROM attempts').fetchall()
         final = self.db.execute("SELECT value FROM meta WHERE key='final_wall_seconds'").fetchone()
         complete = all(r[1] is not None and (not r[4] or r[3] is not None) for r in rows)
         return {'wall_seconds': (float(final[0]) if final else self.elapsed()) if complete else None,
@@ -210,9 +256,10 @@ class Ledger:
                 'gpu_allocated_wall_upper_seconds': sum(r[3] for r in rows if r[4]) if complete else None, 'finalized': bool(final), 'tools': len(rows),
                 'repairs': sum(r[0] == 'repair' for r in rows),
                 'retries': sum(r[0] == 'transient_retry' for r in rows),
-                'complete': complete}
+                'remote_gpu_unmeasured':any(r[5]=='remote_model' for r in rows),
+                'remote_gpu_seconds':None, 'total_gpu_seconds':None, 'complete': complete}
 
-    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None):
+    def run(self, command, *, kind='initial', component='tool', gpu=False, timeout=None, reported=None, child_env=None, capability_fd=None, permit_fd=None):
         if not isinstance(gpu, bool):
             raise ValueError('gpu must be boolean')
         if kind not in {'initial', 'tool', 'repair', 'transient_retry', 'fallback'} or not component:
@@ -221,6 +268,10 @@ class Ledger:
             raise ValueError('transient retry requires reason')
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
+        validate_capability_fd(command,kind,component,gpu,capability_fd)
+        validate_permit_fd(command,kind,component,gpu,permit_fd,capability_fd)
+        if child_env is not None and (not isinstance(child_env,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in child_env.items())):
+            raise ValueError('child environment must be string mapping')
         with self.exclusive():
             self.verify_authority()
             totals = self.totals()
@@ -229,7 +280,7 @@ class Ledger:
             if not totals['complete']:
                 raise RuntimeError('interrupted ledger has unknown cost; no restart allowed')
             if totals['tools'] >= self.limits['tools'] or (kind == 'repair' and totals['repairs'] >= self.limits['repairs']) or (kind == 'transient_retry' and totals['retries'] >= self.limits['retries']):
-                raise RuntimeError('shared budget exhausted')
+                raise LedgerLimitNotStarted('shared budget exhausted')
             remaining = self.limits['wall_seconds'] - totals['wall_seconds']
             if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0):
                 raise ValueError('timeout must be positive')
@@ -237,7 +288,7 @@ class Ledger:
             gpu_remaining = self.limits['gpu_seconds'] - totals['gpu_allocated_wall_upper_seconds'] if gpu else remaining
             deadline = min(remaining - .1, gpu_remaining - .1 if gpu else remaining, timeout if timeout is not None else remaining)
             if deadline <= 0:
-                raise RuntimeError('wall budget exhausted')
+                raise LedgerLimitNotStarted('wall or GPU budget exhausted')
             start = time.monotonic()
             now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             cur = self.db.execute("INSERT INTO attempts(kind,component,started_utc,status,reported,gpu_declared) VALUES (?,?,?,'running',?,?)", (kind, component, now, json.dumps(reported) if reported is not None else None, int(gpu)))
@@ -245,6 +296,7 @@ class Ledger:
             watcher = None
             control_w = None
             status, code, cpu, reason = 'failed', None, None, None
+            child_pid = None
             cancelled = False
             old_handlers = {}
             def cancel(signum, frame):
@@ -257,10 +309,10 @@ class Ledger:
                 try:
                     watcher = subprocess.Popen([sys.executable, '-m', 'metrics.watchdog', str(control_r)],
                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                               pass_fds=(control_r,), start_new_session=True)
+                                               pass_fds=tuple(x for x in (control_r,capability_fd,permit_fd) if x is not None), start_new_session=True)
                 finally:
                     os.close(control_r)
-                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline}) + '\n').encode())
+                watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline, 'env': child_env,'capability_fd':capability_fd,'permit_fd':permit_fd}) + '\n').encode())
                 watcher.stdin.close()
                 while watcher.poll() is None:
                     if cancelled and control_w is not None:
@@ -270,6 +322,7 @@ class Ledger:
                 response = json.loads(watcher.stdout.read())
                 watcher.stdout.close()
                 status, code, cpu, reason = (response[k] for k in ('status', 'exit_code', 'direct_child_cpu_seconds', 'reason'))
+                child_pid = response.get('child_pid')
                 if response.get('cleanup') not in {'confirmed', 'not_started'}:
                     status, reason = 'interrupted', 'process group cleanup unconfirmed'
             except BaseException as e:
@@ -291,7 +344,7 @@ class Ledger:
                 self.db.execute('UPDATE attempts SET ended_utc=?, wall=?, status=?, exit_code=?, direct_child_cpu=?, reason=?, gpu_allocated_wall=? WHERE id=?',
                                 (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), wall, status, code, cpu, reason, wall if gpu else None, aid))
             return {'id': aid, 'status': status, 'exit_code': code, 'wall_seconds': wall, 'direct_child_cpu_seconds': cpu,
-                    'tree_cpu_seconds': None, 'gpu_kernel_seconds': None, 'gpu_allocated_wall_upper_seconds': wall if gpu else None}
+                    'tree_cpu_seconds': None, 'gpu_kernel_seconds': None, 'gpu_allocated_wall_upper_seconds': wall if gpu else None, 'child_pid': child_pid}
 
 
 def summarize(tasks):

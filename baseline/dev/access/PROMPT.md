@@ -1,0 +1,1 @@
+AccessPolicy.canExport davranışını değiştir: arşivlenmiş belgeleri dışa aktarma; diğer durumlarda mevcut davranışı koru. Girdiler null değildir. İmzaları ve record türlerini koru. Görünür testi ve public kaynakları inceleyebilirsin.

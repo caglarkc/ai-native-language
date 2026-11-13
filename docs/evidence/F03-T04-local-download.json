@@ -1,0 +1,15 @@
+{
+  "artifact_bytes": 5977073303,
+  "billing_amount": null,
+  "cache": "direct streaming; no hub cache",
+  "download_wall_seconds": 304.5281159169999,
+  "files": 13,
+  "gpu_seconds": null,
+  "inference_ran": false,
+  "local_status_sha256": "33d96f19f20f712c20269560cadc9a88c167aeefefc786daccf4e1be7665a14f",
+  "manifest_sha256": "e05e93c3d9fc3f8693297cb4ffc6ed19ebc53f20865878fcdb236b07f1385842",
+  "model": "mlx-community/Qwen3.5-9B-4bit",
+  "revision": "8b2b98c00a6b4d291155e4890773ca8f769aee53",
+  "run_id": "4d9a505229e52b181a34fc24f8bdb952",
+  "schema": "1.0"
+}
