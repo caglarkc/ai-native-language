@@ -59,16 +59,20 @@ def _validate(p, dependencies=None):
                 if typ(a)['kind'] in ('unit','function'): fail('INVALID_PROGRAM', 'invalid parameter type')
             if typ(t['returns'])['kind'] == 'function': fail('INVALID_PROGRAM', 'invalid return type')
         elif kind == 'ref':
-            _record(t, ('id','kind','symbol','nullable')); ref(syms, t['symbol'])
+            _record(t, ('id','kind','symbol','nullable')); nominal=ref(syms, t['symbol'])
+            if nominal.get('kind')!='type': fail('INVALID_PROGRAM','ref nominal symbol')
             if type(t['nullable']) is not bool: fail('INVALID_PROGRAM', 'nullable must be boolean')
         else: fail('UNSUPPORTED_FEATURE', 'unsupported type')
     seen_names = {}
     for s in syms.values():
         _record(s, ('id','name','scope','type','kind')); _name(s['name']); _id(s['scope']); typ(s['type'])
         if s['kind'] not in ('module','function','parameter','local','type'): fail('UNSUPPORTED_FEATURE', 'symbol kind')
+        symbol_type=typ(s['type'])['kind']
+        if s['kind']=='function' and symbol_type!='function': fail('INVALID_PROGRAM','function symbol type')
+        if s['kind'] in ('parameter','local') and symbol_type in ('function','unit'): fail('INVALID_PROGRAM','value symbol type')
         if s['scope'] not in tables['modules'] and (s['scope'] not in syms or syms[s['scope']].get('kind')!='function'): fail('INVALID_PROGRAM','symbol scope')
         key=(s['scope'],s['name']); prior=seen_names.setdefault(key,[])
-        if prior and (s['kind']!='function' or any(x['kind']!='function' or x['type']==s['type'] for x in prior)): fail('INVALID_PROGRAM','duplicate scoped symbol')
+        if prior and (s['kind']!='function' or any(x['kind']!='function' or (typ(x['type']).get('params')==typ(s['type']).get('params')) for x in prior)): fail('INVALID_PROGRAM','duplicate scoped symbol')
         prior.append(s)
     for l in lits.values():
         _record(l, ('id','type','value')); t = typ(l['type']); k = t['kind']; v = l['value']

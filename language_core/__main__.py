@@ -17,6 +17,7 @@ from .emit_dart import emit_dart
 from .emit_c import emit_c, emit_cpp
 from .emit_rust import emit_rust
 from .emit_csharp import emit_csharp
+from .emit_php import emit_php
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -28,7 +29,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
-    emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript','ruby','kotlin','go','swift','dart','c','cpp','rust','csharp'),required=True); emit.add_argument('--output',required=True)
+    emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript','ruby','kotlin','go','swift','dart','c','cpp','rust','csharp','php'),required=True); emit.add_argument('--output',required=True)
     args=parser.parse_args(argv)
     try:
         if args.command=='inspect':
@@ -36,7 +37,7 @@ def main(argv=None):
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
         else:
             p=parse(read_bounded(args.program)); validate(p)
-            result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript,'ruby':emit_ruby,'kotlin':emit_kotlin,'go':emit_go,'swift':emit_swift,'dart':emit_dart,'c':emit_c,'cpp':emit_cpp,'rust':emit_rust,'csharp':emit_csharp}[args.target](p).encode('utf-8')
+            result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript,'ruby':emit_ruby,'kotlin':emit_kotlin,'go':emit_go,'swift':emit_swift,'dart':emit_dart,'c':emit_c,'cpp':emit_cpp,'rust':emit_rust,'csharp':emit_csharp,'php':emit_php}[args.target](p).encode('utf-8')
             # Build completely in the destination directory, then publish without
             # replacing an existing path. Failed staging is never exposed as output.
             destination=Path(args.output)
