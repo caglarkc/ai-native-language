@@ -179,14 +179,19 @@ class HarnessTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.runpy('pass')
 
     def test_signal_cancel(self):
-        req = {'ledger': str(Path(self.tmp.name) / 'cancel.sqlite'), 'manifest': dict(manifest(), run_id='cancel-synthetic'), 'authority_root': self.authority, 'command': [sys.executable, '-c', 'import time; time.sleep(3)']}
+        ready = Path(self.tmp.name) / 'cancel-child-ready'
+        child = 'import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text("ready"); time.sleep(3)'
+        req = {'ledger': str(Path(self.tmp.name) / 'cancel.sqlite'), 'manifest': dict(manifest(), run_id='cancel-synthetic'), 'authority_root': self.authority, 'command': [sys.executable, '-c', child, str(ready)]}
         path = Path(self.tmp.name) / 'req.json'; path.write_text(json.dumps(req))
         p = subprocess.Popen([sys.executable, '-m', 'metrics', str(path)], cwd=ROOT, stdout=subprocess.PIPE, text=True)
         try:
-            for _ in range(100):
-                if Path(req['ledger']).exists() and Path(req['ledger']+'-wal').exists():
-                    time.sleep(.1); break
+            for _ in range(300):
+                if ready.is_file(): break
+                if p.poll() is not None: break
                 time.sleep(.01)
+            # The watchdog starts this child only after Ledger.run installs
+            # its signal handlers; a SQLite WAL alone does not prove readiness.
+            self.assertTrue(ready.is_file(), 'supervised child never became ready')
             p.send_signal(signal.SIGTERM)
             out, _ = p.communicate(timeout=3)
             self.assertEqual(json.loads(out)['status'], 'cancelled')
