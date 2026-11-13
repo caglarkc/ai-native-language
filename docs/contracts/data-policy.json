@@ -171,5 +171,15 @@
   "future_data_gate": "F07'de lisanslı dönüşüm, veri split/provenans ve sızıntı denetimi ayrıca uygulanır; bu politika G07 kanıtı değildir.",
   "ordering_incident": "JDK arşivi checksum doğrulandıktan sonra java -version ve ilk javac deneyi çalıştırıldı; lisans ve kullanım koşulu incelemesi ancak sonrasında yapıldı. Bu sıra önceki kaynak-öncesi inceleme politikasını ihlal etti; daha sonraki doğrulama geçmiş sırayı değiştirmez. Maven indirildi ve checksum doğrulandı; çalıştırılmadan önce lisans kontrol edildi.",
   "downloaded_tool_candidates_manifest": "docs/evidence/F01-T02/dependencies.json",
-  "F01_T03_model_and_tool_manifest": "docs/evidence/F01-T03/pre-download.md; docs/evidence/F01-T03/wheels.json; docs/evidence/F01-T03/model-0.6b-manifest.json; docs/evidence/F01-T03/model-1.7b-manifest.json"
+  "F01_T03_model_and_tool_manifest": "docs/evidence/F01-T03/pre-download.md; docs/evidence/F01-T03/wheels.json; docs/evidence/F01-T03/model-0.6b-manifest.json; docs/evidence/F01-T03/model-1.7b-manifest.json",
+  "F03_T02_tool_permissions": {
+    "evidence": "docs/evidence/F03-T02-rights.md",
+    "decision_date": "2026-11-13",
+    "artifacts": [
+      "temurin-21.0.13+9",
+      "eclipse-temurin:21-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9"
+    ],
+    "allowed": "Mevcut yerel macOS JDK ve GitHub CI Linux container ile yalnız F03-T02 sentetik Java derleme/çalışma testi",
+    "excluded": "Model çıkarımı/eğitimi, özel veri, üçüncü tarafa dağıtım veya ürün dağıtımı bu karardan izin almaz; ayrı değerlendirilir."
+  }
 }
