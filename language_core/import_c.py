@@ -50,20 +50,24 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
     functions=[]
     for node,params,body,sid,pts,ret in defs:
         statements=body.get('inner',[])
-        if len(statements)!=1 or statements[0].get('kind')!='ReturnStmt' or len(statements[0].get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','C function body')
+        if len(statements)!=1 or statements[0].get('kind') not in ('ReturnStmt','IfStmt'): fail('UNSUPPORTED_FEATURE','C function body')
         bid=ident(); region=ident(); values=[]; scope={}; order=[]
         for param,t in zip(params,pts):
             vid=ident(); values.append({'id':vid,'type':t});scope[param['id']]=(vid,t)
-        def expr(n,depth=0):
+        def expr(n,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind'); children=n.get('inner',[]); typename=n.get('type',{}).get('qualType')
             if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
                 if kind=='ImplicitCastExpr' and n.get('castKind')!='LValueToRValue': fail('UNSUPPORTED_FEATURE','C implicit conversion')
-                return expr(children[0],depth+1)
+                return expr(children[0],depth+1,condition)
             if kind=='DeclRefExpr':
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in scope: fail('UNRESOLVED_BINDING','C parameter')
                 return scope[ref]
+            if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','==') and len(children)==2:
+                left,lt=expr(children[0],depth+1);right,rt=expr(children[1],depth+1)
+                if lt!=rt or n['opcode']=='<' and lt not in (primitive['i32'],primitive['i64']): fail('UNSUPPORTED_FEATURE','C comparison conversion')
+                oid=ident();vid=ident();records['operations'].append({'id':oid,'opcode':'lt' if n['opcode']=='<' else 'eq','inputs':[left,right],'result':{'id':vid,'type':primitive['bool']},'attributes':{},'regions':[]});order.append(oid);return vid,primitive['bool']
             if kind=='CallExpr' and children:
                 callee=children[0]
                 if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
@@ -81,9 +85,27 @@ def import_c(source, *, clang=None, program_id=None, timeout=20):
                 if not -(1<<(bits-1))<=int(value)<(1<<(bits-1)): fail('INVALID_PROGRAM','C literal range')
                 lid=ident();oid=ident();vid=ident();records['literals'].append({'id':lid,'type':t,'value':value}); records['operations'].append({'id':oid,'opcode':'const','inputs':[],'result':{'id':vid,'type':t},'attributes':{'literal':lid},'regions':[]});order.append(oid);return vid,t
             fail('UNSUPPORTED_FEATURE','C expression or signed arithmetic')
-        out,t=expr(statements[0]['inner'][0])
-        if t!=ret: fail('UNSUPPORTED_FEATURE','C return conversion')
-        term=ident();records['operations'].append({'id':term,'opcode':'return','inputs':[out],'result':None,'attributes':{},'regions':[]});records['blocks'].append({'id':bid,'parameters':values,'operations':order,'terminator':term});records['regions'].append({'id':region,'blocks':[bid]});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
+        block_order=[]
+        def emit_block(statement,block_id,block_args,depth=0):
+            nonlocal order
+            if depth>64: fail('RESOURCE_LIMIT','C control depth')
+            if statement.get('kind')=='CompoundStmt':
+                nested=statement.get('inner',[])
+                if len(nested)!=1: fail('UNSUPPORTED_FEATURE','C block form')
+                statement=nested[0]
+            order=[];block_order.append(block_id); kind=statement.get('kind'); children=statement.get('inner',[])
+            if kind=='ReturnStmt' and len(children)==1:
+                out,t=expr(children[0])
+                if t!=ret: fail('UNSUPPORTED_FEATURE','C return conversion')
+                term=ident(); records['operations'].append({'id':term,'opcode':'return','inputs':[out],'result':None,'attributes':{},'regions':[]}); records['blocks'].append({'id':block_id,'parameters':block_args,'operations':order,'terminator':term})
+            elif kind=='IfStmt' and len(children)==3:
+                condition,t=expr(children[0],condition=True)
+                if t!=primitive['bool']: fail('UNSUPPORTED_FEATURE','C truthiness conversion')
+                yes=ident();no=ident();term=ident();records['operations'].append({'id':term,'opcode':'cond_branch','inputs':[condition],'result':None,'attributes':{'trueTarget':yes,'falseTarget':no,'trueCount':0},'regions':[]});records['blocks'].append({'id':block_id,'parameters':block_args,'operations':order,'terminator':term})
+                emit_block(children[1],yes,[],depth+1);emit_block(children[2],no,[],depth+1)
+            else: fail('UNSUPPORTED_FEATURE','C statement')
+        emit_block(statements[0],bid,values)
+        records['regions'].append({'id':region,'blocks':block_order});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
     records['modules'].append({'id':module,'name':'c_module','imports':[],'exports':[sid for n,_,_,sid,_,_ in defs if n.get('storageClass')!='static'],'functions':functions})
     result={'programId':program_id,'revision':rev,**records}
     for key in records: result[key].sort(key=lambda x:x['id'])
