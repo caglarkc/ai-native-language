@@ -42,6 +42,23 @@ def emit_python(program):
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
             elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
             elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
+            elif kind=='cfg':
+                blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])};pc='_pc'+op['id']
+                def edge(target,args,level):
+                    params=blocks[target]['params']
+                    if params: lines.append(level+', '.join(v(x['id']) for x in params)+' = '+', '.join(v(x) for x in args))
+                    lines.append(level+pc+' = '+str(numbers[target]));lines.append(level+'continue')
+                entry=blocks[op['entry']]
+                if entry['params']: lines.append(prefix+', '.join(v(x['id']) for x in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
+                lines.append(prefix+pc+' = '+str(numbers[op['entry']]));lines.append(prefix+'while True:')
+                for index,block in enumerate(op['blocks']):
+                    local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(indent+'    '+('if' if index==0 else 'elif')+' '+pc+' == '+str(index)+':')
+                    emit(block['body'],local,indent+'        ');term=block['term'];level=indent+'        '
+                    if term['kind']=='yield': lines.append(level+v(op['id'])+' = '+v(term['value']));lines.append(level+'break')
+                    elif term['kind']=='jump': edge(term['target'],term['args'],level)
+                    else:
+                        lines.append(level+'if '+v(term['condition'])+':');edge(term['trueTarget'],term['trueArgs'],level+'    ');lines.append(level+'else:');edge(term['falseTarget'],term['falseArgs'],level+'    ')
+                lines.append(indent+'    else:');lines.append(indent+'        raise RuntimeError("invalid CFG program counter")');scope[op['id']]=op['type']
             elif kind=='loop':
                 loop_scope=dict(scope)
                 for item in op['state']:

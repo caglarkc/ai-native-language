@@ -114,6 +114,40 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='store':
                     if not compatible(resolve(scope,op['value']),t): fail('INVALID_PROGRAM','field type')
                 else: new_id(op['id']);scope[op['id']]=t
+            elif kind=='cfg':
+                record(op,('op','id','type','entry','args','blocks'))
+                if not isinstance(op['type'],Type) or not isinstance(op['args'],list) or not isinstance(op['blocks'],list): fail('INVALID_PROGRAM','CFG fields')
+                check_nominal(op['type']); blocks={}
+                for block in op['blocks']:
+                    record(block,('id','params','body','term'));new_id(block['id'])
+                    if not isinstance(block['params'],list): fail('INVALID_PROGRAM','CFG parameters')
+                    for param in block['params']:
+                        record(param,('id','type'));new_id(param['id'])
+                        if not isinstance(param['type'],Type): fail('INVALID_PROGRAM','CFG parameter type')
+                        check_nominal(param['type'])
+                    blocks[block['id']]=block
+                if [b['id'] for b in op['blocks']]!=sorted(blocks): fail('INVALID_PROGRAM','CFG block order')
+                if op['entry'] not in blocks: fail('UNRESOLVED_BINDING','CFG entry')
+                def edge(target,args,local):
+                    if not isinstance(target,str) or target not in blocks or not isinstance(args,list): fail('UNRESOLVED_BINDING','CFG target')
+                    expected=blocks[target]['params']
+                    if len(args)!=len(expected) or any(not compatible(resolve(local,arg),param['type']) for arg,param in zip(args,expected)): fail('INVALID_PROGRAM','CFG branch signature')
+                edge(op['entry'],op['args'],scope)
+                for block in op['blocks']:
+                    local=TypeScope(scope)
+                    for param in block['params']: local[param['id']]=param['type']
+                    check(block['body'],local,depth+1,expected_return);term=block['term']
+                    if not isinstance(term,dict): fail('INVALID_PROGRAM','CFG terminator')
+                    if term.get('kind')=='yield':
+                        record(term,('kind','value'))
+                        if not compatible(resolve(local,term['value']),op['type']): fail('INVALID_PROGRAM','CFG result type')
+                    elif term.get('kind')=='jump': record(term,('kind','target','args'));edge(term['target'],term['args'],local)
+                    elif term.get('kind')=='branch':
+                        record(term,('kind','condition','trueTarget','trueArgs','falseTarget','falseArgs'))
+                        if resolve(local,term['condition'])!=Type('bool'): fail('INVALID_PROGRAM','CFG condition')
+                        edge(term['trueTarget'],term['trueArgs'],local);edge(term['falseTarget'],term['falseArgs'],local)
+                    else: fail('UNSUPPORTED_FEATURE','CFG terminator')
+                new_id(op['id']);scope[op['id']]=op['type']
             elif kind=='loop':
                 record(op,('op','state','condition','test','body','next'));state=op['state'];next_values=op['next']
                 if not isinstance(state,list) or not isinstance(next_values,list) or len(state)!=len(next_values): fail('INVALID_PROGRAM','loop state')
@@ -217,6 +251,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='return': return Completion.returning(scope[op['value']])
+                elif kind=='cfg':
+                    blocks={block['id']:block for block in op['blocks']};current=op['entry'];args=[scope[x] for x in op['args']]
+                    while True:
+                        if remaining<=0: fail('RESOURCE_LIMIT','step limit')
+                        remaining-=1;block=blocks[current];local=dict(scope)
+                        for param,value in zip(block['params'],args): local[param['id']]=value
+                        outcome=execute(block['body'],local,depth+1)
+                        if outcome.kind!='normal': return outcome
+                        term=block['term']
+                        if term['kind']=='yield': scope[op['id']]=local[term['value']];break
+                        if term['kind']=='jump': current=term['target'];args=[local[x] for x in term['args']]
+                        else:
+                            yes=local[term['condition']];current=term['trueTarget'] if yes else term['falseTarget'];args=[local[x] for x in (term['trueArgs'] if yes else term['falseArgs'])]
                 elif kind=='loop':
                     state_values=[scope[item['initial']] for item in op['state']]
                     while True:

@@ -63,6 +63,17 @@ def materialize(program):
                     if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 function parameter')
                     out['params'].append({'id':param['id'],'type':_type(param['type'])})
                 out['returns']=_type(node.get('returns'));out['body']=region(node.get('body'),depth+1)
+            elif node.get('op')=='cfg':
+                out['type']=_type(node.get('type'));blocks=node.get('blocks')
+                if not isinstance(blocks,list): fail('INVALID_PROGRAM','0.2 CFG blocks')
+                out['blocks']=[]
+                for block in blocks:
+                    if not isinstance(block,dict) or set(block)!={'id','params','body','term'} or not isinstance(block['params'],list): fail('INVALID_PROGRAM','0.2 CFG block')
+                    params=[]
+                    for param in block['params']:
+                        if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 CFG parameter')
+                        params.append({'id':param['id'],'type':_type(param['type'])})
+                    out['blocks'].append({'id':block['id'],'params':params,'body':region(block['body'],depth+1),'term':block['term']})
             elif node.get('op')=='arrayNew': out['element']=_type(node.get('element'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
