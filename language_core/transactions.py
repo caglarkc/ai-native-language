@@ -19,6 +19,14 @@ def identities(program):
             if table=='blocks': ids.update(q['id'] for q in record['parameters'])
     return ids
 
+def transaction_payload(program_id, kind, txid, expected, detail):
+    ref={'projectId':program_id,'revision':expected}
+    if kind=='edit':
+        return {'projectId':program_id,'operation':'applyTransaction','payload':{'program':ref,'transactionId':txid,'action':{'kind':'edit','edits':detail}}}
+    if kind=='rollback':
+        return {'projectId':program_id,'operation':'rollback','payload':{'program':ref,'transactionId':txid,'targetRevision':detail}}
+    fail('UNSUPPORTED_FEATURE','transaction action')
+
 class MemoryProject:
     """Atomic within one process. Callers must not use this as durable storage."""
     def __init__(self, program):
@@ -44,7 +52,7 @@ class MemoryProject:
         self._issued.update(identities(candidate)); self._history[revision]=copy.deepcopy(candidate); self._active=candidate
         self._ledger[txid]=(h,copy.deepcopy(candidate)); return copy.deepcopy(candidate)
     def apply(self, txid, expected, edits):
-        payload={'kind':'edit','expected':expected,'edits':edits}
+        payload=transaction_payload(self._active['programId'],'edit',txid,expected,edits)
         def perform(p):
             if not isinstance(edits,list) or not edits: fail('INVALID_PROGRAM','edits required')
             if any(isinstance(e,dict) and e.get('kind')=='replaceProgram' for e in edits) and len(edits)!=1: fail('INVALID_PROGRAM','replaceProgram must be alone')
@@ -80,7 +88,7 @@ class MemoryProject:
             return p
         return self._once(txid,payload,expected,perform)
     def rollback(self, txid, expected, target):
-        payload={'kind':'rollback','expected':expected,'target':target}
+        payload=transaction_payload(self._active['programId'],'rollback',txid,expected,target)
         def perform(p):
             if target not in self._history: fail('INVALID_PROGRAM','snapshot not found')
             old=copy.deepcopy(self._history[target]); old['revision']=p['revision']; return old

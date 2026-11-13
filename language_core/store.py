@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from .codec import canonical, parse, fail, CoreError
 from .graph import validate
-from .transactions import MemoryProject, digest, identities
+from .transactions import MemoryProject, digest, identities, transaction_payload
 
 class DurableProject:
     def __init__(self, directory, initial=None):
@@ -104,7 +104,7 @@ class DurableProject:
     def _mutate(self, kind, txid, expected, detail):
         with open(self.lock_path,'a+b') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX); project=self._load()
-            payload={'kind':kind,'expected':expected, 'edits' if kind=='edit' else 'target':detail}
+            payload=transaction_payload(project._active['programId'],kind,txid,expected,detail)
             had=txid in project._ledger
             result=project.apply(txid,expected,detail) if kind=='edit' else project.rollback(txid,expected,detail)
             if had: return result
