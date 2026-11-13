@@ -21,6 +21,13 @@ def _name(x):
     if not isinstance(x, str) or len(x.encode('utf-8')) > 4096: fail('INVALID_PROGRAM', 'invalid name')
 
 def _validate(p, dependencies=None):
+    # Account for nested records and lists before constructing lookup tables.
+    stack=[(p,0)]; count=0
+    while stack:
+        value,depth=stack.pop(); count+=1
+        if count>1000000 or depth>128: fail('RESOURCE_LIMIT','graph size or depth')
+        if isinstance(value,dict): stack.extend((v,depth+1) for v in value.values())
+        elif isinstance(value,list): stack.extend((v,depth+1) for v in value)
     _record(p, ('programId', 'revision', *TABLES)); _id(p['programId']); _id(p['revision'])
     tables = {}; count = 0
     for name in TABLES:
@@ -103,6 +110,7 @@ def _validate(p, dependencies=None):
             reg = ref(regions,rs[0]);
             if rs[0] in region_owners: fail('INVALID_PROGRAM', 'region ownership')
             region_owners.add(rs[0]); b_ids = arr(reg['blocks']); _record(reg, ('id','blocks'))
+            if len(b_ids)>1024: fail('RESOURCE_LIMIT','function block limit')
             if not b_ids or f['entry'] not in b_ids or len(set(b_ids)) != len(b_ids): fail('INVALID_PROGRAM', 'entry or blocks')
             definitions[f['symbol']] = (f, ft, set(b_ids)); owners[f['symbol']] = m['id']
             for bid in b_ids:
@@ -211,7 +219,7 @@ def validate(p, dependencies=None):
         from .codec import CoreError
         raise CoreError("INVALID_PROGRAM", "malformed graph") from exc
 
-def run(p, function, arguments, *, dependencies=None, external_calls=None, max_steps=100000, max_depth=128):
+def run(p, function, arguments, *, dependencies=None, max_steps=100000, max_depth=128):
     validate(p, dependencies)
     types = {x['id']:x for x in p['types']}; lits={x['id']:x for x in p['literals']}; ops={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}
     defs={f['symbol']:f for m in p['modules'] for f in m['functions']}; syms={s['id']:s for s in p['symbols']}; steps=0; trace=[]

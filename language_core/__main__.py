@@ -1,0 +1,45 @@
+"""Local inspection and deterministic source export for experimental graphs."""
+import argparse
+import os
+import sys
+import tempfile
+from pathlib import Path
+from .codec import CoreError, MAX_PACKAGE, canonical, decode, parse
+from .graph import validate
+from .emit_java import emit_java
+from .emit_python import emit_python
+from .emit_javascript import emit_javascript
+
+def read_bounded(path):
+    with open(path,'rb') as f:
+        data=f.read(MAX_PACKAGE+1)
+    if len(data)>MAX_PACKAGE: raise CoreError('RESOURCE_LIMIT','input too large')
+    return data
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
+    sub=parser.add_subparsers(dest='command',required=True)
+    inspect=sub.add_parser('inspect'); inspect.add_argument('package')
+    emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript'),required=True); emit.add_argument('--output',required=True)
+    args=parser.parse_args(argv)
+    try:
+        if args.command=='inspect':
+            sections=decode(read_bounded(args.package))
+            print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
+        else:
+            p=parse(read_bounded(args.program)); validate(p)
+            result={'java':emit_java,'python':emit_python,'javascript':emit_javascript}[args.target](p).encode('utf-8')
+            # Build completely in the destination directory, then publish without
+            # replacing an existing path. Failed staging is never exposed as output.
+            destination=Path(args.output)
+            fd,staged=tempfile.mkstemp(prefix='.language-core-',dir=destination.parent)
+            try:
+                with os.fdopen(fd,'wb') as f: f.write(result); f.flush(); os.fsync(f.fileno())
+                os.link(staged,destination)
+            finally:
+                os.unlink(staged)
+    except (CoreError,OSError) as error:
+        print(getattr(error,'code','IO_FAILURE')+': '+str(error),file=sys.stderr); return 1
+    return 0
+
+if __name__=='__main__': sys.exit(main())
