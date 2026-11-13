@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from metrics.harness import Ledger, event_counts, summarize
+from metrics.harness import Ledger, event_counts, initialize_authority, summarize
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,6 +23,7 @@ class HarnessTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=ROOT / '.agent-local')
         self.path = str(Path(self.tmp.name) / 'ledger.sqlite')
         self.authority = str(Path(self.tmp.name) / 'authority')
+        initialize_authority(self.authority)
         self.ledger = Ledger(self.path, manifest(), {'wall_seconds': 5, 'tools': 6, 'repairs': 1, 'retries': 1}, authority_root=self.authority)
 
     def tearDown(self):
@@ -92,6 +93,71 @@ class HarnessTests(unittest.TestCase):
         self.assertGreater(r['gpu_allocated_wall_upper_seconds'], 0)
         self.assertLess(r['gpu_allocated_wall_upper_seconds'], .4)
         with self.assertRaises(RuntimeError): self.runpy('pass', gpu=True)
+
+    def test_explicit_cli_authority_bootstrap_is_one_time(self):
+        authority = Path(self.tmp.name) / 'cli-authority'
+        request = Path(self.tmp.name) / 'bootstrap.json'
+        request.write_text(json.dumps({'action': 'initialize_authority', 'authority_root': str(authority)}))
+        cmd = [sys.executable, '-m', 'metrics', str(request)]
+        first = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(json.loads(first.stdout)['authority_root'], str(authority))
+        second = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        self.assertNotEqual(second.returncode, 0)
+
+    def test_missing_corrupt_and_partial_authority_fail_closed(self):
+        self.assertEqual(self.runpy('pass')['status'], 'completed')
+        registry = Path(self.authority) / 'registry.sqlite'
+        registry.unlink()
+        with self.assertRaises(RuntimeError): self.runpy('pass')
+        self.ledger.close()
+        with self.assertRaises(RuntimeError):
+            Ledger(str(Path(self.tmp.name) / 'reset.sqlite'), manifest(), authority_root=self.authority)
+        self.assertFalse(registry.exists(), 'ledger must not recreate authority')
+        with self.assertRaises(FileExistsError): initialize_authority(self.authority)
+        partial = Path(self.tmp.name) / 'partial'; partial.mkdir()
+        (partial / 'authority-id').write_text('unfinished')
+        with self.assertRaises(RuntimeError): Ledger(str(Path(self.tmp.name) / 'partial.sqlite'), manifest(), authority_root=partial)
+        with self.assertRaises(FileExistsError): initialize_authority(partial)
+        registry.write_bytes(b'not a database')
+        with self.assertRaises((RuntimeError, __import__('sqlite3').DatabaseError)):
+            Ledger(str(Path(self.tmp.name) / 'corrupt.sqlite'), manifest(), authority_root=self.authority)
+        fresh = str(Path(self.tmp.name) / 'new-authority'); initialize_authority(fresh)
+        self.ledger = Ledger(str(Path(self.tmp.name) / 'different.sqlite'), dict(manifest(), run_id='fresh'), authority_root=fresh)
+
+    def test_group_termination_stops_worker_sigterm_and_sigkill(self):
+        base = Path(self.tmp.name)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            label = str(sig)
+            marker, ready = base / ('survived' + label), base / ('ready' + label)
+            worker = "import time; open(%r,'w').write('ready'); time.sleep(1); open(%r,'w').write('bad')" % (str(ready), str(marker))
+            path = str(base / ('group' + label + '.sqlite'))
+            m = dict(manifest(), run_id='group' + label)
+            request = {'ledger': path, 'manifest': m, 'authority_root': self.authority,
+                       'command': [sys.executable, '-c', worker]}
+            req = base / ('group' + label + '.json'); req.write_text(json.dumps(request))
+            p = subprocess.Popen([sys.executable, '-m', 'metrics', str(req)], cwd=ROOT,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                for _ in range(200):
+                    if ready.exists(): break
+                    if p.poll() is not None: self.fail('group owner exited before worker started')
+                    time.sleep(.01)
+                self.assertTrue(ready.exists())
+                os.killpg(p.pid, sig)
+                p.wait(timeout=3)
+                time.sleep(1.15)
+                self.assertFalse(marker.exists(), 'worker survived owner group signal')
+                recovered = Ledger(path, m, authority_root=self.authority)
+                try:
+                    row = recovered.db.execute('SELECT status FROM attempts').fetchone()[0]
+                    self.assertEqual(row, 'cancelled' if sig == signal.SIGTERM else 'interrupted')
+                    if sig == signal.SIGKILL:
+                        self.assertIsNone(recovered.totals()['attempt_wall_seconds'])
+                        with self.assertRaises(RuntimeError): recovered.run([sys.executable, '-c', 'pass'])
+                finally: recovered.close()
+            finally:
+                if p.poll() is None: p.kill(); p.wait()
 
     def test_supervisor_sigkill_stops_owned_process_and_restart_fails_closed(self):
         base = Path(self.tmp.name)

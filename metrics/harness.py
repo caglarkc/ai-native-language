@@ -15,6 +15,38 @@ from pathlib import Path
 LIMITS = {'wall_seconds': 1800.0, 'gpu_seconds': 600.0, 'tools': 100, 'repairs': 3, 'retries': 2}
 ROLES = {'input', 'output', 'forced', 'draft'}
 
+DEFAULT_AUTHORITY = Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
+
+
+def initialize_authority(authority_root=None):
+    """Explicitly create a new trusted namespace; never repairs an existing one."""
+    authority = Path(authority_root).resolve() if authority_root else DEFAULT_AUTHORITY
+    authority.mkdir(parents=True, exist_ok=False)
+    token = secrets.token_hex(32)
+    marker = authority / 'authority-id'
+    with marker.open('x', encoding='ascii') as f:
+        f.write(token + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    registry = sqlite3.connect(authority / 'registry.sqlite', isolation_level=None)
+    try:
+        registry.execute('PRAGMA synchronous=FULL')
+        registry.executescript("""BEGIN IMMEDIATE;
+          CREATE TABLE authority (id TEXT NOT NULL);
+          CREATE TABLE bindings (identity TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, token TEXT NOT NULL);
+          COMMIT;""")
+        registry.execute('INSERT INTO authority VALUES (?)', (token,))
+    finally:
+        registry.close()
+    # Flush the namespace directory after both files exist.
+    fd = os.open(authority, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return authority
+
+
 
 def validate_manifest(m):
     required = ('schema_version', 'run_id', 'task_id', 'arm', 'protocol', 'repository', 'dataset',
@@ -42,12 +74,21 @@ class Ledger:
         validate_manifest(manifest)
         self.path = Path(path).resolve()
         # The stable authority binds an experiment identity to exactly one ledger path.
-        authority = Path(authority_root).resolve() if authority_root else Path(__file__).resolve().parents[1] / '.agent-local/f03-metrics-authority'
-        authority.mkdir(parents=True, exist_ok=True)
-        registry = sqlite3.connect(authority / 'registry.sqlite', timeout=30, isolation_level=None)
+        authority = Path(authority_root).resolve() if authority_root else DEFAULT_AUTHORITY
+        marker = authority / 'authority-id'
+        registry_path = authority / 'registry.sqlite'
+        if not marker.is_file() or not registry_path.is_file():
+            raise RuntimeError('authority missing or incomplete; explicit bootstrap required for a new namespace')
+        try:
+            authority_id = marker.read_text(encoding='ascii').strip()
+            registry = sqlite3.connect(registry_path.as_uri() + '?mode=rw', uri=True, timeout=30, isolation_level=None)
+        except (OSError, sqlite3.Error, UnicodeError) as e:
+            raise RuntimeError('authority unavailable') from e
         try:
             registry.execute('PRAGMA synchronous=FULL')
-            registry.execute('CREATE TABLE IF NOT EXISTS bindings (identity TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, token TEXT NOT NULL)')
+            rows = registry.execute('SELECT id FROM authority').fetchall()
+            if len(rows) != 1 or rows[0][0] != authority_id or len(authority_id) != 64:
+                raise RuntimeError('authority identity mismatch or incomplete registry')
             identity = json.dumps([manifest['run_id'], manifest['task_id'], manifest['arm']], separators=(',', ':'))
             registry.execute('BEGIN IMMEDIATE')
             previous = registry.execute('SELECT path, token FROM bindings WHERE identity=?', (identity,)).fetchone()
@@ -65,6 +106,10 @@ class Ledger:
             raise
         finally:
             registry.close()
+        self.authority = authority
+        self.authority_id = authority_id
+        self.identity = identity
+        self.authority_token = token
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = open(str(self.path) + '.lock', 'a+b')
         self.db = sqlite3.connect(self.path, timeout=0, isolation_level=None)
@@ -118,6 +163,26 @@ class Ledger:
         self.db.close()
         self.lock.close()
 
+    def verify_authority(self):
+        marker = self.authority / 'authority-id'
+        path = self.authority / 'registry.sqlite'
+        if not marker.is_file() or not path.is_file():
+            raise RuntimeError('authority missing; budget unavailable')
+        registry = None
+        try:
+            if marker.read_text(encoding='ascii').strip() != self.authority_id:
+                raise RuntimeError('authority identity changed')
+            registry = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=30)
+            ids = registry.execute('SELECT id FROM authority').fetchall()
+            binding = registry.execute('SELECT path, token FROM bindings WHERE identity=?', (self.identity,)).fetchone()
+            if ids != [(self.authority_id,)] or binding != (str(self.path), self.authority_token):
+                raise RuntimeError('authority binding missing or changed')
+        except (OSError, sqlite3.Error, UnicodeError) as e:
+            raise RuntimeError('authority unavailable or corrupt') from e
+        finally:
+            if registry is not None:
+                registry.close()
+
     def elapsed(self):
         start = float(self.db.execute("SELECT value FROM meta WHERE key='monotonic_start'").fetchone()[0])
         boot = float(self.db.execute("SELECT value FROM meta WHERE key='boot_epoch'").fetchone()[0])
@@ -128,6 +193,7 @@ class Ledger:
 
     def finalize(self):
         with self.exclusive():
+            self.verify_authority()
             if not self.totals()['complete']:
                 raise RuntimeError('interrupted ledger cannot be finalized as measured')
             elapsed = self.elapsed()
@@ -156,6 +222,7 @@ class Ledger:
         if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
             raise ValueError('command must be an argument list')
         with self.exclusive():
+            self.verify_authority()
             totals = self.totals()
             if totals['finalized']:
                 raise RuntimeError('ledger is finalized')
@@ -190,7 +257,7 @@ class Ledger:
                 try:
                     watcher = subprocess.Popen([sys.executable, '-m', 'metrics.watchdog', str(control_r)],
                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                               pass_fds=(control_r,))
+                                               pass_fds=(control_r,), start_new_session=True)
                 finally:
                     os.close(control_r)
                 watcher.stdin.write((json.dumps({'command': command, 'deadline': start + deadline}) + '\n').encode())
