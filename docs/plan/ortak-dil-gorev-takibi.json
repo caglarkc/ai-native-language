@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "plan_version": "1.0",
+  "plan_version": "1.1",
   "language": "tr",
-  "status": "planned",
+  "status": "in_progress",
   "implementation_started": false,
   "purpose": "Ortak binary programlama dili için araştırmadan tam ürüne yürütme planı",
   "primary_plan": "ortak-dil-tam-proje-plani.md",
@@ -535,8 +535,8 @@
       "phase": "F02",
       "title": "İş paketlerini ve takvimi revize et",
       "owner_role": "Teknik lider",
-      "assignee": null,
-      "status": "ready",
+      "assignee": "plan revision agent",
+      "status": "in_review",
       "depends_on_phase_gate": "G01",
       "depends_on_tasks": [
         "F02-T01"
@@ -544,7 +544,9 @@
       "deliverables": "plan-v1.1; güncel bağımlılık grafiği",
       "acceptance": "Belirsiz uygulama ayrıntıları iş paketi sahibine atanmış",
       "fallback": "Eksik tasarım arayüzü varsa ilgili ADR'ye dön. Sonradan anlamı değiştiren opcode aynı sürümle yayımlanmaz.",
-      "evidence": [],
+      "evidence": [
+        "docs/evidence/F02-T02-plan-revision.md"
+      ],
       "commit": null,
       "run_ids": [],
       "estimated_effort": null,
@@ -593,14 +595,14 @@
     {
       "id": "F03-T01",
       "phase": "F03",
-      "title": "Doğru yerel depoyu oluştur veya bağla",
+      "title": "Mevcut depoyu ve checkout'u doğrula",
       "owner_role": "Platform mühendisi",
       "assignee": null,
       "status": "planned",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [],
-      "deliverables": "GitHub ana dizininde doğrulanmış depo",
-      "acceptance": "Remote doğrulanmış; gereksiz ikinci kopya yok",
+      "deliverables": "Güncel remote, ana dizin ve tek checkout kanıtı",
+      "acceptance": "Mevcut repo doğrulanır; hazırlık tekrarı veya gereksiz ikinci kopya yapılmaz",
       "fallback": "Baseline zayıfsa ürün lehine sonuç çıkarma. Ölçüm bozuksa eğitim değil profiler ve harness düzeltilir.",
       "evidence": [],
       "commit": null,
@@ -970,7 +972,9 @@
       "assignee": null,
       "status": "planned",
       "depends_on_phase_gate": "G06",
-      "depends_on_tasks": [],
+      "depends_on_tasks": [
+        "F02-T04"
+      ],
       "deliverables": "corpus registry; provenance",
       "acceptance": "Kaynak lisansı ve bütünlük denetimleri tamam",
       "fallback": "Bozuk veri karantinaya alınır, etkilenmiş checkpoint geçersizleşir. Yetersiz gerçek özellik verisi sentetik görevle tamamlanabilir; sonuçlar ayrı raporlanır.",
@@ -1895,9 +1899,9 @@
   ],
   "completion_requires": "G00–G15 ve master plan zorunlu tamamlanma kontrol listesinin kanıtla kapanması",
   "notes": [
-    "Bu dosya iş başlatmaz; görev ve kapıların takibi içindir.",
-    "Sayısal başarı hedefleri F00'da kilitlenecek önerilerdir; test sonucu değildir.",
-    "Tüm görevler başlangıçta planlandı; tahminler F02'de ölçümlerle doldurulacak."
+    "F00 kabul eşikleri sabittir; G02 öncesi ürün uygulaması açılmaz.",
+    "Tahminler bilinmiyor; F02 ve her kapı sonrası kapasite ve ölçümlerle yeniden değerlendirilir.",
+    "F02-T04 mühürlemesi F07 dönüşüm, codebook/makro keşfi ve eğitim önkoşuludur."
   ],
   "repository_url": "https://github.com/caglarkc/ai-native-language",
   "bootstrap": {
