@@ -27,8 +27,9 @@ def _type(value,depth=0):
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
 def materialize(program):
-    if not isinstance(program,dict) or set(program)!={'programId','revision','classes','instructions'}: fail('INVALID_PROGRAM','0.2 program fields')
+    if not isinstance(program,dict) or set(program) not in ({'programId','revision','classes','instructions'},{'programId','revision','classes','instructions','entryName'}): fail('INVALID_PROGRAM','0.2 program fields')
     _id(program['programId']);_id(program['revision'])
+    if 'entryName' in program and (not isinstance(program['entryName'],str) or not program['entryName'] or len(program['entryName'].encode('utf-8'))>4096): fail('INVALID_PROGRAM','0.2 entry name')
     if not isinstance(program['classes'],list) or not isinstance(program['instructions'],list): fail('INVALID_PROGRAM','0.2 tables')
     if len(program['classes'])>10000: fail('RESOURCE_LIMIT','0.2 class count')
     classes={}; class_ids=[]; class_names=set(); field_count=0

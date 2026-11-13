@@ -60,4 +60,4 @@ def import_python(source,*,program_id=None):
         fail('UNSUPPORTED_FEATURE','Python str expression')
     value,t=expr(fn.body[0].value)
     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
-    instructions.append({'op':'return','value':value});return validate({'programId':program_id,'revision':revision,'classes':[],'instructions':instructions})
+    instructions.append({'op':'return','value':value});return validate({'programId':program_id,'revision':revision,'entryName':fn.name,'classes':[],'instructions':instructions})
