@@ -7,3 +7,6 @@
 - Bu küçük sentetik kontrol ürün, codec, model, güçlü baseline, performans veya G03 başarısı değildir. F05/G09 ve diğer hedefler için araç ve bağımlılıklar ayrıca seçilip sınanacaktır. GPU, model eğitimi, yeni yerel kurulum veya repo kopyası yok; yeni parasal harcama 0.
 
 - Hak kaydı ve F03-T02 için kapsamı sınırlı araç izinleri `docs/contracts/data-policy.json` içinde sürümlenmiştir; model eğitimi veya dağıtım yetkisi çıkarılmaz.
+
+- [Son head Linux CI](https://github.com/caglarkc/ai-native-language/actions/runs/43353058927/job/131648479553) PASS; GitHub'ın `70ae783` PR merge checkout'u `1796ef96bcc046b71afbb5621ce34a55ba34fc4a` head ve `c888b7130adee5a1dd8785d3355a3b0c09bda8d4` base birleşimidir, ham head checkout değildir. [Son plan CI](https://github.com/caglarkc/ai-native-language/actions/runs/43353058947/job/131648479403) ve GitGuardian geçti.
+- [Bağımsız environment_review ajanı](https://github.com/caglarkc/ai-native-language/pull/32#issuecomment-6842117739) `1796ef96bcc046b71afbb5621ce34a55ba34fc4a` için PASS; hak kaydı sonrası yerel testi tekrarladı, çalışma alanı temiz ve yönetici kabul etti. Aynı hesaplı ajan incelemesi ayrı insan onayı değildir. Bu Ubuntu host sertifikasyonu, gerçek değişken shadowing testi, ürün ya da G03 kanıtı değildir. Metadata head ve CI kontrolü, merge ve smoke bekler.

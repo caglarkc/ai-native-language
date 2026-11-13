@@ -1,6 +1,6 @@
 # Proje durumu ve devam kaydı
 
-Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 bağımsız incelemeden geçti, PR #30 metadata/CI ve merge bekliyor; F03-T02 incelemede, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
+Güncel durum: F00/G00, F01/G01 ve F02/G02 main üzerinde tamamlandı. Son doğrulanmış main `01cde16383a8c0bd0b4a806ff9e3635a4d2edf4c`; F03-T01 bağımsız incelemeden geçti, PR #30 metadata/CI ve merge bekliyor; F03-T02 bağımsız incelemeden geçti, PR #32 metadata/CI ve merge bekliyor; F03-T03 hazır, G03–G15 not_run. Güncel ayrıntılar en alttaki çalışma kayıtlarındadır.
 
 ## Tarihsel hazırlık anlık görüntüsü
 
@@ -160,5 +160,5 @@ Yerel plan-integrity kontrolü geçti (16 faz, 76 görev, 16 kapı, 17 hedef). B
 
 ## F03-T02 geliştirme ortamı — 2026-11-13
 
-- Başlangıç main `c888b7130adee5a1dd8785d3355a3b0c09bda8d4`; [F03-T01 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/30#issuecomment-6842056317); [issue #31](https://github.com/caglarkc/ai-native-language/issues/31), `feat/F03-T02-dev-environment`. T02 `in_review`, commit null; G03–G15 `not_run`. [Kanıt](../evidence/F03-T02-environment.md) ve [araç hakları](../evidence/F03-T02-rights.md); İlk container CI geçti; son head CI ve bağımsız inceleme bekliyor.
-- Yerel JDK ile sentetik Java kontrolü ve [Linux container CI](https://github.com/caglarkc/ai-native-language/actions/runs/43352964713/job/131648174550) geçti; bu hostta container aracı yok. Tek yazıcı platform ajanı GPT-6.1 Terra/high, Fast doğrulanmadı. Yeni model, GPU veya ücretli kaynak yok. Sonraki iş tam head CI ve bağımsız inceleme; G03 için baseline ve ölçüm ayrı görevlerdir.
+- Başlangıç main `c888b7130adee5a1dd8785d3355a3b0c09bda8d4`; [F03-T01 merge ve smoke](https://github.com/caglarkc/ai-native-language/pull/30#issuecomment-6842056317); [issue #31](https://github.com/caglarkc/ai-native-language/issues/31), `feat/F03-T02-dev-environment`. T02 `completed`, commit `1796ef96bcc046b71afbb5621ce34a55ba34fc4a`; T03 `ready`, G03–G15 `not_run`. [Kanıt](../evidence/F03-T02-environment.md) ve [araç hakları](../evidence/F03-T02-rights.md); [Bağımsız ajan incelemesi](https://github.com/caglarkc/ai-native-language/pull/32#issuecomment-6842117739) PASS, yönetici kabul etti; metadata head CI ve merge bekliyor.
+- Yerel JDK ile sentetik Java kontrolü ve [Linux container CI](https://github.com/caglarkc/ai-native-language/actions/runs/43352964713/job/131648174550) geçti; bu hostta container aracı yok. Tek yazıcı platform ajanı GPT-6.1 Terra/high, Fast doğrulanmadı. Yeni model, GPU veya ücretli kaynak yok. Sonraki iş metadata head CI ve yönetici merge kararı, sonra smoke; G03 için baseline ve ölçüm ayrı görevlerdir.

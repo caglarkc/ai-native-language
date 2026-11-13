@@ -626,7 +626,7 @@
       "title": "Tekrarlanabilir geliştirme ortamını kur",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "in_review",
+      "status": "completed",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T01"
@@ -637,7 +637,7 @@
       "evidence": [
         "docs/evidence/F03-T02-environment.md"
       ],
-      "commit": null,
+      "commit": "1796ef96bcc046b71afbb5621ce34a55ba34fc4a",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -648,7 +648,7 @@
       "title": "Deney kayıt ve maliyet ölçümünü yaz",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T02"
