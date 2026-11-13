@@ -224,8 +224,17 @@ class GlobalBudget:
             finally: os.close(fd)
             if (receipt.get('worker_pid')!=worker_pid or receipt.get('request_sha256')!=request_sha256
                     or receipt.get('provider_work_may_continue') is not False or receipt.get('remote_gpu_seconds') is not None
-                    or receipt.get('status') not in ('complete','model_truncated','model_unfinished','invalid_envelope','response_too_large','secret_in_response')):
+                    or type(receipt.get('http_status')) is not int or receipt['http_status']!=200
+                    or receipt.get('status') not in ('complete','model_truncated')):
                 raise RuntimeError('remote response or cost uncertain')
+            response=receipt.get('response')
+            if (not isinstance(response,dict) or set(response)!={'status','finish_reason','usage','content','response_sha256'}
+                or response.get('status')!=receipt['status']
+                or response.get('finish_reason')!=('stop' if receipt['status']=='complete' else 'length')
+                or (not isinstance(response.get('content'),str) if receipt['status']=='complete' else response.get('content') is not None)
+                or not isinstance(response.get('response_sha256'),str) or len(response['response_sha256'])!=64
+                or any(c not in '0123456789abcdef' for c in response['response_sha256'])):
+                raise RuntimeError('remote termination receipt inconsistent')
             self.db.execute("UPDATE reservations SET status='completed' WHERE id=?",(rows[0][0],))
             return receipt
         finally: fcntl.flock(self.lock,fcntl.LOCK_UN)

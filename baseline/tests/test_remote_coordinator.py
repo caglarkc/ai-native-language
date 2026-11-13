@@ -19,7 +19,7 @@ class RemoteCoordinatorTest(unittest.TestCase):
             if plan['attempt']<3:
                 return {'status':'needs_repair','feedback':VisibleFeedback('access','A','a'*64,'test_failure','visible'),'accepted':False,'oracle_result':None}
             return {'status':'repair_limit_exhausted','accepted':False,'oracle_result':None}
-        with tempfile.TemporaryDirectory() as scratch, patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
+        with tempfile.TemporaryDirectory() as scratch, patch('baseline.remote_gpu_policy.require_supported'), patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
              patch.object(c,'require_task_headroom'), patch.object(c,'prepare',return_value=([],[])), patch.object(c.remote_submit,'submit',side_effect=submit), \
              patch.object(c,'apply',return_value=(Path('/candidate'),{})), patch.object(c,'assess_candidate',side_effect=assess), \
              patch.object(c,'candidate_digest',return_value='a'*64):
@@ -34,7 +34,7 @@ class RemoteCoordinatorTest(unittest.TestCase):
         def pipe():
             r,w=os.pipe(); os.close(w); return r
         response={'receipt':{'status':'model_truncated','roundtrip_seconds':2.,'response':{'finish_reason':'length','usage':None}}}
-        with tempfile.TemporaryDirectory() as scratch, patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
+        with tempfile.TemporaryDirectory() as scratch, patch('baseline.remote_gpu_policy.require_supported'), patch('baseline.guard_context.coordinator',return_value=nullcontext()), patch('baseline.sandbox.guard.require_ready'), patch('baseline.review_guard.require_reviewed'), \
              patch.object(c,'require_task_headroom'), patch.object(c,'prepare',return_value=([],[])), patch.object(c.remote_submit,'submit',return_value=response), \
              patch.object(c,'apply') as apply:
             result=c.run_task('access','B',scratch,'/candidates',None,None,pipe,lst_classpath='fixture',comment_id=1)

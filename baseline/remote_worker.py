@@ -52,6 +52,8 @@ def _clean_head():
 
 
 def exchange(task, arm, source, request_path, output_path, key_fd, permit_fd, *, opener=None):
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     from baseline.guard_context import worker
     request=Path(request_path); output=Path(output_path); root=TASK_ROOT.resolve()
     for path in (request,output):
@@ -101,16 +103,28 @@ def _exchange(task, arm, source, request_path, output_path, key_fd, *, expected_
                   'Content-Type': 'application/json', 'Accept': 'application/json'}, method='POST')
         try:
             with (opener or urllib.request.build_opener(NoRedirect)).open(req, timeout=180) as res:
-                response = res.read(remote_protocol.MAX_RESPONSE_BYTES + 1)
-            if key.encode() in response:
-                result['status'] = 'secret_in_response'
-            else:
-                result['response'] = remote_protocol.response(response)
-                result['status'] = result['response']['status']
-                if key in json.dumps(result['response'], ensure_ascii=False):
-                    result['response'] = None
-                    result['status'] = 'secret_in_response'
-                result['provider_work_may_continue'] = False
+                status=res.status
+                if type(status) is not int or not 100<=status<=599:
+                    raise ValueError('invalid HTTP status')
+                result['http_status']=status
+                if status!=200:
+                    # 202 may still be executing; other unexpected statuses are
+                    # equally inconclusive. Never persist their bodies/request IDs.
+                    result['status']='provider_pending' if status==202 else 'provider_http'
+                else:
+                    response=res.read(remote_protocol.MAX_RESPONSE_BYTES + 1)
+                    if key.encode() in response:
+                        result['status']='secret_in_response'
+                    else:
+                        result['response']=remote_protocol.response(response)
+                        result['status']=result['response']['status']
+                        if key in json.dumps(result['response'],ensure_ascii=False):
+                            result['response']=None
+                            result['status']='secret_in_response'
+                        # A malformed, oversized or unfinished response cannot
+                        # prove provider-side termination. Keep budget blocked.
+                        if result['status'] in ('complete','model_truncated'):
+                            result['provider_work_may_continue']=False
         except urllib.error.HTTPError as exc:
             result['status'] = 'provider_http'; result['http_status'] = exc.code
             exc.close()

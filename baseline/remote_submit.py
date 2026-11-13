@@ -8,6 +8,8 @@ from baseline.remote_worker import ROOT, TASK_ROOT
 
 
 def submit(task, arm, source, locators, scratch, budget, ledger, key_fd, *, comment_id, attempt=0, feedback=None):
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     from baseline.sandbox.guard import require_ready
     from baseline.review_guard import require_reviewed
     require_ready(); require_reviewed()

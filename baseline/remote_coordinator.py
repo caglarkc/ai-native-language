@@ -13,6 +13,8 @@ from baseline.remote_worker import TASK_ROOT
 
 
 def run_task(task, arm, scratch, candidates, budget, ledger, key_pipe, *, lst_classpath, comment_id):
+    from baseline.remote_gpu_policy import require_supported
+    require_supported()
     from baseline.guard_context import coordinator
     with coordinator(comment_id):
         return _run_task(task,arm,scratch,candidates,budget,ledger,key_pipe,lst_classpath=lst_classpath,comment_id=comment_id)

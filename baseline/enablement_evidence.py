@@ -32,7 +32,7 @@ REMOTE_REQUIRED=frozenset((REQUIRED-{
  'baseline/model_requests.py','baseline/adapters/model.py','baseline/adapters/model_worker.py',
  'docs/experiments/F03-T04-model-identity.json','docs/experiments/F03-T04-model-manifest.json',
  'docs/experiments/F03-T04-preregister.md'}) | {
- 'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py',
+ 'baseline/remote_protocol.py','baseline/remote_worker.py','baseline/remote_submit.py','baseline/remote_gpu_policy.py',
  'baseline/remote_coordinator.py','baseline/remote_readiness.py','baseline/remote_capability.py','baseline/guard_context.py',
  'baseline/sandbox/check_worker.py','metrics/watchdog.py','baseline/enablement_snapshot.py',
  'baseline/content_snapshot.py','baseline/enablement_evidence.py','baseline/canary_source.py','baseline/budget.py','metrics/harness.py',
