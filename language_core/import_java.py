@@ -68,7 +68,7 @@ def import_java(source, filename, *, java=None, program_id=None, timeout=20):
         value,t=expression(m['expression'])
         if t!=ret: fail('INVALID_PROGRAM','return type')
         term=ident();records['operations'].append({'id':term,'opcode':'return','inputs':[value],'result':None,'attributes':{},'regions':[]}); records['blocks'].append({'id':bid,'parameters':arguments,'operations':order,'terminator':term}); records['regions'].append({'id':region,'blocks':[bid]});functions.append({'symbol':sid,'entry':bid,'regions':[region]})
-    records['modules'].append({'id':module,'name':parsed['class'],'imports':[],'exports':[sid for _,sid,_,_ in defs],'functions':functions})
+    records['modules'].append({'id':module,'name':parsed['class'],'imports':[],'exports':[sid for m,sid,_,_ in defs if m['public']],'functions':functions})
     result={'programId':program_id,'revision':revision,**records}
     for key in records: result[key].sort(key=lambda x:x['id'])
     return validate(result)

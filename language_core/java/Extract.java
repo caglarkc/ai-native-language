@@ -76,7 +76,7 @@ class Extract {
       JavaFileObject input=new SimpleJavaFileObject(URI.create("string:///"+args[0]),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}};
       JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,List.of(input));
       CompilationUnitTree unit=task.parse().iterator().next();
-      if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
+      if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
       task.analyze();
       if(diagnostics.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) throw new IllegalArgumentException("javac errors");
       trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp);
@@ -91,7 +91,7 @@ class Extract {
         for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!Set.of("int","long","boolean").contains(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         TreePath body=new TreePath(mp,m.getBody()); TreePath rp=new TreePath(body,r); TreePath ep=new TreePath(rp,r.getExpression());
         if(!type(ep).equals(ret)) throw new IllegalArgumentException("return conversion");
-        methods.add("{\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"expression\":"+expression(ep,0)+"}");
+        methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"expression\":"+expression(ep,0)+"}");
       }
       System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"methods\":"+methods+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
