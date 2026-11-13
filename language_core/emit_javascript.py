@@ -2,16 +2,24 @@
 from .codec import fail
 from .graph import validate
 
-def emit_javascript(p):
+def emit_javascript(p, *, typescript=False):
     validate(p)
     types={x['id']:x for x in p['types']}; literals={x['id']:x for x in p['literals']}; operations={x['id']:x for x in p['operations']}; blocks={x['id']:x for x in p['blocks']}; names=[]
     def var(x): return '_v'+x
     def fun(x): return 'f'+x
-    lines=['class ArithmeticException extends Error {}', 'function _div(a, b, bits) {', '  if (b === 0n) throw new ArithmeticException();', '  return BigInt.asIntN(bits, a / b);', '}']
+    div_signature='function _div(a: bigint, b: bigint, bits: number): bigint {' if typescript else 'function _div(a, b, bits) {'
+    lines=['class ArithmeticException extends Error {}', div_signature, '  if (b === 0n) throw new ArithmeticException();', '  return BigInt.asIntN(bits, a / b);', '}']
     for m in p['modules']:
         for f in m['functions']:
             name=fun(f['symbol']); names.append(name); region=next(x for x in p['regions'] if x['id']==f['regions'][0]); ids=region['blocks']; numbers={b:i for i,b in enumerate(ids)}; entry=blocks[f['entry']]
-            lines.append('function '+name+'('+', '.join('_a'+str(i) for i in range(len(entry['parameters'])))+') {')
+            def ts_type(t):
+                kind=types[t]['kind']
+                if kind=='bool': return 'boolean'
+                if kind in ('i32','i64'): return 'bigint'
+                fail('UNSUPPORTED_FEATURE','TypeScript emitter type')
+            args=[]
+            for i,q in enumerate(entry['parameters']): args.append('_a'+str(i)+(': '+ts_type(q['type']) if typescript else ''))
+            lines.append('function '+name+'('+', '.join(args)+') {')
             values={}
             for bid in ids:
                 b=blocks[bid]
@@ -19,7 +27,9 @@ def emit_javascript(p):
                 for oid in b['operations']:
                     r=operations[oid]['result']
                     if r: values[r['id']]=r['type']
-            if values: lines.append('  let '+', '.join(map(var,values))+';')
+            if typescript:
+                for key,t in values.items(): lines.append('  let '+var(key)+': '+ts_type(t)+' = '+('false' if ts_type(t)=='boolean' else '0n')+';')
+            elif values: lines.append('  let '+', '.join(map(var,values))+';')
             for i,q in enumerate(entry['parameters']): lines.append('  '+var(q['id'])+' = _a'+str(i)+';')
             lines += ['  let _pc = '+str(numbers[f['entry']])+';', '  while (true) {', '    switch (_pc) {']
             def edge(target,args,indent):
@@ -48,5 +58,9 @@ def emit_javascript(p):
                     lines.append(indent+(var(result['id'])+' = ' if result else '')+expr+';')
                 lines.append('      }')
             lines += ['      default: throw new Error("invalid program counter");', '    }', '  }', '}']
-    lines.append('module.exports = {ArithmeticException'+''.join(', '+n for n in names)+'};')
+    if typescript: lines.append('export {ArithmeticException'+''.join(', '+n for n in names)+'};')
+    else: lines.append('module.exports = {ArithmeticException'+''.join(', '+n for n in names)+'};')
     return '\n'.join(lines)+'\n'
+
+def emit_typescript(p):
+    return emit_javascript(p, typescript=True)

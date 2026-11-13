@@ -8,7 +8,7 @@ from .codec import CoreError, MAX_PACKAGE, canonical, decode, parse
 from .graph import validate
 from .emit_java import emit_java
 from .emit_python import emit_python
-from .emit_javascript import emit_javascript
+from .emit_javascript import emit_javascript, emit_typescript
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -20,7 +20,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
-    emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript'),required=True); emit.add_argument('--output',required=True)
+    emit=sub.add_parser('emit'); emit.add_argument('program'); emit.add_argument('--target',choices=('java','python','javascript','typescript'),required=True); emit.add_argument('--output',required=True)
     args=parser.parse_args(argv)
     try:
         if args.command=='inspect':
@@ -28,7 +28,7 @@ def main(argv=None):
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
         else:
             p=parse(read_bounded(args.program)); validate(p)
-            result={'java':emit_java,'python':emit_python,'javascript':emit_javascript}[args.target](p).encode('utf-8')
+            result={'java':emit_java,'python':emit_python,'javascript':emit_javascript,'typescript':emit_typescript}[args.target](p).encode('utf-8')
             # Build completely in the destination directory, then publish without
             # replacing an existing path. Failed staging is never exposed as output.
             destination=Path(args.output)
