@@ -43,3 +43,5 @@ python3 -m prototype emit /path/to/graph.p --output /path/to/Program.java
 PXP2, F02'den esinli deneysel alt kümedir: AIPRG01 codec, F02 tam tablo/region/dominance doğrulaması, 128-bit revision semantiği, migration, idempotent transaction, bağımlılıklar, R/trace ve çoklu dil desteği değildir. Sadece burada belirtilen Java alt kümesi desteklenir; ana plan kapıları ve ürün kabulü geçilmedi.
 
 NVIDIA 2048 token sınırıyla yapılan bir sonraki tek koşullu sentetik PXP2 denemesinde yanıt `stop` ile bitti ancak geçerli öneri oluşmadı; apply ve Java aşamalarına geçilmedi. Ham yanıt saklanmadığı için daha ayrıntılı neden bilinmiyor. [Deneme kaydı](../docs/evidence/prototype-control-flow.md); bu sonuç gerçek issue karşılaştırması değildir.
+
+API hata tanıları sabit kategorilerle verilir: `provider_http`/`provider_transport`, `provider_envelope`, `model_truncated`, `model_json` ve `invalid_program`. Bunlar ham yanıtı veya model içeriğini yazmaz. Önceki gerçek 2048 token denemesinde ham yanıt tutulmadığı için hata geriye dönük olarak bu kategorilere ayrılamaz.

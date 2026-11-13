@@ -37,11 +37,15 @@ def main(argv=None):
             print('Deneme verisi kullanılıyor; model çağrısı yapılmadı.')
         elif args.api:result=provider.propose(p,args.request,max_completion_tokens=args.max_completion_tokens,provider=args.provider)
         else:raise Invalid('Bir öneri kaynağı seçilmeli')
-        new=proposed(p,result)
+        try:new=proposed(p,result)
+        except Invalid:
+            if args.api:raise provider.ModelFailure('invalid_program','Modelin program önerisi doğrulanamadı') from None
+            raise
         print(''.join(difflib.unified_diff(emit(p).splitlines(keepends=True),emit(new).splitlines(keepends=True),fromfile='önce/'+p['class']+'.java',tofile='öneri/'+new['class']+'.java')),end='')
         _atomic_write(args.output,canonical(result)+b'\n',exclusive=True)
         print('Öneri kaydedildi; uygulamak için apply kullanın:',args.output);return 0
     except (Invalid,OSError,ValueError) as e:
-        print('Hata:',str(e),file=sys.stderr);return 1
+        category=getattr(e,'category',None)
+        print('Hata'+(' ['+category+']' if category else '')+':',str(e),file=sys.stderr);return 1
 
 if __name__=='__main__':raise SystemExit(main())

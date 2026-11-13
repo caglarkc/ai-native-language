@@ -90,7 +90,7 @@ class PrototypeTest(unittest.TestCase):
             with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sample-secret'},clear=True),patch('urllib.request.build_opener') as opener:
                 opener.return_value.open.side_effect=error
                 with self.assertRaises(core.Invalid) as caught:provider.propose(initial,'istek',provider='nvidia',max_completion_tokens=500)
-                self.assertIn('402',str(caught.exception));self.assertNotIn('secret',str(caught.exception));self.assertEqual(opener.return_value.open.call_count,1)
+                self.assertEqual(caught.exception.category,'provider_http');self.assertIn('402',str(caught.exception));self.assertNotIn('secret',str(caught.exception));self.assertEqual(opener.return_value.open.call_count,1)
         finally:error.close()
     def test_api_incomplete_or_ambiguous_response_is_rejected(self):
         initial={'version':1,'class':'Program','functions':[]}
@@ -106,8 +106,30 @@ class PrototypeTest(unittest.TestCase):
                 with self.assertRaises(core.Invalid):provider.propose(initial,'istek')
         with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret'},clear=True),patch('urllib.request.build_opener') as opener:
             opener.return_value.open.return_value=Response({'choices':[{'finish_reason':'length','message':{'content':'{}'}}]})
-            with self.assertRaises(core.Invalid):provider.propose(initial,'istek',provider='nvidia',max_completion_tokens=2048)
+            with self.assertRaises(provider.ModelFailure) as caught:provider.propose(initial,'istek',provider='nvidia',max_completion_tokens=2048)
+            self.assertEqual(caught.exception.category,'model_truncated')
             self.assertEqual(opener.return_value.open.call_count,1)
+    def test_provider_envelope_and_model_json_diagnostics_are_distinct_and_safe(self):
+        initial={'version':1,'class':'Program','functions':[]}
+        class Response:
+            def __init__(self,data):self.data=data
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def read(self,n):return self.data
+        envelope=json.dumps({'choices':[{'finish_reason':'stop','message':{'content':'{sensitive-fake'}}]}).encode()
+        for data,expected in ((b'{sensitive-fake','provider_envelope'),(envelope,'model_json')):
+            with self.subTest(expected=expected),patch.dict(os.environ,{'PROTOTYPE_API_KEY':'sensitive-fake'},clear=True),patch('urllib.request.build_opener') as opener:
+                opener.return_value.open.return_value=Response(data)
+                with self.assertRaises(provider.ModelFailure) as caught:provider.propose(initial,'istek',provider='nvidia')
+                self.assertEqual(caught.exception.category,expected);self.assertNotIn('sensitive-fake',str(caught.exception))
+    def test_model_invalid_program_diagnostic_is_safe(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);program=root/'p.bin';out=root/'proposal.json'
+            with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(main(['init',str(program)]),0)
+                with patch('prototype.provider.propose',return_value={'secret':'sensitive-fake'}):
+                    self.assertEqual(main(['propose',str(program),'--request','istek','--output',str(out),'--api']),1)
+            self.assertIn('[invalid_program]',err.getvalue());self.assertNotIn('sensitive-fake',err.getvalue());self.assertFalse(out.exists())
     def test_rejects_bad_api_url_without_call(self):
         with patch.dict(os.environ,{'PROTOTYPE_API_KEY':'secret','PROTOTYPE_API_URL':'http://example.invalid','PROTOTYPE_MODEL':'model'},clear=True),patch('urllib.request.build_opener') as opener:
             with self.assertRaises(core.Invalid):provider.propose({'version':1,'class':'Program','functions':[]},'istek')
