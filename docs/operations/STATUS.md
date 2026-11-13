@@ -249,3 +249,5 @@ F03-T04: bağımsız `deb04c89890868f66587ec03f09529dbbef77482` metadata delta P
 F03-T04 CI maliyet güncellemesi: yönetici kişisel GitHub Free fatura ekranını salt okunur incelediğini bildirdi; Actions hesap bütçesi $0.00 / $0.00 ve `Usage blocked`, mevcut kullanımın tamamı dahil kullanım indirimiyle faturalanan $0. Önceki sırf belirsiz maliyete dayanan push bekletme koşulu kaldırıldı; ayarlar değiştirilmedi. Bu gözlem ajan tarafından ayrıca doğrulanmadı, kota dolması CI başarısızlığı olarak kaydedilecek. İnceleme/ön kayıt tamamlanmadan model indirme veya GPU izni değildir.
 
 F03-T04: bağımsız `f75a148b901454840892683ae53a0ad0c79a8ded` remote snapshot dar incelemesi PASS; gözlemci yetki vermez. PR36 push öncesi mevcut commit geçmişinin dosya/anahtar/token ve büyük blob dar taraması temiz; blind final okunmadı. Görev in_progress, guard kapalı, G03 not_run.
+
+F03-T04: PR36 remote `2c5da5245ba84205040e72ca5ae46326f54167f4`, Java clean ve Plan integrity CI SUCCESS; GitGuardian SUCCESS. Sonraki guard kanıt/prompt dondurma sözleşmesi yerel taslak, bağımsız inceleme ve gerçek doğrulayıcı bekler; guard kapalı, model/GPU/indirme yok, G03 not_run.
