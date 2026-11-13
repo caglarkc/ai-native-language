@@ -29,3 +29,11 @@ jobs:
         run: python3 -m unittest discover -s experiments/F01-T01 -p 'test_*.py' -v
       - name: Validate semantic inventory traceability
         run: python3 scripts/validate_f01_semantics.py
+
+      - name: Test CPU metrics harness and synthetic Java
+        run: |
+          test -n "$JAVA_HOME_21_X64"
+          grep -Fx 'IMPLEMENTOR="Eclipse Adoptium"' "$JAVA_HOME_21_X64/release"
+          "$JAVA_HOME_21_X64/bin/java" -XshowSettings:properties -version
+          "$JAVA_HOME_21_X64/bin/javac" -version
+          JAVA_HOME="$JAVA_HOME_21_X64" scripts/test-metrics.sh

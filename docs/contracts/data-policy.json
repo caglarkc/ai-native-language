@@ -181,5 +181,15 @@
     ],
     "allowed": "Mevcut yerel macOS JDK ve GitHub CI Linux container ile yalnız F03-T02 sentetik Java derleme/çalışma testi",
     "excluded": "Model çıkarımı/eğitimi, özel veri, üçüncü tarafa dağıtım veya ürün dağıtımı bu karardan izin almaz; ayrı değerlendirilir."
+  },
+  "F03_T03_tool_permissions": {
+    "evidence": "docs/evidence/F03-T03-rights.md",
+    "decision_date": "2026-11-13",
+    "artifacts": [
+      "temurin-21.0.13+9",
+      "eclipse-temurin:21-jdk-noble@sha256:06c1f157dacf6b68198bd9a4186dd4c34ef24e65d7bbbe2a0cf8e62571ad38c9"
+    ],
+    "allowed": "F03-T03 yerel ve CI sentetik Java derleme/çalışma testleri; mevcut araçlar ve resmi F03-T02 hak kaynakları kullanılır.",
+    "excluded": "Özel veri, model çıkarımı/eğitimi, dağıtım veya ücretli kaynak bu karardan izin almaz."
   }
 }

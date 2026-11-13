@@ -648,7 +648,7 @@
       "title": "Deney kayıt ve maliyet ölçümünü yaz",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "ready",
+      "status": "completed",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T02"
@@ -656,8 +656,10 @@
       "deliverables": "run-manifest; profiler; metrics schema",
       "acceptance": "Başarısız denemeler ve tüm model bileşenleri ölçülüyor",
       "fallback": "Baseline zayıfsa ürün lehine sonuç çıkarma. Ölçüm bozuksa eğitim değil profiler ve harness düzeltilir.",
-      "evidence": [],
-      "commit": null,
+      "evidence": [
+        "docs/evidence/F03-T03-metrics.md"
+      ],
+      "commit": "b921fba98aacb5e6a42199581052af7096a921a4",
       "run_ids": [],
       "estimated_effort": null,
       "actual_effort": null
@@ -668,7 +670,7 @@
       "title": "Güçlü Java referans ajanını kur",
       "owner_role": "Platform mühendisi",
       "assignee": null,
-      "status": "planned",
+      "status": "ready",
       "depends_on_phase_gate": "G02",
       "depends_on_tasks": [
         "F03-T03"
