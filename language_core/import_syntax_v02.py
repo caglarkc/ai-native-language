@@ -253,11 +253,53 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         region=[];value,t=expression(node,region,scope)
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         region.append({'op':'return','value':value});return region
+    def kotlin_block(node,scope,mutable,returns,depth=0,*,loop=False):
+        if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin block form')
+        region=[]
+        for statement in children(node):
+            kind=statement['type'];parts=children(statement)
+            if kind=='property_declaration':
+                if loop or len(parts)!=2 or parts[0]['type']!='variable_declaration': fail('UNSUPPORTED_FEATURE','Kotlin local scope')
+                declaration=children(parts[0]);prefix=raw[statement['start']:parts[0]['start']].decode('utf-8').strip()
+                if len(declaration)!=2 or [x['type'] for x in declaration]!=['identifier','user_type'] or prefix not in ('var','val') or raw[parts[0]['end']:parts[1]['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','Kotlin local declaration')
+                name=text(declaration[0]);expected=check_type(declaration[1])
+                if name in scope or name in functions: fail('UNSUPPORTED_FEATURE','Kotlin local shadowing')
+                value,t=expression(parts[1],region,scope,depth+1)
+                if t!=expected: fail('UNSUPPORTED_FEATURE','Kotlin local conversion')
+                scope[name]=(value,t);mutable[name]=prefix=='var'
+            elif kind=='assignment':
+                left=field(statement,'left');right=field(statement,'right');name=text(left)
+                if left['type']!='identifier' or raw[left['end']:right['start']].decode('utf-8').strip()!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Kotlin local assignment')
+                value,t=expression(right,region,scope,depth+1)
+                if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','Kotlin assignment conversion')
+                scope[name]=(value,t)
+            elif kind=='while_statement':
+                condition=field(statement,'condition');bodies=[x for x in parts if x is not condition]
+                if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin loop body')
+                names=list(scope);state=[];inner={}
+                for name in names:
+                    value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
+                condition_region=[];test,t=expression(condition,condition_region,inner,depth+1)
+                if t!='bool': fail('INVALID_PROGRAM','Kotlin loop condition')
+                body_scope=dict(inner);body=kotlin_block(bodies[0],body_scope,dict(mutable),returns,depth+1,loop=True)
+                region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
+                for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+            elif kind=='return_expression' and not loop:
+                if len(parts)!=1: fail('UNSUPPORTED_FEATURE','Kotlin return form')
+                value,t=expression(parts[0],region,scope,depth+1)
+                if t!=returns: fail('UNSUPPORTED_FEATURE','Kotlin return conversion')
+                region.append({'op':'return','value':value})
+            else: fail('UNSUPPORTED_FEATURE','Kotlin statement')
+        return region
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
         for (name,_),kind in zip(record['params'],kinds):
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':{'kind':kind}})
-        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':return_region(record['body'],scope,returns)})
+        body=record['body'];parts=children(body)
+        if language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
+            lowered=kotlin_block(parts[0],scope,{name:False for name in scope},returns)
+        else: lowered=return_region(body,scope,returns)
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
