@@ -80,6 +80,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def array_unbox(value,element,region):
         if element!='text': return value
         unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('text')});return unboxed
+    def dynamic_value(value,kind,region):
+        if kind=='dynamic': return value
+        if kind not in ('i32','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
+        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
+    def js_property_key(node,region,scope,depth):
+        prop=node.get('property',{})
+        if node.get('computed'):
+            value,kind=expression(prop,region,scope,depth+1)
+            if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript computed property key coercion')
+            return value
+        if prop.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript property key')
+        raw=prop['name'].encode('utf-16-le','surrogatepass');value=ident();region.append({'op':'text','id':value,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return value
+    def unshadowed_builtin(name,scope):
+        if name in scope or name in signatures or name in global_bindings: return False
+        pending=[fn['body']]+fn['params']
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('type')=='VariableDeclarator' and item.get('id',{}).get('name')==name: return False
+                if item.get('type')=='Identifier' and item in fn['params'] and item.get('name')==name: return False
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        return True
     def array_member(node,scope,region,base_value=None,depth=0):
         base=node.get('object',{});prop=node.get('property',{})
         array,kind=base_value if base_value is not None else expression(base,region,scope,depth+1)
@@ -99,6 +122,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         return value,name,fields[name]
     def truthy(value,kind,region):
         if kind=='bool': return value
+        if kind=='dynamic':
+            result=ident();region.append({'op':'jsTruthy','id':result,'value':value});return result
+        if kind=='jsobject':
+            result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result
         if kind.startswith(('array:','object:')):
             result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result
         if kind=='text':
@@ -123,10 +150,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='Identifier':
             if node['name'] not in scope and node['name'] in global_bindings:
                 binding=global_bindings[node['name']];out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
+            if node['name']=='undefined' and node['name'] not in scope and unshadowed_builtin('undefined',scope):
+                out=ident();region.append({'op':'jsUndefined','id':out});return out,'dynamic'
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
             return scope[node['name']]
         if k=='Literal':
             x=node.get('value')
+            if x is None and node.get('raw')=='null':
+                out=ident();region.append({'op':'jsNull','id':out});return out,'dynamic'
             if isinstance(x,str):
                 raw=x.encode('utf-16-le','surrogatepass')
                 if len(raw)>2000000: fail('RESOURCE_LIMIT','JavaScript string literal')
@@ -174,12 +205,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
             if kind.startswith('object:'):
                 obj,name,t=object_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
+            if kind=='jsobject':
+                key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsObjectGet','id':result,'object':value,'key':key});return result,'dynamic'
             array,element,index=array_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return array_unbox(result,element,region),element
         if k=='UnaryExpression':
             if node['operator']=='typeof':
-                _,kind=expression(node['argument'],region,scope,depth+1)
+                value,kind=expression(node['argument'],region,scope,depth+1)
+                if kind=='dynamic':
+                    out=ident();region.append({'op':'jsTypeof','id':out,'value':value});return out,'text'
                 name={'i32':'number','bool':'boolean','text':'string'}.get(kind)
-                if kind.startswith(('array:','object:')): name='object'
+                if kind=='jsobject' or kind.startswith(('array:','object:')): name='object'
                 if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
                 out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
             if node['operator']=='-' and node['argument'].get('type')=='Literal':
@@ -189,6 +224,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node['operator']=='!':
                 value,t=expression(node['argument'],region,scope,depth+1);value=truthy(value,t,region)
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+            if node['operator']=='delete' and node.get('argument',{}).get('type')=='MemberExpression':
+                target=node['argument'];obj,kind=expression(target['object'],region,scope,depth+1)
+                if kind!='jsobject' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript delete target')
+                key=js_property_key(target,region,scope,depth);out=ident();region.append({'op':'jsObjectDelete','id':out,'object':obj,'key':key});return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
             left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
             right_region=[];right,rt=expression(node['right'],right_region,scope,depth+1)
@@ -211,6 +250,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if k=='BinaryExpression':
             operator=node['operator']
+            if operator=='in':
+                key,kt=expression(node['left'],region,scope,depth+1);obj,ot=expression(node['right'],region,scope,depth+1)
+                if kt!='text' or ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
+                out=ident();region.append({'op':'jsObjectHas','id':out,'object':obj,'key':key});return out,'bool'
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
                 inner=node['left']
                 if inner.get('type')!='BinaryExpression' or inner['operator'] not in ('+','-'): fail('UNSUPPORTED_FEATURE','JavaScript ToInt32 operation')
@@ -223,6 +266,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if operator in ('===','!==') and ('dynamic' in (lt,rt) or 'jsobject' in (lt,rt)):
+                    left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region);out=ident();region.append({'op':'jsStrictEqual','id':out,'left':left,'right':right})
+                    if operator=='!==':
+                        inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                    return out,'bool'
                 if operator in ('===','!==') and descriptor(lt)!=descriptor(rt):
                     out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':operator=='!==' });return out,'bool'
                 if lt!=rt and descriptor(lt)!=descriptor(rt) or operator not in ('===','!==') and lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
@@ -233,6 +281,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
+            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','setPrototypeOf','hasOwn'):
+                method=prop['name'];arguments=node.get('arguments',[])
+                if len(arguments)!=(1 if method=='create' else 2) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object method arguments')
+                if method=='create':
+                    proto,pt=expression(arguments[0],region,scope,depth+1);proto=dynamic_value(proto,pt,region);out=ident();region.append({'op':'jsObjectNew','id':out});region.append({'op':'jsObjectSetPrototype','object':out,'prototype':proto});return out,'jsobject'
+                obj,ot=expression(arguments[0],region,scope,depth+1)
+                if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object receiver')
+                value,vt=expression(arguments[1],region,scope,depth+1)
+                if method=='setPrototypeOf': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)});return obj,'jsobject'
+                if vt!='text': fail('UNSUPPORTED_FEATURE','JavaScript property key coercion')
+                out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
@@ -336,6 +395,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
                         base_value=expression(target.get('object',{}),region,scope)
+                        if base_value[1]=='jsobject':
+                            if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
+                            key=js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            region.append({'op':'jsObjectSet','object':base_value[0],'key':key,'value':value});continue
                         if base_value[1].startswith('object:'):
                             obj,name,field_type=object_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
@@ -482,7 +545,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             elif target.get('type')!='MemberExpression': fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                handlers={'javascript.Error':cfg_record(handler['body'],depth+1,handled)} if handler is not None else {}
+                handlers=[{'type':'javascript.Error','body':cfg_record(handler['body'],depth+1,handled)}] if handler is not None else []
                 return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}

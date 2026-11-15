@@ -278,6 +278,28 @@ class Heap:
     def _js_object(self,ref):
         self._check(Type('jsobject'),ref)
         return self._js_objects[ref.object_id]
+    def _js_value(self,value):
+        self._check(Type('dynamic'),value)
+        if value.type.kind not in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
+        return value.type.kind,value.value
+    def js_typeof(self,value):
+        kind,_=self._js_value(value)
+        return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
+    def js_truthy(self,value):
+        kind,v=self._js_value(value)
+        if kind in ('jsundefined','jsnull'): return False
+        if kind=='jsobject': return True
+        if kind=='text': return bool(v.units)
+        if kind=='f64':
+            number=v.to_float();return number!=0.0 and number==number
+        return bool(v)
+    def js_strict_equal(self,left,right):
+        a,x=self._js_value(left);b,y=self._js_value(right)
+        if a in ('i32','f64') and b in ('i32','f64'):
+            return (x.to_float() if a=='f64' else x)==(y.to_float() if b=='f64' else y)
+        if a!=b: return False
+        if a in ('jsundefined','jsnull'): return True
+        return x==y
     def js_object_new(self):
         identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'prototype':None};return Ref(self._heap_id,identifier)
     def js_object_set_prototype(self,ref,value):
@@ -496,6 +518,7 @@ def try_catch_finally(body, handlers, cleanup):
     return pending if final.kind=='normal' else final
 
 _EXCEPTION_PARENT={
+    'javascript.TypeError':'javascript.Error',
     'java.lang.ArithmeticException':'java.lang.RuntimeException',
     'java.lang.NullPointerException':'java.lang.RuntimeException',
     'java.lang.NegativeArraySizeException':'java.lang.RuntimeException',
