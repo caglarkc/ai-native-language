@@ -103,20 +103,20 @@ def replace_range(region, ident, array, length, start, end, snapshot, count):
                   {'op': 'add', 'id': next_index, 'left': index, 'right': one}], 'next': [next_index]},
     ])
     cursor, cursor_final, shifting, previous, physical, old = (ident() for _ in range(6))
-    region.append({'op': 'loop', 'state': [{'id': cursor, 'initial': base, 'result': cursor_final}],
-                   'condition': [{'op': 'lt', 'id': shifting, 'left': start, 'right': cursor}], 'test': shifting,
-                   'body': [{'op': 'sub', 'id': previous, 'left': cursor, 'right': one},
-                            {'op': 'add', 'id': physical, 'left': previous, 'right': count},
-                            {'op': 'arrayLoad', 'id': old, 'array': array, 'index': previous},
-                            {'op': 'arrayStore', 'array': array, 'index': physical, 'value': old}], 'next': [previous]})
-    index, final, test, physical, value, next_index, size = (ident() for _ in range(7))
-    region.extend([
-        {'op': 'loop', 'state': [{'id': index, 'initial': zero, 'result': final}],
-         'condition': [{'op': 'lt', 'id': test, 'left': index, 'right': count}], 'test': test,
-         'body': [{'op': 'add', 'id': physical, 'left': start, 'right': index},
-                  {'op': 'arrayLoad', 'id': value, 'array': snapshot, 'index': index},
-                  {'op': 'arrayStore', 'array': array, 'index': physical, 'value': value},
-                  {'op': 'add', 'id': next_index, 'left': index, 'right': one}], 'next': [next_index]},
-        {'op': 'add', 'id': size, 'left': base, 'right': count},
-    ])
+    shift_loop={'op': 'loop', 'state': [{'id': cursor, 'initial': base, 'result': cursor_final}],
+                'condition': [{'op': 'lt', 'id': shifting, 'left': start, 'right': cursor}], 'test': shifting,
+                'body': [{'op': 'sub', 'id': previous, 'left': cursor, 'right': one},
+                         {'op': 'add', 'id': physical, 'left': previous, 'right': count},
+                         {'op': 'arrayLoad', 'id': old, 'array': array, 'index': previous},
+                         {'op': 'arrayStore', 'array': array, 'index': physical, 'value': old}], 'next': [previous]}
+    index, final, test, physical, value, next_index, size, active = (ident() for _ in range(8))
+    write_loop={'op': 'loop', 'state': [{'id': index, 'initial': zero, 'result': final}],
+                'condition': [{'op': 'lt', 'id': test, 'left': index, 'right': count}], 'test': test,
+                'body': [{'op': 'add', 'id': physical, 'left': start, 'right': index},
+                         {'op': 'arrayLoad', 'id': value, 'array': snapshot, 'index': index},
+                         {'op': 'arrayStore', 'array': array, 'index': physical, 'value': value},
+                         {'op': 'add', 'id': next_index, 'left': index, 'right': one}], 'next': [next_index]}
+    region.extend([{'op':'lt','id':active,'left':zero,'right':count},
+                   {'op':'if','condition':active,'then':[shift_loop,write_loop],'else':[]},
+                   {'op':'add','id':size,'left':base,'right':count}])
     return size

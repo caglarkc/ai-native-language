@@ -12,7 +12,7 @@ from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .collection_lower_v02 import normalize_bound, ordered_end, copy_range
+from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
 
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None):
@@ -106,6 +106,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='i32':
             zero=ident();empty=ident();result=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':value,'right':zero},{'op':'not','id':result,'value':empty}]);return result
         fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+    def safe_array_removal(fn):
+        pending=[fn['body']];removals=0
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','ForInStatement','DoWhileStatement') or item.get('type')=='MemberExpression' and item.get('computed'): fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
+                target=item.get('callee',{}) if item.get('type')=='CallExpression' else {}
+                if target.get('type')=='MemberExpression' and not target.get('computed') and target.get('property',{}).get('name') in ('pop','shift','splice'): removals+=1
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
@@ -222,7 +233,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
@@ -235,18 +246,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 end=normalize_bound(region,ident,bounds[1][0],'i32',length) if len(bounds)>1 else length;end=ordered_end(region,ident,start,end)
                 result,_=copy_range(region,ident,array,{'kind':'dynamic' if element=='text' else element},start,end)
                 return result,kind if not bounds else 'array:'+element+':0'
+            if method=='splice':
+                safe_array_removal(fn)
+                if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript splice arguments')
+                values=[expression(arg,region,scope,depth+1) for arg in arguments];element=kind.split(':')[1]
+                if any(t!='i32' for _,t in values[:2]) or any(t!=element for _,t in values[2:]): fail('UNSUPPORTED_FEATURE','JavaScript splice types')
+                length=ident();zero=ident();region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
+                start=normalize_bound(region,ident,values[0][0],'i32',length) if values else zero
+                available=ident();region.append({'op':'sub','id':available,'left':length,'right':start})
+                if len(values)<2: count=available if values else zero
+                else:
+                    raw=values[1][0];negative=ident();entry=ident();yes=ident();no=ident();nonnegative=ident();region.append({'op':'lt','id':negative,'left':raw,'right':zero})
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':zero}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':raw}}];blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':nonnegative,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
+                    too_many=ident();entry=ident();yes=ident();no=ident();count=ident();region.append({'op':'lt','id':too_many,'left':available,'right':nonnegative})
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':too_many,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':available}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':nonnegative}}];blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':count,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
+                end=ident();region.append({'op':'add','id':end,'left':start,'right':count});storage={'kind':'dynamic' if element=='text' else element};removed,_=copy_range(region,ident,array,storage,start,end)
+                inserted=values[2:];insert_count=ident();snapshot=ident();region.extend([{'op':'const','id':insert_count,'type':{'kind':'i32'},'value':str(len(inserted))},{'op':'arrayNew','id':snapshot,'element':storage,'length':insert_count}])
+                for i,(value,_) in enumerate(inserted):
+                    value=array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':snapshot,'index':index,'value':value}])
+                replace_range(region,ident,array,length,start,end,snapshot,insert_count);return removed,'array:'+element+':0'
             if method in ('pop','shift'):
                 if arguments or int(kind.split(':')[2])<1: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments or empty result')
-                pending=[fn['body']];pops=0
-                while pending:
-                    item=pending.pop()
-                    if isinstance(item,dict):
-                        if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','ForInStatement','DoWhileStatement') or item.get('type')=='MemberExpression' and item.get('computed'): fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
-                        target=item.get('callee',{}) if item.get('type')=='CallExpression' else {}
-                        if target.get('type')=='MemberExpression' and not target.get('computed') and target.get('property',{}).get('name') in ('pop','shift'): pops+=1
-                        pending.extend(item.values())
-                    elif isinstance(item,list): pending.extend(item)
-                if pops!=1: fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
+                safe_array_removal(fn)
                 length=ident();one=ident();last=ident();value=ident();element=kind.split(':')[1]
                 region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':last,'left':length,'right':one}])
                 if method=='pop': region.append({'op':'arrayLoad','id':value,'array':array,'index':last})
