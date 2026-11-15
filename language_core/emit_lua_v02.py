@@ -85,6 +85,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new()'
+            elif k=='dictLength': t=Type('i32');expr='_heap:dict_length('+v(op['dict'])+')'
+            elif k=='dictGet': t=scope[op['dict']].element;expr='_heap:dict_get('+v(op['dict'])+', '+v(op['key'])+')'
+            elif k=='dictSet': out.append(indent+'_heap:dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
+            elif k=='dictDelete': out.append(indent+'_heap:dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='_heap:array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='_heap:array_length('+v(op['array'])+')'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='_heap:array_load('+v(op['array'])+', '+v(op['index'])+')'
@@ -161,11 +166,16 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _cp_at(s,index) s=_text(s); local i,n=1,0; while i<=#s do local w=_width(s,i); if n==index then local r={s[i]}; if w==2 then r[2]=s[i+1] end; return r end; i=i+w; n=n+1 end; _throw("java.lang.StringIndexOutOfBoundsException") end',
            'local function _unicode_at(s,i) if i<0 then i=i+#s end; if i<0 or i>=#s then _throw("python.IndexError") end; return {s[i+1]} end',
            'local function _matches(t,c) local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
-           'local function _new_heap() local h={sequence=0,elements=0,events={}}',
+           'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={}}',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
            '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
+           '  function h:dict_new() if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,values={},present={},n=0}; self:log({"dict_new",d.id}); return d end',
+           '  function h:dict_length(d) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_length",d.id}); return d.n end',
+           '  function h:dict_get(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_get",d.id,k}); return d.values[key] end',
+           '  function h:dict_set(d,k,v) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); local fresh=not d.present[key]; if fresh and (self.elements>=1000000 or self.key_units+#k>1000000) then error("RESOURCE_LIMIT") end; self:log({"dict_set",d.id,k}); d.values[key]=v; d.present[key]=true; if fresh then d.n=d.n+1; self.elements=self.elements+1; self.key_units=self.key_units+#k end end',
+           '  function h:dict_delete(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_delete",d.id,k}); d.values[key]=nil; d.present[key]=nil; d.n=d.n-1; self.elements=self.elements-1; self.key_units=self.key_units-#k end',
            '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="f64" then value=string.rep(string.char(0),8) end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
            '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
            '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
