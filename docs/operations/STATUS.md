@@ -248,3 +248,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ P/0.2 UTF-16 ve Python Unicode kaynak lowering, owned allocation ve result_release API eklendi; C11/C++17 Unicode negatif indeks temel smoke geçti. Bellek tükenmesi/metin limitinde abort; input yaşam süresi caller sorumluluğu; bellek/ABI ve iz güvenilirliği kapsamlı doğrulanmadı. Nesne/dizi heap ve exception region açık ret.
 
 - C/C++ P/0.2 nesne/alan/dizi heap ve sınırlı throw/handler/finally lowering eklendi; try içinde return açık ret. C11/C++17 dizi, Unicode alan adı içeren nesne ve handler/heap temel smoke geçti; yalnız dönüş değeri ve olay sayısı karşılaştırıldı. Olay kimlikleri yerel sıralı, detaylar eşlenmedi; allocation/limit abort ve caller result_release yükümlülüğü sürüyor.
+
+- Kotlin/JVM P/0.2 primitive/text/Unicode/fonksiyon/CFG/nesne/dizi/throw-handler-finally kaynak yolu ve bağlı hedef profili eklendi; try içinde return ret. Kotlin derleyicisi yok: yalnız kaynak üretim smoke, derleme/çalıştırma ve iz doğrulaması yapılmadı. Kotlin compiler/stdlib ve JVM ortam bütünü bağlanmadı.
