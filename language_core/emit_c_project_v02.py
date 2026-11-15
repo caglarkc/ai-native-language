@@ -16,7 +16,14 @@ def emit_c_project(collection,*,cpp=False):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
-    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
+    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();shared_js=False
+    pending=[collection['modules']]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if isinstance(node.get('op'),str) and node['op'].startswith('js'): shared_js=True
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -24,7 +31,7 @@ def emit_c_project(collection,*,cpp=False):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head

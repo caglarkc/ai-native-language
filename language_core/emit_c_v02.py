@@ -8,8 +8,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
-    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -23,20 +23,29 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
+    pending=[program];has_js=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    has_js |= _shared_js
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    if has_js and has_bigint: fail('UNSUPPORTED_FEATURE','C JavaScript bigint dynamic lowering')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','address':'Addr *','dynamic':'Dynamic *','exception':'PException *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','address':'Addr *','dynamic':'Dynamic *','exception':'PException *','unit':'void','jsobject':'JSObj *','jsiterator':'JSIter *','jsundefined':'void *','jsnull':'void *'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m','address':'p','dynamic':'y','exception':'e'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m','address':'p','dynamic':'y','exception':'e','jsobject':'j','jsiterator':'k'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -282,6 +291,17 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'->message'
             elif kind=='exceptionIs': t=Type('bool');expression='_matches_exception('+v(op['value'])+', '+c_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
+            elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='_dynamic_box(_ctx, '+c_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', _zero())'
+            elif kind=='jsObjectNew': t=Type('jsobject');expression='_js_object_new(_ctx)';checked=True
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
+                t=Type('text' if kind=='jsTypeof' else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='_'+{'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal'}[kind]+'(_ctx, '+args+')';checked=True
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                t=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'js_object_get','jsObjectHas':'js_object_has','jsObjectHasOwn':'js_object_has','jsObjectDelete':'js_object_delete'}[kind];expression='_'+method+'(_ctx, '+v(op['object'])+', '+v(op['key'])+(', true' if kind=='jsObjectHasOwn' else ', false' if kind=='jsObjectHas' else '')+')';checked=True
+            elif kind=='jsObjectSet': out.extend([indent+'_js_object_set(_ctx, '+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+');',guard(indent)]);continue
+            elif kind=='jsObjectSetPrototype': out.extend([indent+'_js_set_prototype(_ctx, '+v(op['object'])+', '+v(op['prototype'])+');',guard(indent)]);continue
+            elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_js_object_keys(_ctx, '+v(op['object'])+')';checked=True
+            elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_'+('js_iterator_next' if kind=='jsIteratorNext' else 'js_iterator_done')+'(_ctx, '+v(op['iterator'])+')';checked=True
+            elif kind=='jsIteratorClose': out.extend([indent+'_js_iterator_close(_ctx, '+v(op['iterator'])+');',guard(indent)]);continue
             elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                 source=v(op['value']);tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
                 tag_check=' || '.join('strcmp('+source+'->tag, '+c_string(tag)+')==0' for tag in tags) or 'false'
@@ -290,7 +310,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 if kind=='dynamicRefIs': t=Type('bool');expression='('+condition+')'
                 else: t=op['type'];expression='_dynamic_ref_unbox(_ctx, '+source+', ('+condition+'))';checked=True
             elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
-            elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
+            elif kind=='dynamicUnbox':
+                t=op['type']
+                if t.kind in ('jsnull','jsundefined'): fail('UNSUPPORTED_FEATURE','C JavaScript null/undefined unbox')
+                expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'unicode':5,'ref':6,'bigint':8,'f64':9,'dynamic':11,'address':13}[op['element'].kind])+', '+(c_string(op['element'].nominal) if op['element'].kind=='ref' else 'NULL')+')';checked=True
             elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
             elif kind=='dictKeyAt': t=Type('unicode');expression='_dict_key_at(_ctx, '+v(op['dict'])+', '+v(op['index'])+')';checked=True
@@ -345,14 +368,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Addr Addr; typedef struct Dict Dict; typedef struct Dynamic Dynamic; typedef struct PException PException;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; Addr *p; Dynamic *y; PException *e; } data; } Value;',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Addr Addr; typedef struct Dict Dict; typedef struct Dynamic Dynamic; typedef struct PException PException; typedef struct JSObj JSObj; typedef struct JSIter JSIter; typedef struct JSProp JSProp;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; Addr *p; Dynamic *y; PException *e; JSObj *j; JSIter *k; } data; } Value;',
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
            'struct PException { const char *type; size_t count; const char **ancestors; const Text *message; };',
            'struct Dynamic { const char *tag; Value value; Dynamic *next; };',
+           'struct JSProp { const Text *key; Dynamic *value; JSProp *next; }; struct JSObj { size_t id; void *owner; JSObj *prototype; JSProp *first,*last; size_t count; }; struct JSIter { size_t id; void *owner; const Text **keys; size_t count,index; bool done; };',
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; int tag; const char *nominal; DictEntry *entries; Dict *next; };',
            'struct Obj { size_t id; size_t size; bool address_dead; size_t address_epoch; const char *kind; Value *fields; Obj *next; Obj *owned_root; }; struct Arr { size_t id; size_t size; bool address_dead; size_t address_epoch; size_t capacity; int tag; Value *values; Arr *next; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; Dict *dictionaries; Arr *arrays; Addr *addresses; size_t sequence, elements, key_units, event_count, event_capacity, address_count; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
+           'typedef struct { const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; Dict *dictionaries; Arr *arrays; Addr *addresses; size_t sequence, elements, key_units, js_iterator_units, event_count, event_capacity, address_count; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'struct Addr { Context *owner; void *base; bool array; size_t field; const char *name; int64_t offset; size_t epoch; int tag; Addr *next; };',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
@@ -360,10 +384,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
            'static Value _value_y(Dynamic *x) { Value v=_zero(); v.tag=11; v.data.y=x; return v; }',
            'static Value _value_m(Dict *x) { Value v=_zero(); v.tag=10; v.data.m=x; return v; }',
            'static Value _value_p(Addr *x) { Value v=_zero(); v.tag=13; v.data.p=x; return v; }',
-           'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
+           'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }', 'static Value _value_j(JSObj *x) { Value v=_zero(); v.tag=14; v.data.j=x; return v; }', 'static Value _value_k(JSIter *x) { Value v=_zero(); v.tag=15; v.data.k=x; return v; }',
            'static void *_alloc(Context *c,size_t n) { Allocation *a=(Allocation*)malloc(sizeof(Allocation)+n); if (!a) abort(); a->next=c->allocations; c->allocations=a; return a+1; }',
            ('extern "C" ' if cpp else '')+'void result_release(Result *r) { Allocation *a=r->allocations; while (a) { Allocation *next=a->next; free(a); a=next; } r->allocations=NULL; r->events=NULL; r->event_count=0; r->value=_zero(); }',
-           'static bool _matches(const char *t,const char *caught) { while(t) { if(strcmp(t,caught)==0) return true; if(strcmp(t,"java.lang.ArithmeticException")==0 || strcmp(t,"java.lang.NullPointerException")==0 || strcmp(t,"java.lang.NegativeArraySizeException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.ArrayIndexOutOfBoundsException")==0 || strcmp(t,"java.lang.StringIndexOutOfBoundsException")==0) t="java.lang.IndexOutOfBoundsException"; else if(strcmp(t,"java.lang.IndexOutOfBoundsException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.RuntimeException")==0) t="java.lang.Exception"; else if(strcmp(t,"java.lang.Exception")==0) t="java.lang.Throwable"; else t=NULL; } return false; }',
+           'static bool _matches(const char *t,const char *caught) { while(t) { if(strcmp(t,caught)==0) return true; if(strcmp(t,"javascript.TypeError")==0) t="javascript.Error"; else if(strcmp(t,"java.lang.ArithmeticException")==0 || strcmp(t,"java.lang.NullPointerException")==0 || strcmp(t,"java.lang.NegativeArraySizeException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.ArrayIndexOutOfBoundsException")==0 || strcmp(t,"java.lang.StringIndexOutOfBoundsException")==0) t="java.lang.IndexOutOfBoundsException"; else if(strcmp(t,"java.lang.IndexOutOfBoundsException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.RuntimeException")==0) t="java.lang.Exception"; else if(strcmp(t,"java.lang.Exception")==0) t="java.lang.Throwable"; else t=NULL; } return false; }',
            'static void _log(Context *c,const char *kind,size_t id,const char *detail,int64_t index) { if(c->event_count>=100000) abort(); if(c->event_count==c->event_capacity) { size_t n=c->event_capacity ? c->event_capacity*2 : 64; Event *e=(Event*)_alloc(c,n*sizeof(Event)); if(c->event_count) memcpy(e,c->events,c->event_count*sizeof(Event)); c->events=e; c->event_capacity=n; } Event e={kind,id,detail,index}; c->events[c->event_count++]=e; }',
            'static const char *_object_class(Context *c,Obj *o) { if(!o) { c->error="java.lang.NullPointerException"; return NULL; } return o->kind; }',
            'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->address_dead=false; o->address_epoch=0; o->owned_root=NULL; o->next=c->objects; c->objects=o; o->kind=kind; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
@@ -484,6 +508,27 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         lines.append('static int'+bits+'_t _bits'+bits+'(uint'+bits+'_t x) { int'+bits+'_t r; memcpy(&r,&x,sizeof r); return r; }')
         for kind,symbol in (('add','+'),('sub','-'),('mul','*')): lines.append('static int'+bits+'_t _'+kind+bits+'(int'+bits+'_t a,int'+bits+'_t b) { return _bits'+bits+'((uint'+bits+'_t)a '+symbol+' (uint'+bits+'_t)b); }')
         lines.append('static int'+bits+'_t _div'+bits+'(Context *c,int'+bits+'_t a,int'+bits+'_t b) { if (!b) { c->error="java.lang.ArithmeticException"; return 0; } if (a==INT'+bits+'_MIN && b == -1) return INT'+bits+'_MIN; return a/b; }')
+    if has_js:
+        js_tags=('jsundefined','jsnull','jsobject','bool','i32','f64','text')
+        js_cases=' '.join('if(strcmp(d->tag,'+c_string(repr(Type(k)))+')==0) return '+str(i+1)+';' for i,k in enumerate(js_tags))
+        lines.extend([
+          'static int _js_kind(Context *c,Dynamic *d) { if(!d) { c->error="INVALID_INPUT"; return 0; } '+js_cases+' c->error="UNSUPPORTED_JS_VALUE"; return 0; }',
+          'static JSObj *_js_object_new(Context *c) { if(c->sequence>=10000) abort(); JSObj *o=(JSObj*)_alloc(c,sizeof(JSObj)); memset(o,0,sizeof *o); o->id=++c->sequence; o->owner=c; _log(c,"js_object_new",o->id,NULL,0); return o; }',
+          'static bool _js_check(Context *c,JSObj *o) { if(!o || o->owner!=c) { c->error="INVALID_INPUT"; return false; } return true; }',
+          'static bool _js_truthy(Context *c,Dynamic *d) { int k=_js_kind(c,d); if(k==1 || k==2) return false; if(k==3) return _js_check(c,d->value.data.j); if(k==4) return d->value.data.b; if(k==5) return d->value.data.i!=0; if(k==6) { double n; memcpy(&n,&d->value.data.d,8); return n!=0 && n==n; } if(k==7) return d->value.data.t && d->value.data.t->size>0; return false; }',
+          'static const Text *_js_typeof(Context *c,Dynamic *d) { int k=_js_kind(c,d); if(c->error) return NULL; const char *s=k==1 ? "undefined" : k==2 || k==3 ? "object" : k==4 ? "boolean" : k==5 || k==6 ? "number" : "string"; size_t n=strlen(s); uint32_t *units=(uint32_t*)_alloc(c,n*sizeof(uint32_t)); for(size_t i=0;i<n;i++) units[i]=(unsigned char)s[i]; return _new_text(c,units,n); }',
+          'static bool _js_strict_equal(Context *c,Dynamic *a,Dynamic *b) { int ak=_js_kind(c,a),bk=_js_kind(c,b); if(c->error) return false; if((ak==5 || ak==6) && (bk==5 || bk==6)) { double x,y; if(ak==5) x=(double)a->value.data.i; else memcpy(&x,&a->value.data.d,8); if(bk==5) y=(double)b->value.data.i; else memcpy(&y,&b->value.data.d,8); return x==y; } if(ak!=bk) return false; if(ak==1 || ak==2) return true; if(ak==3) { if(!_js_check(c,a->value.data.j) || !_js_check(c,b->value.data.j)) return false; return a->value.data.j==b->value.data.j; } if(ak==4) return a->value.data.b==b->value.data.b; if(ak==7) return _equal(a->value.data.t,b->value.data.t); c->error="UNSUPPORTED_JS_VALUE"; return false; }',
+          'static void _js_set_prototype(Context *c,JSObj *o,Dynamic *v) { if(!_js_check(c,o)) return; int k=_js_kind(c,v); if(c->error) return; JSObj *p=NULL; if(k==3) { p=v->value.data.j; if(!_js_check(c,p)) return; } else if(k!=2) { c->error="javascript.TypeError"; return; } for(JSObj *x=p;x;x=x->prototype) if(x==o) { c->error="javascript.TypeError"; return; } _log(c,"js_prototype_set",o->id,NULL,0); o->prototype=p; }',
+          'static JSProp *_js_find(JSObj *o,const Text *key) { for(JSProp *p=o->first;p;p=p->next) if(_equal(p->key,key)) return p; return NULL; }',
+          'static Dynamic *_js_object_get(Context *c,JSObj *o,const Text *key) { if(!_js_check(c,o) || !key) { if(!c->error) c->error="INVALID_INPUT"; return NULL; } _log(c,"js_property_get",o->id,NULL,0); for(JSObj *x=o;x;x=x->prototype) { JSProp *p=_js_find(x,key); if(p) return p->value; } return _dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); }',
+          'static bool _js_object_has(Context *c,JSObj *o,const Text *key,bool own) { if(!_js_check(c,o) || !key) { if(!c->error) c->error="INVALID_INPUT"; return false; } _log(c,"js_property_has",o->id,NULL,0); for(JSObj *x=o;x;x=own ? NULL : x->prototype) if(_js_find(x,key)) return true; return false; }',
+          'static void _js_object_set(Context *c,JSObj *o,const Text *key,Dynamic *value) { if(!_js_check(c,o) || !key || !value) { if(!c->error) c->error="INVALID_INPUT"; return; } JSProp *p=_js_find(o,key); if(!p && (o->count>=1000000 || c->key_units+key->size>1000000)) abort(); _log(c,"js_property_set",o->id,NULL,0); if(!p) { p=(JSProp*)_alloc(c,sizeof(JSProp)); p->key=_new_text(c,key->units,key->size); p->next=NULL; if(o->last) o->last->next=p; else o->first=p; o->last=p; o->count++; c->key_units+=key->size; } p->value=value; }',
+          'static bool _js_object_delete(Context *c,JSObj *o,const Text *key) { if(!_js_check(c,o) || !key) { if(!c->error) c->error="INVALID_INPUT"; return false; } _log(c,"js_property_delete",o->id,NULL,0); JSProp *prev=NULL,*p=o->first; while(p && !_equal(p->key,key)) { prev=p; p=p->next; } if(p) { if(prev) prev->next=p->next; else o->first=p->next; if(o->last==p) o->last=prev; o->count--; c->key_units-=key->size; } return true; }',
+          'static int64_t _js_index(const Text *key) { if(!key->size || key->size>10 || (key->size>1 && key->units[0]==48)) return -1; int64_t n=0; for(size_t i=0;i<key->size;i++) { if(key->units[i]<48 || key->units[i]>57) return -1; n=n*10+(int64_t)(key->units[i]-48); } return n<4294967295LL ? n : -1; }',
+          'static JSIter *_js_object_keys(Context *c,JSObj *o) { if(!_js_check(c,o)) return NULL; size_t units=0; for(JSProp *p=o->first;p;p=p->next) units+=p->key->size+1; if(c->sequence>=10000 || c->js_iterator_units+units>1000000) abort(); const Text **keys=(const Text**)_alloc(c,o->count*sizeof(Text*)), **tmp=(const Text**)_alloc(c,o->count*sizeof(Text*)); size_t n=0; for(JSProp *p=o->first;p;p=p->next) keys[n++]=p->key; for(size_t w=1;w<n;w*=2) { for(size_t l=0;l<n;l+=2*w) { size_t m=l+w<n?l+w:n, r=l+2*w<n?l+2*w:n, i=l,j=m; for(size_t k=l;k<r;k++) { int64_t a=i<m?_js_index(keys[i]):-1, b=j<r?_js_index(keys[j]):-1; bool take=i<m && (j==r || (a>=0 && (b<0 || a<=b)) || (a<0 && b<0)); tmp[k]=take?keys[i++]:keys[j++]; } } const Text **swap=keys; keys=tmp; tmp=swap; } JSIter *it=(JSIter*)_alloc(c,sizeof(JSIter)); it->id=++c->sequence; it->owner=c; it->keys=keys; it->count=n; it->index=0; it->done=false; c->js_iterator_units+=units; _log(c,"js_keys_iterator",o->id,NULL,0); return it; }',
+          'static Dynamic *_js_iterator_next(Context *c,JSIter *it) { if(!it || it->owner!=c) { c->error="INVALID_INPUT"; return NULL; } _log(c,"js_iterator_next",it->id,NULL,0); if(it->done || it->index>=it->count) { it->done=true; return _dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); } return _dynamic_box(c,'+c_string(repr(Type('text')))+',_value_t(it->keys[it->index++])); }',
+          'static bool _js_iterator_done(Context *c,JSIter *it) { if(!it || it->owner!=c) { c->error="INVALID_INPUT"; return false; } return it->done; }',
+          'static void _js_iterator_close(Context *c,JSIter *it) { if(!it || it->owner!=c) { c->error="INVALID_INPUT"; return; } _log(c,"js_iterator_close",it->id,NULL,0); it->done=true; }'])
     for fn in functions.values():
         params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+');')
