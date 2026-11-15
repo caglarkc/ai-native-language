@@ -32,6 +32,12 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     def slice_box(value,kind,region):
         if kind!='bytes': return value
         result=ident();region.append({'op':'dynamicBox','id':result,'value':value});return result
+    def slice_index(node,region,scope,depth):
+        if isinstance(node,int) and not isinstance(node,bool):
+            result=ident();region.append({'op':'const','id':result,'type':{'kind':'i32'},'value':str(node)});return result
+        value,kind=expression(node,region,scope,depth+1)
+        if kind!='i32': fail('INVALID_PROGRAM','Scalar slice index')
+        return value
     def slice_unbox(value,kind,region):
         if kind!='bytes': return value
         result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(kind)});return result
@@ -149,7 +155,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if k=='sliceIndex':
             array,kind=expression(node['array'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice index type')
-            index=ident();data=ident();offset=ident();physical=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayLoad','id':out,'array':data,'index':physical}]);return slice_unbox(out,t,region),t
+            index=slice_index(node['index'],region,scope,depth);data=ident();offset=ident();physical=ident();out=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayLoad','id':out,'array':data,'index':physical}]);return slice_unbox(out,t,region),t
         if k=='length':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bytes' and not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar length operand')
@@ -276,7 +282,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         elif k=='arraySet':
             array,kind=expression(node['array'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
-            value=slice_box(value,t,region);index=ident();data=ident();offset=ident();physical=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
+            value=slice_box(value,t,region);index=slice_index(node['index'],region,scope,depth);data=ident();offset=ident();physical=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
         elif k=='globalSet':
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
