@@ -705,16 +705,24 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     post={'kind':'local','synthetic':'listAdvance','counter':counter}
                     loop={'kind':'loop','condition':{'synthetic':'listCondition','counter':counter,'list':source},'body':{'kind':'sequence','items':[value]+[cfg_record(x,depth+1) for x in item.body]},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
                     return {'kind':'sequence','items':[init,loop]}
-                if integer_profile!='bigint' or len(item.iter.args)!=1 or item.iter.keywords or 'range' in scope or 'range' in global_bindings or 'range' in signatures or 'range' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='range' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python CFG range loop')
+                if integer_profile!='bigint' or not 1<=len(item.iter.args)<=3 or item.iter.keywords or 'range' in scope or 'range' in global_bindings or 'range' in signatures or 'range' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='range' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python CFG range loop')
+                step=1
+                if len(item.iter.args)==3:
+                    try: step=ast.literal_eval(item.iter.args[2])
+                    except (ValueError,TypeError,SyntaxError,MemoryError,RecursionError): fail('UNSUPPORTED_FEATURE','Python range step')
+                    if type(step) is not int or step==0: fail('UNSUPPORTED_FEATURE','Python range step')
                 token=ident();counter='__p_range_counter_'+token;limit='__p_range_limit_'+token
                 mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
                 if counter in mentioned or limit in mentioned or counter in global_bindings or limit in global_bindings or counter in signatures or limit in signatures or counter in class_specs or limit in class_specs: fail('CONFLICT','Python range temporary name')
                 def load(name): return ast.Name(id=name,ctx=ast.Load())
                 def store(name,value): return {'kind':'local','source':ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=value)}
-                initialize=[store(limit,item.iter.args[0]),store(counter,ast.Constant(value=0))]
+                if len(item.iter.args)==1:
+                    initialize=[store(limit,item.iter.args[0]),store(counter,ast.Constant(value=0))]
+                else:
+                    initialize=[store(counter,item.iter.args[0]),store(limit,item.iter.args[1])]
                 body=[store(item.target.id,load(counter))]+[cfg_record(x,depth+1) for x in item.body]
-                post=store(counter,ast.BinOp(left=load(counter),op=ast.Add(),right=ast.Constant(value=1)))
-                loop={'kind':'loop','condition':ast.Compare(left=load(counter),ops=[ast.Lt()],comparators=[load(limit)]),'body':{'kind':'sequence','items':body},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
+                post=store(counter,ast.BinOp(left=load(counter),op=ast.Add(),right=ast.Constant(value=step)))
+                loop={'kind':'loop','condition':ast.Compare(left=load(counter),ops=[ast.Lt() if step>0 else ast.Gt()],comparators=[load(limit)]),'body':{'kind':'sequence','items':body},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
                 return {'kind':'sequence','items':initialize+[loop]}
             if isinstance(item,(ast.Break,ast.Continue)): return {'kind':'break' if isinstance(item,ast.Break) else 'continue'}
             if isinstance(item,ast.Pass): return {'kind':'sequence','items':[]}
