@@ -17,18 +17,17 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None):
         if not isinstance(item,dict) or set(item)!={'path','sha256'}: fail('INVALID_FORMAT','Java graph source')
         path=item['path'];raw=sources.get(path)
         if not isinstance(path,str) or not path or path.startswith('/') or '\\' in path or any(x in ('','.','..') for x in path.split('/')): fail('INVALID_FORMAT','Java source path')
-        base=PurePosixPath(path).name
-        if base in context or not isinstance(raw,bytes) or not isinstance(item['sha256'],str) or hashlib.sha256(raw).hexdigest()!=item['sha256']: fail('INTEGRITY_FAILURE','Java source artifact')
+        if path in context or not isinstance(raw,bytes) or not isinstance(item['sha256'],str) or hashlib.sha256(raw).hexdigest()!=item['sha256']: fail('INTEGRITY_FAILURE','Java source artifact')
         total+=len(raw)
         if len(raw)>1024*1024 or total>32*1024*1024: fail('RESOURCE_LIMIT','Java graph size')
-        try: context[base]=raw.decode('utf-8')
+        try: context[path]=raw.decode('utf-8')
         except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
-        paths[base]=path;names.append(path)
+        paths[path]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Java source set')
     modules={};edges=None;classes=None;state=None
     for entry in entries:
         if not isinstance(entry,dict) or set(entry)!={'module','source','signature'} or not all(isinstance(entry[k],str) and entry[k] for k in entry): fail('INVALID_FORMAT','Java public entry')
-        base=PurePosixPath(entry['source']).name
+        base=entry['source']
         if paths.get(base)!=entry['source']: fail('UNRESOLVED_BINDING','Java entry source')
         metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata,stateful=True,project_handles=manifest.get('projectHandles',False),nominal_namespace=hashlib.sha256(canonical({'sourceLevel':manifest['sourceLevel'],'sources':records})).hexdigest())
         current={x['class']:paths.get(x['file']) for x in metadata['classSources']}

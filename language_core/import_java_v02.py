@@ -21,13 +21,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
     if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
-    if not isinstance(filename,str) or not re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]*\.java',filename): fail('INVALID_FORMAT','Java filename')
+    if not isinstance(filename,str) or any(x in ('.','..') for x in filename.split('/')) or not re.fullmatch(r'(?:[A-Za-z0-9_$.-]+/)*[A-Za-z_$][A-Za-z0-9_$]*\.java',filename): fail('INVALID_FORMAT','Java filename')
     payload=raw;mode='v02'
     if source_context is not None:
         if not isinstance(source_context,dict) or not 1<=len(source_context)<=100 or filename not in source_context or source_context[filename]!=source: fail('INVALID_FORMAT','Java source context')
         chunks=[struct.pack('>I',len(source_context))];total=0
         for name,content in sorted(source_context.items()):
-            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]*\.java',name) or not isinstance(content,str): fail('INVALID_FORMAT','Java context source')
+            if not isinstance(name,str) or any(x in ('.','..') for x in name.split('/')) or not re.fullmatch(r'(?:[A-Za-z0-9_$.-]+/)*[A-Za-z_$][A-Za-z0-9_$]*\.java',name) or not isinstance(content,str): fail('INVALID_FORMAT','Java context source')
             try: data=content.encode('utf-8'); encoded_name=name.encode('utf-8')
             except UnicodeError: fail('INVALID_FORMAT','Java context Unicode')
             total+=len(data)

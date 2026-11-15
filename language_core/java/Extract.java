@@ -593,9 +593,14 @@ class Extract {
     }
     throw new IllegalArgumentException("unsupported statement");
   }
+  static boolean sourcePath(String name) {
+    if(!name.matches("(?:[A-Za-z0-9_$.-]+/)*[A-Za-z_$][A-Za-z0-9_$]*\\.java")) return false;
+    for(String part:name.split("/")) if(part.equals(".") || part.equals("..")) return false;
+    return true;
+  }
   public static void main(String[] args) throws Exception {
     try {
-      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17","v02-graph","v02-graph-17").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17","v02-graph","v02-graph-17").contains(args[1])) || !sourcePath(args[0])) throw new IllegalArgumentException("file name");
       extended=args.length==2; multi=args.length==2 && (args[1].startsWith("v02-multi") || args[1].startsWith("v02-graph")); sharedFields=args.length==2 && args[1].startsWith("v02-graph"); boolean java17=args.length==2 && args[1].endsWith("-17");
       Map<String,String> sources=new LinkedHashMap<>();
       if(multi) {
@@ -607,7 +612,7 @@ class Extract {
           String name=new String(nameBytes,StandardCharsets.UTF_8);
           int length=in.readInt(); if(length<0 || length>1048576) throw new IllegalArgumentException("source length");
           byte[] bytes=in.readNBytes(length); if(bytes.length!=length) throw new IllegalArgumentException("truncated source");
-          if(!name.matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java") || sources.putIfAbsent(name,new String(bytes,StandardCharsets.UTF_8))!=null) throw new IllegalArgumentException("source names");
+          if(!sourcePath(name) || sources.putIfAbsent(name,new String(bytes,StandardCharsets.UTF_8))!=null) throw new IllegalArgumentException("source names");
         }
         if(in.read()!=-1 || !sources.containsKey(args[0])) throw new IllegalArgumentException("source set");
       } else sources.put(args[0],new String(System.in.readAllBytes(),StandardCharsets.UTF_8));
@@ -830,7 +835,7 @@ class Extract {
       }
       instanceOwner=null;
       StringJoiner classSources=new StringJoiner(",","[","]");
-      for(CompilationUnitTree sourceUnit:units) { ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); Element element=trees.getElement(TreePath.getPath(sourceUnit,sourceClass)); classSources.add("{\"class\":"+q(element.toString())+",\"file\":"+q(sourceUnit.getSourceFile().getName().replaceFirst("^.*/",""))+"}"); }
+      for(CompilationUnitTree sourceUnit:units) { ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); Element element=trees.getElement(TreePath.getPath(sourceUnit,sourceClass)); classSources.add("{\"class\":"+q(element.toString())+",\"file\":"+q(sourceUnit.getSourceFile().toUri().getPath().replaceFirst("^/",""))+"}"); }
       StringJoiner edges=new StringJoiner(",","[","]");
       for(var entry:dependencies.entrySet()) for(String target:entry.getValue()) edges.add("{\"from\":"+q(entry.getKey())+",\"to\":"+q(target)+"}");
       System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+",\"dependencies\":"+edges+",\"classSources\":"+classSources+",\"globals\":"+globals+"}");
