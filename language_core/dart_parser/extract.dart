@@ -58,27 +58,49 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
   }
   reject();
 }
+List<Map<String,Object?>> declarations(VariableDeclarationList list,Map<Object,String> vars,Map<Object,String> functions,int depth) {
+  final out=<Map<String,Object?>>[];
+  for(final variable in list.variables) {
+    if(variable.initializer==null || variable.declaredFragment==null || variable.isLate) reject();
+    final element=variable.declaredFragment!.element,name='@${++localSequence}',type=kind(element.type);
+    final value=expression(variable.initializer!,vars,functions,depth+1);if(value['type']!=type) reject();
+    vars[element]=name;out.add({'kind':'local','name':name,'type':type,'new':true,'value':value});
+  }
+  return out;
+}
+Map<String,Object?> assignment(Expression action,Map<Object,String> vars,Map<Object,String> functions,int depth) {
+  if(action is AssignmentExpression) {
+    if(action.operator.lexeme!='=' || action.leftHandSide is! SimpleIdentifier) reject();
+    final target=action.leftHandSide as SimpleIdentifier, name=vars[target.element];if(name==null) reject();
+    final value=expression(action.rightHandSide,vars,functions,depth+1);
+    return {'kind':'local','name':name,'type':value['type'],'new':false,'value':value};
+  }
+  Expression? operand;String? operator;
+  if(action is PostfixExpression) { operand=action.operand;operator=action.operator.lexeme; }
+  else if(action is PrefixExpression) { operand=action.operand;operator=action.operator.lexeme; }
+  if(operand is! SimpleIdentifier || (operator!='++' && operator!='--')) reject();
+  final name=vars[operand.element];if(name==null) reject();
+  final left=<String,Object?>{'kind':'variable','type':'i64','name':name};
+  return {'kind':'local','name':name,'type':'i64','new':false,'value':{'kind':'binary','type':'i64','op':operator=='++'?'add':'sub','left':left,'right':{'kind':'literal','type':'i64','value':'1'}}};
+}
 Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,String> functions,[int depth=0]) {
   if(depth>64) reject();
   if(stmt is Block) return {'kind':'sequence','items':stmt.statements.map((s)=>statement(s,vars,functions,depth+1)).toList()};
-  if(stmt is VariableDeclarationStatement) {
-    final out=<Map<String,Object?>>[];
-    for(final variable in stmt.variables.variables) {
-      if(variable.initializer==null || variable.declaredFragment==null || variable.isLate) reject();
-      final element=variable.declaredFragment!.element,name='@${++localSequence}',type=kind(element.type);
-      final value=expression(variable.initializer!,vars,functions,depth+1);if(value['type']!=type) reject();
-      vars[element]=name;out.add({'kind':'local','name':name,'type':type,'new':true,'value':value});
-    }
-    return {'kind':'sequence','items':out};
-  }
-  if(stmt is ExpressionStatement && stmt.expression is AssignmentExpression) {
-    final assignment=stmt.expression as AssignmentExpression;
-    if(assignment.operator.lexeme!='=' || assignment.leftHandSide is! SimpleIdentifier) reject();
-    final target=assignment.leftHandSide as SimpleIdentifier, name=vars[target.element];if(name==null) reject();
-    final value=expression(assignment.rightHandSide,vars,functions,depth+1), type=value['type'];
-    return {'kind':'local','name':name,'type':type,'new':false,'value':value};
-  }
+  if(stmt is VariableDeclarationStatement) return {'kind':'sequence','items':declarations(stmt.variables,vars,functions,depth+1)};
+  if(stmt is ExpressionStatement) return assignment(stmt.expression,vars,functions,depth+1);
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
+  if(stmt is ForStatement) {
+    if(stmt.awaitKeyword!=null || stmt.forLoopParts is! ForParts) reject();
+    final parts=stmt.forLoopParts as ForParts, items=<Map<String,Object?>>[];
+    if(parts is ForPartsWithDeclarations) { items.addAll(declarations(parts.variables,vars,functions,depth+1)); }
+    else if(parts is ForPartsWithExpression && parts.initialization!=null) { items.add(assignment(parts.initialization!,vars,functions,depth+1)); }
+    else if(parts is! ForPartsWithExpression) { reject(); }
+    if(parts.condition==null) reject();
+    final condition=expression(parts.condition!,vars,functions,depth+1), body=statement(stmt.body,vars,functions,depth+1), post=<Map<String,Object?>>[];
+    for(final update in parts.updaters) { post.add(assignment(update,vars,functions,depth+1)); }
+    items.add({'kind':'loop','condition':condition,'body':{'kind':'sequence','items':[body,...post]}});
+    return {'kind':'sequence','items':items};
+  }
   if(stmt is ReturnStatement && stmt.expression!=null) return {'kind':'return','value':expression(stmt.expression!,vars,functions)};
   if(stmt is IfStatement && stmt.elseStatement!=null) return {'kind':'if','condition':expression(stmt.expression,vars,functions),'then':statement(stmt.thenStatement,vars,functions,depth+1),'else':statement(stmt.elseStatement!,vars,functions,depth+1)};
   reject();
