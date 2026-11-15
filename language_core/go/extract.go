@@ -27,7 +27,7 @@ func kind(t types.Type) string {
     if named,ok:=t.(*types.Named); ok {
         if st,ok:=named.Underlying().(*types.Struct); ok {
             if named.Obj().Pkg()==nil || st.NumFields()>4096 { reject() }
-            for i:=0;i<st.NumFields();i++ { f:=st.Field(i);if f.Embedded() { reject() };k:=kind(f.Type());if k!="i32" && k!="i64" && k!="bool" { reject() } }
+            for i:=0;i<st.NumFields();i++ { f:=st.Field(i);if f.Embedded() { reject() };k:=kind(f.Type());if k!="i32" && k!="i64" && k!="bool" && k!="bytes" { reject() } }
             return "struct:"+named.Obj().Pkg().Path()+"."+named.Obj().Name()
         }
     }

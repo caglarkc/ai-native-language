@@ -38,7 +38,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
         if k=='structNew':
             fields=node['fields'];declared={item['name']:item['type'] for item in fields};order=node['fieldOrder']
-            if not t.startswith('struct:') or len(declared)!=len(fields) or not isinstance(order,list) or len(order)!=len(declared) or set(order)!=set(declared) or any(kind not in ('bool','i32','i64') for kind in declared.values()): fail('INVALID_PROGRAM','Scalar struct fields')
+            if not t.startswith('struct:') or len(declared)!=len(fields) or not isinstance(order,list) or len(order)!=len(declared) or set(order)!=set(declared) or any(kind not in ('bool','i32','i64','bytes') for kind in declared.values()): fail('INVALID_PROGRAM','Scalar struct fields')
             declared={name:declared[name] for name in order}
             if t not in struct_ids: struct_ids[t]=ident();struct_fields[t]=declared
             elif struct_fields[t]!=declared: fail('INVALID_PROGRAM','Scalar struct shape')
