@@ -46,6 +46,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     def static_value(node,path,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
         kind=node.get('type')
+        if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': return None
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
         if kind=='Literal' and type(node.get('value')) is int and 0<=node['value']<(1<<31): return node['value']
         if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
@@ -92,9 +93,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if ident.get('type')!='Identifier' or not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
                 if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
-                value=static_value(init,path);kind='bool' if type(value) is bool else 'i32'
+                value=static_value(init,path);kind='dynamic' if value is None else 'bool' if type(value) is bool else 'i32'
                 module_values[path][name]=value
-                binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'};module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':value if kind=='bool' else str(value)})
+                binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'}
+                if kind=='dynamic': binding['objectOnly']=True
+                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsnull'} if kind=='dynamic' else value if kind=='bool' else str(value)})
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     for path in names:

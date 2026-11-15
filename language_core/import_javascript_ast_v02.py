@@ -221,6 +221,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         fields=object_fields[kind[7:]]
         if name not in fields: fail('UNSUPPORTED_FEATURE','JavaScript object property may be absent')
         return value,name,fields[name]
+    def object_global(value,kind,node,region,scope):
+        if kind=='dynamic' and node.get('type')=='Identifier' and node.get('name') not in scope and global_bindings.get(node.get('name'),{}).get('objectOnly') is True:
+            obj=ident();region.append({'op':'jsRequireObject','id':obj,'value':value});return obj,'jsobject'
+        return value,kind
     def truthy(value,kind,region):
         if kind=='bool': return value
         if kind=='dynamic':
@@ -452,7 +456,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
             if not node.get('computed') and base.get('type')=='Identifier' and base.get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='prototype':
                 result=ident();region.append({'op':'jsObjectDefaultPrototype','id':result});return result,'jsobject'
-            base_value=expression(base,region,scope,depth+1);value,kind=base_value
+            base_value=object_global(*expression(base,region,scope,depth+1),base,region,scope);value,kind=base_value
             if node.get('computed') is False and prop.get('type')=='Identifier' and prop.get('name')=='length':
                 if kind=='text':
                     result=ident();region.append({'op':'length','id':result,'text':value});return result,'i32'
@@ -576,7 +580,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value=property_key_value(value,vt,region)
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
-            base,kind=expression(callee['object'],region,scope,depth+1)
+            base,kind=object_global(*expression(callee['object'],region,scope,depth+1),callee['object'],region,scope)
             if kind=='jsobject':
                 function=ident()
                 if callee.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':function,'object':base})
@@ -649,11 +653,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
         top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
-        literal_bindings={};aliases={};dynamic_names=set();user_method_names=set();pending=[top]
+        literal_bindings={};aliases={};dynamic_names=set();global_literal_ids=set();user_method_names=set();pending=[top]
         while pending:
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
+            if item.get('type')=='AssignmentExpression' and item.get('left',{}).get('type')=='Identifier' and global_bindings.get(item['left'].get('name'),{}).get('objectOnly') is True:
+                rhs=item.get('right',{})
+                if rhs.get('type')=='ObjectExpression': global_literal_ids.add(id(rhs))
+                elif rhs.get('type')=='Identifier': dynamic_names.add(rhs['name'])
             if item.get('type')=='VariableDeclarator' and item.get('id',{}).get('type')=='Identifier':
                 name=item['id']['name'];init=item.get('init') or {}
                 if init.get('type')=='ObjectExpression': literal_bindings[name]=id(init)
@@ -679,7 +687,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             changed=False
             for name,source in aliases.items():
                 if name in dynamic_names and source not in dynamic_names: dynamic_names.add(source);changed=True
-        dynamic_literal_ids={literal_bindings[name] for name in dynamic_names if name in literal_bindings}
+        dynamic_literal_ids={literal_bindings[name] for name in dynamic_names if name in literal_bindings} | global_literal_ids
 
         let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'} | {p['name'] for p in fn['params']}
         captured_mutables=set();pending=[top];complex_control=False
@@ -757,7 +765,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     assignment=item['expression'];target=assignment['left']
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
-                        base_value=expression(target.get('object',{}),region,scope)
+                        base_node=target.get('object',{});base_value=object_global(*expression(base_node,region,scope),base_node,region,scope)
                         if base_value[1]=='jsobject':
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
                             symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key=None if symbol else js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
@@ -775,6 +783,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         binding=global_bindings[var]
                         if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
                         value,t=expression(assignment['right'],region,scope)
+                        if binding.get('objectOnly') is True:
+                            if t!='jsobject' and not (t=='dynamic' and nullish_literal(assignment['right'],scope)): fail('UNSUPPORTED_FEATURE','JavaScript object global assignment')
+                            value=dynamic_value(value,t,region);t='dynamic'
                         if t!=binding['kind']: fail('INVALID_PROGRAM','JavaScript global type')
                         region.append({'op':'globalStore','name':binding['name'],'type':{'kind':t},'value':value});continue
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
@@ -1000,7 +1011,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         obj,ot=expression(arguments[0],region,local,depth+1)
                         if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys receiver')
                         array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
-                    else: array,kind=expression(source,region,local,depth)
+                    else: array,kind=object_global(*expression(source,region,local,depth),source,region,local)
                     if kind=='jsobject':
                         if not item['userIteratorSafe'] and not item['userIteratorGuardable']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
                         method=ident();receiver=dynamic_value(array,kind,region);result=ident();obj=ident();iterator=ident();cached=ident()
