@@ -42,7 +42,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or terminal(op['body']) and all(terminal(h) for h in handlers)
-        return op['op'] in ('return','returnUnit','throw','throwValue') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        return op['op'] in ('return','returnUnit','throw','throwValue','cfgJump') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     def contains_return(region):
         for op in region:
             k=op['op']
@@ -56,6 +56,17 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
     def rust_string(s): return 'String::from_utf8(vec!['+', '.join(str(x) for x in s.encode('utf-8'))+']).unwrap()'
+    pending=[instructions];has_control=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_control=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    has_exception=has_exception or has_control
+    variants={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}
+    def wrap(t,value): return 'Value::'+variants[t.kind]+'('+value+'.clone())'
+    def unwrap(t,value): return '(match '+value+' { Value::'+variants[t.kind]+'(x) => x, _ => panic!("invalid completion value") })'
     sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -70,9 +81,9 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+value+'.clone())'
-                else: value='Value::Unit' if top else '()'
-                out.append(indent+'return Ok('+value+');');continue
+                    if has_control or top: value=wrap(t,value)
+                else: value='Value::Unit' if top or has_control else '()'
+                out.append(indent+('return Err(PError::Return('+value+'));' if has_control else 'return Ok('+value+');'));continue
             if kind=='stateScope':
                 out.append(indent+'{')
                 for slot in op['slots']:
@@ -82,6 +93,15 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = _s'+op['slot']+'.borrow().clone();');continue
             if kind=='stateSet':
                 out.append(indent+'*_s'+op['slot']+'.borrow_mut() = '+v(op['value'])+'.clone();');continue
+            if kind=='cfgJump':
+                if not has_control: fail('UNSUPPORTED_FEATURE','Rust CFG jump')
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])};args=[]
+                for i,arg in enumerate(op['args']):
+                    if i in refs:
+                        slot=refs[i];t=slot_types[slot]
+                        args.append('JumpArg::Cell({ let cell = _s'+slot+'.clone(); Rc::new(move || '+wrap(t,'(*cell.borrow())')+') })')
+                    else: args.append('JumpArg::Value('+wrap(scope[arg],v(arg))+')')
+                out.append(indent+'return Err(PError::Jump('+rust_string(op['target'])+', vec!['+', '.join(args)+']));');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust nonterminal throw')
                 out.append(indent+'return Err(PError::Object('+v(op['value'])+'.clone()));');continue
@@ -89,7 +109,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal throw')
                 out.append(indent+'return Err('+rust_string(op['type'])+('.into()' if has_exception else '')+');');continue
             if kind=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
+                if not has_control and contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'let mut _pending'+uid+': Result<(),String> = (|| {')
                 out.extend(lower(op['body'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
@@ -127,15 +147,45 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Rust 0.2 CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64') else 'None';out.append(indent+'let mut '+v(param['id'])+': '+typ+' = '+default+';')
+                        typ=typename(param['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else None
+                        if default is None: fail('UNSUPPORTED_FEATURE','Rust CFG parameter initialization')
+                        out.append(indent+'let mut '+v(param['id'])+': '+typ+' = '+default+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64') else 'None';out.append(indent+'let mut '+v(op['id'])+': '+typ+' = '+default+';')
+                    typ=typename(op['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else None
+                    if default is None: fail('UNSUPPORTED_FEATURE','Rust CFG result initialization')
+                    out.append(indent+'let mut '+v(op['id'])+': '+typ+' = '+default+';')
                 def edge(target,args,level):
                     params=blocks[target]['params'];lines=[]
                     for i,(param,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+': '+typename(param['type'])+' = '+v(arg)+'.clone();')
                     for i,param in enumerate(params): lines.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i)+';')
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target])+';',level+"continue 'cfg"+uid+';']);return lines
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+'.clone();')
+                if has_control:
+                    out.extend([indent+'let mut _pc'+uid+': usize = '+str(numbers[op['entry']])+';',indent+'let mut _done'+uid+' = false;',indent+"'cfg"+uid+': loop {',indent+'    let _result'+uid+': Result<(),PError> = (|| {',indent+'        match _pc'+uid+' {'])
+                    def control_edge(target,args,level):
+                        params=blocks[target]['params'];lines=[]
+                        for i,(param,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+': '+typename(param['type'])+' = '+v(arg)+'.clone();')
+                        for i,param in enumerate(params): lines.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i)+';')
+                        lines.append(level+'_pc'+uid+' = '+str(numbers[target])+';');return lines
+                    for block in op['blocks']:
+                        local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'            '+str(numbers[block['id']])+' => {')
+                        out.extend(lower(block['body'],local,indent+'                ',top=top));term=block['term'];level=indent+'                '
+                        if terminal(block['body']): pass
+                        elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+'.clone();',level+'_done'+uid+' = true;'])
+                        elif term['kind']=='yieldUnit': out.append(level+'_done'+uid+' = true;')
+                        elif term['kind']=='jump': out.extend(control_edge(term['target'],term['args'],level))
+                        else:
+                            out.append(level+'if '+v(term['condition'])+' {');out.extend(control_edge(term['trueTarget'],term['trueArgs'],level+'    '));out.append(level+'} else {');out.extend(control_edge(term['falseTarget'],term['falseArgs'],level+'    '));out.append(level+'}')
+                        out.append(indent+'            },')
+                    out.extend([indent+'            _ => panic!("invalid CFG program counter"),',indent+'        }',indent+'        Ok(())',indent+'    })();',indent+'    match _result'+uid+' {',indent+'        Ok(()) => {},',indent+'        Err(PError::Jump(_target,_args)) => {'])
+                    for j,block in enumerate(op['blocks']):
+                        level=indent+'            ';out.append(level+('if' if j==0 else 'else if')+' _target == '+rust_string(block['id'])+' {')
+                        for i,param in enumerate(block['params']): out.append(level+'    '+v(param['id'])+' = '+unwrap(param['type'],'_args['+str(i)+'].resolve()')+';')
+                        out.append(level+'    _pc'+uid+' = '+str(numbers[block['id']])+';');out.append(level+'}')
+                    out.extend([indent+'            else { return Err(PError::Jump(_target,_args)); }',indent+'        },',indent+'        Err(e) => return Err(e),',indent+'    }',indent+"    if _done"+uid+" { break 'cfg"+uid+"; }",indent+'}'])
+                    if kind=='cfgUnit' and terminal([op]): out.append(indent+'panic!("unreachable CFG exit");')
+                    if kind=='cfg': scope[op['id']]=op['type']
+                    continue
                 out.extend([indent+'let mut _pc'+uid+': usize = '+str(numbers[op['entry']])+';',indent+"'cfg"+uid+': loop {',indent+'    match _pc'+uid+' {'])
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'        '+str(numbers[block['id']])+' => {')
@@ -323,7 +373,14 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+': '+typename(param['type']))
-        lines.append('fn _f'+fn['id']+'(_heap: &Rc<RefCell<Heap>>'+''.join(', '+p for p in params)+') -> Result<'+typename(fn['returns'])+',String> {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
+        lines.append('fn _f'+fn['id']+'(_heap: &Rc<RefCell<Heap>>'+''.join(', '+p for p in params)+') -> Result<'+typename(fn['returns'])+',String> {')
+        if has_control: lines.append('    let _result: Result<'+typename(fn['returns'])+',PError> = (|| {')
+        lines.extend(lower(fn['body'],scope,'        ' if has_control else '    ',required=True))
+        if has_control:
+            lines.append('        panic!("unreachable function end")');lines.append('    })();')
+            converted='match value { Value::Unit => (), _ => panic!("invalid unit completion") }' if fn['returns'].kind=='unit' else unwrap(fn['returns'],'value')
+            lines.append('    match _result { Err(PError::Return(value)) => Ok('+converted+'), other => other }')
+        lines.append('}')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('fn _execute(_heap: &Rc<RefCell<Heap>>'+''.join(', '+a for a in args)+') -> Result<Value,String> {')
     for op in inputs:
@@ -336,7 +393,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             if kind=='bytes': lines.append('        if value.iter().any(|point| *point<0 || *point>255) { return Err("INVALID_INPUT".into()); }')
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
-    lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    if has_control: lines.append('    let _result: Result<Value,PError> = (|| {')
+    lines.extend(lower(instructions,{},'        ' if has_control else '    ',top=True,required=True))
+    if has_control: lines.extend(['        panic!("unreachable execution end")','    })();','    match _result { Err(PError::Return(value)) => Ok(value), other => other }'])
+    lines.append('}')
     args=[v(op['id'])+': '+(('Option<&' if op['type'].nullable else '&')+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('>' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array') else typename(op['type'])) for op in inputs]
     values=', '.join((v(op['id'])+'.map(|h| h.value.clone())' if op['type'].nullable else 'Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array') else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project:&Project']
@@ -358,10 +418,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
-          '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>) }',
+          ('#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>), Return(Value), Jump(String,Vec<JumpArg>) }' if has_control else '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>) }'),
           'impl From<String> for PError { fn from(x:String)->Self { PError::Type(x) } } impl From<&str> for PError { fn from(x:&str)->Self { PError::Type(x.to_string()) } }',
-          'impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind } } }',
+          ('impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind, _=>"" } } }' if has_control else 'impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind } } }'),
           'fn _matches_exception(e:&Rc<PException>,caught:&str)->bool { e.kind==caught || e.ancestors.iter().any(|x| x==caught) }',
-          'fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught) } }']
+          ('fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught), _=>false } }' if has_control else 'fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught) } }')]
+        if has_control: lines[at:at]=['#[derive(Clone)] pub enum JumpArg { Value(Value), Cell(Rc<dyn Fn()->Value>) }',"impl std::fmt::Debug for JumpArg { fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result { f.write_str(\"JumpArg\") } }",'impl JumpArg { fn resolve(&self)->Value { match self { JumpArg::Value(v)=>v.clone(), JumpArg::Cell(f)=>f() } } }']
         lines=[line.replace(',String>',',PError>') for line in lines]
     return '\n'.join(lines)+'\n'
