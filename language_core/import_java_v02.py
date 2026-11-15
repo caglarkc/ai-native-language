@@ -10,7 +10,8 @@ from .codec import fail
 from .schema_v02 import validate
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None):
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False):
+    if type(stateful) is not bool: fail('INVALID_FORMAT','Java stateful option')
     if source_level not in (17,21): fail('UNSUPPORTED_FEATURE','Java source level')
     if graph_metadata is not None and (not isinstance(graph_metadata,dict) or graph_metadata): fail('INVALID_FORMAT','Java graph metadata output')
     if not isinstance(source,str): fail('INVALID_FORMAT','Java source')
@@ -30,6 +31,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if len(data)>1024*1024 or total>32*1024*1024 or len(encoded_name)>256: fail('RESOURCE_LIMIT','Java source context')
             chunks.extend((struct.pack('>I',len(encoded_name)),encoded_name,struct.pack('>I',len(data)),data))
         payload=b''.join(chunks);mode='v02-multi'
+    if stateful:
+        if source_context is None: fail('INVALID_FORMAT','Java stateful graph context')
+        mode='v02-graph'
     if source_level==17: mode+='-17'
     exe=java or shutil.which('java')
     if not exe: fail('UNSUPPORTED_FEATURE','JDK 21 unavailable')
@@ -74,6 +78,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
+        if kind=='global':
+            result=ident();region.append({'op':'globalLoad','id':result,'name':x['name'],'type':descriptor(typ)});return result,typ
         if kind=='parameter':
             if x['name'] not in scope: fail('UNRESOLVED_BINDING','Java local')
             return scope[x['name']]
@@ -151,6 +157,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         region=[]
         if node['kind']=='sequence':
             for item in node['items']: region.extend(statement(item,scope,depth+1))
+        elif node['kind']=='globalStore':
+            value,t=expression(node['value'],region,scope)
+            if t!=mapping[node['type']]: fail('INVALID_PROGRAM','Java global type')
+            region.append({'op':'globalStore','name':node['name'],'type':descriptor(t),'value':value})
         elif node['kind']=='local':
             name=node['name']
             if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
@@ -217,7 +227,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if returns=='unit': body.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
     if graph_metadata is not None:
-        graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
+        graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'globals':parsed.get('globals',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
     entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
     if any(t not in ('bool','i32','i64','text') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]

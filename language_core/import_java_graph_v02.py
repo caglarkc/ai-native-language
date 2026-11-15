@@ -24,20 +24,29 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None):
         except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
         paths[base]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Java source set')
-    modules={};edges=None;classes=None
+    modules={};edges=None;classes=None;state=None
     for entry in entries:
         if not isinstance(entry,dict) or set(entry)!={'module','source','signature'} or not all(isinstance(entry[k],str) and entry[k] for k in entry): fail('INVALID_FORMAT','Java public entry')
         base=PurePosixPath(entry['source']).name
         if paths.get(base)!=entry['source']: fail('UNRESOLVED_BINDING','Java entry source')
-        metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata)
+        metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata,stateful=True)
         current={x['class']:paths.get(x['file']) for x in metadata['classSources']}
         if current.get(entry['module'])!=entry['source'] or len(current)!=len(context) or any(v is None for v in current.values()): fail('UNRESOLVED_BINDING','Java class source')
         candidates=[name for name,item in metadata['symbols'].items() if item['public'] and name.startswith(entry['module']+'.') and (name==entry['signature'] or name.endswith('.'+entry['signature']))]
         if len(candidates)!=1: fail('UNRESOLVED_BINDING','Java public signature')
         normalized=sorted((x['from'],x['to']) for x in metadata['dependencies'])
         if any(a not in current or b not in current for a,b in normalized): fail('UNRESOLVED_BINDING','Java external dependency')
-        if edges is not None and (edges!=normalized or classes!=current): fail('CONFLICT','Java attributed graph changed')
-        edges=normalized;classes=current;module=entry['module'];imports=sorted({b for a,b in edges if a==module})
+        globals_=[]
+        for item in metadata['globals']:
+            if not isinstance(item,dict) or set(item)!={'name','type','initial'} or item['type'] not in ('int','long','boolean'): fail('INVALID_FORMAT','Java static field')
+            kind={'int':'i32','long':'i64','boolean':'bool'}[item['type']]
+            initial=(item['initial']=='true') if kind=='bool' else item['initial']
+            globals_.append({'name':item['name'],'type':{'kind':kind},'initial':initial})
+        globals_.sort(key=lambda x:x['name']);current_state={'format':'0.1','globals':globals_}
+        from .shared_project_v02 import decode_initial_state
+        decode_initial_state(current_state)
+        if edges is not None and (edges!=normalized or classes!=current or state!=current_state): fail('CONFLICT','Java attributed graph changed')
+        edges=normalized;classes=current;state=current_state;module=entry['module'];imports=sorted({b for a,b in edges if a==module})
         selected=copy.deepcopy(manifest);selected.update({'entryModule':module,'entrySource':entry['source'],'entry':entry['signature']})
         symbols={}
         for name,item in metadata['symbols'].items():
@@ -47,5 +56,5 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None):
         record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':imports})
         record['exports'].append({'name':entry['signature'],'sourceManifestHash':hashlib.sha256(canonical(selected)).hexdigest(),'sourceManifest':selected,'symbols':symbols,'program':program})
     for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
-    collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':{'format':'0.1','globals':[]}}
+    collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':state}
     return {'collection':validate_collection(collection),'imports':{name:sorted({b for a,b in edges if a==name}) for name in sorted(classes)},'classSources':classes,'status':'unverified'}

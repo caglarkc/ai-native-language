@@ -12,6 +12,8 @@ class Extract {
   static Trees trees;
   static boolean extended;
   static boolean multi;
+  static boolean sharedFields;
+  static Map<Element,String> staticFields=new HashMap<>();
   static Set<Element> owners=new HashSet<>();
   static Map<String,Set<String>> dependencies=new TreeMap<>();
   static TypeElement owner;
@@ -85,6 +87,13 @@ class Extract {
     }
     if(extended && t instanceof NewClassTree creation && creation.getEnclosingExpression()==null && creation.getArguments().isEmpty() && creation.getClassBody()==null && nestedClasses.containsKey(ty)) {
       return "{\"kind\":\"alloc\",\"type\":"+q(ty)+"}";
+    }
+    if(sharedFields && (t instanceof IdentifierTree || t instanceof MemberSelectTree)) {
+      Element element=trees.getElement(path);
+      if(staticFields.containsKey(element)) {
+        if(t instanceof MemberSelectTree select) { TreePath receiver=new TreePath(path,select.getExpression()); if(!trees.getElement(receiver).equals(element.getEnclosingElement())) throw new IllegalArgumentException("static field receiver"); }
+        return "{\"kind\":\"global\",\"type\":"+q(ty)+",\"name\":"+q(staticFields.get(element))+"}";
+      }
     }
     if(extended && t instanceof MemberSelectTree field) {
       Element element=trees.getElement(path);
@@ -191,6 +200,14 @@ class Extract {
       String result="{\"kind\":\"local\",\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(element.asType().toString())+",\"expression\":"+expression(value,0)+"}";
       visibleVariables.add(element);return result;
     }
+    if(sharedFields && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment) {
+      TreePath ap=new TreePath(path,assignment);TreePath target=new TreePath(ap,assignment.getVariable());Element element=trees.getElement(target);
+      if(staticFields.containsKey(element)) {
+        if(assignment.getVariable() instanceof MemberSelectTree select) { TreePath receiver=new TreePath(target,select.getExpression()); if(!trees.getElement(receiver).equals(element.getEnclosingElement())) throw new IllegalArgumentException("static field receiver"); }
+        TreePath value=new TreePath(ap,assignment.getExpression());if(!type(target).equals(type(value))) throw new IllegalArgumentException("static field conversion");
+        return "{\"kind\":\"globalStore\",\"type\":"+q(type(target))+",\"name\":"+q(staticFields.get(element))+",\"value\":"+expression(value,0)+"}";
+      }
+    }
     if(extended && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof ArrayAccessTree access) {
       TreePath ap=new TreePath(path,assignment);TreePath xp=new TreePath(ap,access);TreePath value=new TreePath(ap,assignment.getExpression());TreePath array=new TreePath(xp,access.getExpression());TreePath index=new TreePath(xp,access.getIndex());
       if(!type(xp).equals(type(value)) || !type(index).equals("int") || !(assignment.getExpression() instanceof LiteralTree || assignment.getExpression() instanceof IdentifierTree)) throw new IllegalArgumentException("array assignment");
@@ -229,8 +246,8 @@ class Extract {
   }
   public static void main(String[] args) throws Exception {
     try {
-      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
-      extended=args.length==2; multi=args.length==2 && args[1].startsWith("v02-multi"); boolean java17=args.length==2 && args[1].endsWith("-17");
+      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17","v02-graph","v02-graph-17").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      extended=args.length==2; multi=args.length==2 && (args[1].startsWith("v02-multi") || args[1].startsWith("v02-graph")); sharedFields=args.length==2 && args[1].startsWith("v02-graph"); boolean java17=args.length==2 && args[1].endsWith("-17");
       Map<String,String> sources=new LinkedHashMap<>();
       if(multi) {
         DataInputStream in=new DataInputStream(System.in); int count=in.readInt();
@@ -276,6 +293,24 @@ class Extract {
         if(!supportedImports(other) || other.getTypeDecls().size()!=1 || !(other.getTypeDecls().get(0) instanceof ClassTree helper) || helper.getKind()!=Tree.Kind.CLASS || !helper.getModifiers().getFlags().contains(Modifier.PUBLIC) || helper.getExtendsClause()!=null || !helper.getImplementsClause().isEmpty() || !helper.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("helper class form");
         TypeElement element=(TypeElement)trees.getElement(TreePath.getPath(other,helper)); owners.add(element); helperUnits.add(other);
       }
+      StringJoiner globals=new StringJoiner(",","[","]");
+      if(sharedFields) for(CompilationUnitTree sourceUnit:units) {
+        ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); TreePath classPath=TreePath.getPath(sourceUnit,sourceClass);
+        for(Tree member:sourceClass.getMembers()) if(member instanceof VariableTree field) {
+          Set<Modifier> mods=field.getModifiers().getFlags(); if(!mods.contains(Modifier.STATIC) || mods.contains(Modifier.FINAL) || mods.contains(Modifier.VOLATILE) || !field.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("static field form");
+          TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean").contains(ft)) throw new IllegalArgumentException("static field type");
+          Object value=ft.equals("boolean")?Boolean.FALSE:Long.valueOf(0);
+          if(field.getInitializer()!=null) {
+            ExpressionTree initial=field.getInitializer();
+            if(initial instanceof LiteralTree l) value=l.getValue();
+            else if(initial instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) value=-n.longValue();
+            else throw new IllegalArgumentException("static field initializer");
+          }
+          if(ft.equals("boolean") && !(value instanceof Boolean) || !ft.equals("boolean") && !(value instanceof Number)) throw new IllegalArgumentException("static field initializer type");
+          String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);
+          globals.add("{\"name\":"+q(name)+",\"type\":"+q(ft)+",\"initial\":"+q(value.toString())+"}");
+        }
+      }
       StringJoiner classes=new StringJoiner(",","[","]");
       if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
         TreePath np=new TreePath(cp,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);
@@ -303,7 +338,7 @@ class Extract {
       }
       StringJoiner methods=new StringJoiner(",","[","]");
       for(Tree member:cls.getMembers()) {
-        if(extended && member instanceof ClassTree) continue;
+        if(extended && member instanceof ClassTree || sharedFields && member instanceof VariableTree) continue;
         if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
@@ -318,6 +353,7 @@ class Extract {
       for(CompilationUnitTree other:helperUnits) {
         ClassTree helper=(ClassTree)other.getTypeDecls().get(0); TreePath hp=TreePath.getPath(other,helper); owner=(TypeElement)trees.getElement(hp);
         for(Tree member:helper.getMembers()) {
+          if(sharedFields && member instanceof VariableTree) continue;
           if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("helper class member");
           if(m.getName().contentEquals("<init>")) continue;
           TreePath mp=new TreePath(hp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
@@ -333,7 +369,7 @@ class Extract {
       for(CompilationUnitTree sourceUnit:units) { ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); Element element=trees.getElement(TreePath.getPath(sourceUnit,sourceClass)); classSources.add("{\"class\":"+q(element.toString())+",\"file\":"+q(sourceUnit.getSourceFile().getName().replaceFirst("^.*/",""))+"}"); }
       StringJoiner edges=new StringJoiner(",","[","]");
       for(var entry:dependencies.entrySet()) for(String target:entry.getValue()) edges.add("{\"from\":"+q(entry.getKey())+",\"to\":"+q(target)+"}");
-      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+",\"dependencies\":"+edges+",\"classSources\":"+classSources+"}");
+      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+",\"dependencies\":"+edges+",\"classSources\":"+classSources+",\"globals\":"+globals+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
   }
 }
