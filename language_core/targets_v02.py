@@ -16,9 +16,11 @@ from .emit_kotlin_v02 import emit_kotlin
 from .emit_swift_v02 import emit_swift
 from .emit_ruby_v02 import emit_ruby
 from .emit_dart_v02 import emit_dart
-from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound
+from .emit_php_v02 import emit_php
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound, emit_php_bound
 
 _TARGETS = {
+    'php': (emit_php, emit_php_bound, 'php-region-primitive', 'program.php', 'php'),
     'dart': (emit_dart, emit_dart_bound, 'dart-region-primitive', 'program.dart', 'dart'),
     'ruby': (emit_ruby, emit_ruby_bound, 'ruby-region', 'program.rb', 'ruby'),
     'swift': (emit_swift, emit_swift_bound, 'swift-region-primitive', 'program.swift', 'swiftc'),
@@ -33,7 +35,7 @@ _TARGETS = {
     'javascript': (emit_javascript, emit_javascript_bound, 'javascript-region', 'program.js', 'node'),
     'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
 }
-_PLANNED = ('php',
+_PLANNED = (
             'lua', 'amd64-sysv', 'r')
 
 
