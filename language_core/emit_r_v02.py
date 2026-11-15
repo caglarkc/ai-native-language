@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_r(program):
+def emit_r(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -29,7 +34,10 @@ def emit_r(program):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' <- .in'+str(inputs.index(op)));continue
-            if k=='const':
+            if k=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];expr='.effect_value(do.call(.effects[['+text(op['symbol'])+']], list('+', '.join(v(x) for x in op['args'])+')), '+text(t.kind)+')'
+            elif k=='const':
                 t=op['type'];x=op['value'];expr='NULL' if x is None else 'TRUE' if x is True else 'FALSE' if x is False else 'gmp::as.bigz("'+str(x)+'")'
             elif k in ('text','unicode','bytes'): t=Type(k);a=op['points' if k=='unicode' else 'units'];expr='c('+', '.join(str(x)+'L' for x in a)+')' if a else 'integer(0)'
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
@@ -122,8 +130,18 @@ def emit_r(program):
            '  .cp_at <- function(s,index) { s <- .text(s); i <- 1L; n <- 0L; while(i<=length(s)) { w <- .width(s,i); if(index==n) return(s[i:(i+w-1L)]); i <- i+w; n <- n+1L }; .throw("java.lang.StringIndexOutOfBoundsException") }',
            '  .unicode_at <- function(s,i) { if(i<0) i <- i+length(s); if(i<0 || i>=length(s)) .throw("python.IndexError"); s[as.integer(i)+1L] }',
            '  .matches <- function(t,caught) { parents <- c("java.lang.ArithmeticException"="java.lang.RuntimeException", "java.lang.NullPointerException"="java.lang.RuntimeException", "java.lang.NegativeArraySizeException"="java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"="java.lang.RuntimeException", "java.lang.RuntimeException"="java.lang.Exception", "java.lang.Exception"="java.lang.Throwable"); while(!is.null(t)) { if(identical(t,caught)) return(TRUE); t <- unname(parents[t]); if(is.na(t)) t <- NULL }; FALSE }']
+    if effect_manifest is not None:
+        lines.append('  if (!requireNamespace("openssl", quietly=TRUE)) stop("openssl package required")')
+        lines.append('  .effect_value <- function(x,kind) { if(kind=="bool") { if(!is.logical(x) || length(x)!=1L || is.na(x)) stop("invalid effect result") } else if(kind=="bytes") { if(!is.integer(x) || length(x)>1000000L || anyNA(x) || any(x<0L | x>255L)) stop("invalid effect result") } else { bits <- if(kind=="i32") 32L else 64L; if(!inherits(x,"bigz") || length(x)!=1L || x < -(gmp::as.bigz(2)^(bits-1L)) || x >= gmp::as.bigz(2)^(bits-1L)) stop("invalid effect result") }; x }')
     args=['.in'+str(i) for i in range(len(inputs))]
-    lines.append('  run <- function('+', '.join(args)+') {')
+    run_args=args+(['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])
+    lines.append('  run <- function('+', '.join(run_args)+') {')
+    if effect_manifest is not None:
+        lines.append('    if(!is.list(.effect_artifacts) || !is.list(.effect_adapters) || !is.character(.effect_permissions) || length(.effect_artifacts)!='+str(len(effect_manifest['effects']))+'L || length(.effect_adapters)!='+str(len(effect_manifest['effects']))+'L) stop("invalid effect bindings")')
+        lines.append('    .effects <- list()')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('    if(!('+permission+' %in% .effect_permissions) || !is.raw(.effect_artifacts[['+symbol+']]) || as.character(openssl::sha256(.effect_artifacts[['+symbol+']]))!='+digest+' || !is.function(.effect_adapters[['+symbol+']])) stop("invalid effect binding"); .effects[['+symbol+']] <- .effect_adapters[['+symbol+']]')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
         if t.kind=='bool': condition='!is.logical('+arg+') || length('+arg+')!=1L || is.na('+arg+')'
