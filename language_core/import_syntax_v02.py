@@ -126,12 +126,23 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         noncopy=set(class_specs)-rust_copy_classes
         if noncopy:
             for function in units:
-                pending=[(function,False)];has_control=False;has_owned_type=False
+                pending=[function];owned_names=set();ambiguous=False
                 while pending:
-                    item,in_reference=pending.pop();pending.extend((child,in_reference or item['type']=='reference_type') for child in children(item))
+                    item=pending.pop();pending.extend(children(item))
+                    if item['type'] in ('parameter','let_declaration'):
+                        types=[part['node'] for part in item['children'] if part['field']=='type']
+                        names=[part['node'] for part in item['children'] if part['field']=='pattern']
+                        if len(types)==1 and types[0]['type']=='type_identifier' and text(types[0]) in noncopy:
+                            if len(names)!=1 or names[0]['type']!='identifier' or text(names[0]) in owned_names: ambiguous=True
+                            else: owned_names.add(text(names[0]))
+                pending=[(function,False,None,None)];has_control=False;unsafe_owned=ambiguous
+                while pending:
+                    item,in_reference,parent,parent_field=pending.pop()
+                    pending.extend((part['node'],in_reference or item['type']=='reference_type',item['type'],part['field']) for part in item['children'])
                     if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): has_control=True
-                    if item['type']=='type_identifier' and text(item) in noncopy and not in_reference: has_owned_type=True
-                if has_control and has_owned_type: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with owned types')
+                    if item['type']=='type_identifier' and text(item) in noncopy and not in_reference and not (parent in ('parameter','let_declaration') and parent_field=='type' or parent=='struct_expression' and parent_field=='name'): unsafe_owned=True
+                    if item['type']=='identifier' and text(item) in owned_names and not (parent in ('parameter','let_declaration') and parent_field=='pattern' or parent in ('field_expression','reference_expression') and parent_field=='value'): unsafe_owned=True
+                if has_control and unsafe_owned: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with ownership moves')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
         statics=[];instance_members=[];class_names=set()
