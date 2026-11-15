@@ -65,6 +65,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':{'kind':t}})
         current=[scope]
+        def predicate_result(value,region,condition):
+            if condition or language=='cpp': return value,'bool'
+            entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out,'i32'
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
@@ -91,7 +96,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
                 return current[0][ref]
-            if kind=='BinaryOperator' and len(children)==2 and n.get('opcode') in ('&&','||') and (condition or language=='cpp' and typename=='bool'):
+            if kind=='BinaryOperator' and len(children)==2 and n.get('opcode') in ('&&','||'):
                 left,lt=expr(children[0],region,depth+1,condition=True)
                 if lt!='bool': fail('UNSUPPORTED_FEATURE','C logical truthiness conversion')
                 rhs=[];right,rt=expr(children[1],rhs,depth+1,condition=True)
@@ -101,8 +106,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
-                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
-            if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','>','<=','>=','==','!=') and len(children)==2:
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return predicate_result(out,region,condition)
+            if kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=') and len(children)==2:
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 operator=n['opcode'];equality=operator in ('==','!=')
                 if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
@@ -110,7 +115,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value=ident();region.append({'op':'eq' if equality else 'lt','id':value,'left':left,'right':right})
                 if operator in ('!=','<=','>='):
                     inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
-                return value,'bool'
+                return predicate_result(value,region,condition)
             if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
                 test,ct=expr(children[0],region,depth+1,condition=True)
                 if ct!='bool': fail('UNSUPPORTED_FEATURE','C conditional truthiness conversion')

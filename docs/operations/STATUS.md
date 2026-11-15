@@ -1545,3 +1545,5 @@ C/C++ source scalar conditions now accept `int` and `long` by testing against ze
 C/C++ scalar condition comparisons now include `>`, `<=`, `>=`, and `!=`, including clang-resolved int-to-long widening. P smoke checked less/equal/greater cases in both languages. Pointer, floating-point and non-condition comparison results remain outside this source profile; broad compiler and target verification was deferred.
 
 The R environment subset now supports unmasked `get(name, envir=env, inherits=FALSE)` with computed Unicode names and dynamic values; an absent name throws the existing `r.Error` completion. P smoke returned 7 for an existing binding and threw for a missing binding. Native R error message/condition object, inherited lookup, promises, active bindings and full target behavior remain unmodeled or unverified.
+
+C comparison and short-circuit logical expressions now also produce the required integer 0/1 outside condition context; C++ produces bool. A C/C++ P smoke of `(x > y) || x` checked zero and nonzero cases. Pointer, floating-point, side-effecting expression order, and wider compiler/target conformance remain open; comprehensive tests were deferred.
