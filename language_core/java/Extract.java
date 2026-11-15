@@ -101,7 +101,7 @@ class Extract {
     return t;
   }
   static String signature(ExecutableElement e) {
-    StringJoiner s=new StringJoiner(",", (multi ? e.getEnclosingElement().toString()+"." : "")+e.getSimpleName()+"(", ")");
+    StringJoiner s=new StringJoiner(",", ((multi || nestedClasses.containsKey(e.getEnclosingElement().toString())) ? e.getEnclosingElement().toString()+"." : "")+e.getSimpleName()+"(", ")");
     for (VariableElement p:e.getParameters()) s.add(p.asType().toString());
     return s.toString();
   }
@@ -181,11 +181,10 @@ class Extract {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && nestedClasses.containsKey(method.getEnclosingElement().toString()) && !method.getModifiers().contains(Modifier.STATIC)) {
         TreePath selection=new TreePath(path,select);TreePath receiver=new TreePath(selection,select.getExpression());
-        boolean nonNull=select.getExpression() instanceof NewClassTree || select.getExpression() instanceof IdentifierTree id && id.getName().contentEquals("this") && instanceOwner!=null;
-        if(!nonNull || !type(receiver).equals(method.getEnclosingElement().toString()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("instance method receiver");
+        if(!type(receiver).equals(method.getEnclosingElement().toString()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("instance method receiver");
         nestedDependency(method.getEnclosingElement());StringJoiner args=new StringJoiner(",","[","]");args.add(expression(receiver,depth+1));
         for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
-        return "{\"kind\":\"call\",\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
+        return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
       }
     }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getArguments().size()==1 && select.getIdentifier().contentEquals("charAt")) {

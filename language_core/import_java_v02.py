@@ -75,6 +75,16 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         classes.append({'id':class_ids[item['name']],'name':item['name'],'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
     classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
+    nonnull_ids=set()
+    def check_instance_receiver(call,operands,region):
+        if not call.get('instance'): return
+        if not operands or not operands[0][1].startswith('ref:'): fail('INVALID_PROGRAM','Java instance receiver')
+        receiver,kind=operands[0]
+        if receiver in nonnull_ids: return
+        null=ident();test=ident()
+        region.append({'op':'const','id':null,'type':descriptor(kind),'value':None})
+        region.append({'op':'eq','id':test,'left':receiver,'right':null})
+        region.append({'op':'if','condition':test,'then':[{'op':'throw','type':'java.lang.NullPointerException'}],'else':[]})
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
@@ -110,7 +120,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             for name,t in class_fields[x['type']].items():
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
-            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields})
+            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});nonnull_ids.add(result)
             for initializer in class_initializers[x['type']]:
                 value,_=expression(initializer['expression'],region,constructor_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
             return result,typ
@@ -145,6 +155,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
             if [t for _,t in operands]!=expected or returns!=typ: fail('INVALID_PROGRAM','Java call type')
+            check_instance_receiver(x,operands,region)
             result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[value for value,_ in operands]});return result,typ
         if kind=='charAt':
             text,t=expression(x['text'],region,scope,depth+1);index,index_type=expression(x['index'],region,scope,depth+1)
@@ -182,6 +193,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         elif node['kind']=='callUnit':
             call=node['expression'];callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
             if returns!='unit' or [t for _,t in operands]!=expected: fail('INVALID_PROGRAM','Java unit call')
+            check_instance_receiver(call,operands,region)
             region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
         elif node['kind']=='return':
             value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
