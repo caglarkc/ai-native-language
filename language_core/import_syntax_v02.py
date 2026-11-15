@@ -474,8 +474,30 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if result is None: result=ident();region.append({'op':'text','id':result,'units':[]})
             return result,'text'
         if language=='php' and kind in ('string','encapsed_string'):
-            if any(part['type'] not in ('string_content','escape_sequence') for part in children(node)): fail('UNSUPPORTED_FEATURE','PHP string interpolation')
-            out=ident();region.append({'op':'bytes','id':out,'units':list(php_quoted_string(value))});return out,'bytes'
+            if any(part['type'] not in ('string_content','escape_sequence','variable_name') for part in children(node)): fail('UNSUPPORTED_FEATURE','PHP string interpolation')
+            variables=[part for part in children(node) if part['type']=='variable_name']
+            if not variables:
+                out=ident();region.append({'op':'bytes','id':out,'units':list(php_quoted_string(value))});return out,'bytes'
+            if kind!='encapsed_string' or not value.startswith('\"') or not value.endswith('\"'): fail('UNSUPPORTED_FEATURE','PHP interpolation form')
+            cursor=node['start']+1;end=node['end']-1;result=None
+            def add_bytes(part):
+                nonlocal result
+                if result is None: result=part
+                else: out=ident();region.append({'op':'bytesConcat','id':out,'left':result,'right':part});result=out
+            def literal_bytes(start,stop):
+                if start==stop: return
+                try: fragment=raw[start:stop].decode('utf-8')
+                except UnicodeError: fail('INVALID_FORMAT','PHP string Unicode')
+                out=ident();region.append({'op':'bytes','id':out,'units':list(php_quoted_string('\"'+fragment+'\"'))});add_bytes(out)
+            for part in variables:
+                if part['start']<cursor or part['end']>end: fail('INVALID_FORMAT','PHP interpolation range')
+                braced=part['start']>cursor and part['end']<end and raw[part['start']-1:part['start']]==b'{' and raw[part['end']:part['end']+1]==b'}'
+                literal_bytes(cursor,part['start']-1 if braced else part['start']);item,t=expression(part,region,scope,depth+1)
+                if t!='bytes': fail('UNSUPPORTED_FEATURE','PHP interpolation conversion')
+                add_bytes(item);cursor=part['end']+1 if braced else part['end']
+            literal_bytes(cursor,end)
+            if result is None: result=ident();region.append({'op':'bytes','id':result,'units':[]})
+            return result,'bytes'
         if language=='lua' and kind=='string':
             out=ident();region.append({'op':'bytes','id':out,'units':list(lua_short_string(value))});return out,'bytes'
         if language=='lua' and kind=='nil':

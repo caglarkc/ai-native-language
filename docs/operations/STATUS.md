@@ -1521,3 +1521,5 @@ C# bounded scalar/object profiles now represent nullable `string` as UTF-16 text
 C# `string.Length` now counts UTF-16 units and explicitly returns a P `System.NullReferenceException` completion for null. P smokes counted an emoji as two units and checked null; a Node smoke checked the exception name. Exception message/stack, catch hierarchy and remaining target execution remain unverified.
 
 C# regular interpolated strings now support String-valued expressions, preserving UTF-16 text and mapping null interpolated strings to empty. A P smoke covered emoji plus both null and non-null inputs. Numeric/object formatting, alignment/format clauses, escaped braces, verbatim/raw interpolation and target execution remain restricted or unverified.
+
+PHP double-quoted interpolation now accepts known byte-string variables in `$name` and `{$name}` forms, preserving literal UTF-8 and binary variable bytes. P smokes distinguished braced syntax from a literal trailing brace; Node preserved NUL and 255. Dynamic variables, object/array interpolation, non-string coercions, notices and other target execution remain open.
