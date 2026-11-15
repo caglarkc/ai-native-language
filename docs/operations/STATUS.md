@@ -1957,3 +1957,5 @@ P, Python and JavaScript/TypeScript generation now have a partial per-heap `Obje
 Java and Go generation now support the same partial default Object.prototype model, including inherited `__proto__` and non-enumerable builtin placeholders. Small identity/membership and reassigned-builtin enumeration examples compiled and ran in both. Builtin function values/calls, symbols, full descriptors and the remaining target implementations remain open.
 
 Ruby and Dart generation now supports the partial Object.prototype model. Small inherited identity/membership and reassigned non-enumerable builtin enumeration examples ran in both. Builtin function calls, symbols, full descriptors, plain static-literal coverage and remaining targets remain open.
+
+Swift generation now supports the partial default prototype model; one inherited identity/membership example ran. Unimplemented builtin function values surface an explicit unsupported outcome. Full builtins, symbols, descriptors and remaining targets remain open.
