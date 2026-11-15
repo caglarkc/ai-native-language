@@ -1,11 +1,10 @@
 """Experimental R/GMP lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_r(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -32,11 +31,11 @@ def emit_r(program):
             if k=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' <- .in'+str(inputs.index(op)));continue
             if k=='const':
                 t=op['type'];x=op['value'];expr='NULL' if x is None else 'TRUE' if x is True else 'FALSE' if x is False else 'gmp::as.bigz("'+str(x)+'")'
-            elif k in ('text','unicode'): t=Type(k);a=op['units' if k=='text' else 'points'];expr='c('+', '.join(str(x)+'L' for x in a)+')' if a else 'integer(0)'
+            elif k in ('text','unicode','bytes'): t=Type(k);a=op['points' if k=='unicode' else 'units'];expr='c('+', '.join(str(x)+'L' for x in a)+')' if a else 'integer(0)'
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
             elif k in ('add','sub','mul','div','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind in ('text','unicode','ref','array'): expr='identical('+a+', '+b+')'
+                if k=='eq' and operand.kind in ('text','unicode','bytes','ref','array'): expr='identical('+a+', '+b+')'
                 elif k=='div': expr='.div('+a+', '+b+', '+operand.kind[1:]+'L)'
                 elif k in ('add','sub','mul'): expr='.wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+', '+operand.kind[1:]+'L)'
                 else: expr='as.logical('+a+' '+{'eq':'==','lt':'<'}[k]+' '+b+')'
@@ -46,6 +45,8 @@ def emit_r(program):
             elif k=='codePointLength': t=Type('i32');expr='gmp::as.bigz(.cp_length('+v(op['text'])+'))'
             elif k=='codePointAt': t=Type('text');expr='.cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='textEquals': t=Type('bool');expr='identical(.text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif k=='bytesConcat': t=Type('bytes');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='bytesLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
             elif k=='unicodeConcat': t=Type('unicode');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
             elif k=='unicodeAt': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
@@ -129,7 +130,7 @@ def emit_r(program):
         elif t.kind in ('i32','i64'):
             bits=int(t.kind[1:]);condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || '+arg+' < gmp::as.bigz("'+str(-(1<<(bits-1)))+'") || '+arg+' >= gmp::as.bigz("'+str(1<<(bits-1))+'")'
         else:
-            upper='65535L' if t.kind=='text' else '1114111L';condition='!is.integer('+arg+') || length('+arg+')>1000000L || anyNA('+arg+') || any('+arg+'<0L | '+arg+'>'+upper+')'
+            upper='65535L' if t.kind=='text' else '255L' if t.kind=='bytes' else '1114111L';condition='!is.integer('+arg+') || length('+arg+')>1000000L || anyNA('+arg+') || any('+arg+'<0L | '+arg+'>'+upper+')'
             if t.nullable: condition='!is.null('+arg+') && ('+condition+')'
         lines.append('    if ('+condition+') stop("invalid input")')
     lines.extend(['    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$events <- list()',
