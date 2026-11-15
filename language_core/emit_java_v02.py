@@ -4,7 +4,7 @@ Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -21,11 +21,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'dynamic':'Dynamic', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'dynamic':'Dynamic', 'exception':'PException', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
@@ -40,7 +39,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -61,6 +60,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE', 'Java 0.2 nonterminal return')
                 emitted.append(indent + ('return ' + v(op['value']) + ';' if kind=='return' else 'return null;' if top else 'return;'))
                 continue
+            if kind=='throwValue':
+                if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
+                emitted.append(indent+'throw new PThrow('+v(op['value'])+');');continue
             if kind=='throw':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
@@ -71,14 +73,17 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                 emitted.append(indent+'try {')
                 emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return))
                 emitted.append(indent+'}')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
                 if handlers:
                     emitted.append(indent+'catch (RuntimeException _error'+uid+') {')
                     emitted.append(indent+'  String _type'+uid+' = _exceptionType(_error'+uid+');')
-                    for i,(name,body,polymorphic) in enumerate(handlers):
-                        test='_matches(_type'+uid+', '+java_string(name)+')' if polymorphic else 'java.util.Objects.equals(_type'+uid+', '+java_string(name)+')'
-                        emitted.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
-                        emitted.extend(lower(body,dict(scope),indent+'    ',top=top,allow_return=allow_return))
+                    for i,(name,body,polymorphic,bind) in enumerate(handlers):
+                        test='(_error'+uid+' instanceof PThrow p && p.payload!=null ? _matches(p.payload, '+java_string(name)+') : _matches(_type'+uid+', '+java_string(name)+'))' if polymorphic else 'java.util.Objects.equals(_type'+uid+', '+java_string(name)+')'
+                        emitted.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            emitted.append(indent+'    if (!(_error'+uid+' instanceof PThrow) || ((PThrow)_error'+uid+').payload==null) throw new IllegalStateException("exception payload unavailable");')
+                            emitted.append(indent+'    PException '+v(bind)+' = ((PThrow)_error'+uid+').payload;');local[bind]=Type('exception')
+                        emitted.extend(lower(body,local,indent+'    ',top=top,allow_return=allow_return))
                         emitted.append(indent+'  }')
                     emitted.append(indent+'  else { throw _error'+uid+'; }')
                     emitted.append(indent+'}')
@@ -197,6 +202,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='codePointLength': t=Type('i32');typ='int';expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');typ='String';expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew': t=Type('exception');typ='PException';expression='new PException('+java_string(op['name'])+', new String[]{'+', '.join(java_string(x) for x in op['ancestors'])+'}, '+v(op['message'])+')'
+            elif kind=='exceptionMessage': t=Type('unicode');typ='int[]';expression=v(op['value'])+'.message()'
+            elif kind=='exceptionIs': t=Type('bool');typ='boolean';expression='_matches('+v(op['value'])+', '+java_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');typ='Dynamic';expression='new Dynamic('+java_string(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind=='dynamicIs': t=Type('bool');typ='boolean';expression=v(op['value'])+'.tag.equals('+java_string(repr(op['type']))+')'
             elif kind=='dynamicUnbox': t=op['type'];typ=typename(t);expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+java_string(repr(t))+')')
@@ -252,7 +260,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static F64 _f64Op(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); if(k.equals("f64Div") && y==0.0) throw new PThrow("python.ZeroDivisionError"); double z=switch(k) { case "f64Add" -> x+y; case "f64Sub" -> x-y; case "f64Mul" -> x*y; case "f64Div" -> x/y; default -> throw new IllegalArgumentException("invalid float operation"); }; return new F64(Double.doubleToRawLongBits(z)); }',
            '  private static boolean _f64Compare(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); return switch(k) { case "f64Eq" -> x==y; case "f64Lt" -> x<y; case "f64Le" -> x<=y; case "f64Gt" -> x>y; case "f64Ge" -> x>=y; default -> throw new IllegalArgumentException("invalid float comparison"); }; }',
            '  public record Result(String kind, Object value, java.util.List<Object> events) {}',
-           '  private static final class PThrow extends RuntimeException { final String type; PThrow(String type) { this.type=type; } }',
+           '  public static final class PException { private final String type; private final String[] ancestors; private final int[] message; private PException(String type,String[] ancestors,int[] message) { this.type=type; this.ancestors=ancestors.clone(); this.message=message.clone(); } public String type() { return type; } public java.util.List<String> ancestors() { return java.util.List.of(ancestors.clone()); } public int[] message() { return message.clone(); } }',
+           '  private static final class PThrow extends RuntimeException { final String type; final PException payload; PThrow(String type) { this.type=type; this.payload=null; } PThrow(PException payload) { this.type=payload.type; this.payload=payload; } }',
+           '  private static boolean _matches(PException thrown,String caught) { return thrown.type.equals(caught) || java.util.Arrays.asList(thrown.ancestors).contains(caught); }',
            '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
@@ -372,7 +382,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([
                   ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
-                  '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
+                  '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", error instanceof PThrow p && p.payload!=null ? p.payload : type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     if global_manifest is not None:
         lines=[line.replace('java.util.List.copyOf(_heap.events)', 'java.util.List.copyOf(_heap.events.subList(eventStart,_heap.events.size()))') for line in lines]
