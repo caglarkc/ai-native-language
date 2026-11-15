@@ -136,6 +136,12 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='javascript':
+                            from .emit_javascript_v02 import emit_javascript
+                            return emit_javascript(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='typescript':
+                            from .emit_typescript_v02 import emit_typescript
+                            return emit_typescript(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
