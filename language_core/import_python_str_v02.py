@@ -585,7 +585,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             fail('UNSUPPORTED_FEATURE','Python CFG statement')
         range_loops=[item for item in ast.walk(fn) if isinstance(item,ast.For)]
         supported_ranges=all(isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range' for item in range_loops)
-        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops)) and supported_ranges
+        try_needs_cfg=any(isinstance(item,ast.Try) and (any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)) or any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt))) for item in ast.walk(fn))
+        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops) or try_needs_cfg) and supported_ranges
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             body=lower_cfg(record,scope,ident=ident,expression=expr,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,depth))
