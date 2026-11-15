@@ -17,7 +17,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable object input ABI')
@@ -168,6 +168,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message()'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments=v(op['value'])+', setOf('+', '.join(text(x) for x in tags)+'), setOf('+', '.join(text(x) for x in allowed)+')'
+                if kind=='dynamicRefIs': t=Type('bool');expression='_dynamicRefIs('+arguments+')'
+                else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+')')
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(op['element'].kind)+')'
@@ -208,8 +213,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',
            '  private fun _matchesException(e:PException,caught:String):Boolean = e.type==caught || e.ancestors().contains(caught)',
            '  private fun _matchesThrow(e:VMThrow,caught:String):Boolean = if(e.payload!=null) _matchesException(e.payload,caught) else _matches(e.type,caught)',
-           '  internal class Obj(val id:Int, val kind:String, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
+           '  internal class Obj(val id:Int, val kind:String, val owner:Heap, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
+           '  private fun _dynamicRefIs(x:Dynamic,tags:Set<String>,allowed:Set<String>):Boolean = tags.contains(x.tag) && x.value is Obj && allowed.contains(x.value.kind)',
+           '  private fun _dynamicRefUnbox(x:Dynamic,tags:Set<String>,allowed:Set<String>):Obj { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj }',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val kind:String, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
@@ -218,7 +225,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun objectClass(o:Obj?):String { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind }',
-           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
+           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind,this, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
            '    fun dictNew(kind:String):Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence,kind); log("dict_new",d.id); return d }',
