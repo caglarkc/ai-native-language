@@ -566,6 +566,20 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr in ('clear','reverse','extend') and not item.value.keywords:
+                    call=item.value;name=call.func.attr;obj,kind=expr(call.func.value,region,scope)
+                    if not kind.startswith('list:') or len(call.args)!=(1 if name=='extend' else 0): fail('UNSUPPORTED_FEATURE','Python list mutation method')
+                    other=None
+                    if name=='extend':
+                        other,other_kind=expr(call.args[0],region,scope)
+                        if other_kind!=kind: fail('UNSUPPORTED_FEATURE','Python list extend element type')
+                    array=ident();length=ident();zero=ident();one=ident();region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    if name=='clear':
+                        count=ident();final=ident();test=ident();next_count=ident();region.extend([{'op':'loop','state':[{'id':count,'initial':length,'result':final}],'condition':[{'op':'lt','id':test,'left':zero,'right':count}],'test':test,'body':[{'op':'arrayPop','array':array},{'op':'sub','id':next_count,'left':count,'right':one}],'next':[next_count]},{'op':'store','object':obj,'field':'length','value':zero}])
+                    elif name=='reverse':
+                        left=ident();right=ident();end=ident();left_final=ident();right_final=ident();test=ident();first=ident();last=ident();next_left=ident();next_right=ident();region.extend([{'op':'sub','id':end,'left':length,'right':one},{'op':'loop','state':[{'id':left,'initial':zero,'result':left_final},{'id':right,'initial':end,'result':right_final}],'condition':[{'op':'lt','id':test,'left':left,'right':right}],'test':test,'body':[{'op':'arrayLoad','id':first,'array':array,'index':left},{'op':'arrayLoad','id':last,'array':array,'index':right},{'op':'arrayStore','array':array,'index':left,'value':last},{'op':'arrayStore','array':array,'index':right,'value':first},{'op':'add','id':next_left,'left':left,'right':one},{'op':'sub','id':next_right,'left':right,'right':one}],'next':[next_left,next_right]}])
+                    else:
+                        source=ident();count=ident();cursor=ident();final=ident();test=ident();value=ident();next_cursor=ident();size=ident();region.extend([{'op':'load','id':source,'object':other,'field':'data'},{'op':'load','id':count,'object':other,'field':'length'},{'op':'loop','state':[{'id':cursor,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':count}],'test':test,'body':[{'op':'arrayLoad','id':value,'array':source,'index':cursor},{'op':'arrayAppend','array':array,'value':value},{'op':'add','id':next_cursor,'left':cursor,'right':one}],'next':[next_cursor]},{'op':'add','id':size,'left':length,'right':count},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='pop' and len(item.value.args)<=1 and not item.value.keywords:
                     expr(item.value,region,scope)
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
