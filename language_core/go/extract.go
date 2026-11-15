@@ -78,6 +78,7 @@ func zeroValue(t types.Type) map[string]any {
         order:=[]string{};for i:=0;i<st.NumFields();i++ { order=append(order,st.Field(i).Name()) }
         return map[string]any{"kind":"structNew","type":k,"fields":fields,"fieldOrder":order}
     }
+    if strings.HasPrefix(k,"slice:") { return map[string]any{"kind":"sliceNil","type":k} }
     if k=="bool" { return map[string]any{"kind":"literal","type":k,"value":false} }
     if k=="bytes" { return map[string]any{"kind":"literal","type":k,"value":[]int{}} }
     if k=="i32" || k=="i64" { return map[string]any{"kind":"literal","type":k,"value":"0"} }
@@ -133,6 +134,11 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         }
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
+        if n.Op==token.EQL || n.Op==token.NEQ {
+            isNil:=func(x ast.Expr) bool { id,ok:=x.(*ast.Ident);if !ok { return false };_,ok=e.info.Uses[id].(*types.Nil);return ok }
+            var operand ast.Expr;if isNil(n.X) { operand=n.Y } else if isNil(n.Y) { operand=n.X }
+            if operand!=nil { value:=e.expr(operand,depth+1);if !strings.HasPrefix(value["type"].(string),"slice:") { reject() };return map[string]any{"kind":"sliceIsNil","type":"bool","value":value,"invert":n.Op==token.NEQ} }
+        }
         ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or"}
         op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }; operand:=a["type"].(string)
         if strings.HasPrefix(operand,"struct:") { if op!="eq" && op!="ne" { reject() };return map[string]any{"kind":"structEq","type":"bool","op":op,"left":a,"right":b} }
@@ -207,7 +213,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
         spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)>1 || spec.Names[0].Name=="_" { reject() }
         obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() }; k:=kind(obj.Type());var value map[string]any
-        if len(spec.Values)==0 { value=zeroValue(obj.Type()) } else { if strings.HasPrefix(k,"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(spec.Values[0]) };value=e.expr(spec.Values[0],0) }
+        if len(spec.Values)==0 { if strings.HasPrefix(k,"slice:") { e.bounds[obj]=0;e.capacities[obj]=0 };value=zeroValue(obj.Type()) } else { if strings.HasPrefix(k,"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(spec.Values[0]) };value=e.expr(spec.Values[0],0) }
         e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
         return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":value}
     case *ast.AssignStmt:
