@@ -54,7 +54,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         if not region: return False
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
@@ -104,6 +104,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
                 continue
+            if kind=='jsIteratorGuardThrow':
+                counter+=1;uid=str(counter);emitted.append(indent+'try {');emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return));emitted.append(indent+'} catch (RuntimeException _iteratorError'+uid+') {');emitted.append(indent+'  if (_exceptionType(_iteratorError'+uid+') == null) throw _iteratorError'+uid+';');emitted.append(indent+'  try { _heap.jsIteratorClose('+v(op['iterator'])+'); } catch (RuntimeException _closeError'+uid+') { if (_exceptionType(_closeError'+uid+') == null) throw _closeError'+uid+'; }');emitted.append(indent+'  throw _iteratorError'+uid+';');emitted.append(indent+'}');continue
             if kind=='try':
                 if terminal([op]) and index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 unreachable continuation')
                 counter+=1; uid=str(counter)
