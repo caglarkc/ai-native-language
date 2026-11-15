@@ -1,6 +1,6 @@
 """Experimental Kotlin/JVM lowering for P/0.2 region programs."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -123,6 +122,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 out.extend([indent+'    else -> error("invalid CFG program counter")',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence);out.append(indent+'val _class'+uid+' = _heap.objectClass('+v(op['receiver'])+')');out.append(indent+'val '+v(op['id'])+': '+typename(t))
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'else if')+' (_class'+uid+' == '+text(nominal)+') { '+v(op['id'])+' = _f'+callee+'(_heap'+args+') }')
+                out.append(indent+'else { error("invalid virtual target") }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_globalRead(_heap, '+text(op['name'])+') as '+typename(t)
@@ -201,7 +205,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',
            '  private fun _matchesException(e:PException,caught:String):Boolean = e.type==caught || e.ancestors().contains(caught)',
            '  private fun _matchesThrow(e:VMThrow,caught:String):Boolean = if(e.payload!=null) _matchesException(e.payload,caught) else _matches(e.type,caught)',
-           '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
+           '  internal class Obj(val id:Int, val kind:String, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
@@ -210,7 +214,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
            '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
-           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
+           '    fun objectClass(o:Obj?):String { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind }',
+           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
            '    fun dictNew():Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence); log("dict_new",d.id); return d }',

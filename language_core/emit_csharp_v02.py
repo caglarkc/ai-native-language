@@ -4,7 +4,7 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -21,7 +21,6 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -135,6 +134,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 out.extend([indent+'    default: throw new System.InvalidOperationException("invalid CFG program counter");',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence);out.append(indent+'string _class'+uid+' = _heap.ObjectClass('+v(op['receiver'])+');');out.append(indent+typename(t)+' '+v(op['id'])+';')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'else if')+' (_class'+uid+' == '+string_literal(nominal)+') { '+v(op['id'])+' = _f'+callee+'(_heap'+args+'); }')
+                out.append(indent+'else { throw new System.InvalidOperationException("invalid virtual target"); }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression=cast(t,'_globalRead(_heap, '+string_literal(op['name'])+')')
@@ -216,7 +220,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static bool _matchesThrow(System.Exception e,string name) { var p=e as PThrow; return p!=null && p.Payload!=null ? p.Payload.Matches(name) : _matches(_exceptionType(e),name); }',
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
-           '  internal sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
+           '  internal sealed class Obj { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
            '  internal sealed class Arr { public int Id; public System.Collections.Generic.List<object> Values; }',
            '  internal sealed class Dynamic { public readonly string Tag; public readonly object Value; public Dynamic(string tag,object value) { Tag=tag; Value=value; } }',
            '  private static object _dynamicUnbox(Dynamic x,string tag) { if(x.Tag!=tag) throw new PThrow("python.TypeError"); return x.Value; }',
@@ -226,7 +230,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
            '    public System.Collections.Generic.Dictionary<string,object> Globals = new System.Collections.Generic.Dictionary<string,object>();',
            '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
-           '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
+           '    public string ObjectClass(Obj o) { if(o==null) throw new PThrow("java.lang.NullPointerException"); return o.Kind; }',
+           '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence, Kind=kind }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
            '    private string DictKey(int[] k) { if(k==null) throw new System.InvalidOperationException("INVALID_PROGRAM"); char[] chars=new char[k.Length*2]; for(int i=0;i<k.Length;i++) { chars[2*i]=(char)(k[i]>>16); chars[2*i+1]=(char)k[i]; } return new string(chars); }',
