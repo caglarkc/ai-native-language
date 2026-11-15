@@ -55,7 +55,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if 'object' in class_specs or 'object' in global_bindings or any(fn.name=='object' for fn in nodes): fail('UNRESOLVED_BINDING','Python object annotation shadowing')
                 kind='dynamic'
             else: kind=annotation(node.slice)
-            if kind not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python list annotation')
+            if kind not in ('bool','i32','bigint','f64','unicode','dynamic'): fail('UNSUPPORTED_FEATURE','Python list annotation')
             if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
             return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
@@ -184,14 +184,14 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             values=[expr(x,region,scope,depth+1) for x in node.elts];kind=values[0][1]
             if any(t not in ('bool','i32','bigint','f64','unicode') for _,t in values): fail('UNSUPPORTED_FEATURE','Python list value type')
             heterogeneous=any(t!=kind for _,t in values)
-            if not heterogeneous and kind=='unicode': fail('UNSUPPORTED_FEATURE','Python homogeneous string list')
-            if heterogeneous:
+            if heterogeneous or kind=='unicode':
                 boxed=[]
                 for value,t in values:
                     box=ident();region.append({'op':'dynamicBox','id':box,'value':value});boxed.append((box,'dynamic'))
-                values=boxed;kind='dynamic'
+                values=boxed
+                if heterogeneous: kind='dynamic'
             length=ident();region.append({'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))})
-            array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor(kind),'length':length})
+            array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor('dynamic' if kind=='unicode' else kind),'length':length})
             for i,(value,_) in enumerate(values):
                 index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)});region.append({'op':'arrayStore','array':array,'index':index,'value':value})
             if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
@@ -300,7 +300,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             index,t=expr(node.slice,region,scope,depth+1)
             if kind.startswith('list:'):
                 if t!='i32': fail('UNSUPPORTED_FEATURE','Python list requires i32 index profile')
-                array,index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,kind[5:]
+                array,index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index})
+                if kind=='list:unicode':
+                    unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':result,'type':descriptor('unicode')});result=unboxed
+                return result,kind[5:]
             if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
             result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
@@ -415,6 +418,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if kind=='list:dynamic' and t!='dynamic':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                     if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list append type')
+                    if kind=='list:unicode':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
                     array=ident();length=ident();one=ident();size=ident()
                     region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayAppend','array':array,'value':value},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Delete) and len(item.targets)==1 and isinstance(item.targets[0],ast.Subscript):
@@ -437,6 +442,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if kind=='list:dynamic' and t!='dynamic':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                     if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
+                    if kind=='list:unicode':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
                     array,index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
@@ -457,7 +464,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if expected.startswith('map:') and isinstance(item.value,ast.Dict) and not item.value.keys:
                         value=ident();region.append({'op':'dictNew','id':value,'element':descriptor(expected[4:])});t=expected
                     elif expected.startswith('list:') and isinstance(item.value,ast.List) and not item.value.elts:
-                        kind=expected[5:];length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':descriptor(kind),'length':length},{'op':'alloc','id':value,'class':list_specs[kind],'fields':{'data':array,'length':length}}]);t=expected
+                        kind=expected[5:];length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':descriptor('dynamic' if kind=='unicode' else kind),'length':length},{'op':'alloc','id':value,'class':list_specs[kind],'fields':{'data':array,'length':length}}]);t=expected
                     else: value,t=expr(item.value,region,scope)
                     if expected!=t: fail('INVALID_PROGRAM','local annotation mismatch')
                     if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
@@ -483,7 +490,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     index=ident();index_result=ident();state.append({'id':index,'initial':zero,'result':index_result});test=ident();condition=([length_op] if kind.startswith('list:') else [])+[{'op':'lt','id':test,'left':index,'right':length}]
                     key=ident();body_scope=dict(inner)
                     if kind.startswith('list:'):
-                        array=ident();body=[{'op':'load','id':array,'object':dictionary,'field':'data'},{'op':'arrayLoad','id':key,'array':array,'index':index}];body_scope[target_names[0]]=(key,kind[5:])
+                        array=ident();body=[{'op':'load','id':array,'object':dictionary,'field':'data'},{'op':'arrayLoad','id':key,'array':array,'index':index}]
+                        if kind=='list:unicode':
+                            unboxed=ident();body.append({'op':'dynamicUnbox','id':unboxed,'value':key,'type':descriptor('unicode')});key=unboxed
+                        body_scope[target_names[0]]=(key,kind[5:])
                     else:
                         body=[{'op':'dictKeyAt','id':key,'dict':dictionary,'index':index}]
                         if mode in ('keys','items'): body_scope[target_names[0]]=(key,'unicode')
@@ -597,8 +607,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
+    if project_handles and 'unicode' in list_specs: fail('UNSUPPORTED_FEATURE','Python string list project handle ABI')
     entry=entries[0];fid,kinds,entry_return=signatures[entry.name]
     if not project_handles and any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI requires project handles')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
-    classes=[{'id':spec['id'],'name':name,**({'parent':class_specs[spec['parents'][0]]['id']} if len(spec['parents'])==1 else {'parents':[class_specs[x]['id'] for x in spec['parents']]} if spec['parents'] else {}),'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
+    classes=[{'id':spec['id'],'name':name,**({'parent':class_specs[spec['parents'][0]]['id']} if len(spec['parents'])==1 else {'parents':[class_specs[x]['id'] for x in spec['parents']]} if spec['parents'] else {}),'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor('dynamic' if kind=='unicode' else kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
