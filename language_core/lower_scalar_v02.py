@@ -37,8 +37,9 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if k=='literal':
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
         if k=='structNew':
-            fields=node['fields'];declared={item['name']:item['type'] for item in fields}
-            if not t.startswith('struct:') or len(declared)!=len(fields) or any(kind not in ('bool','i32','i64') for kind in declared.values()): fail('INVALID_PROGRAM','Scalar struct fields')
+            fields=node['fields'];declared={item['name']:item['type'] for item in fields};order=node['fieldOrder']
+            if not t.startswith('struct:') or len(declared)!=len(fields) or not isinstance(order,list) or len(order)!=len(declared) or set(order)!=set(declared) or any(kind not in ('bool','i32','i64') for kind in declared.values()): fail('INVALID_PROGRAM','Scalar struct fields')
+            declared={name:declared[name] for name in order}
             if t not in struct_ids: struct_ids[t]=ident();struct_fields[t]=declared
             elif struct_fields[t]!=declared: fail('INVALID_PROGRAM','Scalar struct shape')
             values={}
@@ -47,6 +48,19 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 if kind!=item['type']: fail('INVALID_PROGRAM','Scalar struct field')
                 values[item['name']]=value
             out=ident();region.append({'op':'alloc','id':out,'class':struct_ids[t],'fields':dict(sorted(values.items()))});return out,t
+        if k=='structEq':
+            left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+            if lt!=rt or lt not in struct_fields or node['op'] not in ('eq','ne'): fail('INVALID_PROGRAM','Scalar struct comparison')
+            names=[name for name in struct_fields[lt] if name!='_'];entry=ident();yes=ident();no=ident();result=ident();true=ident();false=ident()
+            region.extend([{'op':'const','id':true,'type':{'kind':'bool'},'value':node['op']=='eq'},{'op':'const','id':false,'type':{'kind':'bool'},'value':node['op']=='ne'}])
+            blocks=[{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':true}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':false}}]
+            if not names: blocks.append({'id':entry,'params':[],'body':[],'term':{'kind':'jump','target':yes,'args':[]}})
+            else:
+                current=entry
+                for i,name in enumerate(names):
+                    a=ident();b=ident();equal=ident();nxt=yes if i==len(names)-1 else ident()
+                    blocks.append({'id':current,'params':[],'body':[{'op':'load','id':a,'object':left,'field':name},{'op':'load','id':b,'object':right,'field':name},{'op':'eq','id':equal,'left':a,'right':b}],'term':{'kind':'branch','condition':equal,'trueTarget':nxt,'trueArgs':[],'falseTarget':no,'falseArgs':[]}});current=nxt
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
         if k=='structLoad':
             obj,kind=expression(node['object'],region,scope,depth+1)
             if kind not in struct_fields or struct_fields[kind].get(node['field'])!=t: fail('INVALID_PROGRAM','Scalar struct load')

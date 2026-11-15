@@ -50,7 +50,8 @@ func zeroValue(t types.Type) map[string]any {
     if strings.HasPrefix(k,"struct:") {
         named:=t.(*types.Named);st:=named.Underlying().(*types.Struct);fields:=[]map[string]any{}
         for i:=0;i<st.NumFields();i++ { f:=st.Field(i);fields=append(fields,map[string]any{"name":f.Name(),"type":kind(f.Type()),"value":zeroValue(f.Type())}) }
-        return map[string]any{"kind":"structNew","type":k,"fields":fields}
+        order:=[]string{};for i:=0;i<st.NumFields();i++ { order=append(order,st.Field(i).Name()) }
+        return map[string]any{"kind":"structNew","type":k,"fields":fields,"fieldOrder":order}
     }
     if k=="bool" { return map[string]any{"kind":"literal","type":k,"value":false} }
     if k=="bytes" { return map[string]any{"kind":"literal","type":k,"value":[]int{}} }
@@ -79,7 +80,8 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
                 fields=append(fields,map[string]any{"name":field.Name(),"type":ft,"value":value})
             }
             for i:=0;i<st.NumFields();i++ { f:=st.Field(i);if !seen[f.Name()] { fields=append(fields,map[string]any{"name":f.Name(),"type":kind(f.Type()),"value":zeroValue(f.Type())}) } }
-            return map[string]any{"kind":"structNew","type":t,"fields":fields}
+            order:=[]string{};for i:=0;i<st.NumFields();i++ { order=append(order,st.Field(i).Name()) }
+            return map[string]any{"kind":"structNew","type":t,"fields":fields,"fieldOrder":order}
         }
         if !strings.HasPrefix(t,"slice:") { reject() };values:=[]map[string]any{};element:=strings.TrimPrefix(t,"slice:")
         for _,item:=range n.Elts { if _,ok:=item.(*ast.KeyValueExpr);ok { reject() };value:=e.expr(item,depth+1);if value["type"]!=element { reject() };values=append(values,value) }
@@ -98,7 +100,9 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
         ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or"}
-        op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }; operand:=a["type"].(string);if strings.HasPrefix(operand,"struct:") || strings.HasPrefix(operand,"slice:") { reject() }
+        op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }; operand:=a["type"].(string)
+        if strings.HasPrefix(operand,"struct:") { if op!="eq" && op!="ne" { reject() };return map[string]any{"kind":"structEq","type":"bool","op":op,"left":a,"right":b} }
+        if strings.HasPrefix(operand,"slice:") { reject() }
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
         if n.Ellipsis.IsValid() { reject() }
