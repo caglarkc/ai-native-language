@@ -979,3 +979,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python while lowering accepts a first-body `if condition: continue` without loop `else`; the remainder executes only on the false path and the condition is rechecked in order. A module smoke with a state-changing guard skipped one iteration and returned 42. Multi-local branch joins, other continue positions and comprehensive verification remain open.
 
 - JavaScript/TypeScript while/for lowering supports an initial unlabeled conditional `continue`, keeping the for-update on the continued path. A JavaScript module for-loop smoke skipped one iteration and returned 42 in P. Other continue positions, labels, multi-local joins and TypeScript target execution remain open.
+
+- Rust's bounded while profile accepts a first-body unlabeled `if condition { break; }`, preserving short-circuit condition evaluation through P CFG. A Tree-sitter-to-P wrapping-add loop returned 42. Rust compiler/type checking, labeled break, break values, other positions and broad target verification remain open.

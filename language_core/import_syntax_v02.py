@@ -393,6 +393,23 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
                 condition_region=[];test,t=expression(condition,condition_region,inner,depth+1)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','Rust loop condition')
+                body_items=children(body_node)
+                if body_items and body_items[0]['type']=='expression_statement' and len(children(body_items[0]))==1 and children(body_items[0])[0]['type']=='if_expression':
+                    guard=children(body_items[0])[0];arms=children(guard)
+                    if len(arms)==2:
+                        guard_body=field(guard,'consequence');guard_parts=children(guard_body)
+                        if guard_body['type']=='block' and len(guard_parts)==1 and guard_parts[0]['type']=='expression_statement' and len(children(guard_parts[0]))==1:
+                            stop=children(guard_parts[0])[0]
+                            if stop['type']=='break_expression' and text(stop)=='break':
+                                guard_region=[];guard_value,gt=expression(field(guard,'condition'),guard_region,inner,depth+1)
+                                if gt!='bool': fail('UNSUPPORTED_FEATURE','Rust loop break condition')
+                                negated=ident();guard_region.append({'op':'not','id':negated,'value':guard_value});false_id=ident()
+                                entry=ident();yes=ident();no=ident();result=ident()
+                                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                                        {'id':yes,'params':[],'body':guard_region,'term':{'kind':'yield','value':negated}},
+                                        {'id':no,'params':[],'body':[{'op':'const','id':false_id,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false_id}}]
+                                blocks.sort(key=lambda b:b['id']);condition_region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});test=result
+                                body_node=dict(body_node);body_node['children']=body_node['children'][1:]
                 body_scope=dict(inner);body=rust_block(body_node,body_scope,dict(mutable),returns,depth+1,loop=True)
                 region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
                 for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
