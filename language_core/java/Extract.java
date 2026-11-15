@@ -386,12 +386,12 @@ class Extract {
       CompilationUnitTree unit=null; List<CompilationUnitTree> units=new ArrayList<>();
       for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
-      if((!multi && (unit.getPackageName()!=null || !unit.getImports().isEmpty())) || (multi && !supportedImports(unit)) || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
+      if((!multi && (unit.getPackageName()!=null || !unit.getImports().isEmpty())) || (multi && !supportedImports(unit)) || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
       if(extended) for(CompilationUnitTree scanUnit:units) {
         if(!multi && scanUnit!=unit) continue;
         if(scanUnit.getTypeDecls().size()!=1 || !(scanUnit.getTypeDecls().get(0) instanceof ClassTree scanClass)) throw new IllegalArgumentException("class form");
         for(Tree member:scanClass.getMembers()) if(member instanceof ClassTree nested) {
-        if(nested.getKind()!=Tree.Kind.CLASS || !nested.getModifiers().getFlags().contains(Modifier.STATIC) || nested.getModifiers().getFlags().contains(Modifier.ABSTRACT) || nested.getExtendsClause()!=null || !nested.getImplementsClause().isEmpty() || !nested.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class form");
+        if(nested.getKind()!=Tree.Kind.CLASS || !nested.getModifiers().getFlags().contains(Modifier.STATIC) || nested.getModifiers().getFlags().contains(Modifier.ABSTRACT) || !nested.getImplementsClause().isEmpty() || !nested.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class form");
         for(Tree innerMember:nested.getMembers()) {
           if(innerMember instanceof VariableTree variable) {
             if(variable.getModifiers().getFlags().contains(Modifier.STATIC) || variable.getModifiers().getFlags().contains(Modifier.FINAL) || variable.getModifiers().getFlags().contains(Modifier.VOLATILE) || !variable.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class field");
@@ -431,7 +431,7 @@ class Extract {
       trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp); owners.add(owner);
       List<CompilationUnitTree> helperUnits=new ArrayList<>();
       if(multi) for(CompilationUnitTree other:units) if(other!=unit) {
-        if(!supportedImports(other) || other.getTypeDecls().size()!=1 || !(other.getTypeDecls().get(0) instanceof ClassTree helper) || helper.getKind()!=Tree.Kind.CLASS || !helper.getModifiers().getFlags().contains(Modifier.PUBLIC) || helper.getExtendsClause()!=null || !helper.getImplementsClause().isEmpty() || !helper.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("helper class form");
+        if(!supportedImports(other) || other.getTypeDecls().size()!=1 || !(other.getTypeDecls().get(0) instanceof ClassTree helper) || helper.getKind()!=Tree.Kind.CLASS || !helper.getModifiers().getFlags().contains(Modifier.PUBLIC) || !helper.getImplementsClause().isEmpty() || !helper.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("helper class form");
         TypeElement element=(TypeElement)trees.getElement(TreePath.getPath(other,helper)); owners.add(element); helperUnits.add(other);
       }
       StringJoiner globals=new StringJoiner(",","[","]");
@@ -464,6 +464,31 @@ class Extract {
         if(objectTopClasses.contains(sourceClass)) { Element ne=trees.getElement(sourcePath); nestedClasses.put(ne.toString(),sourceClass); nestedPaths.put(sourceClass,sourcePath); }
         for(Tree member:sourceClass.getMembers()) if(member instanceof ClassTree nested) {
           TreePath np=new TreePath(sourcePath,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);nestedPaths.put(nested,np);
+        }
+      }
+      if(extended) for(CompilationUnitTree sourceUnit:units) {
+        ClassTree top=(ClassTree)sourceUnit.getTypeDecls().get(0);
+        if(top.getExtendsClause()!=null && !objectTopClasses.contains(top)) throw new IllegalArgumentException("Java superclass without instance profile");
+      }
+      Map<String,String> inheritance=new HashMap<>();
+      if(extended) for(var entry:nestedClasses.entrySet()) {
+        TypeElement element=(TypeElement)trees.getElement(nestedPaths.get(entry.getValue()));String parent=element.getSuperclass().toString();
+        if(!parent.equals("java.lang.Object")) {
+          if(!nestedClasses.containsKey(parent)) throw new IllegalArgumentException("external Java superclass");
+          inheritance.put(entry.getKey(),parent);
+          Element childTop=owners.contains(element)?element:element.getEnclosingElement();
+          Element parentElement=trees.getElement(nestedPaths.get(nestedClasses.get(parent)));
+          Element parentTop=owners.contains(parentElement)?parentElement:parentElement.getEnclosingElement();
+          if(owners.contains(childTop) && owners.contains(parentTop) && !childTop.equals(parentTop)) dependencies.computeIfAbsent(childTop.toString(),k->new TreeSet<>()).add(parentTop.toString());
+        }
+      }
+      Set<String> hierarchy=new HashSet<>(inheritance.keySet());hierarchy.addAll(inheritance.values());
+      for(String name:hierarchy) {
+        ClassTree clsNode=nestedClasses.get(name);
+        if(constructors.containsKey(clsNode)) throw new IllegalArgumentException("Java inheritance constructor chain");
+        for(Tree member:clsNode.getMembers()) {
+          if(member instanceof VariableTree field && !field.getModifiers().getFlags().contains(Modifier.STATIC) || member instanceof BlockTree block && !block.isStatic()) throw new IllegalArgumentException("Java inheritance field layout");
+          if(member instanceof MethodTree method && !method.getName().contentEquals("<init>") && !method.getModifiers().getFlags().contains(Modifier.STATIC) && !method.getModifiers().getFlags().contains(Modifier.PUBLIC)) throw new IllegalArgumentException("Java inheritance method visibility");
         }
       }
       TypeElement entryOwner=owner;
@@ -514,7 +539,7 @@ class Extract {
             initializers.add("{\"field\":"+q(variable.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
           }
         }
-        classes.add("{\"name\":"+q(entry.getKey())+",\"fields\":"+fields+",\"constructorParams\":"+constructorParams+",\"initializers\":"+initializers+"}");
+        classes.add("{\"name\":"+q(entry.getKey())+",\"parent\":"+(inheritance.containsKey(entry.getKey())?q(inheritance.get(entry.getKey())):"null")+",\"fields\":"+fields+",\"constructorParams\":"+constructorParams+",\"initializers\":"+initializers+"}");
       }
       instanceOwner=null; owner=entryOwner;
       StringJoiner methods=new StringJoiner(",","[","]");

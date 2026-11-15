@@ -77,12 +77,40 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
         return {'kind':kind}
     classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])};class_constructor_params={item['name']:item.get('constructorParams',[]) for item in parsed.get('classes',[])}
+    class_parents={item['name']:item.get('parent') for item in parsed.get('classes',[])}
+    def is_subclass(child,parent):
+        seen=set()
+        while child is not None and child not in seen:
+            if child==parent: return True
+            seen.add(child);child=class_parents.get(child)
+        return False
     for item in parsed.get('classes',[]):
         fields={field['name']:mapping[field['type']] for field in item['fields']};class_fields[item['name']]=fields
-        classes.append({'id':class_ids[item['name']],'name':item['name'],'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
+        classes.append({'id':class_ids[item['name']],'name':item['name'],**({'parent':class_ids[item['parent']]} if item.get('parent') else {}),'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
     classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
-    nonnull_ids=set()
+    nonnull_ids=set();virtual_wrappers={};wrapper_definitions=[]
+    def virtual_candidates(call):
+        if not call.get('instance'): return None
+        head,_,tail=call['callee'].partition('(');owner,method=head.rsplit('.',1);method+='('+tail
+        if owner not in class_ids: fail('UNRESOLVED_BINDING','Java instance owner')
+        descendants=[name for name in class_ids if is_subclass(name,owner)]
+        if len(descendants)<=1: return None
+        _,expected,returns=signatures[call['callee']];candidates={}
+        for child in descendants:
+            current=child
+            while current is not None and current+'.'+method not in signatures: current=class_parents.get(current)
+            if current is None: fail('UNRESOLVED_BINDING','Java virtual method')
+            target,params,result=signatures[current+'.'+method]
+            if params[1:]!=expected[1:] or result!=returns: fail('UNSUPPORTED_FEATURE','Java override signature')
+            key=(child,target)
+            if key not in virtual_wrappers:
+                wrapper=ident();inputs=[{'id':ident(),'type':{'kind':'ref','nominal':class_ids[child],'nullable':False}}]
+                inputs.extend({'id':ident(),'type':descriptor(t)} for t in params[1:]);result_id=ident()
+                wrapper_definitions.append({'op':'function','id':wrapper,'params':inputs,'returns':descriptor(result),'body':[{'op':'call','id':result_id,'callee':target,'args':[p['id'] for p in inputs]},{'op':'return','value':result_id}]})
+                virtual_wrappers[key]=wrapper
+            candidates[class_ids[child]]=virtual_wrappers[key]
+        return candidates
     def check_instance_receiver(call,operands,region):
         if not call.get('instance'): return
         if not operands or not operands[0][1].startswith('ref:'): fail('INVALID_PROGRAM','Java instance receiver')
@@ -163,7 +191,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
             if [t for _,t in operands]!=expected or returns!=typ: fail('INVALID_PROGRAM','Java call type')
             check_instance_receiver(x,operands,region)
-            result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[value for value,_ in operands]});return result,typ
+            result=ident();candidates=virtual_candidates(x)
+            if candidates: region.append({'op':'virtualCall','id':result,'receiver':operands[0][0],'candidates':candidates,'args':[value for value,_ in operands[1:]]})
+            else: region.append({'op':'call','id':result,'callee':callee,'args':[value for value,_ in operands]})
+            return result,typ
         if kind=='charAt':
             text,t=expression(x['text'],region,scope,depth+1);index,index_type=expression(x['index'],region,scope,depth+1)
             if t!='text' or index_type!='i32': fail('INVALID_PROGRAM','charAt arguments')
@@ -201,6 +232,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             call=node['expression'];callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
             if returns!='unit' or [t for _,t in operands]!=expected: fail('INVALID_PROGRAM','Java unit call')
             check_instance_receiver(call,operands,region)
+            if virtual_candidates(call): fail('UNSUPPORTED_FEATURE','Java void virtual method')
             region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
         elif node['kind']=='return':
             value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
@@ -256,5 +288,5 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if entry_return=='unit': entry=[{'op':'callUnit','callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'returnUnit'}]
     else:
         result=ident();entry=[{'op':'call','id':result,'callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]
-    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+inputs+entry}
+    program={'programId':program_id,'revision':revision,'classes':classes,'instructions':definitions+wrapper_definitions+inputs+entry}
     return validate(program)
