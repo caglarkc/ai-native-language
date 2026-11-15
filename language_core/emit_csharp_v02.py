@@ -40,7 +40,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
-        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -57,6 +57,13 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -70,6 +77,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='cfgJump':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal CFG jump')
+                out.append(indent+'throw new _CfgJump('+string_literal(op['target'])+', new object[]{'+', '.join(v(x) for x in op['args'])+'});');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal throw')
                 out.append(indent+'throw new PThrow('+v(op['value'])+');');continue
@@ -124,18 +134,29 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                     for i,param in enumerate(params): lines.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i)+';')
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target])+';',level+'continue;']);return lines
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+';')
-                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {',indent+'  switch (_pc'+uid+') {'])
+                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {'])
+                if has_cfg_jump: out.append(indent+'  try {')
+                switch_indent=indent+('    ' if has_cfg_jump else '  ')
+                out.append(switch_indent+'switch (_pc'+uid+') {')
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {')
-                    out.extend(lower(block['body'],local,indent+'      ',top=top));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'  case '+str(numbers[block['id']])+': {')
+                    out.extend(lower(block['body'],local,switch_indent+'    ',top=top));term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'goto _end'+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+'goto _end'+uid+';')
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
                         out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
-                    out.append(indent+'    }')
-                out.extend([indent+'    default: throw new System.InvalidOperationException("invalid CFG program counter");',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
+                    out.append(switch_indent+'  }')
+                out.extend([switch_indent+'  default: throw new System.InvalidOperationException("invalid CFG program counter");',switch_indent+'}'])
+                if has_cfg_jump:
+                    out.append(indent+'  } catch (_CfgJump _jump'+uid+') {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';out.append(level+('if' if index==0 else 'else if')+' (_jump'+uid+'.Target == '+string_literal(block['id'])+') {')
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = ('+typename(param['type'])+')_jump'+uid+'.Args['+str(i)+'];')
+                        out.append(level+'  _pc'+uid+' = '+str(index)+';');out.append(level+'  continue;');out.append(level+'}')
+                    out.append(indent+'    else { throw; }');out.append(indent+'  }')
+                out.extend([indent+'}',indent+'_end'+uid+':;'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':
@@ -303,6 +324,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck('+name+',initial['+name+']);')
         lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
+    if has_cfg_jump: lines.insert(1,'  private sealed class _CfgJump : System.Exception { public readonly string Target; public readonly object[] Args; public _CfgJump(string target, object[] args) { Target=target; Args=args; } }')
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
