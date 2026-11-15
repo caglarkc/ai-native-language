@@ -17,7 +17,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
     if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','PHP nullable handle input ABI')
     functions={x['id']:x for x in instructions if x['op']=='function'}
@@ -74,6 +74,11 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='exceptionIs': t=Type('bool');expr='_matches_exception('+v(op['value'])+', '+text(op['name'])+')'
             elif k=='throwValue': out.append(indent+'throw new VMThrow('+v(op['value'])+');');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='new Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif k in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments='$_heap, '+v(op['value'])+', ['+', '.join(text(x) for x in tags)+'], ['+', '.join(text(x) for x in allowed)+']'
+                if k=='dynamicRefIs': t=Type('bool');expr='_dynamic_ref_is('+arguments+')'
+                else: t=op['type'];expr='_dynamic_ref_unbox('+arguments+')'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'->tag() === '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='$_heap->dictNew('+text(op['element'].kind)+')'
@@ -151,6 +156,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['<?php','declare(strict_types=1);',
            'class Dynamic { private string $tag; private $value; function __construct(string $tag,$value) { $this->tag=$tag; $this->value=$value; } function tag():string { return $this->tag; } function value() { return $this->value; } }',
+           'function _dynamic_ref_is($heap,$x,$tags,$allowed) { if(!($x instanceof Dynamic) || !in_array($x->tag(),$tags,true)) return false; $o=$x->value(); return $o instanceof Obj && ($heap->objects[spl_object_id($o)] ?? null)===$o && in_array($o->kind,$allowed,true); }',
+           'function _dynamic_ref_unbox($heap,$x,$tags,$allowed) { if(!_dynamic_ref_is($heap,$x,$tags,$allowed)) throw new VMThrow("python.TypeError"); return $x->value(); }',
            'function _dynamic_unbox($x,$tag) { if($x->tag()!==$tag) throw new VMThrow("python.TypeError"); return $x->value(); }',
            'class F64 { private string $bits; function __construct(string $bits) { if(strlen($bits)!==8) throw new InvalidArgumentException("invalid f64"); $this->bits=$bits; } function bits():string { return $this->bits; } function value():float { return unpack("E",$this->bits)[1]; } }',
            'function _f64_neg($a) { $b=$a->bits(); $b[0]=chr(ord($b[0]) ^ 128); return new F64($b); }',
