@@ -1903,3 +1903,5 @@ Go generation also handles the restricted forwarding descriptors and own data de
 Ruby generation supports the same restricted forwarding descriptors and own data definitions. A small inherited getter/setter example ran; general accessors and broader validation remain pending.
 
 Dart generation now includes the same restricted forwarding accessors and data definitions. One inherited getter/setter program ran successfully. General accessor bodies, default prototypes, other targets and broad testing remain open.
+
+Swift generation supports the restricted forwarding descriptors and data definitions; one inherited getter/setter program ran successfully. General JavaScript descriptors, default prototype and broader testing remain pending.
