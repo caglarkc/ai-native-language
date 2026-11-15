@@ -173,16 +173,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,t=expression(node['argument'],region,scope,depth+1);value=truthy(value,t,region)
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
-            left,lt=expression(node['left'],region,scope,depth+1)
-            if lt!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+            left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
             right_region=[];right,rt=expression(node['right'],right_region,scope,depth+1)
-            if rt!='bool': fail('UNSUPPORTED_FEATURE','JavaScript logical operand')
-            short_region=[];short=ident();short_region.append({'op':'const','id':short,'type':{'kind':'bool'},'value':node['operator']=='||'})
+            if lt!=rt: fail('UNSUPPORTED_FEATURE','JavaScript logical operand types')
             entry=ident();yes=ident();no=ident();out=ident();is_and=node['operator']=='&&'
-            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
-                    {'id':yes,'params':[],'body':right_region if is_and else short_region,'term':{'kind':'yield','value':right if is_and else short}},
-                    {'id':no,'params':[],'body':short_region if is_and else right_region,'term':{'kind':'yield','value':short if is_and else right}}]
-            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':right_region if is_and else [],'term':{'kind':'yield','value':right if is_and else left}},
+                    {'id':no,'params':[],'body':[] if is_and else right_region,'term':{'kind':'yield','value':left if is_and else right}}]
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(lt),'entry':entry,'args':[],'blocks':blocks});return out,lt
         if k=='ConditionalExpression':
             condition,t=expression(node['test'],region,scope,depth+1)
             condition=truthy(condition,t,region)
