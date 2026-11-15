@@ -1481,3 +1481,5 @@ The Lua i64 profile now lowers integer addition, subtraction, multiplication and
 Lua i64 `//` and `%` now lower through a reusable floor division/remainder helper with sign correction and fixed-width wrap. P smokes covered all sign combinations and i64-minimum divided by -1; a Node smoke checked -7 % 3 = 2. Division-by-zero still surfaces P’s error representation rather than Lua’s native error wording; float operations and other target execution remain open.
 
 R named-list fields can now carry the admitted scalar Unicode string values using the correct non-null P type descriptor; a small P smoke checked `is.null` on such a field. General R encodings and list ABI remain restricted.
+
+The explicit P linker now accepts the new i32-to-i64 and byte-to-Unicode pure operations, and byte-capability rejection recognizes the conversion. A small linked C#-profile P smoke preserved i32 minimum through a widened cross-module call. The linker still has a deliberately restricted operation set and cross-module semantic coverage remains incomplete.

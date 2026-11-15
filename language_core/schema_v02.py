@@ -165,7 +165,7 @@ def reject_byte_strings(program):
     while stack:
         item=stack.pop()
         if isinstance(item,dict):
-            if item.get('kind')=='bytes' or item.get('op') in ('bytes','bytesConcat','bytesLength'): fail('UNSUPPORTED_FEATURE','byte strings unsupported by target')
+            if item.get('kind')=='bytes' or item.get('op') in ('bytes','bytesConcat','bytesLength','bytesToUnicode'): fail('UNSUPPORTED_FEATURE','byte strings unsupported by target')
             stack.extend(item.values())
         elif isinstance(item,list): stack.extend(item)
 
