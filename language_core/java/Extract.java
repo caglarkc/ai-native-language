@@ -298,8 +298,22 @@ class Extract {
     }.scan(tree,null);
     return Boolean.TRUE.equals(found);
   }
+  static boolean tryWritesLocal(TreePath path) {
+    boolean[] found={false};
+    new TreePathScanner<Void,Boolean>() {
+      void note(Tree target,Boolean inside) {
+        if(!Boolean.TRUE.equals(inside)) return;
+        Element e=trees.getElement(new TreePath(getCurrentPath(),target));
+        if(e!=null && (e.getKind()==ElementKind.LOCAL_VARIABLE || e.getKind()==ElementKind.PARAMETER)) found[0]=true;
+      }
+      @Override public Void visitTry(TryTree n,Boolean inside) { return super.visitTry(n,true); }
+      @Override public Void visitAssignment(AssignmentTree n,Boolean inside) { note(n.getVariable(),inside);return super.visitAssignment(n,inside); }
+      @Override public Void visitCompoundAssignment(CompoundAssignmentTree n,Boolean inside) { note(n.getVariable(),inside);return super.visitCompoundAssignment(n,inside); }
+      @Override public Void visitUnary(UnaryTree n,Boolean inside) { if(Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(n.getKind())) note(n.getExpression(),inside);return super.visitUnary(n,inside); }
+    }.scan(path,false);return found[0];
+  }
   static String methodBody(TreePath path,String returns) {
-    if(!extended || !containsLoop(path.getLeaf())) return statement(path,returns,0);
+    if(!extended || (!containsLoop(path.getLeaf()) && !tryWritesLocal(path))) return statement(path,returns,0);
     return "{\"kind\":\"cfg\",\"body\":"+cfgStatement(path,returns,0)+"}";
   }
   static Set<Element> localWrites(TreePath path) {
