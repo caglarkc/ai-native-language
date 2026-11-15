@@ -312,11 +312,22 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 if implicit and index==len(parts)-1 or 'rm' in scope or 'rm' in functions: fail('UNSUPPORTED_FEATURE','R rm result or masking')
                 args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
                 if len(args)!=3 or any(arg['type']!='argument' or len(children(arg))!=2 for arg in args) or [text(field(arg,'name')) for arg in args]!=['list','envir','inherits'] or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R rm arguments')
-                name_node=field(args[0],'value');name=text(name_node)
-                if name_node['type']!='string' or len(name)<=2 or name[0] not in ('"',"'") or name[-1]!=name[0] or any(ord(ch)<32 or ch in ('\\',name[0]) for ch in name[1:-1]): fail('UNSUPPORTED_FEATURE','R rm literal name')
-                key,key_type=expression(name_node,region,scope);obj,obj_type=expression(field(args[1],'value'),region,scope)
-                if key_type!='unicode' or obj_type!='env': fail('UNSUPPORTED_FEATURE','R rm environment or name')
-                present=ident();warning_name=ident();ack=ident();region.extend([{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[{'op':'bytes','id':warning_name,'units':[ord(ch) for ch in name[1:-1]]},{'op':'effectCall','id':ack,'symbol':warning_symbol,'args':[warning_name],'params':[{'kind':'bytes'}],'type':{'kind':'bool'}}]}]);continue
+                name_node=field(args[0],'value');name_nodes=[name_node]
+                if name_node['type']=='call' and field(name_node,'function')['type']=='identifier' and text(field(name_node,'function'))=='c':
+                    if 'c' in scope or 'c' in functions: fail('UNSUPPORTED_FEATURE','R masked c')
+                    name_args=[arg for arg in children(field(name_node,'arguments')) if arg['type']!='comma']
+                    if not name_args or any(arg['type']!='argument' or len(children(arg))!=1 for arg in name_args): fail('UNSUPPORTED_FEATURE','R rm name vector')
+                    name_nodes=[field(arg,'value') for arg in name_args]
+                names=[]
+                for name_node in name_nodes:
+                    name=text(name_node)
+                    if name_node['type']!='string' or len(name)<=2 or name[0] not in ('"',"'") or name[-1]!=name[0] or any(ord(ch)<32 or ch in ('\\',name[0]) for ch in name[1:-1]): fail('UNSUPPORTED_FEATURE','R rm literal name')
+                    names.append(name[1:-1])
+                obj,obj_type=expression(field(args[1],'value'),region,scope)
+                if obj_type!='env': fail('UNSUPPORTED_FEATURE','R rm environment')
+                for name in names:
+                    key=ident();present=ident();warning_name=ident();ack=ident();region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[{'op':'bytes','id':warning_name,'units':[ord(ch) for ch in name]},{'op':'effectCall','id':ack,'symbol':warning_symbol,'args':[warning_name],'params':[{'kind':'bytes'}],'type':{'kind':'bool'}}]}])
+                continue
             if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='assign':
                 if implicit and index==len(parts)-1 or 'assign' in scope or 'assign' in functions: fail('UNSUPPORTED_FEATURE','R assign result or masking')
                 args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
