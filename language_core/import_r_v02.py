@@ -75,6 +75,28 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     revision=ident();functions={};list_shapes={};class_ids={};class_fields={}
     def descriptor(kind):
         return {'kind':'ref','nominal':class_ids[kind[5:]],'nullable':False} if kind.startswith('list:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='env' else {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
+    def environment_parent(node,region,scope,depth):
+        if node['type']=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='emptyenv' and not children(field(node,'arguments')):
+            if 'emptyenv' in scope or 'emptyenv' in functions: fail('UNSUPPORTED_FEATURE','R masked emptyenv')
+            return None
+        value,t=expression(node,region,scope,depth+1)
+        if t!='env': fail('UNSUPPORTED_FEATURE','R environment parent')
+        return value
+    def environment_new(parent,region):
+        out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}})
+        if parent is not None:
+            key=ident();boxed=ident();region.extend([{'op':'unicode','id':key,'points':[0,80]},{'op':'dynamicBox','id':boxed,'value':parent},{'op':'dictSet','dict':out,'key':key,'value':boxed}])
+        return out
+    def environment_lookup(obj,key,inherits,region):
+        if not inherits:
+            present=ident();region.append({'op':'dictContains','id':present,'dict':obj,'key':key});return obj,present
+        parent_key=ident();cursor=ident();final=ident();found=ident();has_parent=ident();entry=ident();yes=ident();no=ident();false=ident();test=ident();parent_value=ident();next_env=ident()
+        region.append({'op':'unicode','id':parent_key,'points':[0,80]})
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':found,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':has_parent}}];blocks.sort(key=lambda block:block['id'])
+        condition=[{'op':'dictContains','id':found,'dict':cursor,'key':key},{'op':'dictContains','id':has_parent,'dict':cursor,'key':parent_key},{'op':'cfg','id':test,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks}]
+        body=[{'op':'dictGet','id':parent_value,'dict':cursor,'key':parent_key},{'op':'dynamicUnbox','id':next_env,'value':parent_value,'type':descriptor('env')}]
+        region.append({'op':'loop','state':[{'id':cursor,'initial':obj,'result':final}],'condition':condition,'test':test,'body':body,'next':[next_env]})
+        present=ident();region.append({'op':'dictContains','id':present,'dict':final,'key':key});return final,present
     for r in records:
         kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
         if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')
@@ -99,11 +121,10 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if 'list2env' in scope or 'list2env' in functions or 'emptyenv' in scope or 'emptyenv' in functions: fail('UNSUPPORTED_FEATURE','R masked environment constructor')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
             if len(args)!=2 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or text(field(args[1],'name'))!='parent': fail('UNSUPPORTED_FEATURE','R environment constructor arguments')
-            parent=field(args[1],'value')
-            if parent['type']!='call' or field(parent,'function')['type']!='identifier' or text(field(parent,'function'))!='emptyenv' or children(field(parent,'arguments')): fail('UNSUPPORTED_FEATURE','R environment parent')
             value,t=expression(field(args[0],'value'),region,scope,depth+1)
             if not t.startswith('list:'): fail('UNSUPPORTED_FEATURE','R environment initial bindings')
-            name=t[5:];out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}})
+            parent=environment_parent(field(args[1],'value'),region,scope,depth)
+            name=t[5:];out=environment_new(parent,region)
             for field_name,field_type in class_fields[name]:
                 loaded=ident();key=ident();region.extend([{'op':'load','id':loaded,'object':value,'field':field_name},{'op':'unicode','id':key,'points':[ord(ch) for ch in field_name]}])
                 if field_type!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':loaded});loaded=boxed
@@ -113,9 +134,8 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if 'new.env' in scope or 'new.env' in functions or 'emptyenv' in scope or 'emptyenv' in functions: fail('UNSUPPORTED_FEATURE','R masked environment constructor')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
             if len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=2 or text(field(args[0],'name'))!='parent': fail('UNSUPPORTED_FEATURE','R new.env arguments')
-            parent=field(args[0],'value')
-            if parent['type']!='call' or field(parent,'function')['type']!='identifier' or text(field(parent,'function'))!='emptyenv' or children(field(parent,'arguments')): fail('UNSUPPORTED_FEATURE','R environment parent')
-            out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}});return out,'env'
+            parent=environment_parent(field(args[0],'value'),region,scope,depth)
+            return environment_new(parent,region),'env'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='list':
             if 'list' in scope or 'list' in functions: fail('UNSUPPORTED_FEATURE','R masked list function')
             values={};types={}
@@ -163,19 +183,20 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='exists':
             if 'exists' in scope or 'exists' in functions: fail('UNSUPPORTED_FEATURE','R masked exists')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
-            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R exists arguments')
+            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type'] not in ('true','false'): fail('UNSUPPORTED_FEATURE','R exists arguments')
             key,key_type=expression(field(args[0],'value'),region,scope,depth+1)
             obj,t=expression(field(args[1],'value'),region,scope,depth+1)
             if t!='env' or key_type!='unicode': fail('UNSUPPORTED_FEATURE','R exists environment or name')
-            out=ident();region.append({'op':'dictContains','id':out,'dict':obj,'key':key});return out,'bool'
+            _,out=environment_lookup(obj,key,field(args[2],'value')['type']=='true',region);return out,'bool'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='get':
             if 'get' in scope or 'get' in functions: fail('UNSUPPORTED_FEATURE','R masked get')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
-            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R get arguments')
+            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type'] not in ('true','false'): fail('UNSUPPORTED_FEATURE','R get arguments')
             key,key_type=expression(field(args[0],'value'),region,scope,depth+1)
             obj,t=expression(field(args[1],'value'),region,scope,depth+1)
             if t!='env' or key_type!='unicode': fail('UNSUPPORTED_FEATURE','R get environment or name')
-            present=ident();missing=ident();out=ident();region.extend([{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'r.Error'}],'else':[]},{'op':'dictGet','id':out,'dict':obj,'key':key}]);return out,'dynamic'
+            obj,present=environment_lookup(obj,key,field(args[2],'value')['type']=='true',region)
+            missing=ident();out=ident();region.extend([{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'r.Error'}],'else':[]},{'op':'dictGet','id':out,'dict':obj,'key':key}]);return out,'dynamic'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='is.null':
             if 'is.null' in scope or 'is.null' in functions: fail('UNSUPPORTED_FEATURE','R masked is.null')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
