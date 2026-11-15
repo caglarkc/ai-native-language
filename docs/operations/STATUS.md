@@ -689,3 +689,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Swift ortak ProjectState scalar/dynamic `DictionaryHandle`, `newDictionary`, `dictionaryItems` ve heap sahipliği doğrulayan `dictionaryHandle` sağlar; Unicode/bool dynamic sözlük iki public girişte Swift smoke true/true verdi. bigint/nested dictionary, dynamic referans, hostile-host ve kapsamlı doğrulama açık.
 
 - C/C++ shared Project, scalar bool/i32/i64/f64 alanlı `newObject`/`objectFields` sağlar; alan dizisi sınıf şema sırasındadır. Nesne girdisi heap listesindeki kimlikle ve nominal alt türle doğrulanır; iki giriş ve host okuması C11/C++17 smoke'ta 42/42/42 verdi. Referans geçerliliği Project ömrüyle sınırlıdır; Unicode/nested alanlar, list/dict ABI, hostile-host ve kapsamlı doğrulama açık.
+
+- C/C++ shared Project `newList`/`listItems`, bool/i32/i64/f64 typed listeleri şema düzeninde taşır; iki giriş arasında append/okuma C11/C++17 smoke'ta 42/8 ve iki öğe verdi. Dynamic/nested listeler, dictionary ABI, hostile-host ve kapsamlı doğrulama hâlâ eksik; handle ömrü Project ile sınırlıdır.

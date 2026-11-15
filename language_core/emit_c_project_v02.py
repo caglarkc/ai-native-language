@@ -6,6 +6,7 @@ from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_c_v02 import emit_c
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_c_project(collection,*,cpp=False):
@@ -54,5 +55,13 @@ def emit_c_project(collection,*,cpp=False):
         condition=' || '.join('fields['+str(i)+'].tag!='+str(tags[t.kind]) for i,t in enumerate(fields.values())) or 'false'
         api.append('  if(strcmp(kind,"'+cid+'") == 0) { if(count!='+str(len(fields))+' || '+condition+' || project->ctx.sequence>=10000 || project->ctx.event_count>=100000) return NULL; return _allocate(&project->ctx,"'+cid+'",fields,count); }')
     api.extend(['  return NULL;','}',link+'bool objectFields(Project *project,Obj *object,Value *output,size_t count) { if(!project || project->ctx.project!=project || (count && !output)) return false; Obj *owned=project->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned || count!=owned->size) return false; if(count) memcpy(output,owned->fields,count*sizeof(Value)); return true; }'])
+    api.append('static int _projectListTag(const char *kind) {')
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length');tags={'bool':1,'i32':2,'i64':3,'f64':9}
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in tags or length!=Type('i32'): continue
+        api.append('  if(strcmp(kind,"'+cid+'") == 0) return '+str(tags[data.element.kind])+';')
+    api.extend(['  return 0;','}',
+      link+'Obj *newList(Project *p,const char *kind,const Value *items,size_t count) { if(!p || p->ctx.project!=p || !kind || (count && !items) || count>1000000) return NULL; int tag=_projectListTag(kind); if(!tag) return NULL; for(size_t i=0;i<count;i++) if(items[i].tag!=tag) return NULL; Context *c=&p->ctx; if(c->sequence+2>10000 || c->elements+count>1000000 || c->event_count+count+2>100000) return NULL; Arr *a=_array_new(c,tag,(int32_t)count); if(c->error || !a) return NULL; for(size_t i=0;i<count;i++) _array_store(c,a,(int32_t)i,items[i]); Value fields[]={_value_a(a),_value_i((int32_t)count)}; char *stable=(char*)_alloc(c,strlen(kind)+1); strcpy(stable,kind); return _allocate(c,stable,fields,2); }',
+      link+'bool listItems(Project *p,Obj *object,Value *output,size_t capacity,size_t *count) { if(!p || p->ctx.project!=p || !count) return false; Obj *owned=p->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned || !_projectListTag(owned->kind) || owned->size!=2 || owned->fields[0].tag!=7 || owned->fields[1].tag!=2) return false; Arr *a=owned->fields[0].data.a; if(!a || owned->fields[1].data.i<0 || (size_t)owned->fields[1].data.i!=a->size) return false; *count=a->size; if(capacity<a->size || (a->size && !output)) return false; if(a->size) memcpy(output,a->values,a->size*sizeof(Value)); return true; }'])
     init='\n'+link+'Project *newInitializedProject(void) {\n'+body+'\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
