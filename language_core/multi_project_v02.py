@@ -172,6 +172,10 @@ class MultiProject:
     def emit(self,module,name,target,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         return emit_source(self._entry(module,name)['program'],target)
+    def emit_java_project(self,*,expected_collection):
+        if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        from .emit_java_project_v02 import emit_java_project
+        return emit_java_project(self._state)
     def package(self,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         return encode_collection(self._state)
