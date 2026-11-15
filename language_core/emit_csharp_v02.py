@@ -4,7 +4,7 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -19,12 +19,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','ref':'Obj','array':'Arr','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','ref':'Obj','array':'Arr','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -141,8 +140,10 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 expression=cast(t,'_effectValue(_heap.Effects['+string_literal(op['symbol'])+'](new object[]{'+', '.join(args)+'}), '+string_literal(t.kind)+')')
             elif kind=='const':
                 t=op['type'];typename(t);value=op['value']
-                expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
+                expression='System.Numerics.BigInteger.Parse('+string_literal(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='new System.Numerics.BigInteger('+v(op['value'])+')'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='new int[]{'+', '.join(str(x) for x in op['units'])+'}'
             elif kind=='bytesConcat': t=Type('bytes');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'.Length'
@@ -167,9 +168,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expression=cast(t,'_heap.Load('+v(op['object'])+', '+string_literal(op['field'])+')')
             elif kind=='store': out.append(indent+'_heap.Store('+v(op['object'])+', '+string_literal(op['field'])+', '+v(op['value'])+');');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else ('string.Equals('+v(op['left'])+', '+v(op['right'])+', System.StringComparison.Ordinal)') if kind=='eq' and operand.kind=='text' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right']);expression='('+a+' '+{'eq':'==','lt':'<'}[kind]+' '+b+')' if kind in ('eq','lt') else '_bigDiv('+a+', '+b+', '+string_literal(kind)+')' if kind in ('floorDiv','mod') else '_big('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+')'
+                else: expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else ('string.Equals('+v(op['left'])+', '+v(op['right'])+', System.StringComparison.Ordinal)') if kind=='eq' and operand.kind=='text' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
@@ -191,7 +194,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
-           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
+           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
            '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Length) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
            '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Length; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
@@ -205,6 +208,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static string _codePointAt(string s, int index) { s=_text(s); if (index<0) throw new PThrow("java.lang.StringIndexOutOfBoundsException"); int n=0; for (int i=0;i<s.Length;n++) { int width=_width(s,i); if (n==index) return s.Substring(i,width); i+=width; } throw new PThrow("java.lang.StringIndexOutOfBoundsException"); }',
            '  private static bool _unicodeEqual(int[] a, int[] b) { if (a==null || b==null) return a==b; if (a.Length!=b.Length) return false; for (int i=0;i<a.Length;i++) if (a[i]!=b[i]) return false; return true; }',
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.Length+b.Length>1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var r=new int[a.Length+b.Length]; System.Array.Copy(a,0,r,0,a.Length); System.Array.Copy(b,0,r,a.Length,b.Length); return r; }',
+           '  private static System.Numerics.BigInteger _big(System.Numerics.BigInteger x) { if(System.Numerics.BigInteger.Abs(x).ToString().Length>4096) throw new System.InvalidOperationException("RESOURCE_LIMIT"); return x; }',
+           '  private static System.Numerics.BigInteger _bigDiv(System.Numerics.BigInteger a,System.Numerics.BigInteger b,string kind) { if(b.IsZero) throw new PThrow("python.ZeroDivisionError"); System.Numerics.BigInteger r; var q=System.Numerics.BigInteger.DivRem(a,b,out r); if(!r.IsZero && a.Sign!=b.Sign) { q-=System.Numerics.BigInteger.One; r+=b; } return _big(kind=="floorDiv" ? q : r); }',
+           '  private static int[] _unicodeAtBig(int[] s,System.Numerics.BigInteger i) { if(i<int.MinValue || i>int.MaxValue) throw new PThrow("python.IndexError"); return _unicodeAt(s,(int)i); }',
            '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.Length; if (index<0 || index>=s.Length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static int _div32(int a, int b) { if (b == 0) throw new System.DivideByZeroException(); return a == int.MinValue && b == -1 ? int.MinValue : a / b; }',
            '  private static long _div64(long a, long b) { if (b == 0) throw new System.DivideByZeroException(); return a == long.MinValue && b == -1 ? long.MinValue : a / b; }']
@@ -223,7 +229,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
-            if kind in ('bool','i32','i64'): lines.append('      if (!(value is '+{'bool':'bool','i32':'int','i64':'long'}[kind]+')) throw new System.ArgumentException("invalid global"); return value;')
+            if kind=='bigint': lines.append('      if (!(value is System.Numerics.BigInteger)) throw new System.ArgumentException("invalid global"); return _big((System.Numerics.BigInteger)value);')
+            elif kind in ('bool','i32','i64'): lines.append('      if (!(value is '+{'bool':'bool','i32':'int','i64':'long'}[kind]+')) throw new System.ArgumentException("invalid global"); return value;')
             elif kind=='text': lines.append('      var s=value as string; if(s==null || s.Length>1000000) throw new System.ArgumentException("invalid global"); return s;')
             else:
                 upper=255 if kind=='bytes' else 1114111;lines.append('      var a=value as int[]; if(a==null || a.Length>1000000) throw new System.ArgumentException("invalid global"); foreach(int x in a) if(x<0 || x>'+str(upper)+') throw new System.ArgumentException("invalid global"); return (int[])a.Clone();')
@@ -243,6 +250,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     lines.append('  public static Result Run('+', '.join(args)+') {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
+        if kind=='bigint': lines.append('    _big('+arg+');')
         if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new System.ArgumentException("invalid input");')
             lines.append('    if ('+arg+' != null && '+arg+'.Length > 1000000) throw new System.ArgumentException("invalid input");')
