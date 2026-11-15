@@ -140,15 +140,27 @@ def normalize_reverse_bound(region, ident, value, kind, length):
     return value
 
 
+def _stride_condition(ident, cursor, end, step, test):
+    if not isinstance(step,tuple): return [{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}]
+    positive=step[1];forward=ident();backward=ident();entry=ident();yes=ident();no=ident()
+    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':positive,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'lt','id':forward,'left':cursor,'right':end}],'term':{'kind':'yield','value':forward}},{'id':no,'params':[],'body':[{'op':'lt','id':backward,'left':end,'right':cursor}],'term':{'kind':'yield','value':backward}}];blocks.sort(key=lambda b:b['id'])
+    return [{'op':'cfg','id':test,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks}]
+
+
+def _stride_delta(region, ident, step):
+    if isinstance(step,tuple): return step[0]
+    delta=ident();region.append({'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)});return delta
+
+
 def stride_copy(region, ident, array, element, start, end, step):
     """Copy a proved i32-indexed progression into a new dynamic-length array."""
     zero,one,delta,result,cursor,count,cursor_final,count_final,test,value,next_cursor,next_count=(ident() for _ in range(12))
+    delta=_stride_delta(region,ident,step)
     region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
                    {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
-                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
                    {'op':'arrayNew','id':result,'element':element,'length':zero},
                    {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
-                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'condition':_stride_condition(ident,cursor,end,step,test),'test':test,
                     'body':[{'op':'arrayLoad','id':value,'array':array,'index':cursor},{'op':'arrayAppend','array':result,'value':value},
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_count,'left':count,'right':one}],
                     'next':[next_cursor,next_count]}])
@@ -158,10 +170,10 @@ def stride_copy(region, ident, array, element, start, end, step):
 def stride_unicode(region, ident, text, start, end, step):
     """Copy Unicode code points along a proved i32-indexed progression."""
     empty,delta,cursor,result_cursor,value,result_value,test,point,next_cursor,next_value=(ident() for _ in range(10))
+    delta=_stride_delta(region,ident,step)
     region.extend([{'op':'unicode','id':empty,'points':[]},
-                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
                    {'op':'loop','state':[{'id':cursor,'initial':start,'result':result_cursor},{'id':value,'initial':empty,'result':result_value}],
-                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'condition':_stride_condition(ident,cursor,end,step,test),'test':test,
                     'body':[{'op':'unicodeAt','id':point,'text':text,'index':cursor},
                             {'op':'unicodeConcat','id':next_value,'left':value,'right':point},
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta}],
@@ -172,13 +184,13 @@ def stride_unicode(region, ident, text, start, end, step):
 def delete_stride(region, ident, array, length, start, end, step):
     """Delete a proved progression in one stable compaction pass."""
     zero,one,delta,mask,cursor,cursor_final,count,count_final,test,next_cursor,next_count,truth=(ident() for _ in range(12))
+    delta=_stride_delta(region,ident,step)
     region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
                    {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
-                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
                    {'op':'const','id':truth,'type':{'kind':'bool'},'value':True},
                    {'op':'arrayNew','id':mask,'element':{'kind':'bool'},'length':length},
                    {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
-                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'condition':_stride_condition(ident,cursor,end,step,test),'test':test,
                     'body':[{'op':'arrayStore','array':mask,'index':cursor,'value':truth},
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta},
                             {'op':'add','id':next_count,'left':count,'right':one}], 'next':[next_cursor,next_count]}])
@@ -203,11 +215,11 @@ def delete_stride(region, ident, array, length, start, end, step):
 
 def stride_count(region, ident, start, end, step):
     zero,one,delta,cursor,count,cursor_final,count_final,test,next_cursor,next_count=(ident() for _ in range(10))
+    delta=_stride_delta(region,ident,step)
     region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
                    {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
-                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
                    {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
-                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'condition':_stride_condition(ident,cursor,end,step,test),'test':test,
                     'body':[{'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_count,'left':count,'right':one}],
                     'next':[next_cursor,next_count]}])
     return count_final
@@ -215,11 +227,11 @@ def stride_count(region, ident, start, end, step):
 
 def stride_write(region, ident, array, snapshot, start, end, step):
     zero,one,delta,cursor,index,cursor_final,index_final,test,value,next_cursor,next_index=(ident() for _ in range(11))
+    delta=_stride_delta(region,ident,step)
     region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
                    {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
-                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
                    {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':index,'initial':zero,'result':index_final}],
-                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'condition':_stride_condition(ident,cursor,end,step,test),'test':test,
                     'body':[{'op':'arrayLoad','id':value,'array':snapshot,'index':index},{'op':'arrayStore','array':array,'index':cursor,'value':value},
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_index,'left':index,'right':one}],
                     'next':[next_cursor,next_index]}])
