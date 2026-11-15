@@ -1,7 +1,7 @@
 """go/parser + go/types bound scalar function import for P/0.2.
 
 Only a closed single-file package is accepted. Division, imports, pointer, interface, goroutine and unsupported effects
-are rejected. Locals and condition-only loops are restricted.
+are rejected. Locals and scalar loops are restricted; unsupported control and effects are rejected.
 """
 import json
 import os

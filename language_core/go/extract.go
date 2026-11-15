@@ -105,9 +105,21 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id] }
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
+    case *ast.IncDecStmt:
+        id,ok:=n.X.(*ast.Ident); if !ok || (n.Tok!=token.INC && n.Tok!=token.DEC) { reject() }
+        obj:=e.info.Uses[id]; if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" { reject() }
+        op:="add"; if n.Tok==token.DEC { op="sub" }
+        value:=map[string]any{"kind":"binary","type":t,"op":op,"left":e.expr(id,0),"right":map[string]any{"kind":"literal","type":t,"value":"1"}}
+        if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
+        if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
+        reject()
     case *ast.ForStmt:
-        if n.Init!=nil || n.Post!=nil || n.Cond==nil { reject() }
-        return map[string]any{"kind":"loop","condition":e.expr(n.Cond,0),"body":e.stmt(n.Body,depth+1)}
+        if n.Cond==nil { reject() }
+        out:=[]map[string]any{}; if n.Init!=nil { out=append(out,e.stmt(n.Init,depth+1)) }
+        condition:=e.expr(n.Cond,0); body:=e.stmt(n.Body,depth+1)
+        if n.Post!=nil { body=map[string]any{"kind":"sequence","items":[]map[string]any{body,e.stmt(n.Post,depth+1)}} }
+        out=append(out,map[string]any{"kind":"loop","condition":condition,"body":body})
+        return map[string]any{"kind":"sequence","items":out}
     };reject();return nil
 }
 func main() {
