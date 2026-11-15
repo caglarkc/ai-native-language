@@ -54,7 +54,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
     revision=ident();signatures={};names=set()
     for fn in nodes:
         try:
-            name=fn['name']['base_name']['name'];usr=fn['usr'];parameters=fn['params']['params'];labels=fn['name'].get('args',[])
+            name=fn['name']['base_name']['name'];usr=fn['usr'];parameters=fn['params'].get('params',[]);labels=fn['name'].get('args',[])
             if not isinstance(name,str) or name in names or not isinstance(usr,str) or usr in signatures or len(parameters)>64 or labels!=['']*len(parameters) or fn.get('thrown_type') or fn.get('async') or fn.get('generic_signature') or fn.get('attrs'): fail('UNSUPPORTED_FEATURE','Swift function form')
             names.add(name);kinds=[typ(p['interface_type']) for p in parameters]
             if any(p.get('default_arg') or p.get('variadic') or p.get('inout') for p in parameters): fail('UNSUPPORTED_FEATURE','Swift parameter form')
@@ -141,7 +141,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
     try:
         for fn in nodes:
             fid,kinds,returns,_=signatures[fn['usr']];scope={};params=[]
-            for p,t in zip(fn['params']['params'],kinds):
+            for p,t in zip(fn['params'].get('params',[]),kinds):
                 name=p['name']['base_name']['name'];value=ident();scope[name]=(value,t);params.append({'id':value,'type':{'kind':t}})
             functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(fn['body'],scope,returns)})
         selected=entries[0];fid,kinds,returns,name=signatures[selected['usr']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
