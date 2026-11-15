@@ -36,6 +36,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
     extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
     if extra: lines[-1] = lines[-1][:-2] + extra + '):'
     slot_types={}
+    guard_counter=[0]
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
@@ -253,6 +254,14 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                     scope[item['result']]=loop_scope[item['id']];lines.append(prefix+v(item['result'])+' = '+v(item['id']))
             elif kind=='if':
                 lines.append(prefix+'if '+v(op['condition'])+':');emit(op['then'],dict(scope),indent+'    ');lines.append(prefix+'else:');emit(op['else'],dict(scope),indent+'    ')
+            elif kind=='jsIteratorGuard':
+                guard_counter[0]+=1;uid=str(guard_counter[0]);iterator=v(op['iterator']);name='_iteratorGuard'+uid;pending='_iteratorPending'+uid
+                lines.append(prefix+'def '+name+'():');emit(op['body'],dict(scope),indent+'    ');lines.append(indent+'    return Completion.normal()')
+                lines.append(prefix+'try:');lines.append(indent+'    '+pending+' = '+name+'()')
+                if has_cfg_jump:
+                    lines.append(prefix+'except _CfgJump as _iteratorJump'+uid+':');lines.append(indent+'    if _iteratorJump'+uid+'.target != '+repr(op['continueTarget'])+' and not _heap.js_iterator_done('+iterator+'): _heap.js_iterator_close('+iterator+')');lines.append(indent+'    raise')
+                lines.append(prefix+'except VMThrow:');lines.append(indent+'    try:');lines.append(indent+'        if not _heap.js_iterator_done('+iterator+'): _heap.js_iterator_close('+iterator+')');lines.append(indent+'    except VMThrow:');lines.append(indent+'        pass');lines.append(indent+'    raise')
+                lines.append(prefix+'if '+pending+'.kind == "return":');lines.append(indent+'    if not _heap.js_iterator_done('+iterator+'): _heap.js_iterator_close('+iterator+')');lines.append(indent+'    return '+pending)
             elif kind=='jsIteratorGuardThrow':
                 lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
                 lines.append(prefix+'except VMThrow:');lines.append(indent+'    try:');lines.append(indent+'        if not _heap.js_iterator_done('+v(op['iterator'])+'): _heap.js_iterator_close('+v(op['iterator'])+')');lines.append(indent+'    except VMThrow:');lines.append(indent+'        pass');lines.append(indent+'    raise')

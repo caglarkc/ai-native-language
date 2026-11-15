@@ -45,7 +45,7 @@ class MemoryProject:
             yield items
             for op in items:
                 kind=op.get('op')
-                if kind in ('function','stateScope','jsIteratorGuardThrow'): yield from regions(op['body'])
+                if kind in ('function','stateScope','jsIteratorGuardThrow','jsIteratorGuard'): yield from regions(op['body'])
                 elif kind in ('cfg','cfgUnit'):
                     for block in op['blocks']: yield from regions(block['body'])
                 elif kind=='if':

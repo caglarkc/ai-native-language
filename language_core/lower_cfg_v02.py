@@ -100,9 +100,14 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 if t!='bool': fail('INVALID_PROGRAM','Scalar loop condition')
                 args=[hs[n][0] for n in names]
                 header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':otherwise['id'],'falseArgs':args}
-                stack=loop_stack+[((after,names),(post,names),item.get('breakCleanup'))]
+                completion_name=item.get('completionGuardBinding')
+                completion_guard=completion_name is not None and completion_name in bs and bs[completion_name][1]=='jsuseriterator'
+                stack=loop_stack+[((after,names),(post,names),None if completion_guard else item.get('breakCleanup'))]
                 guard_name=item.get('throwGuardBinding')
-                if guard_name is not None and guard_name in bs and bs[guard_name][1]=='jsuseriterator':
+                if completion_guard:
+                    protected=lower_cfg(item['body'],bs,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=(post,names),_loops=stack,_nesting=_nesting+1,_slots=_slots)
+                    body['body'].append({'op':'jsIteratorGuard','iterator':bs[completion_name][0],'continueTarget':post['id'],'body':protected});body['term']={'kind':'yieldUnit'}
+                elif guard_name is not None and guard_name in bs and bs[guard_name][1]=='jsuseriterator':
                     protected=lower_cfg(item['body'],bs,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=(post,names),_loops=stack,_nesting=_nesting+1,_slots=_slots)
                     body['body'].append({'op':'jsIteratorGuardThrow','iterator':bs[guard_name][0],'body':protected});body['term']={'kind':'yieldUnit'}
                 else: compile_items([item['body']],body,bs,(post,names),stack,depth+1)

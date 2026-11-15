@@ -123,16 +123,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind in ('WhileStatement','ForStatement','ForOfStatement'): return guardable_user_iterator_body(node.get('body',{}))
         if kind=='TryStatement':
             pieces=[node.get('block',{})]+([node['handler']['body']] if node.get('handler') else [])+([node['finalizer']] if node.get('finalizer') else [])
-            pending=list(pieces)
-            while pending:
-                part=pending.pop()
-                if isinstance(part,dict):
-                    if part.get('type') in ('ReturnStatement','BreakStatement','ContinueStatement'): return False
-                    pending.extend(part.values())
-                elif isinstance(part,list): pending.extend(part)
             return all(guardable_user_iterator_body(part) for part in pieces)
         if kind in ('BreakStatement','ContinueStatement'): return node.get('label') is None
         return kind in ('EmptyStatement','ExpressionStatement','VariableDeclaration','ThrowStatement','ReturnStatement')
+    def iterator_body_needs_completion_guard(node):
+        pending=[(node,False)]
+        while pending:
+            part,in_try=pending.pop()
+            if isinstance(part,dict):
+                kind=part.get('type')
+                if in_try and kind in ('ReturnStatement','BreakStatement','ContinueStatement'): return True
+                pending.extend((value,in_try or kind=='TryStatement') for value in part.values())
+            elif isinstance(part,list): pending.extend((value,in_try) for value in part)
+        return False
     def copy_object_data(target,source,region,*,define=False):
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         symbol_snapshot=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':symbol_snapshot,'object':source}) if has_iterator_symbol else None
@@ -934,7 +937,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body'])}
                 value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
-                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if not safe_user_iterator_body(item['body']) and guardable_user_iterator_body(item['body']) else None}
+                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if not safe_user_iterator_body(item['body']) and guardable_user_iterator_body(item['body']) else None,'completionGuardBinding':source if iterator_body_needs_completion_guard(item['body']) and guardable_user_iterator_body(item['body']) else None}
                 return {'kind':'sequence','items':[init,loop]}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')

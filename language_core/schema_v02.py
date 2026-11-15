@@ -127,7 +127,7 @@ def materialize(program):
                     if not isinstance(slot,dict) or set(slot)!={'id','type','initial'}: fail('INVALID_PROGRAM','state slot')
                     out['slots'].append({'id':slot['id'],'type':_type(slot['type']),'initial':slot['initial']})
                 out['body']=region(node.get('body'),depth+1)
-            elif node.get('op')=='jsIteratorGuardThrow': out['body']=region(node.get('body'),depth+1)
+            elif node.get('op') in ('jsIteratorGuardThrow','jsIteratorGuard'): out['body']=region(node.get('body'),depth+1)
             elif node.get('op')=='try':
                 out['body']=region(node.get('body'),depth+1); handlers=node.get('handlers')
                 if isinstance(handlers,dict): out['handlers']={k:region(v,depth+1) for k,v in handlers.items()}

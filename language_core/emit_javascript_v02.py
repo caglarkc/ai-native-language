@@ -54,6 +54,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
         lines.insert(-1, 'function _bindEffects(spec,b) { if (!b || !(b.artifacts instanceof Map) || !(b.adapters instanceof Map) || !(b.permissions instanceof Set) || b.artifacts.size!==spec.length || b.adapters.size!==spec.length) throw new TypeError("invalid effect bindings"); const out=new Map(); const crypto=require("node:crypto"); for (const e of spec) { if (!b.permissions.has(e.permission)) throw new Error("effect permission denied"); const data=b.artifacts.get(e.symbol), adapter=b.adapters.get(e.symbol); if (!Buffer.isBuffer(data) || crypto.createHash("sha256").update(data).digest("hex")!==e.artifactSha256) throw new Error("adapter integrity failure"); if (typeof adapter!=="function") throw new TypeError("invalid adapter"); out.set(e.symbol,adapter); } return out; }')
     if has_cfg_jump: lines.insert(0,'class _StateRef { constructor(cell) { this.cell=cell; } } class _CfgJump { constructor(target,args) { this.target=target; this.args=args; } }')
     slot_types={}
+    guard_counter=[0]
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
@@ -261,6 +262,12 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                 if op['state']: lines.append(indent+'  ['+', '.join(v(x['id']) for x in op['state'])+'] = ['+', '.join(v(x) for x in op['next'])+'];')
                 lines.append(prefix+'}')
                 for item in op['state']: scope[item['result']]=loop_scope[item['id']];lines.append(prefix+'let '+v(item['result'])+' = '+v(item['id'])+';')
+            elif kind=='jsIteratorGuard':
+                guard_counter[0]+=1;uid=str(guard_counter[0]);iterator=v(op['iterator']);pending='_iteratorPending'+uid;error='_iteratorError'+uid
+                lines.append(prefix+'let '+pending+';');lines.append(prefix+'try {');lines.append(indent+'  '+pending+' = (() => {');emit(op['body'],dict(scope),indent+'    ');lines.append(indent+'    return null;');lines.append(indent+'  })();');lines.append(prefix+'} catch ('+error+') {')
+                if has_cfg_jump: lines.append(indent+'  if ('+error+' instanceof _CfgJump) { if ('+error+'.target !== '+q(op['continueTarget'])+' && !_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+'); throw '+error+'; }')
+                lines.append(indent+'  if (!('+error+' instanceof VMThrow)) throw '+error+';');lines.append(indent+'  try { if (!_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+'); } catch (_closeError) { if (!(_closeError instanceof VMThrow)) throw _closeError; }');lines.append(indent+'  throw '+error+';');lines.append(prefix+'}')
+                lines.append(prefix+'if ('+pending+' && '+pending+'.kind === "return") {');lines.append(indent+'  if (!_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+');');lines.append(indent+'  return '+pending+';');lines.append(prefix+'}')
             elif kind=='jsIteratorGuardThrow':
                 lines.append(prefix+'try {');emit(op['body'],dict(scope),indent+'  ');lines.append(prefix+'} catch (_iteratorError) {');lines.append(indent+'  if (!(_iteratorError instanceof VMThrow)) throw _iteratorError;');lines.append(indent+'  try { if (!_heap.jsIteratorDone('+v(op['iterator'])+')) _heap.jsIteratorClose('+v(op['iterator'])+'); } catch (_closeError) { if (!(_closeError instanceof VMThrow)) throw _closeError; }');lines.append(indent+'  throw _iteratorError;');lines.append(prefix+'}')
             elif kind=='try':
