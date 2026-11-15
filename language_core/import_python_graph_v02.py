@@ -13,10 +13,12 @@ from .values_v02 import UnicodeText, Float64
 
 
 def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
-    required={'format','entryModule','entry','sources'}; optional={'integerSemantics','floatSemantics','projectHandles','runtimeInitialization'}
+    required={'format','entryModule','entry','sources'}; optional={'integerSemantics','floatSemantics','projectHandles','runtimeInitialization','runtimeRoot'}
     if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
     if type(manifest.get('projectHandles',False)) is not bool or type(manifest.get('runtimeInitialization',False)) is not bool: fail('INVALID_FORMAT','Python project options')
     if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','Python graph entry')
+    runtime_root=manifest.get('runtimeRoot',manifest['entryModule'])
+    if not isinstance(runtime_root,str) or 'runtimeRoot' in manifest and not manifest.get('runtimeInitialization',False): fail('INVALID_FORMAT','Python runtime root')
     semantics=manifest.get('integerSemantics','i32')
     if semantics not in ('i32','bigint-4096'): fail('UNSUPPORTED_FEATURE','Python integer semantics')
     integer_profile='bigint' if semantics=='bigint-4096' else 'i32'
@@ -57,12 +59,13 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         active.add(module)
         for dependency in dependencies[module]: initialize_order(dependency)
         active.remove(module);visited.add(module);order.append(module)
-    if manifest['entryModule'] not in trees: fail('UNRESOLVED_BINDING','Python entry module')
-    initialize_order(manifest['entryModule']);reachable=set(visited)
+    if manifest['entryModule'] not in trees or runtime_root not in trees: fail('UNRESOLVED_BINDING','Python entry module')
+    initialize_order(runtime_root);reachable=set(visited)
     for module in trees: initialize_order(module)
     def cross_write(node):
         return isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) or isinstance(node,ast.If) and any(cross_write(child) for child in node.body+node.orelse)
     cross_effects=any(cross_write(node) for tree in trees.values() for node in tree.body)
+    if cross_effects and manifest.get('runtimeInitialization',False): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static effect')
     if cross_effects and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','Python initializer effects require reachable source graph')
     if cross_effects:
         for tree in trees.values():
@@ -152,9 +155,10 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         pending=deque(tree.body);after_runtime_call=False
         while pending:
             node=pending.popleft()
+            if manifest.get('runtimeInitialization',False) and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
             if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name) and not node.value.args and not node.value.keywords:
                 name=node.value.func.id
-                if not manifest.get('runtimeInitialization',False) or not _collection or module!=manifest['entryModule'] or name.startswith('_') or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
+                if not manifest.get('runtimeInitialization',False) or not _collection or name.startswith('_') or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
                 fn=functions[(module,name)]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
@@ -306,15 +310,16 @@ def import_python_graph_collection(manifest,sources,entries):
     from .multi_project_v02 import validate_collection, _revision
     if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Python public entries')
     modules={};graph=None;state_manifest=None;initial_values=None;runtime_steps=None
+    if manifest.get('runtimeInitialization',False) and any(not isinstance(entry,dict) or entry.get('module')!=manifest.get('entryModule') for entry in entries): fail('UNSUPPORTED_FEATURE','Python runtime initializers require root public entries')
     pending=list(entries);seen=set();index=0
     while index<len(pending):
         entry=pending[index];index+=1
         if not isinstance(entry,dict) or set(entry)!={'module','name'} or not isinstance(entry['module'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','Python public entry')
         key=(entry['module'],entry['name'])
         if key in seen: continue
-        if manifest.get('runtimeInitialization',False) and entry['module']!=manifest.get('entryModule'): fail('UNSUPPORTED_FEATURE','Python runtime initializers require root public entries')
         seen.add(key)
         selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name']
+        if manifest.get('runtimeInitialization',False): selected['runtimeRoot']=manifest.get('runtimeRoot',manifest['entryModule'])
         result=import_python_graph(selected,sources,_collection=True)
         if runtime_steps is None:
             runtime_steps=result['initializers'];pending.extend(runtime_steps)
