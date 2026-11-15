@@ -269,12 +269,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsUndefined','jsNull','jsObjectNew'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind=='jsObjectNew' else 'dynamic')
-            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 record(op,('op','id','left','right') if kind=='jsStrictEqual' else ('op','id','value'))
                 if kind=='jsStrictEqual':
                     if resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript equality operands')
                 elif resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript value operand')
-                new_id(op['id']);scope[op['id']]=Type('text' if kind=='jsTypeof' else 'bool')
+                new_id(op['id']);scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool')
             elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
                 record(op,('op','id','object','key'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript object operand')
@@ -604,6 +604,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind in ('jsUndefined','jsNull'): scope[op['id']]=DynamicValue(Type('jsundefined' if kind=='jsUndefined' else 'jsnull'),None)
                 elif kind=='jsTruthy': scope[op['id']]=heap.js_truthy(scope[op['value']])
                 elif kind=='jsTypeof': scope[op['id']]=heap.js_typeof(scope[op['value']])
+                elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])

@@ -121,8 +121,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dynamicBox': scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _dynamic('+q(repr(scope[op['value']]))+', '+v(op['value'])+');')
             elif kind in ('jsUndefined','jsNull'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+'let '+v(op['id'])+' = _dynamic('+q(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', null);')
-            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
-                scope[op['id']]=Type('text' if kind=='jsTypeof' else 'bool');method={'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual'}[kind];arguments=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value'])
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
+                scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual','jsToPropertyKey':'jsToPropertyKey'}[kind];arguments=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value'])
                 lines.append(prefix+'let '+v(op['id'])+' = _heap.'+method+'('+arguments+');')
             elif kind=='jsObjectNew': scope[op['id']]=Type('jsobject');lines.append(prefix+'let '+v(op['id'])+' = _heap.jsObjectNew();')
             elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
@@ -292,6 +292,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     js_tags={repr(Type(kind)):kind for kind in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text')}
     heap_end=lines.index('  };',heap_start)
     lines.insert(heap_end,',   jsValue(v) { const tags='+q(js_tags)+'; if(!v || !Object.hasOwn(tags,v.tag)) throw new TypeError("unsupported JavaScript value"); const k=tags[v.tag]; if(k==="jsobject" && !jsObjects.has(v.value)) throw new TypeError("foreign JavaScript object"); return [k,v.value]; }, jsTruthy(v) { const [k,x]=this.jsValue(v); if(k==="jsnull" || k==="jsundefined") return false; if(k==="jsobject") return true; if(k==="text") return x.length!==0; if(k==="f64") { const n=_f64Number(x); return n!==0 && !Number.isNaN(n); } return !!x; }, jsTypeof(v) { const [k]=this.jsValue(v), names={jsundefined:"undefined",jsnull:"object",jsobject:"object",bool:"boolean",i32:"number",f64:"number",bigint:"bigint",text:"string"}; return Object.freeze(Array.from(names[k],x=>x.charCodeAt(0))); }, jsStrictEqual(a,b) { const [ak,av]=this.jsValue(a),[bk,bv]=this.jsValue(b); if((ak==="i32" || ak==="f64") && (bk==="i32" || bk==="f64")) return (ak==="f64" ? _f64Number(av) : Number(av))===(bk==="f64" ? _f64Number(bv) : Number(bv)); if(ak!==bk) return false; if(ak==="jsnull" || ak==="jsundefined") return true; if(ak==="text") return av.length===bv.length && av.every((x,i)=>x===bv[i]); return av===bv; }')
+    heap_end=lines.index('  };',heap_start)
+    lines.insert(heap_end,',   jsToPropertyKey(v) { const [k,x]=this.jsValue(v); if(k==="text") return x; let s; if(k==="jsundefined") s="undefined"; else if(k==="jsnull") s="null"; else if(k==="bool") s=x ? "true" : "false"; else if(k==="i32" || k==="bigint") s=String(x); else throw new TypeError("unsupported JavaScript property key conversion"); return Object.freeze(Array.from(s,c=>c.charCodeAt(0))); }')
     if global_manifest is not None:
         for i,line in enumerate(lines):
             if line.startswith('  function _dictValue('): lines[i]=line.replace('else if(kind==="bigint")', 'else if(kind==="dynamic") return _globalValue(value,{kind:"dynamic"}); else if(kind==="bigint")')

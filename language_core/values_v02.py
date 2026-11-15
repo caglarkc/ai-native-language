@@ -285,6 +285,14 @@ class Heap:
     def js_typeof(self,value):
         kind,_=self._js_value(value)
         return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
+    def js_to_property_key(self,value):
+        kind,v=self._js_value(value)
+        if kind=='text': return v
+        if kind=='jsundefined': return Text.from_string('undefined')
+        if kind=='jsnull': return Text.from_string('null')
+        if kind=='bool': return Text.from_string('true' if v else 'false')
+        if kind in ('i32','bigint'): return Text.from_string(str(v))
+        fail('UNSUPPORTED_FEATURE','JavaScript property key conversion')
     def js_truthy(self,value):
         kind,v=self._js_value(value)
         if kind in ('jsundefined','jsnull'): return False

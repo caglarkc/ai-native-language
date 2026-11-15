@@ -242,8 +242,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(scope[op['value']]))+',value:'+v(op['value'])+'}'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+',value:nil}'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
-            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
-                t=Type('text' if kind=='jsTypeof' else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='_heap.'+{'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual'}[kind]+'('+args+')'
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
+                t=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='_heap.'+{'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual','jsToPropertyKey':'jsToPropertyKey'}[kind]+'('+args+')'
             elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
                 t=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'jsObjectGet','jsObjectHas':'jsObjectHas','jsObjectHasOwn':'jsObjectHas','jsObjectDelete':'jsObjectDelete'}[kind];expression='_heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', true' if kind=='jsObjectHasOwn' else ', false' if kind=='jsObjectHas' else '')+')'
             elif kind=='jsObjectSet': lines.append(indent+'_heap.jsObjectSet('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
@@ -364,7 +364,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }']
     if has_js:
-        lines.insert(1,'import "sort"')
+        lines.insert(1,'import ("sort"; "strconv")')
         kinds=('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text')
         cases=' '.join('case '+go_string(repr(Type(kind)))+': '+('o,ok:=d.value.(*JSObj); if !ok || o==nil || o.owner!=h { panic("foreign JavaScript object") }; ' if kind=='jsobject' else '')+'return "'+kind+'";' for kind in kinds)
         lines.extend([
@@ -373,6 +373,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
           'func (h *Heap) jsKind(d Dynamic) string { switch d.tag { '+cases+' }; panic("unsupported JavaScript value") }',
           'func (h *Heap) jsTruthy(d Dynamic) bool { switch h.jsKind(d) { case "jsundefined","jsnull": return false; case "jsobject": return true; case "bool": return d.value.(bool); case "i32": return d.value.(int32)!=0; case "bigint": return d.value.(*big.Int).Sign()!=0; case "text": return len(d.value.(*Text).Units)>0; case "f64": n:=math.Float64frombits(uint64(d.value.(F64))); return n!=0 && !math.IsNaN(n) }; panic("invalid JavaScript value") }',
           'func (h *Heap) jsTypeof(d Dynamic) *Text { k:=h.jsKind(d); names:=map[string]string{"jsundefined":"undefined","jsnull":"object","jsobject":"object","bool":"boolean","i32":"number","f64":"number","bigint":"bigint","text":"string"}; s:=names[k]; out:=make([]uint16,len(s)); for i:=range s { out[i]=uint16(s[i]) }; return &Text{Units:out} }',
+          'func (h *Heap) jsToPropertyKey(d Dynamic) *Text { k:=h.jsKind(d); if k=="text" { return d.value.(*Text) }; var s string; switch k { case "jsundefined": s="undefined"; case "jsnull": s="null"; case "bool": if d.value.(bool) { s="true" } else { s="false" }; case "i32": s=strconv.FormatInt(int64(d.value.(int32)),10); case "bigint": s=d.value.(*big.Int).String(); default: panic("unsupported property key conversion") }; out:=make([]uint16,len(s)); for i:=range s { out[i]=uint16(s[i]) }; return &Text{Units:out} }',
           'func (h *Heap) jsStrictEqual(a,b Dynamic) bool { ak,bk:=h.jsKind(a),h.jsKind(b); if (ak=="i32" || ak=="f64") && (bk=="i32" || bk=="f64") { var x,y float64; if ak=="i32" { x=float64(a.value.(int32)) } else { x=math.Float64frombits(uint64(a.value.(F64))) }; if bk=="i32" { y=float64(b.value.(int32)) } else { y=math.Float64frombits(uint64(b.value.(F64))) }; return x==y }; if ak!=bk { return false }; switch ak { case "jsnull","jsundefined": return true; case "jsobject": return a.value.(*JSObj)==b.value.(*JSObj); case "bool": return a.value.(bool)==b.value.(bool); case "text": return _textEqual(a.value.(*Text),b.value.(*Text)); case "bigint": return a.value.(*big.Int).Cmp(b.value.(*big.Int))==0 }; panic("invalid JavaScript value") }',
           'func (h *Heap) jsObjectNew() *JSObj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; o:=&JSObj{id:h.sequence,owner:h,properties:map[string]Dynamic{},keys:map[string]*Text{}}; h.log("js_object_new",o.id); return o }',
           'func (h *Heap) jsObjectCheck(o *JSObj) { if o==nil || o.owner!=h { panic("invalid JavaScript object") } }',

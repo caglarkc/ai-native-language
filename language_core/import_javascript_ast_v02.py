@@ -84,12 +84,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='dynamic': return value
         if kind not in ('i32','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
+    def property_key_value(value,kind,region):
+        if kind=='text': return value
+        if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
+        boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
     def js_property_key(node,region,scope,depth):
         prop=node.get('property',{})
         if node.get('computed'):
             value,kind=expression(prop,region,scope,depth+1)
-            if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript computed property key coercion')
-            return value
+            return property_key_value(value,kind,region)
         if prop.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript property key')
         raw=prop['name'].encode('utf-16-le','surrogatepass');value=ident();region.append({'op':'text','id':value,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return value
     def unshadowed_builtin(name,scope):
@@ -181,9 +184,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     key_node=prop.get('key',{})
                     if prop.get('computed'):
                         key,kt=expression(key_node,region,scope,depth+1)
-                        if kt!='text': fail('UNSUPPORTED_FEATURE','JavaScript computed property key coercion')
+                        key=property_key_value(key,kt,region)
                     else:
                         name=key_node.get('name') if key_node.get('type')=='Identifier' else key_node.get('value') if key_node.get('type')=='Literal' else None
+                        if type(name) is int and 0<=name<1<<31: name=str(name)
                         if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object property key coercion')
                         raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                     value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
@@ -272,7 +276,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             operator=node['operator']
             if operator=='in':
                 key,kt=expression(node['left'],region,scope,depth+1);obj,ot=expression(node['right'],region,scope,depth+1)
-                if kt!='text' or ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
+                if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
+                key=property_key_value(key,kt,region)
                 out=ident();region.append({'op':'jsObjectHas','id':out,'object':obj,'key':key});return out,'bool'
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
                 inner=node['left']
@@ -310,7 +315,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object receiver')
                 value,vt=expression(arguments[1],region,scope,depth+1)
                 if method=='setPrototypeOf': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)});return obj,'jsobject'
-                if vt!='text': fail('UNSUPPORTED_FEATURE','JavaScript property key coercion')
+                value=property_key_value(value,vt,region)
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
