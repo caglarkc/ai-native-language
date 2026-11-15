@@ -20,7 +20,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot'}
     if not isinstance(manifest,dict) or not fields<=set(manifest) or set(manifest)-fields-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
     if type(manifest.get('runtimeInitialization',False)) is not bool or 'runtimeRoot' in manifest and (not manifest.get('runtimeInitialization',False) or not isinstance(manifest['runtimeRoot'],str)): fail('INVALID_FORMAT','JavaScript runtime initialization')
-    records=manifest['sources'];signatures=manifest['signatures']
+    records=manifest['sources'];signatures=copy.deepcopy(manifest['signatures'])
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(signatures,dict): fail('INVALID_FORMAT','JavaScript graph sources')
     executable=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_module.cjs'
     if not executable or not (parser.parent/'node_modules'/'acorn'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','Node or Acorn unavailable')
@@ -103,8 +103,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             k=decl.get('type')
             if k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='CallExpression':
                 call=decl['expression'];callee=call.get('callee',{})
-                if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or call.get('arguments')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
-                module_steps[path].append(callee['name']);after_runtime=True;continue
+                if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
+                module_steps[path].append(copy.deepcopy(call));after_runtime=True;continue
             if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k=='ImportDeclaration': continue
             if k=='ExportNamedDeclaration':
@@ -148,14 +148,34 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     visit(root);reachable=set(done)
     if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer requires reachable graph')
     for path in names: visit(path)
+    # Validate the supplied signature table before adding private wrappers.
+    for path in names:
+        if not isinstance(signatures.get(path),dict) or set(signatures[path])!={name for mod,name in functions if mod==path}: fail('INVALID_FORMAT','JavaScript function signatures')
+    def source_mentions(name):
+        pending=list(trees.values())
+        while pending:
+            obj=pending.pop()
+            if isinstance(obj,dict):
+                if obj.get('type')=='Identifier' and obj.get('name')==name: return True
+                pending.extend(obj.values())
+            elif isinstance(obj,list): pending.extend(obj)
+        return False
     runtime_steps=[];synthetic_exports=set()
     for path in order:
-        for name in module_steps[path]:
+        for call in module_steps[path]:
+            name=call['callee']['name']
             binding=aliases[path].get(name,('function',(path,name)))
             if binding[0]!='function' or binding[1] not in functions: fail('UNRESOLVED_BINDING','JavaScript initializer function')
             target_path,target_name=binding[1]
             sig=signatures[target_path].get(target_name) if isinstance(signatures[target_path],dict) else None
-            if not isinstance(sig,dict) or sig.get('params')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
+            if not isinstance(sig,dict): fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
+            if call['arguments']:
+                internal='__p_init_call_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest();temporary=internal+'_result'
+                if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal) or source_mentions(temporary): fail('CONFLICT','JavaScript initializer name')
+                ident=lambda name:{'type':'Identifier','name':name}
+                fn={'type':'FunctionDeclaration','id':ident(internal),'params':[],'body':{'type':'BlockStatement','body':[{'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':ident(temporary),'init':call}]},{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
+                functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'};binding=('function',(path,internal));target_path,target_name=binding[1]
+            elif sig.get('params')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
             public=target_name
             if exports[target_path].get(target_name)!=('function',binding[1]):
                 public='__p_init_'+hashlib.sha256((target_path+'\0'+target_name).encode('utf-8')).hexdigest()
