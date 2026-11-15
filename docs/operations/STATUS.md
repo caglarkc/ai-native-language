@@ -556,3 +556,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python nesne profilinde aynı nominal sınıf türüyle anotasyonlu iç işlev parametreleri, dönüşleri ve yerel değişkenler desteklenir; modül grafiğinde sınıf anotasyonunun tanım/import sırası kontrol edilir. Ayrı modülden `Box` iç işlevine nesne aktaran Java örneği 42 döndürdü. Public nesne ABI'si, temel sınıf parametresine alt sınıf nesnesi ve genel polimorfik dispatch hâlâ reddedilir; kapsamlı test yapılmadı.
 
 - Python dinamik sözlüklerde homojen değer türü olarak yerel listeler, sözlükler ve aynı nominal sınıf nesneleri de kabul edilir; bunlar kopyalanmadan ortak heap referansıyla taşınır. İç içe listeye append örneği P yorumlayıcı, Java ve C'de 7 döndürdü. Heterojen değerler ve genel public koleksiyon ABI'si hâlâ desteklenmez; kapsamlı test yapılmadı.
+
+- Python sözlük döngüleri, önceki sıralı anahtar profiline ek olarak `keys()`, `values()` ve iki isimli `items()` biçimlerini mevcut P işlemleriyle alır. P yorumlayıcı temel örneklerinde sırasıyla `ab`, `xy` ve `xy` sonuçları alındı. Döngüde mutasyon, iterator nesnelerinin kaçması, genel unpacking ve kapsamlı testler desteklenmez.

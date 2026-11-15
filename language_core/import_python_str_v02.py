@@ -341,17 +341,27 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
                     scope[name]=(value,t)
                 elif isinstance(item,ast.For):
-                    if item.orelse or not isinstance(item.target,ast.Name) or item.target.id in scope or item.target.id in global_bindings or item.target.id in signatures or item.target.id in class_specs or item.target.id in exception_names: fail('UNSUPPORTED_FEATURE','Python dictionary loop binding')
-                    if any(isinstance(n,ast.Name) and n.id==item.target.id and isinstance(n.ctx,ast.Load) for tail in items[position+1:] for n in ast.walk(tail)): fail('UNSUPPORTED_FEATURE','Python loop variable escape')
+                    mode='keys';source=item.iter
+                    if isinstance(source,ast.Call) and isinstance(source.func,ast.Attribute) and source.func.attr in ('keys','values','items') and not source.args and not source.keywords:
+                        mode=source.func.attr;source=source.func.value
+                    targets=item.target.elts if mode=='items' and isinstance(item.target,ast.Tuple) and len(item.target.elts)==2 else [item.target]
+                    if item.orelse or (mode=='items' and len(targets)!=2) or any(not isinstance(t,ast.Name) for t in targets): fail('UNSUPPORTED_FEATURE','Python dictionary loop binding')
+                    target_names=[t.id for t in targets]
+                    if len(set(target_names))!=len(target_names) or any(name in scope or name in global_bindings or name in signatures or name in class_specs or name in exception_names for name in target_names): fail('UNSUPPORTED_FEATURE','Python dictionary loop binding')
+                    if any(isinstance(n,ast.Name) and n.id in target_names and isinstance(n.ctx,ast.Load) for tail in items[position+1:] for n in ast.walk(tail)): fail('UNSUPPORTED_FEATURE','Python loop variable escape')
                     if any(isinstance(n,ast.Delete) or isinstance(n,ast.Assign) and any(isinstance(target,ast.Subscript) for target in n.targets) for stmt in item.body for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during iteration')
-                    dictionary,kind=expr(item.iter,region,scope)
+                    dictionary,kind=expr(source,region,scope)
                     if not kind.startswith('map:'): fail('UNSUPPORTED_FEATURE','Python iteration operand')
                     length=ident();zero=ident();one=ident();region.extend([{'op':'dictLength','id':length,'dict':dictionary},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
                     names=list(scope);state=[];inner={}
                     for name in names:
                         initial,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':initial,'result':result});inner[name]=(slot,t)
                     index=ident();index_result=ident();state.append({'id':index,'initial':zero,'result':index_result});test=ident();condition=[{'op':'lt','id':test,'left':index,'right':length}]
-                    key=ident();body_scope=dict(inner);body_scope[item.target.id]=(key,'unicode');body=[{'op':'dictKeyAt','id':key,'dict':dictionary,'index':index}]+statements(item.body,body_scope,depth+1,loop=True)
+                    key=ident();body_scope=dict(inner);body=[{'op':'dictKeyAt','id':key,'dict':dictionary,'index':index}]
+                    if mode in ('keys','items'): body_scope[target_names[0]]=(key,'unicode')
+                    if mode in ('values','items'):
+                        value=ident();body.append({'op':'dictGet','id':value,'dict':dictionary,'key':key});body_scope[target_names[-1]]=(value,kind[4:])
+                    body+=statements(item.body,body_scope,depth+1,loop=True)
                     next_index=ident();body.append({'op':'add','id':next_index,'left':index,'right':one});region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[name][0] for name in names]+[next_index]})
                     for name,item_state in zip(names,state): scope[name]=(item_state['result'],scope[name][1])
                 elif isinstance(item,ast.While):
