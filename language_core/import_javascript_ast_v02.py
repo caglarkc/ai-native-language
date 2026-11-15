@@ -651,7 +651,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if element!='dynamic' and any(t!=element for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
             for value,vt in values: region.append({'op':'arrayAppend','array':array,'value':dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region)})
             result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
-        if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
+        if k in ('CallExpression','NewExpression') and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
             arguments=node.get('arguments',[])
             if any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor spread')
             values=[expression(arg,region,scope,depth+1) for arg in arguments]
