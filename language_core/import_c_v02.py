@@ -75,6 +75,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if language=='cpp':
             mapping[name]=kind
             mapping[name+' *']='ptr:'+name
+            mapping[name+' &']='refalias:'+name;mapping['struct '+name+' &']='refalias:'+name
             for member in node.get('inner',[]):
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
@@ -83,7 +84,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
         if kind.startswith(('scalarptr:','cell:')):
             return {'kind':'ref','nominal':cell_classes[kind.split(':',1)[1]],'nullable':kind.startswith('scalarptr:')}
-        return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:')) else {'kind':kind}
+        return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:','refalias:')) else {'kind':kind}
     def is_pointer(kind): return kind.startswith(('ptr:','scalarptr:'))
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
@@ -107,11 +108,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
-    if entry_signature[2].startswith(('struct:','array:')) or is_pointer(entry_signature[2]) or any(t.startswith(('struct:','array:')) or is_pointer(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array or pointer public ABI')
+    if entry_signature[2].startswith(('struct:','array:','refalias:')) or is_pointer(entry_signature[2]) or any(t.startswith(('struct:','array:','refalias:')) or is_pointer(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
-        if is_pointer(returns) or returns.startswith('array:') or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array or pointer return ABI')
+        if is_pointer(returns) or returns.startswith(('array:','refalias:')) or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array, reference or pointer return ABI')
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
@@ -149,7 +150,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=node.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: return False
                 t=current[0][ref][1]
-                return t.startswith('ptr:') or t.startswith('struct:') and ref in frame_locals
+                return t.startswith(('ptr:','refalias:')) or t.startswith('struct:') and ref in frame_locals
             return False
         def field_location(node,region,depth=0):
             parts=node.get('inner',[])
@@ -317,6 +318,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value,t=current[0][ref]
                 if t.startswith('cell:'):
                     loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[5:]
+                if t.startswith('refalias:'): return value,'struct:'+t[9:]
                 return value,t
             if kind=='ImplicitValueInitExpr' and typename in mapping:
                 t=mapping[typename];return zero_value(t,region),t
@@ -334,8 +336,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});ptr='scalarptr:'+element;return pointer_value(cell,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
-                if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith(('struct:','cell:')): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
-                value,t=current[0][ref];ptr='ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
+                if ref not in current[0] or not (current[0][ref][1].startswith('refalias:') or ref in frame_locals and current[0][ref][1].startswith(('struct:','cell:'))): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
+                value,t=current[0][ref];ptr='ptr:'+t[9:] if t.startswith('refalias:') else 'ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
                 if not frame_addressable(children[0]): fail('UNSUPPORTED_FEATURE','C subobject pointer lifetime')
                 obj,member=field_location(children[0],region,depth);field_name,t,_,boxed=member
@@ -431,7 +433,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
                 target=callee['inner'][0];target_id=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')!='DeclRefExpr' or target_id not in signatures: fail('UNRESOLVED_BINDING','C call target')
-                call_id,expected,ret=signatures[target_id];args=[expr(x,region,depth+1) for x in children[1:]]
+                call_id,expected,ret=signatures[target_id];args=[]
+                if len(children)-1!=len(expected): fail('INVALID_PROGRAM','C argument count')
+                for source,want in zip(children[1:],expected):
+                    if want.startswith('refalias:') and (source.get('valueCategory')!='lvalue' or not frame_addressable(source)): fail('UNSUPPORTED_FEATURE','C++ reference argument lifetime')
+                    value,t=expr(source,region,depth+1)
+                    if want.startswith('refalias:') and t=='struct:'+want[9:]: t=want
+                    args.append((value,t))
                 if [t for _,t in args]!=expected: fail('UNSUPPORTED_FEATURE','C argument conversion')
                 args=[(copy_struct(v,t,region),t) for v,t in args]
                 value=ident();region.append({'op':'call','id':value,'callee':call_id,'args':[v for v,_ in args]});return value,ret
@@ -501,6 +509,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='VarDecl':
                 typ=mapping.get(n.get('type',{}).get('qualType'));name=n.get('id')
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
+                if typ.startswith('refalias:'):
+                    source=children[0]
+                    if source.get('valueCategory')!='lvalue' or not frame_addressable(source): fail('UNSUPPORTED_FEATURE','C++ reference binding lifetime')
+                    value,t=expr(source,region)
+                    if t!='struct:'+typ[9:]: fail('UNSUPPORTED_FEATURE','C++ reference binding type')
+                    local[name]=(value,typ);return region
                 if name in addressed_arrays:
                     if not typ.startswith('array:') or children[0].get('kind')!='InitListExpr': fail('UNSUPPORTED_FEATURE','C addressed array initialization')
                     value,t=array_init(children[0],typ,region,boxed=True)
@@ -555,9 +569,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 callee_children=callee.get('inner',[]);rhs_children=rhs.get('inner',[])
                 if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee_children)!=1 or callee_children[0].get('referencedDecl',{}).get('id') not in copy_assignments or target.get('kind')!='DeclRefExpr' or rhs.get('kind')!='ImplicitCastExpr' or rhs.get('castKind')!='NoOp' or len(rhs_children)!=1: fail('UNSUPPORTED_FEATURE','C++ struct copy assignment')
                 ref=target.get('referencedDecl',{}).get('id')
-                if ref not in local or not local[ref][1].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C++ struct assignment target')
+                if ref not in local or not local[ref][1].startswith(('struct:','refalias:')): fail('UNSUPPORTED_FEATURE','C++ struct assignment target')
                 value,t=expr(rhs_children[0],region)
-                if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C++ struct assignment type')
+                target_kind=local[ref][1];expected_kind='struct:'+target_kind[9:] if target_kind.startswith('refalias:') else target_kind
+                if t!=expected_kind: fail('UNSUPPORTED_FEATURE','C++ struct assignment type')
                 assign_struct(local[ref][0],value,t,region);return region
             if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
                 target=children[0]
@@ -593,6 +608,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C local assignment')
                 value,t=expr(children[1],region)
                 stored_kind=local[ref][1]
+                if stored_kind.startswith('refalias:'):
+                    if t!='struct:'+stored_kind[9:]: fail('UNSUPPORTED_FEATURE','C++ reference assignment conversion')
+                    assign_struct(local[ref][0],value,t,region);return region
                 if stored_kind.startswith('cell:'):
                     if t!=stored_kind[5:]: fail('UNSUPPORTED_FEATURE','C assignment conversion')
                     region.append({'op':'store','object':local[ref][0],'field':'value','value':value});return region
