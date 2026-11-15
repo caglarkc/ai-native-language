@@ -2051,3 +2051,5 @@ Ruby and Dart source generation now includes the same limited Symbol.iterator da
 Swift source generation now supports the same limited Symbol.iterator data-property and user-iterator operations; a captured-state normal-completion example returned true. The prior Java compiler limitation was due to the system launcher: the existing repository-local JDK compiled and ran that same Java example successfully (true). Swift closure ownership and the broader iterator and symbol semantics remain unproven.
 
 C and C++ now generate the limited Symbol.iterator and user-iterator operations, including dynamic `return` lookup for explicit close; the captured-state example compiled and ran successfully in both. AMD64 assembly generation succeeded for a simple iterator but assembly execution was not checked. Remaining targets and abrupt loop completion remain open.
+
+Kotlin and C# generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded for a simple example; their compilers are unavailable in this environment, so compilation and execution remain unverified. The other iterator and descriptor limitations above still apply.
