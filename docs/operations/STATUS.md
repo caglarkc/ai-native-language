@@ -344,3 +344,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# P/0.2 emitter `bytes` için kopyalanmış int[] (0..255) ABI, literal/concat/length/equality ve giriş sınırı üretir. Go→P üzerinden yalnız kaynak üretimi smoke yapıldı; C# derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
 
 - Rust P/0.2 emitter `bytes` için paylaşımlı, değiştirilmeyen 0..255 i32 vektör ABI'si, literal/concat/length/equality ve giriş sınırı üretir. Go→P üzerinden yalnız kaynak üretimi smoke yapıldı; Rust derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- C/C++ ve C tabanlı AMD64 P/0.2 emitterlarında `bytes` mevcut Text ABI'siyle (uint32 birimler, 0..255 sınırı) literal/concat/length/equality üretir. Go→P→C ve C++ derleme/çalıştırma temel smoke uzunluk 5, son byte 255; AMD64 yalnız cross-assembly üretildi. C ABI dış giriş belleği çağıran tarafından yönetilir, sonuçta dış girişe alias olabilir; yaşam süresi ve daha geniş eşdeğerlik doğrulanmadı. Kapsamlı test yapılmadı.

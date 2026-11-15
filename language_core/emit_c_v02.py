@@ -3,23 +3,22 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_c(program, *, cpp=False):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','ref':'Obj *','array':'Arr *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','ref':'Obj *','array':'Arr *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','ref':'o','array':'a'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','ref':'o','array':'a'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -135,8 +134,8 @@ def emit_c(program, *, cpp=False):
             checked=False
             if kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='NULL' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
-            elif kind in ('text','unicode'):
-                t=Type(kind);points=op['units'] if kind=='text' else op['points'];name='_data'+op['id']
+            elif kind in ('text','unicode','bytes'):
+                t=Type(kind);points=op['points'] if kind=='unicode' else op['units'];name='_data'+op['id']
                 out.append(indent+'static const uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in points) if points else '0u')+'};')
                 expression='_new_text(_ctx, '+name+', '+str(len(points))+')'
             elif kind=='concat': t=Type('text');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
@@ -145,6 +144,8 @@ def emit_c(program, *, cpp=False):
             elif kind=='codePointLength': t=Type('i32');expression='_cp_length(_ctx, '+v(op['text'])+')';checked=True
             elif kind=='codePointAt': t=Type('text');expression='_cp_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='textEquals': t=Type('bool');expression='_text_equals(_ctx, '+v(op['left'])+', '+v(op['right'])+')';checked=True
+            elif kind=='bytesConcat': t=Type('bytes');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeConcat': t=Type('unicode');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
@@ -168,7 +169,7 @@ def emit_c(program, *, cpp=False):
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode') else ('_'+kind+operand.kind[1:]+'('+('_ctx, ' if kind=='div' else '')+v(op['left'])+', '+v(op['right'])+')') if kind in ('add','sub','mul','div') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right']);checked=kind=='div'
+                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('_'+kind+operand.kind[1:]+'('+('_ctx, ' if kind=='div' else '')+v(op['left'])+', '+v(op['right'])+')') if kind in ('add','sub','mul','div') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right']);checked=kind=='div'
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_ctx'+''.join(', '+v(x) for x in op['args'])+')';checked=True
                 if kind=='callUnit': out.extend([indent+expression+';',guard(indent)]);continue
@@ -224,8 +225,8 @@ def emit_c(program, *, cpp=False):
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     lines.append('  Context ctx = {0};')
     for op in inputs:
-        if op['type'].kind in ('text','unicode'):
-            arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '1114111u'
+        if op['type'].kind in ('text','unicode','bytes'):
+            arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '255u' if op['type'].kind=='bytes' else '1114111u'
             if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
