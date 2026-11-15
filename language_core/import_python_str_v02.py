@@ -378,6 +378,14 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             fail('UNRESOLVED_BINDING','Python call')
         if isinstance(node,ast.Subscript):
             value,kind=expr(node.value,region,scope,depth+1)
+            if isinstance(node.slice,ast.Slice):
+                if node.slice.lower is not None or node.slice.upper is not None or node.slice.step is not None: fail('UNSUPPORTED_FEATURE','Python slice bounds')
+                if kind=='unicode': return value,kind
+                if not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python slice operand')
+                temporary='__p_copy_'+ident()
+                if temporary in scope or temporary in global_bindings or temporary in signatures: fail('CONFLICT','Python slice temporary')
+                copied_scope=dict(scope);copied_scope[temporary]=(value,kind)
+                return expr(ast.Call(func=ast.Attribute(value=ast.Name(id=temporary,ctx=ast.Load()),attr='copy',ctx=ast.Load()),args=[],keywords=[]),region,copied_scope,depth+1)
             if kind.startswith('map:'):
                 key,kt=expr(node.slice,region,scope,depth+1)
                 if kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary key type')
