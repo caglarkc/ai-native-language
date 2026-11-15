@@ -220,7 +220,7 @@ class Extract {
       if(selected instanceof ExecutableElement method && method.getEnclosingElement().equals(instanceOwner) && !method.getModifiers().contains(Modifier.STATIC)) {
         if(call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("instance method arity");
         StringJoiner args=new StringJoiner(",","[","]");args.add("{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"}");
-        for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
+        for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!sameOrSubclass(argument,method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
         return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
       }
     }
@@ -228,7 +228,7 @@ class Extract {
       Element selected=trees.getElement(path);
       if(!(selected instanceof ExecutableElement method) || method.getModifiers().contains(Modifier.STATIC) || !nestedClasses.containsKey(method.getEnclosingElement().toString()) || !javaTypes.isSubtype(instanceOwner.asType(),method.getEnclosingElement().asType()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("super method binding");
       StringJoiner args=new StringJoiner(",","[","]");args.add("{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"}");
-      for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("super argument conversion"); args.add(expression(argument,depth+1)); }
+      for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!sameOrSubclass(argument,method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("super argument conversion"); args.add(expression(argument,depth+1)); }
       return "{\"kind\":\"call\",\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
     }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty()) {
@@ -237,7 +237,7 @@ class Extract {
         TreePath selection=new TreePath(path,select);TreePath receiver=new TreePath(selection,select.getExpression());
         if(!type(receiver).equals(method.getEnclosingElement().toString()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("instance method receiver");
         nestedDependency(method.getEnclosingElement());StringJoiner args=new StringJoiner(",","[","]");args.add(expression(receiver,depth+1));
-        for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
+        for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!sameOrSubclass(argument,method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
         return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
       }
     }
@@ -273,7 +273,7 @@ class Extract {
       StringJoiner args=new StringJoiner(",","[","]");
       for(int i=0;i<call.getArguments().size();i++) {
         TreePath ap=new TreePath(path,call.getArguments().get(i));
-        if(!type(ap).equals(m.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("call conversion");
+        if(!sameOrSubclass(ap,m.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("call conversion");
         args.add(expression(ap,depth+1));
       }
       return "{\"kind\":\"call\",\"type\":"+q(ty)+",\"callee\":"+q(signature(m))+",\"args\":"+args+"}";
@@ -324,7 +324,7 @@ class Extract {
     }
     if(extended && t instanceof VariableTree variable && variable.getInitializer()!=null && variable.getModifiers().getAnnotations().isEmpty()) {
       Element element=trees.getElement(path);TreePath value=new TreePath(path,variable.getInitializer());
-      if(element==null || element.getKind()!=ElementKind.LOCAL_VARIABLE || !type(value).equals(element.asType().toString())) throw new IllegalArgumentException("local binding");
+      if(element==null || element.getKind()!=ElementKind.LOCAL_VARIABLE || !sameOrSubclass(value,element.asType().toString())) throw new IllegalArgumentException("local binding");
       String result="{\"kind\":\"local\",\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(element.asType().toString())+",\"expression\":"+expression(value,0)+"}";
       visibleVariables.add(element);return result;
     }

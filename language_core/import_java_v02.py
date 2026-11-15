@@ -107,7 +107,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         classes.append({'id':class_ids[item['name']],'name':item['name'],**({'parent':class_ids[item['parent']]} if item.get('parent') else {}),'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
     classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
-    nonnull_ids=set();virtual_wrappers={};wrapper_definitions=[]
+    nonnull_ids=set();virtual_wrappers={};upcast_wrappers={};wrapper_definitions=[]
+    def coerce(value,actual,expected,region):
+        if actual==expected: return value
+        if not compatible_java(actual,expected): fail('UNSUPPORTED_FEATURE','Java local conversion')
+        key=(actual,expected)
+        if key not in upcast_wrappers:
+            wrapper=ident();argument=ident()
+            wrapper_definitions.append({'op':'function','id':wrapper,'params':[{'id':argument,'type':descriptor(actual)}],'returns':descriptor(expected),'body':[{'op':'return','value':argument}]})
+            upcast_wrappers[key]=wrapper
+        result=ident();region.append({'op':'call','id':result,'callee':upcast_wrappers[key],'args':[value]})
+        return result
     def virtual_candidates(call):
         if not call.get('instance'): return None
         head,_,tail=call['callee'].partition('(');owner,method=head.rsplit('.',1);method+='('+tail
@@ -234,9 +244,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         elif node['kind']=='local':
             name=node['name']
             if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
-            value,t=expression(node['expression'],region,scope)
-            if t!=mapping[node['type']]: fail('INVALID_PROGRAM','Java local type')
-            scope[name]=(value,t)
+            value,t=expression(node['expression'],region,scope);expected=mapping[node['type']]
+            value=coerce(value,t,expected,region)
+            scope[name]=(value,expected)
         elif node['kind']=='arrayStore':
             array,t=expression(node['array'],region,scope);index,index_type=expression(node['index'],region,scope);value,_=expression(node['value'],region,scope)
             if not t.startswith('array:') or index_type!='i32': fail('INVALID_PROGRAM','array store type')
