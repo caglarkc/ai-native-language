@@ -85,6 +85,16 @@ class Extract {
     Element enclosing=owners.contains(nested) ? nested : nested.getEnclosingElement();
     if(owner!=null && enclosing instanceof TypeElement top && owners.contains(top) && !owner.equals(top)) dependencies.computeIfAbsent(owner.toString(),k->new TreeSet<>()).add(top.toString());
   }
+  static boolean possibleOverrideAnnotations(ModifiersTree modifiers) {
+    for(AnnotationTree annotation:modifiers.getAnnotations()) if(!Set.of("Override","java.lang.Override").contains(annotation.getAnnotationType().toString()) || !annotation.getArguments().isEmpty()) return false;
+    return true;
+  }
+  static void validateOverrideAnnotations(TreePath method,ModifiersTree modifiers) {
+    for(AnnotationTree annotation:modifiers.getAnnotations()) {
+      TreePath path=TreePath.getPath(method.getCompilationUnit(),annotation.getAnnotationType());Element element=path==null?null:trees.getElement(path);
+      if(!(element instanceof TypeElement type) || !type.getQualifiedName().contentEquals("java.lang.Override")) throw new IllegalArgumentException("instance method annotation binding");
+    }
+  }
   static boolean supportedImports(CompilationUnitTree unit) {
     for(ImportTree imp:unit.getImports()) if(imp.isStatic() || imp.getQualifiedIdentifier().toString().endsWith(".*")) return false;
     return true;
@@ -406,7 +416,7 @@ class Extract {
             // Instance initializer statements are lowered with field initializers.
           } else if(innerMember instanceof MethodTree constructor && constructor.getName().contentEquals("<init>") && constructor.getParameters().size()<=64 && constructor.getThrows().isEmpty() && constructor.getModifiers().getAnnotations().isEmpty() && constructor.getBody()!=null && !constructors.containsKey(nested)) {
             constructors.put(nested,constructor);constructorStatements.put(nested,new ArrayList<>(constructor.getBody().getStatements()));
-          } else if(innerMember instanceof MethodTree method && !method.getName().contentEquals("<init>") && !method.getModifiers().getFlags().contains(Modifier.STATIC) && !method.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) && !method.getModifiers().getFlags().contains(Modifier.ABSTRACT) && method.getThrows().isEmpty() && method.getModifiers().getAnnotations().isEmpty() && method.getTypeParameters().isEmpty() && method.getBody()!=null) {
+          } else if(innerMember instanceof MethodTree method && !method.getName().contentEquals("<init>") && !method.getModifiers().getFlags().contains(Modifier.STATIC) && !method.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) && !method.getModifiers().getFlags().contains(Modifier.ABSTRACT) && method.getThrows().isEmpty() && possibleOverrideAnnotations(method.getModifiers()) && method.getTypeParameters().isEmpty() && method.getBody()!=null) {
             // The attributed method is lowered after the class layout is known.
           } else throw new IllegalArgumentException("nested class member");
         }
@@ -429,7 +439,7 @@ class Extract {
             if(method.getName().contentEquals("<init>")) {
               if(method.getParameters().size()>64 || !method.getThrows().isEmpty() || !method.getModifiers().getAnnotations().isEmpty() || method.getBody()==null || constructors.containsKey(top)) throw new IllegalArgumentException("instance constructor");
               constructors.put(top,method);constructorStatements.put(top,new ArrayList<>(method.getBody().getStatements()));
-            } else if(!method.getModifiers().getFlags().contains(Modifier.STATIC) && (method.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || method.getModifiers().getFlags().contains(Modifier.ABSTRACT) || !method.getThrows().isEmpty() || !method.getModifiers().getAnnotations().isEmpty() || !method.getTypeParameters().isEmpty() || method.getBody()==null)) throw new IllegalArgumentException("instance method form");
+            } else if(!method.getModifiers().getFlags().contains(Modifier.STATIC) && (method.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || method.getModifiers().getFlags().contains(Modifier.ABSTRACT) || !method.getThrows().isEmpty() || !possibleOverrideAnnotations(method.getModifiers()) || !method.getTypeParameters().isEmpty() || method.getBody()==null)) throw new IllegalArgumentException("instance method form");
           } else if(!(member instanceof BlockTree block && (!block.isStatic() || sharedFields))) throw new IllegalArgumentException("instance class member");
         }
       }
@@ -582,7 +592,7 @@ class Extract {
       if(extended) for(var entry:nestedClasses.entrySet()) {
         ClassTree nested=entry.getValue();TreePath np=nestedPaths.get(nested);instanceOwner=(TypeElement)trees.getElement(np);owner=owners.contains(instanceOwner) ? instanceOwner : (TypeElement)instanceOwner.getEnclosingElement();
         for(Tree member:nested.getMembers()) if(member instanceof MethodTree m && !m.getName().contentEquals("<init>") && !m.getModifiers().getFlags().contains(Modifier.STATIC)) {
-          TreePath mp=new TreePath(np,m);ExecutableElement e=(ExecutableElement)trees.getElement(mp);
+          TreePath mp=new TreePath(np,m);ExecutableElement e=(ExecutableElement)trees.getElement(mp);validateOverrideAnnotations(mp,m.getModifiers());
           if(e==null || e.getModifiers().contains(Modifier.STATIC) || !supportedType(e.getReturnType().toString())) throw new IllegalArgumentException("instance method form");
           StringJoiner params=new StringJoiner(",","[","]");params.add("{\"name\":\"@this\",\"type\":"+q(entry.getKey())+"}");
           for(VariableElement p:e.getParameters()) { if(!supportedType(p.asType().toString())) throw new IllegalArgumentException("instance parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(p.asType().toString())+"}"); }
