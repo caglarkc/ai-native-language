@@ -435,6 +435,29 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def csharp_cfg(node,scope,mutable,returns):
+        def convert(item,depth=0,nested=False):
+            if depth>64: fail('RESOURCE_LIMIT','C# CFG depth')
+            kind=item['type'];parts=children(item)
+            if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='while_statement':
+                body=field(item,'body')
+                if body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG loop body')
+                return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True)}
+            if kind=='if_statement':
+                alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
+                if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','C# CFG branch')
+                return {'kind':'if','condition':field(item,'condition'),'then':convert(field(item,'consequence'),depth+1,True),'else':convert(alternatives[0],depth+1,True) if alternatives else {'kind':'sequence','items':[]}}
+            if kind in ('break_statement','continue_statement'): return {'kind':'break' if kind=='break_statement' else 'continue'}
+            if kind=='local_declaration_statement' and nested: fail('UNSUPPORTED_FEATURE','C# CFG nested declaration')
+            if kind=='return_statement': return {'kind':'return','source':item}
+            if kind in ('local_declaration_statement','expression_statement'): return {'kind':'local','source':item}
+            fail('UNSUPPORTED_FEATURE','C# CFG statement')
+        record=convert(node)
+        def leaf(item,local,depth):
+            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            return csharp_block(wrapper,local,mutable,returns,depth)
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
     def rust_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False,implicit=False):
             if depth>64: fail('RESOURCE_LIMIT','Rust CFG depth')
@@ -515,7 +538,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and len(parts)>1:
-            lowered=csharp_block(body,scope,{name:True for name in scope},returns)
+            pending=[body];has_loop=False
+            while pending:
+                item=pending.pop()
+                if item['type']=='while_statement': has_loop=True;break
+                pending.extend(children(item))
+            lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
         else: lowered=return_region(body,scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
