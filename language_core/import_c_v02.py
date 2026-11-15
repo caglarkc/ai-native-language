@@ -39,11 +39,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
+    parameter_types={node['id']:[item.get('type',{}).get('qualType') for item in node.get('inner',[]) if item.get('kind')=='ParmVarDecl'] for node in tree.get('inner',[]) if node.get('kind')=='FunctionDecl' and 'id' in node}
     pending=[tree];addressed_fields=set()
     while pending:
         item=pending.pop();pending.extend(item.get('inner',[]))
         parts=item.get('inner',[])
         if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
+        if language=='cpp' and item.get('kind')=='VarDecl' and item.get('type',{}).get('qualType') in ('int &','long &','bool &') and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
+        if language=='cpp' and item.get('kind')=='CallExpr' and parts:
+            callee=parts[0].get('inner',[]);decl=callee[0].get('referencedDecl',{}).get('id') if len(callee)==1 else None
+            for source,typ in zip(parts[1:],parameter_types.get(decl,[])):
+                if typ in ('int &','long &','bool &') and source.get('kind')=='MemberExpr': addressed_fields.add(source.get('referencedMemberDecl'))
         typ=item.get('type',{}).get('qualType','');match=re.fullmatch(r'(int|long|_Bool|bool)\[(\d+)\]',typ)
         if match:
             length=int(match.group(2))
@@ -163,8 +169,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 t=current[0][ref][1]
                 return t.startswith(('ptr:','refalias:','scalarref:')) or t.startswith(('struct:','cell:')) and ref in frame_locals
             return False
-        def scalar_reference(node,want):
+        def scalar_reference(node,want,region):
             while node.get('kind')=='ParenExpr' and len(node.get('inner',[]))==1: node=node['inner'][0]
+            if node.get('kind')=='MemberExpr' and frame_addressable(node):
+                obj,member=field_location(node,region)
+                if member[1]!=want or not member[3]: fail('UNSUPPORTED_FEATURE','C++ scalar field reference type')
+                cell=ident();region.append({'op':'load','id':cell,'object':obj,'field':member[0]});return cell
             ref=node.get('referencedDecl',{}).get('id')
             if node.get('kind')!='DeclRefExpr' or ref not in current[0] or not frame_addressable(node): fail('UNSUPPORTED_FEATURE','C++ scalar reference binding lifetime')
             value,t=current[0][ref]
@@ -456,7 +466,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 for source,want in zip(children[1:],expected):
                     if want.startswith('scalarref:'):
                         if source.get('valueCategory')!='lvalue': fail('UNSUPPORTED_FEATURE','C++ scalar reference argument')
-                        args.append((scalar_reference(source,want[10:]),want));continue
+                        args.append((scalar_reference(source,want[10:],region),want));continue
                     if want.startswith('refalias:') and (source.get('valueCategory')!='lvalue' or not frame_addressable(source)): fail('UNSUPPORTED_FEATURE','C++ reference argument lifetime')
                     value,t=expr(source,region,depth+1)
                     if want.startswith('refalias:') and t=='struct:'+want[9:]: t=want
@@ -538,7 +548,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     local[name]=(value,typ);return region
                 if typ.startswith('scalarref:'):
                     if children[0].get('valueCategory')!='lvalue': fail('UNSUPPORTED_FEATURE','C++ scalar reference binding')
-                    local[name]=(scalar_reference(children[0],typ[10:]),typ);return region
+                    local[name]=(scalar_reference(children[0],typ[10:],region),typ);return region
                 if name in addressed_arrays:
                     if not typ.startswith('array:') or children[0].get('kind')!='InitListExpr': fail('UNSUPPORTED_FEATURE','C addressed array initialization')
                     value,t=array_init(children[0],typ,region,boxed=True)
