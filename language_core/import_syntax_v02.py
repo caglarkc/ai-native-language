@@ -126,11 +126,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         noncopy=set(class_specs)-rust_copy_classes
         if noncopy:
             for function in units:
-                pending=[function];has_control=False;has_owned_type=False
+                pending=[(function,False)];has_control=False;has_owned_type=False
                 while pending:
-                    item=pending.pop();pending.extend(children(item))
+                    item,in_reference=pending.pop();pending.extend((child,in_reference or item['type']=='reference_type') for child in children(item))
                     if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): has_control=True
-                    if item['type']=='type_identifier' and text(item) in noncopy: has_owned_type=True
+                    if item['type']=='type_identifier' and text(item) in noncopy and not in_reference: has_owned_type=True
                 if has_control and has_owned_type: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with owned types')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
