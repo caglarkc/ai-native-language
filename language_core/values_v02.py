@@ -418,6 +418,7 @@ class Heap:
         proto=self._js_primitive_prototypes.get(category)
         if proto is None:
             root=self.js_object_default_prototype();proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category;self._js_primitive_prototypes[category]=proto
+        if kind=='text' and self._dict_key_units+sum(map(len,keys))+6>1000000: fail('RESOURCE_LIMIT','JavaScript wrapper properties')
         ref=self.js_object_new();obj=self._js_object(ref);obj['prototype']=proto;obj['boxed']=value
         if kind=='text':
             length=tuple(map(ord,'length'));obj['properties'][length]=DynamicValue(Type('i32'),len(raw.units));obj['non_enumerable'].add(length)
