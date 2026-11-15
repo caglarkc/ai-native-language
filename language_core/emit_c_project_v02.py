@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_c_project(collection,*,cpp=False):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
@@ -43,7 +43,13 @@ def emit_c_project(collection,*,cpp=False):
         else: fail('UNSUPPORTED_FEATURE','C project global initializer')
         values.append(expression)
     link='extern "C" ' if cpp else ''
-    body=('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  return p;'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('  { Result result='+call+'(p); if(result.error) { *failure=result; p->ctx.project=NULL; return p; } }')
+    if startup:
+        prefix=prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1).replace('Project *newProject(', 'static Project *newProject(',1) if not cpp else prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1)
+    body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n' if startup else '')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n'+('  if(!p) return NULL;\n' if startup else '')+'\n'.join(startup)+'\n  return p;'
     classes={};class_mro={}
     for module in collection['modules']:
         for entry in module['exports']:
@@ -85,5 +91,5 @@ def emit_c_project(collection,*,cpp=False):
     api.extend(['  return false;','}', link+'Dict *newDictionaryRef(Project *p,const char *nominal,const Text *keys,Obj *const *values,size_t count) { if(!p || p->ctx.project!=p || !nominal || (count && (!keys || !values)) || count>1000000) return NULL; const char *kind=_projectRefKind(nominal); if(!kind) return NULL; Context *c=&p->ctx; size_t units=0; for(size_t i=0;i<count;i++) { Obj *owned=c->objects; while(owned && owned!=values[i]) owned=owned->next; if(!owned || !_projectRefAllowed(kind,owned->kind) || keys[i].size>1000000 || (keys[i].size && !keys[i].units) || units>1000000-keys[i].size) return NULL; units+=keys[i].size; for(size_t j=0;j<keys[i].size;j++) if(keys[i].units[j]>1114111u) return NULL; } if(c->sequence>=10000 || c->elements+count>1000000 || c->key_units+units>1000000 || c->event_count+count+1>100000) return NULL; Dict *d=_dict_new(c,6,kind); for(size_t i=0;i<count;i++) _dict_set(c,d,&keys[i],_value_o(values[i])); return d; }'])
     api.extend([link+'Arr *newArray(Project *p,int tag,const Value *items,size_t count) { if(!p || p->ctx.project!=p || (count && !items) || count>1000000 || !(tag==1 || tag==2 || tag==3 || tag==9 || tag==11)) return NULL; Context *c=&p->ctx; for(size_t i=0;i<count;i++) { if(items[i].tag!=tag) return NULL; if(tag==11) { Dynamic *d=c->dynamics; while(d && d!=items[i].data.y) d=d->next; if(!d) return NULL; } } if(c->sequence+1>10000 || c->elements+count>1000000 || c->event_count+count+1>100000) return NULL; Arr *a=_array_new(c,tag,(int32_t)count); if(c->error || !a) return NULL; for(size_t i=0;i<count;i++) _array_store(c,a,(int32_t)i,items[i]); return a; }',
       link+'bool arrayItems(Project *p,Arr *array,Value *output,size_t capacity,size_t *count) { if(!p || p->ctx.project!=p || !count) return false; Arr *owned=p->ctx.arrays; while(owned && owned!=array) owned=owned->next; if(!owned) return false; *count=owned->size; if(capacity<owned->size || (owned->size && !output)) return false; if(owned->size) memcpy(output,owned->values,owned->size*sizeof(Value)); return true; }'])
-    init='\n'+link+'Project *newInitializedProject(void) {\n'+body+'\n}\n'
+    init='\n'+link+'Project *newInitializedProject('+('Result *failure' if startup else 'void')+') {\n'+body+'\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
