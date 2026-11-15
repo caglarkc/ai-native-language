@@ -305,12 +305,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def lua_index(node):
         target=field(node,'table');member=field(node,'field')
         if node['type']=='dot_index_expression':
-            if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
-            return target,text(member)
+            if member['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(member)) or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
+            return target,text(member).encode('utf-8').decode('latin-1')
         if node['type']=='bracket_index_expression' and member['type']=='string':
             spelling=text(member)
-            if len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ord(ch)>126 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','Lua byte-string table key')
-            return target,spelling[1:-1]
+            if len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','Lua byte-string table key')
+            return target,spelling[1:-1].encode('utf-8').decode('latin-1')
         if node['type']=='bracket_index_expression': return target,member
         fail('UNSUPPORTED_FEATURE','Lua table key')
     def lua_table_receiver(value,kind,region):
@@ -355,9 +355,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             for item in children(node):
                 if item['type']!='field' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
                 key=field(item,'name');value_node=field(item,'value')
-                if key['type']!='identifier' or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
+                if key['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)) or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
                 seen.add(text(key));value,t=expression(value_node,region,scope,depth+1)
-                encoded=lua_key(text(key),region,scope,depth+1);lua_table_store(out,encoded,value,t,region)
+                encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1);lua_table_store(out,encoded,value,t,region)
             return out,'luatable'
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
             target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)

@@ -1429,3 +1429,5 @@ A focused Lua → JavaScript/Node smoke executed a dynamic table keyed by i64 mi
 The bounded C# and Kotlin class importers now also resolve explicit `this` field and method receivers, including C# constructor field writes. A small P smoke for each language returned 7. The previously recorded class, binding and target-validation limitations still apply.
 
 Lua equality/inequality now compares dynamic table values with supported integer or boolean values without coercing different types; a mismatched tag yields false (or true for `~=`). Small P smokes covered matching integer, false versus integer, and nil versus integer. Dynamic-to-dynamic equality, arbitrary strings, tables/metatables, ordering and target execution remain open.
+
+Lua bracket keys can now use unescaped UTF-8 string literals, encoded by their original UTF-8 bytes in the internal key domain; a small P smoke used `é`. Locale-dependent non-ASCII identifiers, escapes, arbitrary binary strings and dynamic byte-string keys remain unsupported.
