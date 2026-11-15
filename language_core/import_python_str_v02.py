@@ -551,8 +551,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if isinstance(item,ast.If):
                 return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.While):
-                if item.orelse: fail('UNSUPPORTED_FEATURE','Python while else')
-                return {'kind':'loop','condition':item.test,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]}}
+                return {'kind':'loop','condition':item.test,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,(ast.Break,ast.Continue)): return {'kind':'break' if isinstance(item,ast.Break) else 'continue'}
             if isinstance(item,ast.Pass): return {'kind':'sequence','items':[]}
             if isinstance(item,(ast.Return,ast.Raise)): return {'kind':'return','source':item}

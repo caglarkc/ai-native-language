@@ -1003,3 +1003,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust's bounded scalar while/if source path now uses the shared CFG for multiple mutable locals and nested unlabeled break/continue. A wrapping-arithmetic Tree-sitter-to-P example returned 34. Rust compiler/type checking, nested declarations, labels, ownership and broad target execution remain open.
 
 - C#'s bounded scalar while/if path now uses shared CFG lowering for multiple locals and nested unlabeled break/continue. A Tree-sitter-to-P unchecked-arithmetic example returned 34. C# compiler/type checking, nested declarations, general control and target execution remain unverified or unsupported.
+
+- Shared CFG loops now distinguish normal condition exhaustion from `break`, enabling bounded Python `while ... else`; the else runs only on normal exhaustion and retains outer-loop control targets. A Python bigint P smoke returned 7 after break and 42 after exhaustion. Try/finally transfers, general Python for and comprehensive target verification remain open.

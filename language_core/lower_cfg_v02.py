@@ -49,14 +49,16 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='loop':
                 names=list(scope);header,hs=block_for(scope);body,bs=block_for(scope);post,ps=block_for(scope);after,ats=block_for(scope)
+                otherwise,else_scope=block_for(scope) if 'else' in item else (after,ats)
                 edge(block,header,scope,names)
                 test,t=expression(item['condition'],header['body'],hs)
                 if t!='bool': fail('INVALID_PROGRAM','Scalar loop condition')
                 args=[hs[n][0] for n in names]
-                header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':after['id'],'falseArgs':args}
+                header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':otherwise['id'],'falseArgs':args}
                 stack=loop_stack+[((after,names),(post,names))]
                 compile_items([item['body']],body,bs,(post,names),stack,depth+1)
                 compile_items([item.get('post',{'kind':'sequence','items':[]})],post,ps,(header,names),loop_stack,depth+1)
+                if 'else' in item: compile_items([item['else']],otherwise,else_scope,(after,names),loop_stack,depth+1)
                 compile_items(tail,after,ats,continuation,loop_stack,depth+1);return
             fail('UNSUPPORTED_FEATURE','Scalar CFG statement')
         if continuation is None: block['term']={'kind':'yieldUnit'}
