@@ -363,7 +363,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','ForStatement','TryStatement','ThrowStatement'): return True
+                    if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False
@@ -426,6 +426,33 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
+            if kind=='ForOfStatement':
+                declaration=item.get('left',{});decls=declaration.get('declarations',[])
+                if item.get('await') or declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
+                name=decls[0]['id']['name']
+                if name in scope or name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of shadowing')
+                pending=[fn['body']]
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate is item: continue
+                        if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding escape or shadowing')
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                token=ident();source='__p_forof_source_'+token;counter='__p_forof_counter_'+token
+                names={p['name'] for p in fn['params']};pending=[fn['body']]
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='Identifier': names.add(candidate.get('name'))
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                if source in names or counter in names or source in global_bindings or counter in global_bindings or source in signatures or counter in signatures: fail('CONFLICT','JavaScript for-of temporary name')
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter}
+                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter}
+                post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
+                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post}
+                return {'kind':'sequence','items':[init,loop]}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
                 if condition is None: condition={'type':'Literal','value':True}
@@ -458,8 +485,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if contains_loop(top):
             records={'kind':'sequence','items':[cfg_record(item) for item in top]}
             def cfg_condition(node,region,local):
+                if isinstance(node,dict) and node.get('synthetic')=='forOfCondition':
+                    array,kind=local[node['array']];index,index_kind=local[node['counter']]
+                    if not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
+                    length=ident();test=ident();region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
                 value,t=expression(node,region,local);return truthy(value,t,region),'bool'
-            body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,mutable,depth))
+            def cfg_leaf(item,local,depth):
+                synthetic=item.get('synthetic');region=[]
+                if synthetic=='forOfInit':
+                    array,kind=expression(item['source'],region,local,depth)
+                    if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
+                    element=kind.split(':')[1];zero=ident();initial=ident()
+                    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'}]);local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
+                if synthetic=='forOfValue':
+                    array,kind=local[item['array']];index,index_kind=local[item['counter']]
+                    if not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
+                    element=kind.split(':')[1];value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':index});local[item['binding']]=(value,element);return region
+                if synthetic=='forOfAdvance':
+                    index,t=local[item['counter']]
+                    if t!='i32': fail('INVALID_PROGRAM','JavaScript for-of index')
+                    one=ident();next_index=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':next_index,'left':index,'right':one}]);local[item['counter']]=(next_index,'i32');return region
+                return statements([item['source']],local,mutable,depth)
+            body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statements(top,scope,mutable)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     if symbol_metadata is not None:
