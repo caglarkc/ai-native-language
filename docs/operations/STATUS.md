@@ -771,3 +771,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin shared dictionary için nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Kotlin derleyicisi yok; derleme/çalıştırma ve genel nested ABI doğrulanmadı.
 
 - C# shared dictionary nominal ref/list değerleri ve `ReferenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. C# derleyicisi yok; derleme/çalıştırma ve genel nested ABI doğrulanmadı.
+
+- Rust shared dictionary nominal ref/list değerleri ve `reference_kind`/`reference_value` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Rust derleyicisi yok; borrow, exception etkileşimi, derleme/çalıştırma ve genel nested ABI doğrulanmadı.
