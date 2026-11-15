@@ -18,13 +18,15 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident()
-    struct_ids={};struct_fields={}
+    struct_ids={};struct_fields={};slice_ids={}
     def descriptor(kind):
         if kind.startswith('ptr:struct:'): kind=kind[4:]
         if kind.startswith('struct:'):
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
             return {'kind':'ref','nominal':struct_ids[kind],'nullable':False}
-        if kind.startswith('slice:'): return {'kind':'array','element':{'kind':'dynamic' if kind[6:]=='bytes' else kind[6:]},'nullable':False}
+        if kind.startswith('slice:'):
+            if kind not in slice_ids: slice_ids[kind]=ident()
+            return {'kind':'ref','nominal':slice_ids[kind],'nullable':False}
         return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def slice_box(value,kind,region):
@@ -89,19 +91,43 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             length=ident();array=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':{'kind':'dynamic' if element=='bytes' else element},'length':length}])
             for i,(value,_) in enumerate(values):
                 value=slice_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
-            return array,t
+            offset=ident();header=ident();region.extend([{'op':'const','id':offset,'type':{'kind':'i32'},'value':'0'},{'op':'alloc','id':header,'class':descriptor(t)['nominal'],'fields':{'data':array,'length':length,'capacity':length,'offset':offset}}]);return header,t
+        if k=='sliceMake':
+            element=t[6:] if t.startswith('slice:') else None;size=node['length'];capacity=node['capacity']
+            if element not in ('i32','i64','bool','bytes') or not 0<=size<=capacity<=1000000: fail('INVALID_PROGRAM','Scalar slice allocation')
+            length=ident();cap=ident();zero=ident();array=ident();header=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(size)},{'op':'const','id':cap,'type':{'kind':'i32'},'value':str(capacity)},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':{'kind':'dynamic' if element=='bytes' else element},'length':cap}])
+            if element=='bytes':
+                empty=ident();boxed=ident();one=ident();index=ident();final=ident();test=ident();next_index=ident();region.extend([{'op':'bytes','id':empty,'units':[]},{'op':'dynamicBox','id':boxed,'value':empty},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':cap}],'test':test,'body':[{'op':'arrayStore','array':array,'index':index,'value':boxed},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
+            region.append({'op':'alloc','id':header,'class':descriptor(t)['nominal'],'fields':{'data':array,'length':length,'capacity':cap,'offset':zero}});return header,t
+        if k=='sliceReslice':
+            source,kind=expression(node['array'],region,scope,depth+1)
+            if kind!=t or not t.startswith('slice:'): fail('INVALID_PROGRAM','Scalar reslice type')
+            data=ident();offset=ident();low=ident();new_offset=ident();length=ident();cap=ident();result=ident();region.extend([{'op':'load','id':data,'object':source,'field':'data'},{'op':'load','id':offset,'object':source,'field':'offset'},{'op':'const','id':low,'type':{'kind':'i32'},'value':str(node['low'])},{'op':'add','id':new_offset,'left':offset,'right':low},{'op':'const','id':length,'type':{'kind':'i32'},'value':str(node['length'])},{'op':'const','id':cap,'type':{'kind':'i32'},'value':str(node['capacity'])},{'op':'alloc','id':result,'class':descriptor(t)['nominal'],'fields':{'data':data,'offset':new_offset,'length':length,'capacity':cap}}]);return result,t
+        if k=='sliceAppend':
+            source,kind=expression(node['array'],region,scope,depth+1)
+            if kind!=t or not t.startswith('slice:'): fail('INVALID_PROGRAM','Scalar append type')
+            element=t[6:];values=[expression(value,region,scope,depth+1) for value in node['values']]
+            if any(value_type!=element for _,value_type in values): fail('INVALID_PROGRAM','Scalar append element')
+            data=ident();offset=ident();length=ident();cap=ident();region.extend([{'op':'load','id':data,'object':source,'field':'data'},{'op':'load','id':offset,'object':source,'field':'offset'},{'op':'load','id':length,'object':source,'field':'length'},{'op':'load','id':cap,'object':source,'field':'capacity'}])
+            for n,(value,_) in enumerate(values):
+                delta=ident();base=ident();physical=ident();value=slice_box(value,element,region);region.extend([{'op':'const','id':delta,'type':{'kind':'i32'},'value':str(n)},{'op':'add','id':base,'left':length,'right':delta},{'op':'add','id':physical,'left':offset,'right':base},{'op':'arrayStore','array':data,'index':physical,'value':value}])
+            count=ident();new_length=ident();result=ident();region.extend([{'op':'const','id':count,'type':{'kind':'i32'},'value':str(len(values))},{'op':'add','id':new_length,'left':length,'right':count},{'op':'alloc','id':result,'class':descriptor(t)['nominal'],'fields':{'data':data,'offset':offset,'length':new_length,'capacity':cap}}]);return result,t
         if k=='sliceRangeLoad':
             array,kind=expression(node['array'],region,scope,depth+1);index,index_kind=expression(node['index'],region,scope,depth+1)
             if kind!='slice:'+t or index_kind!='i32': fail('INVALID_PROGRAM','Scalar slice range index')
-            out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return slice_unbox(out,t,region),t
+            data=ident();offset=ident();physical=ident();out=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayLoad','id':out,'array':data,'index':physical}]);return slice_unbox(out,t,region),t
         if k=='sliceIndex':
             array,kind=expression(node['array'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice index type')
-            index=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayLoad','id':out,'array':array,'index':index}]);return slice_unbox(out,t,region),t
+            index=ident();data=ident();offset=ident();physical=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayLoad','id':out,'array':data,'index':physical}]);return slice_unbox(out,t,region),t
         if k=='length':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bytes' and not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar length operand')
-            out=ident();region.append({'op':'arrayLength','id':out,'array':value} if kind.startswith('slice:') else {'op':'bytesLength','id':out,'text':value});return out,'i32'
+            out=ident();region.append({'op':'load','id':out,'object':value,'field':'length'} if kind.startswith('slice:') else {'op':'bytesLength','id':out,'text':value});return out,'i32'
+        if k=='capacity':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar capacity operand')
+            out=ident();region.append({'op':'load','id':out,'object':value,'field':'capacity'});return out,'i32'
         if k=='not':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bool': fail('INVALID_PROGRAM','Scalar boolean operand')
@@ -218,7 +244,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         elif k=='arraySet':
             array,kind=expression(node['array'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
-            value=slice_box(value,t,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayStore','array':array,'index':index,'value':value}])
+            value=slice_box(value,t,region);index=ident();data=ident();offset=ident();physical=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
         elif k=='globalSet':
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
@@ -266,4 +292,4 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({n['name']:{'id':signatures[n['name']][0],'public':n.get('public',True),'source':n.get('source','')} for n in nodes})
     selected=entries[0];fid,kinds,returns=signatures[selected['name']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':selected['name'],'classes':[{'id':struct_ids[kind],'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(struct_fields[kind].items())]} for kind in sorted(struct_ids,key=lambda k:struct_ids[k])],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':selected['name'],'classes':sorted([{'id':struct_ids[kind],'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(struct_fields[kind].items())]} for kind in struct_ids]+[{'id':cid,'fields':[{'name':'capacity','type':{'kind':'i32'}},{'name':'data','type':{'kind':'array','element':{'kind':'dynamic' if kind[6:]=='bytes' else kind[6:]},'nullable':False}},{'name':'length','type':{'kind':'i32'}},{'name':'offset','type':{'kind':'i32'}}]} for kind,cid in slice_ids.items()],key=lambda item:item['id']),'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
