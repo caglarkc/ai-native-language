@@ -226,14 +226,19 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
     global_bindings={};combined=[]
     for key,fn in sorted(functions.items()):
-        path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path]);locals_={p.get('name') for p in fn.get('params',[]) if isinstance(p,dict)};stack=[fn['body']]
+        path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path]);locals_={p.get('name') for p in fn.get('params',[]) if isinstance(p,dict)};stack=[(fn['body'],None)]
         while stack:
-            obj=stack.pop()
+            obj,parent=stack.pop()
             if isinstance(obj,dict):
-                if obj.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
-                if obj.get('type')=='VariableDeclarator' and obj.get('id',{}).get('type')=='Identifier': locals_.add(obj['id']['name'])
-                stack.extend(obj.values())
-            elif isinstance(obj,list): stack.extend(obj)
+                kind=obj.get('type')
+                if kind in ('FunctionDeclaration','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
+                if kind=='FunctionExpression':
+                    if not isinstance(parent,dict) or parent.get('type')!='Property' or parent.get('value') is not obj or not (parent.get('method') or parent.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
+                    if obj.get('async') or obj.get('generator') or obj.get('id') is not None or any(p.get('type')!='Identifier' for p in obj.get('params',[])): fail('UNSUPPORTED_FEATURE','JavaScript method binding')
+                    locals_.update(p['name'] for p in obj['params'])
+                if kind=='VariableDeclarator' and obj.get('id',{}).get('type')=='Identifier': locals_.add(obj['id']['name'])
+                stack.extend((value,obj) for value in obj.values())
+            elif isinstance(obj,list): stack.extend((value,parent) for value in obj)
         if locals_ & reserved: fail('UNSUPPORTED_FEATURE','JavaScript binding shadow')
         bindings={n:('function',(path,n)) for mod,n in functions if mod==path};bindings.update({n:('global',(path,n)) for n in module_globals[path]});bindings.update(aliases[path])
         replacements={}
@@ -244,7 +249,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 global_bindings[encoded_global]=binding;replacements[local]=encoded_global
         def rewrite(obj):
             if isinstance(obj,dict):
-                if obj.get('type')=='Identifier' and obj.get('name') in replacements: obj['name']=replacements[obj['name']]
+                kind=obj.get('type')
+                if kind=='Identifier' and obj.get('name') in replacements: obj['name']=replacements[obj['name']]
+                elif kind=='MemberExpression' and not obj.get('computed'):
+                    rewrite(obj.get('object'))
+                elif kind=='Property' and not obj.get('computed'):
+                    rewrite(obj.get('value'))
                 else:
                     for v in obj.values(): rewrite(v)
             elif isinstance(obj,list):
