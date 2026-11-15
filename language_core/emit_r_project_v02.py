@@ -1,5 +1,6 @@
 """Experimental R/GMP multi-entry source with a shared project heap."""
 import hashlib
+import copy
 from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -11,12 +12,21 @@ from .values_v02 import Type
 def emit_r_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            parts.append('  .entry_'+suffix+' <- '+emit_r(entry['program'],global_manifest=manifest));names[module['name']+'::'+entry['name']]=public
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest));names[module['name']+'::'+entry['name']]=public
     values=[];keys=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];keys.append('rawToChar(as.raw(c('+', '.join(str(x) for x in name.encode('utf-8'))+')))')
@@ -66,10 +76,20 @@ def emit_r_project(collection):
       '  dictionaryItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$dictionaries[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); d <- handle$value; lapply(d$order,function(key) { raw <- substring(key,2L); points <- if(nzchar(raw)) as.integer(strsplit(raw,",",fixed=TRUE)[[1L]]) else integer(0); value <- .owned_project_value(state,d$kind,get(key,d$values,inherits=FALSE)); list(points,if(is.environment(value)) list(owner=h,value=value) else value) }) }'])
     api.extend(['  newArray <- function(state,kind,items) { if(!(kind %in% c("bool","i32","i64","bigint","f64","dynamic")) || !is.list(items)) stop("invalid array"); checked <- lapply(items,function(v) .owned_project_value(state,kind,v)); h <- state$heap; n <- length(checked); if(h$sequence+1L>10000L || h$elements+n>1000000L || length(h$events)+n+1L>100000L) stop("RESOURCE_LIMIT"); h$sequence <- h$sequence+1L; a <- new.env(parent=emptyenv()); a$id <- h$sequence; a$kind <- kind; a$values <- checked; h$arrays[[as.character(a$id)]] <- a; h$elements <- h$elements+n; .project_log(h,list("array_new",a$id,n)); for(i in seq_along(checked)) .project_log(h,list("array_store",a$id,i-1L)); list(owner=h,value=a) }',
       '  arrayItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$arrays[[as.character(handle$value$id)]],handle$value)) stop("invalid array handle"); lapply(handle$value$values,function(v) .owned_project_value(state,handle$value$kind,v)) }'])
+    api.extend(['  .address_throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
+      '  .address_init <- function(h) { if(is.null(h$address_records)) { h$address_records <- list(); h$address_epoch <- list(); h$address_dead <- list() } }',
+      '  .address_mint <- function(h,base,field,offset,kind) { .address_init(h); key <- as.character(base$id); if(isTRUE(h$address_dead[[key]])) .address_throw("c.UndefinedBehavior"); if(length(h$address_records)>=10000L) stop("RESOURCE_LIMIT"); p <- new.env(parent=emptyenv()); p$id <- length(h$address_records)+1L; h$address_records[[p$id]] <- list(handle=p,base=base,field=field,offset=offset,kind=kind,epoch=if(is.null(h$address_epoch[[key]])) 0L else h$address_epoch[[key]]); list(owner=h,value=p) }',
+      '  .address_record <- function(state,handle,kind) { h <- state$heap; .address_init(h); if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || is.null(handle$value$id) || handle$value$id<1L || handle$value$id>length(h$address_records)) stop("invalid address handle"); a <- h$address_records[[handle$value$id]]; if(!identical(a$handle,handle$value) || !identical(a$kind,kind)) stop("invalid address handle"); key <- as.character(a$base$id); epoch <- if(is.null(h$address_epoch[[key]])) 0L else h$address_epoch[[key]]; if(isTRUE(h$address_dead[[key]]) || epoch!=a$epoch) .address_throw("c.UndefinedBehavior"); n <- if(is.null(a$field)) length(a$base$values) else 1L; if(a$offset<0 || a$offset>n) .address_throw("c.UndefinedBehavior"); list(a=a,n=n) }',
+      '  arrayAddress <- function(state,handle,kind,offset) { h <- state$heap; if(!(kind %in% c("bool","i32","i64")) || !is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$arrays[[as.character(handle$value$id)]],handle$value) || !identical(handle$value$kind,kind)) stop("invalid address input"); offset <- .project_value("i64",offset); if(offset<0 || offset>length(handle$value$values)) .address_throw("c.UndefinedBehavior"); .address_mint(h,handle$value,NULL,as.integer(offset),kind) }',
+      '  fieldAddress <- function(state,handle,field) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$objects[[as.character(handle$value$id)]],handle$value) || !is.character(field) || length(field)!=1L) stop("invalid object handle"); o <- handle$value; kind <- NULL; '+''.join('if(identical(o$kind,'+r(cid)+') && identical(field,'+r(name)+')) kind <- '+r(t.kind)+'; ' for cid,fields in classes.items() for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'if(is.null(kind)) stop("unsupported address field"); .address_mint(h,o,field,0L,kind) }',
+      '  addressRead <- function(state,handle,kind) { x <- .address_record(state,handle,kind); if(x$a$offset==x$n) .address_throw("c.UndefinedBehavior"); h <- state$heap; a <- x$a; if(is.null(a$field)) { .project_log(h,list("array_load",a$base$id,a$offset)); value <- a$base$values[[a$offset+1L]] } else { .project_log(h,list("load",a$base$id,a$field)); value <- get(a$field,envir=a$base$fields,inherits=FALSE) }; .project_value(kind,value) }',
+      '  addressWrite <- function(state,handle,kind,value) { x <- .address_record(state,handle,kind); if(x$a$offset==x$n) .address_throw("c.UndefinedBehavior"); h <- state$heap; a <- x$a; value <- .project_value(kind,value); if(is.null(a$field)) { .project_log(h,list("array_store",a$base$id,a$offset)); a$base$values[a$offset+1L] <- list(value) } else { .project_log(h,list("store",a$base$id,a$field)); assign(a$field,value,envir=a$base$fields) }; invisible(NULL) }',
+      '  addressAdvance <- function(state,handle,kind,delta) { x <- .address_record(state,handle,kind); delta <- .project_value("i64",delta); if(delta < -x$a$offset || delta > x$n-x$a$offset) .address_throw("c.UndefinedBehavior"); .address_mint(state$heap,x$a$base,x$a$field,x$a$offset+as.integer(delta),kind) }',
+      '  invalidateAddress <- function(state,handle,kind) { x <- .address_record(state,handle,kind); state$heap$address_dead[[as.character(x$a$base$id)]] <- TRUE; invisible(NULL) }'])
     startup=[]
     for step in collection.get('initializers',[]):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
         startup.append('r <- .entry_'+entry+'$run(p); if(r$kind!="return") { if(is.list(r$value)) stop(structure(list(message=r$value$type,kind=r$value$type,payload=r$value),class=c("pthrow","error","condition"))) else stop(structure(list(message=r$value,kind=r$value),class=c("pthrow","error","condition"))) }')
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() { p <- .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); '+ ('; '.join(startup)+'; ' if startup else '')+'p }','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() { p <- .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); '+ ('; '.join(startup)+'; ' if startup else '')+'p }','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
     return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
