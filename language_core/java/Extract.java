@@ -311,7 +311,15 @@ class Extract {
         if(!type(condition).equals("boolean")) throw new IllegalArgumentException("loop condition");
         if(!(loop.getStatement() instanceof BlockTree body) || body.getStatements().isEmpty()) throw new IllegalArgumentException("loop body");
         TreePath bp=new TreePath(lp,body); StringJoiner assignments=new StringJoiner(",","[","]");
-        for(StatementTree line:body.getStatements()) {
+        String loopCondition=expression(condition,0);int firstBody=0;
+        if(extended && body.getStatements().get(0) instanceof IfTree guard && guard.getElseStatement()==null && guard.getThenStatement() instanceof BlockTree guarded && guarded.getStatements().size()==1 && guarded.getStatements().get(0) instanceof BreakTree stop && stop.getLabel()==null) {
+          TreePath gp=new TreePath(bp,guard);TreePath guardCondition=new TreePath(gp,guard.getCondition());
+          if(!type(guardCondition).equals("boolean")) throw new IllegalArgumentException("loop break condition");
+          loopCondition="{\"kind\":\"logical\",\"type\":\"boolean\",\"operator\":\"and\",\"left\":"+loopCondition+",\"right\":{\"kind\":\"not\",\"type\":\"boolean\",\"value\":"+expression(guardCondition,0)+"}}";
+          firstBody=1;
+        }
+        for(int bodyIndex=firstBody;bodyIndex<body.getStatements().size();bodyIndex++) {
+          StatementTree line=body.getStatements().get(bodyIndex);
           if(!(line instanceof ExpressionStatementTree es)) throw new IllegalArgumentException("loop assignment");
           TreePath esp=new TreePath(bp,es); Tree expr=es.getExpression(); TreePath ep=new TreePath(esp,expr);
           // Heap/global writes and void calls remain in source order with local updates.
@@ -348,7 +356,7 @@ class Extract {
           for(int i=loopIndex+1;i<count;i++) tail.add(statement(new TreePath(path,block.getStatements().get(i)),returnType,depth+1));
           after="{\"kind\":\"sequence\",\"items\":"+tail+"}";
         } else after=statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1);
-        return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+after+"}";
+        return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+loopCondition+",\"assignments\":"+assignments+",\"after\":"+after+"}";
       }
       if(extended && count==0) return "{\"kind\":\"sequence\",\"items\":[]}";
       if(extended && count>0) {

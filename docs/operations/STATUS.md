@@ -969,3 +969,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go scalar loops now accept an unlabeled `if condition { break }` as the first body statement, including a conditionless `for`; it is lowered into a short-circuit loop guard so original condition, guard, body and post order is retained. A `for { if x == 42 { break }; x++ }` P smoke returned 42. Break elsewhere, labeled control, continue and broad verification remain open.
 
 - Go loops also accept a first-statement unlabeled `if condition { continue }` for supported conditional loops, preserving execution of the `for` post statement on the continue path. The P smoke skipped the first iteration and returned 42; source loop-branch join restrictions still apply. Other continue forms, labels and full validation remain open.
+
+- The Java P/0.2 bounded while form accepts an unlabeled `if (condition) { break; }` as its first body statement and lowers it to an ordered short-circuit guard. JDK 17 extraction and P smoke for a `while (true)` loop returned 42. Other break positions, labels, continue and general control flow remain unsupported; legacy 0.1 stays on its prior form.
