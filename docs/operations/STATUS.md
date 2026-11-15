@@ -719,3 +719,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Lua multi-entry shared heap için scalar nesne ve scalar/dynamic liste/sözlük handle kaynak üretimi eklendi; iki girişli dynamic dictionary kaynağı üretildi. Lua çalışma ortamı yok; sözdizimi ve çalışma doğrulanmadı. bigint/nested değerler, hostile-host ve kapsamlı doğrulama açık.
 
 - R/GMP multi-entry shared heap için scalar nesne ve scalar/dynamic liste/sözlük handle kaynak üretimi eklendi; iki girişli dynamic dictionary kaynağı üretildi. Bu ortamda R/GMP çalışma ortamı yok; sözdizimi, çalışma, hostile-host ve kapsamlı doğrulama yapılmadı. Nested/dynamic referanslar açık.
+
+- Python SharedProject typed list oluşturma ve Python shared emitter dictionary sınırı, proje heap'ine ait iç içe ref/array/dict değerlerini kabul eder. `dict[str,list[int]]` içindeki listeye bir girişte append ve başka girişte okuma P ile 42/8, üretilen Python ile 8 smoke verdi. Host tarafında iç referanslar aynı projeye ait olmalı; diğer hedeflerde nested ABI ve kapsamlı doğrulama açık.

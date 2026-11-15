@@ -130,8 +130,8 @@ class SharedProject:
         for value in items:
             self._check_value(element,value)
         if len(self.heap._objects)+len(self.heap._arrays)+len(self.heap._dicts)+2>self.heap._max_objects or self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+2+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','list input limit')
-        data=self.new_array({'kind':element.kind},items) if element.kind in ('bool','i32','i64','bigint','f64','dynamic') else None
-        if data is None: fail('UNSUPPORTED_FEATURE','list element ABI')
+        data=self.heap.allocate_array(element,len(items))
+        for index,value in enumerate(items): self.heap.array_store(data,index,value)
         return self.heap.allocate(nominal,{'data':data,'length':len(items)})
     def list_items(self,ref):
         """Return a snapshot of a project-owned typed list."""
