@@ -1,0 +1,137 @@
+"""Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
+from .codec import fail
+from .schema_v02 import materialize
+from .values_v02 import Type
+
+
+def emit_ruby(program):
+    classes,instructions=materialize(program)
+    functions={op['id']:op for op in instructions if op['op']=='function'}
+    inputs=[op for op in instructions if op['op']=='input']
+    def v(key): return '_v'+key
+    def text(value): return '['+', '.join(str(x) for x in value.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
+    sequence=0
+    def lower(region,scope,indent,*,top=False):
+        nonlocal sequence
+        out=[]
+        for op in region:
+            kind=op['op']
+            if kind=='function': continue
+            if kind=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if kind=='const':
+                t=op['type'];value=op['value'];expr='nil' if value is None else 'true' if value is True else 'false' if value is False else str(value)
+            elif kind in ('text','unicode'):
+                t=Type(kind);expr='['+', '.join(str(x) for x in op['units' if kind=='text' else 'points'])+'].freeze'
+            elif kind=='not': t=Type('bool');expr='!'+v(op['value'])
+            elif kind in ('add','sub','mul','div','eq','lt'):
+                a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if kind in ('eq','lt') else operand
+                if kind=='eq' and operand.kind in ('ref','array'): expr=a+'.equal?('+b+')'
+                elif kind=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
+                elif kind in ('add','sub','mul'): expr='_wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+', '+operand.kind[1:]+')'
+                else: expr=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b
+            elif kind=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');expr='_text('+v(op['text'])+').length'
+            elif kind=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') == '+v(op['right'])
+            elif kind=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
+            elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' == '+v(op['right'])
+            elif kind=='arrayNew': t=Type('array',element=op['element']);expr='@heap.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');expr='@heap.array_length('+v(op['array'])+')'
+            elif kind=='arrayLoad': t=scope[op['array']].element;expr='@heap.array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='arrayStore': out.append(indent+'@heap.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);fields=', '.join(text(k)+' => '+v(x) for k,x in op['fields'].items());expr='@heap.allocate('+text(op['class'])+', {'+fields+'})'
+            elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expr='@heap.load('+v(op['object'])+', '+text(op['field'])+')'
+            elif kind=='store': out.append(indent+'@heap.store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+')');continue
+            elif kind in ('call','callUnit'):
+                t=functions[op['callee']]['returns'];expr='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                if kind=='callUnit': out.append(indent+expr);continue
+            elif kind=='return': out.append(indent+'return '+v(op['value']));continue
+            elif kind=='returnUnit': out.append(indent+'return nil');continue
+            elif kind=='throw': out.append(indent+'raise VMThrow.new('+text(op['type'])+')');continue
+            elif kind=='if':
+                out.append(indent+'if '+v(op['condition']));out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
+            elif kind=='loop':
+                local=dict(scope)
+                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+v(item['id'])+' = '+v(item['initial']))
+                out.append(indent+'loop do');out.extend(lower(op['condition'],local,indent+'  '));out.append(indent+'  break unless '+v(op['test']));out.extend(lower(op['body'],dict(local),indent+'  '))
+                if op['state']: out.append(indent+'  '+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
+                out.append(indent+'end')
+                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+v(item['result'])+' = '+v(item['id']))
+                continue
+            elif kind in ('cfg','cfgUnit'):
+                sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
+                def edge(target,args,level):
+                    params=blocks[target]['params'];lines=[]
+                    if params: lines.append(level+', '.join(v(p['id']) for p in params)+' = '+', '.join(v(x) for x in args))
+                    lines.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'next']);return lines
+                entry=blocks[op['entry']]
+                if entry['params']: out.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
+                out.extend([indent+'_pc'+uid+' = '+str(numbers[op['entry']]),indent+'loop do',indent+'  case _pc'+uid])
+                for block in op['blocks']:
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'  when '+str(numbers[block['id']]));out.extend(lower(block['body'],local,indent+'    '));term=block['term'];level=indent+'    '
+                    if term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'break'])
+                    elif term['kind']=='yieldUnit': out.append(level+'break')
+                    elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
+                    else:
+                        out.append(level+'if '+v(term['condition']));out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'else');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'end')
+                out.extend([indent+'  else',indent+'    raise "invalid CFG program counter"',indent+'  end',indent+'end'])
+                if kind=='cfg': scope[op['id']]=op['type']
+                continue
+            elif kind=='try':
+                sequence+=1;uid=str(sequence);out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '))
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if handlers:
+                    out.append(indent+'rescue VMThrow => _error'+uid)
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(_error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'elsif')+' '+test);out.extend(lower(body,dict(scope),indent+'    '))
+                    out.extend([indent+'  else',indent+'    raise',indent+'  end'])
+                out.append(indent+'ensure');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end');continue
+            else: fail('UNSUPPORTED_FEATURE','Ruby 0.2 operation '+kind)
+            scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr)
+        return out
+    lines=['class VMThrow < StandardError', '  attr_reader :type', '  def initialize(type); @type=type; super(type); end', 'end',
+           'class Program',
+           '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)',
+           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @events=[]; end',
+           '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
+           '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,fields.dup); log("allocate",o.id,kind); o; end',
+           '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("load",o.id,f); o.fields.fetch(f); end',
+           '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
+           '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64") ? 0 : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,Array.new(n,x)); log("array_new",a.id,n); a; end',
+           '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
+           '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
+           '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
+           '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
+           '  def _wrap(x,b); (x+(1 << (b-1))) % (1 << b) - (1 << (b-1)); end',
+           '  def _div(a,b,bits); raise VMThrow.new("java.lang.ArithmeticException") if b==0; q=a.abs / b.abs; _wrap((a<0) != (b<0) ? -q : q,bits); end',
+           '  def _text(s); raise VMThrow.new("java.lang.NullPointerException") if s.nil?; s; end',
+           '  def _concat(a,b); raise "RESOURCE_LIMIT" if a.length+b.length>1000000; (a+b).freeze; end',
+           '  def _char_at(s,i); s=_text(s); raise VMThrow.new("java.lang.StringIndexOutOfBoundsException") if i<0 || i>=s.length; s[i]; end',
+           '  def _width(s,i); (0xd800..0xdbff).cover?(s[i]) && i+1<s.length && (0xdc00..0xdfff).cover?(s[i+1]) ? 2 : 1; end',
+           '  def _cp_length(s); s=_text(s); i=0; n=0; while i<s.length; i+=_width(s,i); n+=1; end; n; end',
+           '  def _cp_at(s,index); s=_text(s); i=0; n=0; while i<s.length; w=_width(s,i); return s[i,w].freeze if n==index; i+=w; n+=1; end; raise VMThrow.new("java.lang.StringIndexOutOfBoundsException"); end',
+           '  def _unicode_at(s,i); i+=s.length if i<0; raise VMThrow.new("python.IndexError") if i<0 || i>=s.length; [s[i]].freeze; end',
+           '  def _matches(t,c); parents={"java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"}; while t; return true if t==c; t=parents[t]; end; false; end']
+    for fn in functions.values():
+        params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
+        lines.append('  def _f'+fn['id']+'('+', '.join(params)+')');lines.extend(lower(fn['body'],scope,'    '));lines.append('  end')
+    args=['_in'+str(i) for i in range(len(inputs))]
+    lines.append('  def _execute('+', '.join(args)+')');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    nil');lines.append('  end')
+    lines.append('  def run('+', '.join(args)+')')
+    for i,op in enumerate(inputs):
+        name=args[i];t=op['type'];kind=t.kind
+        if kind=='bool': condition='!('+name+' == true || '+name+' == false)'
+        elif kind in ('i32','i64'): condition='!'+name+'.instance_of?(Integer) || '+name+' < -(1 << '+str(int(kind[1:])-1)+') || '+name+' >= (1 << '+str(int(kind[1:])-1)+')'
+        else:
+            upper='65535' if kind=='text' else '1114111';condition='!'+name+'.instance_of?(Array) || '+name+'.length>1000000 || '+name+'.any? { |x| !x.instance_of?(Integer) || x<0 || x>'+upper+' }'
+            if t.nullable: condition=name+' != nil && ('+condition+')'
+        lines.append('    raise ArgumentError, "invalid input" if '+condition)
+        if kind in ('text','unicode'): lines.append('    '+name+' = '+name+'.dup.freeze unless '+name+'.nil?')
+    lines.extend(['    @heap=Heap.new', '    begin', '      value=_execute('+', '.join(args)+')', '      {kind:"return", value:value, events:@heap.events}', '    rescue VMThrow => e', '      {kind:"throw", value:e.type, events:@heap.events}', '    end', '  end', 'end'])
+    return '\n'.join(lines)+'\n'
