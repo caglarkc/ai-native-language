@@ -546,7 +546,31 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
                     if loop and name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
                     expected=annotation(item.annotation,allow_list=True)
-                    if expected.startswith('map:') and isinstance(item.value,ast.Dict) and not item.value.keys:
+                    if expected=='list:dynamic' and isinstance(item.value,ast.List) and item.value.elts:
+                        if len(item.value.elts)>1000000: fail('RESOURCE_LIMIT','Python list literal size')
+                        values=[]
+                        for element in item.value.elts:
+                            current,kind=expr(element,region,scope,depth+1)
+                            if kind!='dynamic':
+                                boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':current});current=boxed
+                            values.append(current)
+                        length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':descriptor('dynamic'),'length':length}])
+                        for index,current in enumerate(values):
+                            offset=ident();region.extend([{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'arrayStore','array':array,'index':offset,'value':current}])
+                        region.append({'op':'alloc','id':value,'class':list_specs['dynamic'],'fields':{'data':array,'length':length}});t=expected
+                    elif expected=='map:dynamic' and isinstance(item.value,ast.Dict) and item.value.keys:
+                        if len(item.value.keys)>1000 or any(key is None for key in item.value.keys): fail('UNSUPPORTED_FEATURE','Python dictionary literal')
+                        pairs=[]
+                        for key,element in zip(item.value.keys,item.value.values):
+                            k,kt=expr(key,region,scope,depth+1);current,kind=expr(element,region,scope,depth+1)
+                            if kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary key type')
+                            if kind!='dynamic':
+                                boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':current});current=boxed
+                            pairs.append((k,current))
+                        value=ident();region.append({'op':'dictNew','id':value,'element':descriptor('dynamic')})
+                        for key,current in pairs: region.append({'op':'dictSet','dict':value,'key':key,'value':current})
+                        t=expected
+                    elif expected.startswith('map:') and isinstance(item.value,ast.Dict) and not item.value.keys:
                         value=ident();region.append({'op':'dictNew','id':value,'element':descriptor(expected[4:])});t=expected
                     elif expected.startswith('list:') and isinstance(item.value,ast.List) and not item.value.elts:
                         kind=expected[5:];length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':descriptor('dynamic' if kind=='unicode' else kind),'length':length},{'op':'alloc','id':value,'class':list_specs[kind],'fields':{'data':array,'length':length}}]);t=expected
