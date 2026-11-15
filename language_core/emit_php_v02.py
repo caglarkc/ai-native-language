@@ -64,6 +64,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='$_heap->arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='gmp_init($_heap->arrayLength('+v(op['array'])+'),10)'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='$_heap->arrayLoad('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayAppend': out.append(indent+'$_heap->arrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
             elif k=='arrayStore': out.append(indent+'$_heap->arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif k=='alloc': t=Type('ref',op['class']);expr='$_heap->allocate('+text(op['class'])+', ['+', '.join(text(n)+'=>'+v(x) for n,x in op['fields'].items())+'])'
             elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='$_heap->load('+v(op['object'])+', '+text(op['field'])+')'
@@ -139,6 +140,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
            '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
            '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',
+           '  function arrayAppend($a,$v) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(count($a->values)>=1000000 || $this->elements>=1000000) throw new RuntimeException("RESOURCE_LIMIT"); $this->log(["array_append",$a->id,count($a->values)]); $a->values[]=$v; $this->elements++; }',
            '  function arrayStore($a,$i,$v) { $j=$this->check($a,$i); $this->log(["array_store",$a->id,$j]); $a->values[$j]=$v; }', '}',
            'function _text($s) { if($s===null) throw new VMThrow("java.lang.NullPointerException"); return $s; }',
            'function _concat($a,$b) { if(count($a)+count($b)>1000000) throw new RuntimeException("RESOURCE_LIMIT"); return array_merge($a,$b); }',

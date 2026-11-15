@@ -524,3 +524,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Önceki Python `append` kopyalama yaklaşımı, ortak P `arrayAppend` işlemiyle değiştirildi: heap'teki aynı dizinin boyu değişir, takma adlar korunur ve bütçe yalnız eklenen eleman için artar. P yorumlayıcısı ile Python, JavaScript/TypeScript, Java ve Go üreticilerine bağlandı; Java ve Node örnekleri 7 döndürdü, Go derleme kontrolü geçti. Java kapasiteyi geometrik büyütür. Diğer hedefler bu yeni işlemi şimdilik açıkça reddeder (Swift reddi kontrol edildi); olay kimlikleri, tüm hedefler ve kapsamlı testler doğrulanmadı.
 
 - Ortak `arrayAppend`, Ruby, Dart VM ve Swift hedeflerine de bağlandı; takma adla append ve negatif indeks örneği üçünde 7 döndürdü. Bu örneğin ortaya çıkardığı Ruby CFG sonuç/blok parametresi kapsamı düzeltildi. Kapsamlı kontrol ve tüm hedeflerdeki olay kimliği eşitliği yapılmadı.
+
+- Ortak `arrayAppend` PHP, Lua, R ve Rust kaynak üreticilerine de eklendi; Python liste örneğinden dört kaynak üretimi kontrol edildi. Bu ortamda bu hedeflerin çalışma zamanları/derleyicileri bulunmadığından derleme veya çalıştırma doğrulanmadı; kapsamlı testler bekliyor.

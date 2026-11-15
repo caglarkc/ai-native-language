@@ -88,6 +88,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='_heap:array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='_heap:array_length('+v(op['array'])+')'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='_heap:array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayAppend': out.append(indent+'_heap:array_append('+v(op['array'])+', '+v(op['value'])+')');continue
             elif k=='arrayStore': out.append(indent+'_heap:array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif k=='alloc': t=Type('ref',op['class']);expr='_heap:allocate('+text(op['class'])+', {'+', '.join('['+text(n)+']='+v(x) for n,x in op['fields'].items())+'})'
             elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='_heap:load('+v(op['object'])+', '+text(op['field'])+')'
@@ -169,6 +170,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
            '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
            '  function h:array_load(a,i) self:check(a,i); self:log({"array_load",a.id,i}); return a.values[i+1] end',
+           '  function h:array_append(a,v) if not a then _throw("java.lang.NullPointerException") end; if a.n>=1000000 or self.elements>=1000000 then error("RESOURCE_LIMIT") end; self:log({"array_append",a.id,a.n}); a.n=a.n+1; a.values[a.n]=v; self.elements=self.elements+1 end',
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']

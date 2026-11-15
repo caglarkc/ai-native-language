@@ -82,6 +82,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='gmp::as.bigz(.array_length('+v(op['array'])+'))'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='.array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayAppend': out.append(indent+'.array_append('+v(op['array'])+', '+v(op['value'])+')');continue
             elif k=='arrayStore': out.append(indent+'.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif k=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(text(n) for n in op['fields']);vals=', '.join(v(x) for x in op['fields'].values());expr='.allocate('+text(op['class'])+', c('+keys+'), list('+vals+'))'
@@ -210,6 +211,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .array_length <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); .log(list("array_length",a$id)); length(a$values) }',
            '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
            '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',
+           '    .array_append <- function(a,v) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(length(a$values)>=1000000L || .heap$elements>=1000000L) stop("RESOURCE_LIMIT"); .log(list("array_append",a$id,length(a$values))); a$values[length(a$values)+1L] <- list(v); .heap$elements <- .heap$elements+1L; invisible(NULL) }',
            '    .array_store <- function(a,i,v) { j <- .check(a,i); .log(list("array_store",a$id,j-1L)); a$values[j] <- list(v); invisible(NULL) }'])
     if global_manifest is not None:
         lines.append('    .global_read <- function(name) { if(!exists(name,envir=.project$globals,inherits=FALSE)) stop("unknown global"); .log(list("global_load",name)); get(name,envir=.project$globals,inherits=FALSE) }')
