@@ -1,6 +1,6 @@
 """Experimental Swift lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,18 +15,19 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
+    import json
+    has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','ref':'Obj?','array':'Arr?','unit':'Void'}
+    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','ref':'Obj?','array':'Arr?','unit':'Void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
-    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','ref':'ref','array':'array'}[t.kind]
+    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','ref':'ref','array':'array'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -132,8 +133,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 t=op['type'];args=['.'+variant(param)+'('+v(arg)+')' for arg,param in zip(op['args'],op['params'])]
                 expression='_as_'+t.kind+'(try _checkedEffectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+'))'
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='BigInt('+text(str(value))+')!' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='['+', '.join(str(x) for x in op['units'])+']'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt('+v(op['value'])+')'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='try _unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='['+', '.join(str(x) for x in op['units'])+']'
             elif kind=='bytesConcat': t=Type('bytes');expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='Int32('+v(op['text'])+'.count)'
@@ -163,9 +166,11 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='store':
                 t=scope[op['value']];out.append(indent+'try _heap.store('+v(op['object'])+', '+text(op['field'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right']);expression=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b if kind in ('eq','lt') else 'try _bigDiv('+a+', '+b+', '+text(kind)+')' if kind in ('floorDiv','mod') else '_big('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+')'
+                else: expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+(', _state' if global_manifest is not None else '')+')'
                 if kind=='callUnit': out.append(indent+expression);continue
@@ -204,7 +209,15 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'private func _unicodeAt(_ s:[Int32]?,_ i:Int32) throws -> [Int32]? { let s=s!; var n=Int64(i); if n<0 { n+=Int64(s.count) }; if n<0 || n>=Int64(s.count) { throw VMError.thrown("python.IndexError") }; return [s[Int(n)]] }',
            'private func _div32(_ a:Int32,_ b:Int32) throws -> Int32 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int32.min && b == -1 { return Int32.min }; return a/b }',
            'private func _div64(_ a:Int64,_ b:Int64) throws -> Int64 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int64.min && b == -1 { return Int64.min }; return a/b }']
-    for kind in ('bool','i32','i64','text','unicode','bytes','ref','array'):
+    if has_bigint:
+        lines.insert(0,'import BigInt')
+        lines=[line.replace('i64(Int64), text(', 'i64(Int64), bigint(BigInt), text(').replace('case "i64": value = .i64(0);', 'case "i64": value = .i64(0); case "bigint": value = .bigint(BigInt(0));') for line in lines]
+        lines.extend(['private func _big(_ x:BigInt) -> BigInt { if String(x.magnitude).count>4096 { fatalError("RESOURCE_LIMIT") }; return x }',
+          'private func _bigDiv(_ a:BigInt,_ b:BigInt,_ kind:String) throws -> BigInt { if b==0 { throw VMError.thrown("python.ZeroDivisionError") }; var q=a/b; var r=a%b; if r != 0 && ((a<0) != (b<0)) { q-=1; r+=b }; return _big(kind=="floorDiv" ? q : r) }',
+          'private func _unicodeAtBig(_ s:[Int32]?,_ i:BigInt) throws -> [Int32]? { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return try _unicodeAt(s,Int32(i.description)!) }'])
+    value_kinds=['bool','i32','i64','text','unicode','bytes','ref','array']
+    if has_bigint: value_kinds.append('bigint')
+    for kind in value_kinds:
         lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')
     if effect_manifest is not None:
         lines.insert(0,'import CryptoKit');lines.insert(0,'import Foundation')
@@ -220,7 +233,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         lines.append('private func _globalCheck(_ name:String,_ value:Value) throws -> Value { switch name {')
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  case '+name+':')
-            if kind in ('bool','i32','i64'): lines.append('    if case .'+kind+' = value { return value }; throw VMError.thrown("INVALID_GLOBAL")')
+            if kind=='bigint': lines.append('    if case let .bigint(x)=value { return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
+            elif kind in ('bool','i32','i64'): lines.append('    if case .'+kind+' = value { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='bytes': lines.append('    if case let .bytes(x)=value, x.count<=1000000 { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
             else: lines.append('    if case let .unicode(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 && a.allSatisfy({ $0>=0 && $0<=1114111 }) { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
@@ -244,6 +258,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
+        if kind=='bigint': lines.append('    _ = _big('+arg+')')
         if kind=='bytes': lines.append('    if '+arg+'.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
         if kind in ('text','unicode'):
             if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
