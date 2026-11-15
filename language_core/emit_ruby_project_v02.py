@@ -9,7 +9,7 @@ from .values_v02 import Type
 
 
 def emit_ruby_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={};shared_header=None
     for module in collection['modules']:
@@ -61,5 +61,11 @@ def emit_ruby_project(collection):
     api.extend(['  def self.reference_kind(nominal)', '    kinds={'+ref_nominal+'}; kinds.fetch(nominal)', '  end', '  def self.dictionary_value(state,kind,value)', '    refs={'+ref_kinds+'}; if refs.key?(kind); return state.resolve_object(value,refs[kind]); end; state.check(value,[kind,false])', '  end'])
     api.extend(['  def self.new_dictionary(state,kind,entries)', '    raise ArgumentError unless entries.instance_of?(Hash); refs={'+ref_kinds+'}; raise ArgumentError unless ["bool","i32","i64","bigint","f64","unicode","dynamic"].include?(kind) || refs.key?(kind); checked=entries.map { |k,v| [state.check(k,["unicode",false]),dictionary_value(state,kind,v)] }; heap=state.heap; dict=heap.dict_new; checked.each { |k,v| heap.dict_set(dict,k,v) }; state.wrap_dict(dict,kind)', '  end', '  def self.dictionary_items(state,token,kind)', '    dict=state.resolve_dict(token,kind); refs={'+ref_kinds+'}; dict.values.map { |k,v| [k.dup,refs.key?(kind) ? state.wrap_object(v) : state.check(v,[kind,false])] }', '  end'])
     api.extend(['  def self.new_array(state,kind,items)', '    raise ArgumentError unless ["bool","i32","i64","bigint","f64","dynamic"].include?(kind) && items.instance_of?(Array) && items.length<=1000000; values=items.map { |x| state.check(x,[kind,false]) }; heap=state.heap; a=heap.array_new(kind,values.length); values.each_with_index { |v,i| heap.array_store(a,i,v) }; state.wrap_array(a)', '  end', '  def self.array_items(state,token,kind)', '    a=state.resolve_array(token,kind); a.values.map { |value| state.check(value,[kind,false]) }', '  end'])
-    first=next(iter(names.values()));factory='\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project\n    '+first+'.new.create_project_state({'+', '.join(values)+'})\n  end\nend\n'
+    first=next(iter(names.values()));startup=[]
+    for step in collection.get('initializers',[]):
+        klass=names[step['module']+'::'+step['name']]
+        startup.append('    result='+klass+'.new.run(project_state:state); raise VMThrow.new(result[:value]) unless result[:kind]=="return"')
+    private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
+    create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
+    factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project\n    state='+create+'\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
     return {'source':shared_header+'\n'.join(parts)+factory,'public':names,'status':'unverified'}
