@@ -797,3 +797,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# shared Project scalar/dynamic ArrayHandle, `NewArray`/`ArrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. C# derleyicisi yok; derleme/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
 
 - Rust shared Project scalar/dynamic ArrayHandle, `new_array`/`array_items`/`array_handle` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. Rust derleyicisi yok; borrow/exception, derleme/çalıştırma, nullable/bigint/ref/nested array ve kapsamlı doğrulama açık.
+
+- PHP/GMP shared Project scalar/dynamic ArrayHandle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. PHP/GMP yok; sözdizimi/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
