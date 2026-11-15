@@ -692,10 +692,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if not isinstance(item.target,ast.Name) or item.target.id in global_bindings or item.target.id in signatures or item.target.id in class_specs or item.target.id in exception_names or item.target.id in ('len','str','int','bool','float','isinstance','super'): fail('UNSUPPORTED_FEATURE','Python CFG loop binding')
                 is_range=isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range'
                 if not is_range:
+                    # Mapping iteration can only enter this path with a statically
+                    # identified dictionary name. Calls and writes are excluded so
+                    # its key set cannot change through an alias during iteration.
+                    mapping=isinstance(item.iter,ast.Name) and item.iter.id in map_names
+                    if mapping and any(isinstance(n,(ast.Call,ast.Delete)) or isinstance(n,(ast.Assign,ast.AnnAssign,ast.AugAssign)) and any(isinstance(t,(ast.Subscript,ast.Attribute)) and isinstance(t.ctx,(ast.Store,ast.Del)) for t in ast.walk(n)) for statement in item.body for n in ast.walk(statement)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during CFG iteration')
                     token=ident();counter='__p_list_counter_'+token;source='__p_list_source_'+token
                     mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
                     if counter in mentioned or source in mentioned or counter in global_bindings or source in global_bindings or counter in signatures or source in signatures or counter in class_specs or source in class_specs: fail('CONFLICT','Python list temporary name')
-                    init={'kind':'local','synthetic':'listInit','source':item.iter,'counter':counter,'list':source}
+                    init={'kind':'local','synthetic':'listInit','source':item.iter,'counter':counter,'list':source,'mapping':mapping}
                     value={'kind':'local','synthetic':'listValue','target':item.target.id,'counter':counter,'list':source}
                     post={'kind':'local','synthetic':'listAdvance','counter':counter}
                     loop={'kind':'loop','condition':{'synthetic':'listCondition','counter':counter,'list':source},'body':{'kind':'sequence','items':[value]+[cfg_record(x,depth+1) for x in item.body]},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
@@ -721,7 +726,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         list_names.update(arg.arg for arg in fn.args.args if isinstance(arg.annotation,ast.Subscript) and isinstance(arg.annotation.value,ast.Name) and arg.annotation.value.id=='list')
         string_names={item.target.id for item in ast.walk(fn) if isinstance(item,ast.AnnAssign) and isinstance(item.target,ast.Name) and isinstance(item.annotation,ast.Name) and item.annotation.id=='str'}
         string_names.update(arg.arg for arg in fn.args.args if isinstance(arg.annotation,ast.Name) and arg.annotation.id=='str')
-        supported_ranges=all((isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range') or isinstance(item.iter,ast.List) or isinstance(item.iter,ast.Constant) and isinstance(item.iter.value,str) or isinstance(item.iter,ast.Name) and item.iter.id in list_names| string_names or item.orelse or any(isinstance(n,(ast.Break,ast.Continue)) for statement in item.body for n in ast.walk(statement)) for item in range_loops)
+        map_names={item.target.id for item in ast.walk(fn) if isinstance(item,ast.AnnAssign) and isinstance(item.target,ast.Name) and isinstance(item.annotation,ast.Subscript) and isinstance(item.annotation.value,ast.Name) and item.annotation.value.id=='dict'}
+        map_names.update(arg.arg for arg in fn.args.args if isinstance(arg.annotation,ast.Subscript) and isinstance(arg.annotation.value,ast.Name) and arg.annotation.value.id=='dict')
+        supported_ranges=all((isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range') or isinstance(item.iter,ast.List) or isinstance(item.iter,ast.Constant) and isinstance(item.iter.value,str) or isinstance(item.iter,ast.Name) and item.iter.id in list_names|string_names|map_names or item.orelse or any(isinstance(n,(ast.Break,ast.Continue)) for statement in item.body for n in ast.walk(statement)) for item in range_loops)
         try_needs_cfg=any(isinstance(item,ast.Try) and (any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)) or any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt))) for item in ast.walk(fn))
         use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops) or try_needs_cfg) and supported_ranges
         if use_cfg:
@@ -729,20 +736,21 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             def cfg_expression(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='listCondition':
                     obj,kind=local[node['list']];index,index_kind=local[node['counter']]
-                    if not (kind.startswith('list:') or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
-                    length=ident();test=ident();length_op={'op':'unicodeLength','id':length,'text':obj} if kind=='unicode' else {'op':'load','id':length,'object':obj,'field':'length'};region.extend([length_op,{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
+                    if not (kind.startswith(('list:','map:')) or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
+                    length=ident();test=ident();length_op={'op':'unicodeLength','id':length,'text':obj} if kind=='unicode' else {'op':'dictLength','id':length,'dict':obj} if kind.startswith('map:') else {'op':'load','id':length,'object':obj,'field':'length'};region.extend([length_op,{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
                 value,t=expr(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='listInit':
                     value,t=expr(item['source'],region,local,depth)
-                    if not (t.startswith('list:') or t=='unicode'): fail('UNSUPPORTED_FEATURE','Python CFG iteration operand')
+                    if not (t.startswith(('list:','map:')) or t=='unicode') or t.startswith('map:') and not item['mapping']: fail('UNSUPPORTED_FEATURE','Python CFG iteration operand')
                     zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'});local[item['list']]=(value,t);local[item['counter']]=(zero,'i32');return region
                 if synthetic=='listValue':
                     obj,kind=local[item['list']];index,index_kind=local[item['counter']]
-                    if not (kind.startswith('list:') or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
+                    if not (kind.startswith(('list:','map:')) or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
                     value=ident()
                     if kind=='unicode': region.append({'op':'unicodeAt','id':value,'text':obj,'index':index});t='unicode'
+                    elif kind.startswith('map:'): region.append({'op':'dictKeyAt','id':value,'dict':obj,'index':index});t='unicode'
                     else:
                         array=ident();region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'arrayLoad','id':value,'array':array,'index':index}]);t=kind[5:]
                         if t=='unicode':
