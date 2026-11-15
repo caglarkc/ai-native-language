@@ -155,6 +155,27 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
             for index,item in enumerate(items):
                 if not isinstance(item,list) or not item: fail('UNSUPPORTED_FEATURE','Ruby CFG statement')
                 kind=item[0]
+                if kind=='begin':
+                    spec=item[1]
+                    if not isinstance(spec,list) or len(spec)!=5 or spec[0]!='bodystmt' or spec[2] is not None or spec[3] is not None or not isinstance(spec[4],list) or spec[4][0]!='ensure': fail('UNSUPPORTED_FEATURE','Ruby CFG rescue or ensure')
+                    def writes(value):
+                        found=set();pending=[value]
+                        while pending:
+                            entry=pending.pop()
+                            if isinstance(entry,list):
+                                if entry and entry[0]=='assign' and isinstance(entry[1],list) and entry[1][0]=='var_field' and entry[1][1][0]=='@ident': found.add(entry[1][1][1])
+                                pending.extend(entry)
+                        return found
+                    changed=writes(spec[1]);cleanup=spec[4][1]
+                    if writes(cleanup): fail('UNSUPPORTED_FEATURE','Ruby ensure local mutation')
+                    pending=[cleanup]
+                    while pending:
+                        entry=pending.pop()
+                        if isinstance(entry,list):
+                            if entry and entry[0]=='@ident' and len(entry)>1 and entry[1] in changed: fail('UNSUPPORTED_FEATURE','Ruby ensure local dependency')
+                            pending.extend(entry)
+                    output.append({'kind':'try','body':cfg_items(spec[1],depth+1),'finally':cfg_items(cleanup,depth+1)});continue
+                if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
                 if kind=='while':
                     output.append({'kind':'loop','condition':item[1],'body':cfg_items(item[2],depth+1)});continue
                 if kind=='if':

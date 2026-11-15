@@ -1065,3 +1065,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Swift target emission now models CFG jumps and return completions through try/catch/finally using private control errors and pending-completion precedence. Local Swift runtime smokes covered break/cleanup→42, catch/break/cleanup→42, finally-return overriding break or throw→7, and a unit-return function. This is narrow evidence; richer exception payloads, shared ABI and full target behavior remain open.
 
 - Ruby target emission routes validated CFG jumps through `ensure` using a private control exception separate from VMThrow. Local Ruby smokes returned 42 after break/cleanup, 7 when cleanup returned, and 3 when a restricted try-body local update was carried across break. Wider exception and ABI behavior remains unverified.
+
+- Ruby Ripper scalar loops now accept bounded `begin ... ensure` around break/next/return, with no rescue clauses, no ensure-local writes and no cleanup reads of locals changed by the body. P and emitted Ruby smokes returned 42 for break/ensure and 7 when ensure returned. General rescue, state reconciliation and Ruby language semantics remain open.
