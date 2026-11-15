@@ -119,6 +119,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         kind=node.get('type')
         if kind=='BlockStatement': return all(guardable_user_iterator_body(x) for x in node.get('body',[]))
         if kind=='IfStatement': return guardable_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or guardable_user_iterator_body(node['alternate']))
+        if kind in ('WhileStatement','ForStatement','ForOfStatement'): return guardable_user_iterator_body(node.get('body',{}))
         if kind in ('BreakStatement','ContinueStatement'): return node.get('label') is None
         return kind in ('EmptyStatement','ExpressionStatement','VariableDeclaration','ThrowStatement','ReturnStatement')
     def copy_object_data(target,source,region,*,define=False):
