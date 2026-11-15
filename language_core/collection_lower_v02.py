@@ -199,3 +199,27 @@ def delete_stride(region, ident, array, length, start, end, step):
                    {'op':'if','condition':active,'then':[compact,shrink],'else':[]},
                    {'op':'sub','id':new_length,'left':length,'right':count_final}])
     return new_length
+
+
+def stride_count(region, ident, start, end, step):
+    zero,one,delta,cursor,count,cursor_final,count_final,test,next_cursor,next_count=(ident() for _ in range(10))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
+                   {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
+                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
+                   {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
+                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'body':[{'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_count,'left':count,'right':one}],
+                    'next':[next_cursor,next_count]}])
+    return count_final
+
+
+def stride_write(region, ident, array, snapshot, start, end, step):
+    zero,one,delta,cursor,index,cursor_final,index_final,test,value,next_cursor,next_index=(ident() for _ in range(11))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
+                   {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
+                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
+                   {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':index,'initial':zero,'result':index_final}],
+                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'body':[{'op':'arrayLoad','id':value,'array':snapshot,'index':index},{'op':'arrayStore','array':array,'index':cursor,'value':value},
+                            {'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_index,'left':index,'right':one}],
+                    'next':[next_cursor,next_index]}])

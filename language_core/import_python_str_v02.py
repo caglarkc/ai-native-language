@@ -7,7 +7,8 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode, delete_stride
+from .numeric_lower_v02 import unsigned_i32_decimal
+from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode, delete_stride, stride_count, stride_write
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
@@ -709,14 +710,23 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     array,kind=expr(item.targets[0].value,region,scope);key=item.targets[0].slice
                     if isinstance(key,ast.Slice):
                         if not kind.startswith('list:') or not empty and t!=kind: fail('UNSUPPORTED_FEATURE','Python slice assignment type')
-                        data,length,start,end=slice_range(key,array,region,scope,depth);zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
+                        stride=literal_step(key)
+                        if stride==1: data,length,start,end=slice_range(key,array,region,scope,depth)
+                        else: data,length,start,end=strided_range(key,array,kind,stride,region,scope,depth)
+                        zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
                         element=kind[5:];stored='dynamic' if element=='unicode' else element
                         if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python slice assignment element')
                         if empty:
                             snapshot=ident();count=zero;region.append({'op':'arrayNew','id':snapshot,'element':descriptor(stored),'length':zero})
                         else:
                             source=ident();source_length=ident();region.extend([{'op':'load','id':source,'object':value,'field':'data'},{'op':'load','id':source_length,'object':value,'field':'length'}]);snapshot,count=copy_range(region,ident,source,descriptor(stored),zero,source_length)
-                        size=replace_range(region,ident,data,length,start,end,snapshot,count);region.append({'op':'store','object':array,'field':'length','value':size});continue
+                        if stride==1:
+                            size=replace_range(region,ident,data,length,start,end,snapshot,count);region.append({'op':'store','object':array,'field':'length','value':size})
+                        else:
+                            expected=stride_count(region,ident,start,end,stride);equal=ident();mismatch=ident();region.extend([{'op':'eq','id':equal,'left':count,'right':expected},{'op':'not','id':mismatch,'value':equal}]);error_body=[]
+                            actual_text=unsigned_i32_decimal(error_body,ident,count);expected_text=unsigned_i32_decimal(error_body,ident,expected);prefix=ident();middle=ident();first=ident();second=ident();message=ident();error=ident()
+                            error_body.extend([{'op':'unicode','id':prefix,'points':[ord(c) for c in 'attempt to assign sequence of size ']},{'op':'unicode','id':middle,'points':[ord(c) for c in ' to extended slice of size ']},{'op':'unicodeConcat','id':first,'left':prefix,'right':actual_text},{'op':'unicodeConcat','id':second,'left':first,'right':middle},{'op':'unicodeConcat','id':message,'left':second,'right':expected_text},{'op':'exceptionNew','id':error,'name':'python.ValueError','ancestors':['python.Exception','python.BaseException'],'message':message},{'op':'throwValue','value':error}]);region.append({'op':'if','condition':mismatch,'then':error_body,'else':[]});stride_write(region,ident,data,snapshot,start,end,stride)
+                        continue
                     if empty: fail('UNSUPPORTED_FEATURE','Python empty list assignment')
                     if kind.startswith('map:'):
                         index,it=expr(key,region,scope)
