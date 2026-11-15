@@ -21,7 +21,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable object input ABI')
@@ -181,6 +181,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.Message()'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+string_literal(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='new Dynamic('+string_literal(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments=v(op['value'])+', new string[]{'+', '.join(string_literal(x) for x in tags)+'}, new string[]{'+', '.join(string_literal(x) for x in allowed)+'}'
+                if kind=='dynamicRefIs': t=Type('bool');expression='_dynamicRefIs('+arguments+')'
+                else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.Tag == '+string_literal(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+string_literal(repr(t))+')')
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew('+string_literal(op['element'].kind)+')'
@@ -223,9 +228,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static bool _matchesThrow(System.Exception e,string name) { var p=e as PThrow; return p!=null && p.Payload!=null ? p.Payload.Matches(name) : _matches(_exceptionType(e),name); }',
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
-           '  internal sealed class Obj { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
+           '  internal sealed class Obj { public int Id; public string Kind; public Heap Owner; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
            '  internal sealed class Arr { public int Id; public System.Collections.Generic.List<object> Values; }',
            '  internal sealed class Dynamic { public readonly string Tag; public readonly object Value; public Dynamic(string tag,object value) { Tag=tag; Value=value; } }',
+           '  private static bool _dynamicRefIs(Dynamic x,string[] tags,string[] allowed) { return x!=null && System.Array.IndexOf(tags,x.Tag)>=0 && x.Value is Obj && System.Array.IndexOf(allowed,((Obj)x.Value).Kind)>=0; }',
+           '  private static Obj _dynamicRefUnbox(Dynamic x,string[] tags,string[] allowed) { if(!_dynamicRefIs(x,tags,allowed)) throw new PThrow("python.TypeError"); return (Obj)x.Value; }',
            '  private static object _dynamicUnbox(Dynamic x,string tag) { if(x.Tag!=tag) throw new PThrow("python.TypeError"); return x.Value; }',
            '  internal sealed class Dict { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); }',
            '  internal sealed class Heap {',
@@ -236,7 +243,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public bool CanAllocateList(int n) { return n>=0 && (long)sequence+2<=10000 && (long)elements+n<=1000000 && (long)Events.Count+n+2<=100000; }',
            '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
            '    public string ObjectClass(Obj o) { if(o==null) throw new PThrow("java.lang.NullPointerException"); return o.Kind; }',
-           '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence, Kind=kind }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
+           '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence, Kind=kind, Owner=this }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
            '    private string DictKey(int[] k) { if(k==null) throw new System.InvalidOperationException("INVALID_PROGRAM"); char[] chars=new char[k.Length*2]; for(int i=0;i<k.Length;i++) { chars[2*i]=(char)(k[i]>>16); chars[2*i+1]=(char)k[i]; } return new string(chars); }',

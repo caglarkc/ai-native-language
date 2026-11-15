@@ -739,3 +739,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ `dynamicRefIs`/`dynamicRefUnbox` ve `newDynamicObject`, proje heap kimliği/nominal alt türle dinamik nesne referanslarını list/dict içinde taşır; Base etiketli Child override C11/C++17 smoke'ta 7 verdi. AMD64 SysV aynı örnekten assembly üretti, çalıştırılmadı. Nested alan, hostile-host ve kapsamlı doğrulama açık.
 
 - Kotlin `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrolüyle liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. Kotlin derleyicisi yok, derleme/çalıştırma yapılmadı; kaynak üretimi doğruluk kanıtı değildir.
+
+- C# `dynamicRefIs`/`dynamicRefUnbox` ve `DynamicObject` için heap/nominal kontrolüyle list/dict kaynak üretimi eklendi; örnek kaynak üretildi. C# derleyicisi yok, derleme/çalıştırma yapılmadı; kaynak üretimi doğruluk kanıtı değildir.
