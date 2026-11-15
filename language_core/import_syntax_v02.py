@@ -262,7 +262,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if not re.fullmatch(r'\$?[A-Za-z_][A-Za-z0-9_]*',var): fail('UNSUPPORTED_FEATURE','source parameter name')
             params.append((var,kind))
         if len(params)>64 or len({x for x,_ in params})!=len(params): fail('INVALID_PROGRAM','source parameters')
-        if owner: params.insert(0,('@this','class:'+owner))
+        if owner: params.insert(0,('@this',(('borrow_mut:' if rust_methods[id(node)] else 'borrow:') if language=='rust' else 'class:')+owner))
         records.append({'name':name,'key':key,'owner':owner,'constructor':is_constructor,'receiverMutable':rust_methods.get(id(node),False),'parameterMutable':parameter_mutability,'params':params,'returns':return_kind,'body':body})
     if any(record['owner'] is None and record['name'] in class_specs for record in records): fail('UNSUPPORTED_FEATURE','source constructor name collision')
     if entry_name is None:
@@ -614,7 +614,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 key=rust_nominal(obj_type)+'.'+name
                 if key not in functions: fail('UNRESOLVED_BINDING','Rust instance method')
                 if rust_mutable_methods[key] and obj not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust mutable receiver')
-                values=[(obj,'class:'+rust_nominal(obj_type))]
+                values=[(obj,('borrow_mut:' if rust_mutable_methods[key] else 'borrow:')+rust_nominal(obj_type))]
                 for arg in children(field(node,'arguments')):
                     if rust_mutable_methods[key]:
                         pending=[arg]
