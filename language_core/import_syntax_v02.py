@@ -553,13 +553,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='lua' and kind=='nil':
             null=ident();out=ident();region.append({'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None});region.append({'op':'dynamicBox','id':out,'value':null});return out,'dynamic'
         if language=='lua' and kind=='table_constructor':
-            out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}});seen=set()
+            out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}});position=0
             for item in children(node):
-                if item['type']!='field' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
-                key=field(item,'name');value_node=field(item,'value')
-                if key['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)) or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
-                seen.add(text(key));value,t=expression(value_node,region,scope,depth+1)
-                encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1);lua_table_store(out,encoded,value,t,region,raw=True)
+                if item['type']!='field': fail('UNSUPPORTED_FEATURE','Lua table constructor field')
+                parts=children(item);value_node=field(item,'value')
+                if len(parts)==1:
+                    position+=1;index=ident();region.append({'op':'const','id':index,'type':{'kind':'i64'},'value':str(position)});encoded=lua_integer_key(index,region)
+                elif len(parts)==2:
+                    key=field(item,'name');prefix=raw[item['start']:key['start']].decode('utf-8').strip();between=raw[key['end']:value_node['start']].decode('utf-8').strip()
+                    if not prefix and between=='=' and key['type']=='identifier' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)): encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1)
+                    elif prefix=='[' and re.fullmatch(r'\]\s*=',between): encoded=lua_key(key,region,scope,depth+1)
+                    else: fail('UNSUPPORTED_FEATURE','Lua table key')
+                else: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
+                value,t=expression(value_node,region,scope,depth+1);lua_table_store(out,encoded,value,t,region,raw=True)
             return out,'luatable'
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
             target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)
