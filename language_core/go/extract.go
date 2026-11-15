@@ -169,14 +169,16 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if len(n.Lhs)!=1 || len(n.Rhs)!=1 { reject() }
         if selector,ok:=n.Lhs[0].(*ast.SelectorExpr); ok {
             if selection:=e.info.Selections[selector]; selection!=nil && selection.Kind()==types.FieldVal {
-                if n.Tok!=token.ASSIGN || len(selection.Index())!=1 { reject() };id,ok:=selector.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];if _,ok:=e.vars[obj]; !ok || !strings.HasPrefix(kind(obj.Type()),"struct:") { reject() }
-                value:=e.expr(n.Rhs[0],0);if value["type"]!=kind(e.info.TypeOf(selector)) { reject() }
+                if len(selection.Index())!=1 { reject() };id,ok:=selector.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];if _,ok:=e.vars[obj]; !ok || !strings.HasPrefix(kind(obj.Type()),"struct:") { reject() }
+                value:=e.expr(n.Rhs[0],0);fieldType:=kind(e.info.TypeOf(selector));if value["type"]!=fieldType { reject() }
+                if n.Tok!=token.ASSIGN { ops:=map[token.Token]string{token.ADD_ASSIGN:"add",token.SUB_ASSIGN:"sub",token.MUL_ASSIGN:"mul"};op,ok:=ops[n.Tok];if !ok || (fieldType!="i32" && fieldType!="i64") { reject() };value=map[string]any{"kind":"binary","type":fieldType,"op":op,"left":e.expr(selector,0),"right":value} }
                 return map[string]any{"kind":"objectSet","object":e.expr(selector.X,0),"field":selector.Sel.Name,"value":value}
             }
         }
         if index,ok:=n.Lhs[0].(*ast.IndexExpr); ok {
-            if n.Tok!=token.ASSIGN { reject() };array,offset:=e.sliceIndex(index,depth+1);value:=e.expr(n.Rhs[0],0)
-            if array["type"]!="slice:"+value["type"].(string) { reject() }
+            array,offset:=e.sliceIndex(index,depth+1);value:=e.expr(n.Rhs[0],0);fieldType:=kind(e.info.TypeOf(index))
+            if array["type"]!="slice:"+fieldType || value["type"]!=fieldType { reject() }
+            if n.Tok!=token.ASSIGN { ops:=map[token.Token]string{token.ADD_ASSIGN:"add",token.SUB_ASSIGN:"sub",token.MUL_ASSIGN:"mul"};op,ok:=ops[n.Tok];if !ok || (fieldType!="i32" && fieldType!="i64") { reject() };value=map[string]any{"kind":"binary","type":fieldType,"op":op,"left":e.expr(index,0),"right":value} }
             return map[string]any{"kind":"arraySet","array":array,"index":offset,"value":value}
         }
         if n.Tok==token.ADD_ASSIGN || n.Tok==token.SUB_ASSIGN || n.Tok==token.MUL_ASSIGN {
@@ -200,9 +202,18 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.IncDecStmt:
+        if n.Tok!=token.INC && n.Tok!=token.DEC { reject() };op:="add";if n.Tok==token.DEC { op="sub" }
+        if selector,ok:=n.X.(*ast.SelectorExpr);ok {
+            selection:=e.info.Selections[selector];id,ok:=selector.X.(*ast.Ident);if !ok || selection==nil || selection.Kind()!=types.FieldVal || len(selection.Index())!=1 { reject() };obj:=e.info.Uses[id];if _,ok:=e.vars[obj];!ok || !strings.HasPrefix(kind(obj.Type()),"struct:") { reject() }
+            t:=kind(e.info.TypeOf(selector));if t!="i32" && t!="i64" { reject() };value:=map[string]any{"kind":"binary","type":t,"op":op,"left":e.expr(selector,0),"right":map[string]any{"kind":"literal","type":t,"value":"1"}}
+            return map[string]any{"kind":"objectSet","object":e.expr(selector.X,0),"field":selector.Sel.Name,"value":value}
+        }
+        if index,ok:=n.X.(*ast.IndexExpr);ok {
+            array,offset:=e.sliceIndex(index,depth+1);t:=kind(e.info.TypeOf(index));if t!="i32" && t!="i64" { reject() };value:=map[string]any{"kind":"binary","type":t,"op":op,"left":e.expr(index,0),"right":map[string]any{"kind":"literal","type":t,"value":"1"}}
+            return map[string]any{"kind":"arraySet","array":array,"index":offset,"value":value}
+        }
         id,ok:=n.X.(*ast.Ident); if !ok || (n.Tok!=token.INC && n.Tok!=token.DEC) { reject() }
         obj:=e.info.Uses[id]; if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" { reject() }
-        op:="add"; if n.Tok==token.DEC { op="sub" }
         value:=map[string]any{"kind":"binary","type":t,"op":op,"left":e.expr(id,0),"right":map[string]any{"kind":"literal","type":t,"value":"1"}}
         if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
         if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
