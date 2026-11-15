@@ -1087,3 +1087,5 @@ Minimal smoke: Python source break plus cleanup, catch plus break plus cleanup, 
 The Go and Java emitters now also lower these lexical state cells and resolve deferred jump arguments after cleanup. Minimal compilation/execution smoke returned 42 for a Python bigint CFG emitted as Go and a Java int CFG emitted as Java (local Go and JDK 17). Full coverage and cross-target verification remain deferred; all other target emitters still need these operations, and the limitations above remain.
 
 Dart now emits the lexical state cells and deferred cleanup jump arguments as well. Its CFG variables use `late` declarations, allowing non-nullable bigint and reference values to be assigned on their incoming edges. A local Dart execution of the Python bigint break/finally smoke returned 42; broad validation is deferred.
+
+Swift now emits lexical cleanup state cells and resolves deferred CFG arguments after cleanup. A local Swift run of a Java int break/finally source returned 42; the compiler issued unused-variable and unreachable-code warnings. Broader validation remains deferred.

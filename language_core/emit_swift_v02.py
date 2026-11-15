@@ -34,6 +34,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         if op['op']=='try' and has_cfg_jump:
@@ -44,6 +45,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -58,7 +60,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False,in_try=False):
         nonlocal sequence
         out=[]
@@ -75,9 +77,20 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                     if top: value=('Value.' if in_try else '.')+variant(t)+'('+value+')'
                 else: value=('Value.unit' if in_try else '.unit') if top else '()'
                 out.append(indent+('throw _ReturnSignal(value: '+value+')' if in_try else 'return '+value));continue
+            if kind=='stateScope':
+                out.append(indent+'do {')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'  var _s'+slot['id']+': '+typename(slot['type'])+' = '+v(slot['initial']))
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_try=in_try));out.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = _s'+op['slot']);continue
+            if kind=='stateSet':
+                out.append(indent+'_s'+op['slot']+' = '+v(op['value']));continue
             if kind=='cfgJump':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift nonterminal CFG jump')
-                out.append(indent+'throw _CfgJump(target: '+text(op['target'])+', args: ['+', '.join(v(x)+' as Any' for x in op['args'])+'])');continue
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['_StateRef(get: { _s'+refs[i]+' as Any }) as Any' if i in refs else v(x)+' as Any' for i,x in enumerate(op['args'])]
+                out.append(indent+'throw _CfgJump(target: '+text(op['target'])+', args: ['+', '.join(args)+'])');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift nonterminal throw')
                 out.append(indent+'throw VMError.object('+v(op['value'])+')');continue
@@ -168,7 +181,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                     out.append(indent+'        switch _jump'+uid+'.target {')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'        ';out.append(level+'case '+text(block['id'])+':')
-                        for i,param in enumerate(block['params']): out.append(level+'    '+v(param['id'])+' = _jump'+uid+'.args['+str(i)+'] as! '+typename(param['type']))
+                        for i,param in enumerate(block['params']): out.append(level+'    '+v(param['id'])+' = _resolveSlot(_jump'+uid+'.args['+str(i)+']) as! '+typename(param['type']))
                         out.append(level+'    _pc'+uid+' = '+str(index))
                     out.extend([indent+'        default: throw _jump'+uid,indent+'        }',indent+'    }'])
                 out.append(indent+'}')
@@ -349,7 +362,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck('+name+',value) }')
         lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
-    if has_cfg_jump: lines.extend(['private struct _CfgJump: Error { let target: String; let args: [Any] }','private struct _ReturnSignal: Error { let value: Any }'])
+    if has_cfg_jump: lines.extend(['private struct _CfgJump: Error { let target: String; let args: [Any] }','private struct _StateRef { let get: () -> Any }','private func _resolveSlot(_ value: Any) -> Any { (value as? _StateRef)?.get() ?? value }','private struct _ReturnSignal: Error { let value: Any }'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
