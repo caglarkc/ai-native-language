@@ -1121,7 +1121,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         def leaf(item,local,depth):
             wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return csharp_block(wrapper,local,mutable,returns,depth)
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor)
     def rust_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False,implicit=False):
             if depth>64: fail('RESOURCE_LIMIT','Rust CFG depth')
@@ -1154,10 +1154,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if implicit: return {'kind':'return','source':item}
             fail('UNSUPPORTED_FEATURE','Rust CFG statement')
         record=convert(node)
+        def refresh_mutable(local):
+            for name,(value,kind) in local.items():
+                if kind.startswith('borrow_mut:') or mutable.get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
         def leaf(item,local,depth):
-            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            refresh_mutable(local);wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return rust_block(wrapper,local,mutable,returns,depth)
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
+        def condition(node,region,local):
+            refresh_mutable(local);return expression(node,region,local)
+        return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     def kotlin_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False):
             if depth>64: fail('RESOURCE_LIMIT','Kotlin CFG depth')
@@ -1191,7 +1196,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         def leaf(item,local,depth):
             wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return kotlin_block(wrapper,local,mutable,returns,depth)
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor)
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
@@ -1205,7 +1210,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 item=pending.pop()
                 if item['type']=='while_expression': has_loop=True;break
                 pending.extend(children(item))
-            lowered=rust_cfg(body,scope,{name:record['parameterMutable'].get(name,False) for name in scope},returns) if has_loop else rust_block(body,scope,{name:record['parameterMutable'].get(name,False) for name in scope},returns)
+            rust_mutable={name:record['parameterMutable'].get(name,False) or name=='@this' and record['receiverMutable'] for name in scope}
+            lowered=rust_cfg(body,scope,rust_mutable,returns) if has_loop else rust_block(body,scope,rust_mutable,returns)
         elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
             pending=[parts[0]];has_loop=False
             while pending:
