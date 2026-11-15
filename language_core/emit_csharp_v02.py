@@ -41,7 +41,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
@@ -53,7 +53,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         for op in region:
             kind=op['op']
             if kind in ('return','returnUnit'): return True
-            if kind in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if kind in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if kind=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if kind=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if kind in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -65,7 +65,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             if item.get('op')=='try' and contains_return(item['finally']): has_return_signal=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
@@ -104,6 +104,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal throw')
                 out.append(indent+'throw new PThrow('+string_literal(op['type'])+');');continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);flag='_iteratorClose'+uid;out.append(indent+'bool '+flag+' = true;');out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_finally=in_finally))
+                if not terminal(op['body']): out.append(indent+'  '+flag+' = false;')
+                out.append(indent+'} catch (_CfgJump _iteratorJump'+uid+') {');out.append(indent+'  if (_iteratorJump'+uid+'.Target == '+string_literal(op['continueTarget'])+') '+flag+' = false;');out.append(indent+'  throw;');out.append(indent+'} catch (PThrow) {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  try { if (!_heap.JSIteratorDone('+iterator+')) _heap.JSIteratorClose('+iterator+'); } catch (PThrow) {}');out.append(indent+'  throw;')
+                if has_return_signal: out.append(indent+'} catch (_ReturnSignal) {');out.append(indent+'  throw;')
+                out.append(indent+'} catch {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  throw;');out.append(indent+'} finally {');out.append(indent+'  if ('+flag+' && !_heap.JSIteratorDone('+iterator+')) _heap.JSIteratorClose('+iterator+');');out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'} catch (PThrow _iteratorError'+uid+') {');out.append(indent+'  try { if (!_heap.JSIteratorDone('+v(op['iterator'])+')) _heap.JSIteratorClose('+v(op['iterator'])+'); } catch (PThrow) {}');out.append(indent+'  throw;');out.append(indent+'}');continue
             if kind=='try':

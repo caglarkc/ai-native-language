@@ -38,7 +38,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try' and has_completion:
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -48,7 +48,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -60,7 +60,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_completion=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard') or item.get('op')=='try' and contains_return([item]): has_completion=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -96,6 +96,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+')');continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);flag='_iteratorClose'+uid;out.append(indent+'var '+flag+' = true');out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top))
+                if not terminal(op['body']): out.append(indent+'  '+flag+' = false')
+                out.append(indent+'} catch (_iteratorJump'+uid+': _CfgJump) {');out.append(indent+'  if (_iteratorJump'+uid+'.target == '+text(op['continueTarget'])+') '+flag+' = false');out.append(indent+'  throw _iteratorJump'+uid);out.append(indent+'} catch (_iteratorError'+uid+': VMThrow) {');out.append(indent+'  '+flag+' = false');out.append(indent+'  try { if (!_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+') } catch (_closeError'+uid+': VMThrow) {}');out.append(indent+'  throw _iteratorError'+uid);out.append(indent+'} catch (_hostError'+uid+': Throwable) {');out.append(indent+'  '+flag+' = false');out.append(indent+'  throw _hostError'+uid);out.append(indent+'} finally {');out.append(indent+'  if ('+flag+' && !_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+')');out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'} catch (_iteratorError'+uid+': VMThrow) {');out.append(indent+'  try { if (!_heap.jsIteratorDone('+v(op['iterator'])+')) _heap.jsIteratorClose('+v(op['iterator'])+') } catch (_closeError'+uid+': VMThrow) {}');out.append(indent+'  throw _iteratorError'+uid);out.append(indent+'}');continue
             if kind=='try':
