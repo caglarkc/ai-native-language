@@ -132,6 +132,9 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='ruby':
+                            from .emit_ruby_v02 import emit_ruby
+                            return emit_ruby(e['program'],effect_manifest=effect_manifest)
                         if target=='go':
                             from .emit_go_v02 import emit_go
                             return emit_go(e['program'],effect_manifest=effect_manifest)

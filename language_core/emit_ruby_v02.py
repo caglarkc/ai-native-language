@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_ruby(program):
+def emit_ruby(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -18,7 +23,10 @@ def emit_ruby(program):
             kind=op['op']
             if kind=='function': continue
             if kind=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' = _in'+str(inputs.index(op)));continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];expr='_effect_value(@effects.fetch('+text(op['symbol'])+').call('+', '.join(v(x) for x in op['args'])+'), '+text(t.kind)+')'
+            elif kind=='const':
                 t=op['type'];value=op['value'];expr='nil' if value is None else 'true' if value is True else 'false' if value is False else str(value)
             elif kind in ('text','unicode','bytes'):
                 t=Type(kind);expr='['+', '.join(str(x) for x in op['points' if kind=='unicode' else 'units'])+'].freeze'
@@ -120,12 +128,26 @@ def emit_ruby(program):
            '  def _cp_at(s,index); s=_text(s); i=0; n=0; while i<s.length; w=_width(s,i); return s[i,w].freeze if n==index; i+=w; n+=1; end; raise VMThrow.new("java.lang.StringIndexOutOfBoundsException"); end',
            '  def _unicode_at(s,i); i+=s.length if i<0; raise VMThrow.new("python.IndexError") if i<0 || i>=s.length; [s[i]].freeze; end',
            '  def _matches(t,c); parents={"java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"}; while t; return true if t==c; t=parents[t]; end; false; end']
+    if effect_manifest is not None:
+        lines.insert(0,'require "digest"')
+        lines.append('  def _effect_value(x,kind); if kind=="bool"; raise ArgumentError unless x.equal?(true) || x.equal?(false); elsif kind=="bytes"; raise ArgumentError unless x.instance_of?(Array) && x.length<=1000000 && x.all? { |v| v.instance_of?(Integer) && v>=0 && v<=255 }; x=x.dup.freeze; else; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless x.instance_of?(Integer) && x>=-(1 << (bits-1)) && x<(1 << (bits-1)); end; x; end')
+        lines.append('  def _bind_effects(artifacts,adapters,permissions)')
+        lines.append('    raise ArgumentError unless artifacts.instance_of?(Hash) && adapters.instance_of?(Hash) && permissions.instance_of?(Array) && artifacts.length=='+str(len(effect_manifest['effects']))+' && adapters.length=='+str(len(effect_manifest['effects'])))
+        lines.append('    result={}')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('    raise ArgumentError unless permissions.include?('+permission+')')
+            lines.append('    raise ArgumentError unless artifacts['+symbol+'].instance_of?(String) && Digest::SHA256.hexdigest(artifacts['+symbol+'])=='+digest)
+            lines.append('    raise ArgumentError unless adapters['+symbol+'].respond_to?(:call); result['+symbol+']=adapters['+symbol+']')
+        lines.extend(['    result.freeze','  end'])
     for fn in functions.values():
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('  def _f'+fn['id']+'('+', '.join(params)+')');lines.extend(lower(fn['body'],scope,'    '));lines.append('  end')
     args=['_in'+str(i) for i in range(len(inputs))]
     lines.append('  def _execute('+', '.join(args)+')');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    nil');lines.append('  end')
-    lines.append('  def run('+', '.join(args)+')')
+    run_args=args+(['effect_artifacts:', 'effect_adapters:', 'effect_permissions:'] if effect_manifest is not None else [])
+    lines.append('  def run('+', '.join(run_args)+')')
+    if effect_manifest is not None: lines.append('    @effects=_bind_effects(effect_artifacts,effect_adapters,effect_permissions)')
     for i,op in enumerate(inputs):
         name=args[i];t=op['type'];kind=t.kind
         if kind=='bool': condition='!('+name+' == true || '+name+' == false)'
