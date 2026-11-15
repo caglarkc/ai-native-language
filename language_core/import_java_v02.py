@@ -224,6 +224,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
+        if kind=='textIsEmpty':
+            value,t=expression(x['text'],region,scope,depth+1)
+            if t!='text': fail('INVALID_PROGRAM','Java String.isEmpty receiver')
+            length=ident();zero=ident();result=ident();region.extend([{'op':'length','id':length,'text':value},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':result,'left':length,'right':zero}]);return result,'bool'
+        if kind=='integerCompare':
+            args=[expression(arg,region,scope,depth+1) for arg in x['args']]
+            if len(args)!=2 or args[0][1] not in ('i32','i64') or args[0][1]!=args[1][1] or typ!='i32': fail('INVALID_PROGRAM','Java integer comparison')
+            left,right=args[0][0],args[1][0];less=ident();equal=ident();minus=ident();zero=ident();plus=ident();entry=ident();negative=ident();check=ident();same=ident();greater=ident();result=ident()
+            region.extend([{'op':'lt','id':less,'left':left,'right':right},{'op':'eq','id':equal,'left':left,'right':right},{'op':'const','id':minus,'type':{'kind':'i32'},'value':'-1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':plus,'type':{'kind':'i32'},'value':'1'}])
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':less,'trueTarget':negative,'trueArgs':[],'falseTarget':check,'falseArgs':[]}},{'id':negative,'params':[],'body':[],'term':{'kind':'yield','value':minus}},{'id':check,'params':[],'body':[],'term':{'kind':'branch','condition':equal,'trueTarget':same,'trueArgs':[],'falseTarget':greater,'falseArgs':[]}},{'id':same,'params':[],'body':[],'term':{'kind':'yield','value':zero}},{'id':greater,'params':[],'body':[],'term':{'kind':'yield','value':plus}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return result,'i32'
         if kind=='math':
             args=[expression(arg,region,scope,depth+1) for arg in x['args']];name=x['name']
             if typ not in ('i32','i64') or name not in ('abs','min','max') or len(args)!=(1 if name=='abs' else 2) or any(t!=typ for _,t in args): fail('INVALID_PROGRAM','Java Math signature')
