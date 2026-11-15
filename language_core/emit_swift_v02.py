@@ -5,7 +5,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -17,7 +17,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
@@ -25,6 +25,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Void','jsobject':'JSObj','jsiterator':'JSIter'}
     def typename(t):
@@ -244,12 +248,11 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', .'+variant(scope[op['value']])+'('+v(op['value'])+'))'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', .'+('jsundefined' if kind=='jsUndefined' else 'jsnull')+')'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expression='try _heap.jsFunctionNew('+str(op['arity'])+', { [weak _heap] _receiver,_args in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; return try _f'+op['callee']+'('+args+') }, '+str(len(names))+')'
+                args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names+(['_state'] if global_manifest is not None else []))
+                t=Type('dynamic');expression='try _heap.jsFunctionNew('+str(op['arity'])+', { [weak _heap'+(', weak _state' if global_manifest is not None else '')+'] _receiver,_args in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; '+('guard let _state=_state else { throw VMError.unsupported("expired project") }; try _heap.requireCallbackGraph('+text(graph_id)+'); ' if global_manifest is not None else '')+' return try _f'+op['callee']+'('+args+') }, '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expression='try _heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expression='try _heap.jsObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='try _heap.jsObjectNew()'
@@ -259,7 +262,6 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             elif kind=='jsObjectDefineIteratorSymbol': out.append(indent+'try _heap.jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+')');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='try _heap.jsRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='try _heap.jsIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='try _heap.jsObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -269,22 +271,20 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             elif kind in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'try _heap.'+kind+'('+v(op['object'])+', '+v(op['key'])+'!, '+v(op['value'])+')');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'try _heap.jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+'!, '+text(op['mode'])+', '+v(op['field'])+'!)');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_heap','_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                getter='{ [weak _heap] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; return try _f'+op['callee']+'('+args+') }' if op['mode']=='get' else 'nil'
-                setter='{ [weak _heap] _receiver, _value in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; try _f'+op['callee']+'('+args+') }' if op['mode']=='set' else 'nil'
+                args=', '.join(['_heap','_receiver']+(['_value'] if op['mode']=='set' else [])+names+(['_state'] if global_manifest is not None else []))
+                getter='{ [weak _heap'+(', weak _state' if global_manifest is not None else '')+'] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; '+('guard let _state=_state else { throw VMError.unsupported("expired project") }; try _heap.requireCallbackGraph('+text(graph_id)+'); ' if global_manifest is not None else '')+' return try _f'+op['callee']+'('+args+') }' if op['mode']=='get' else 'nil'
+                setter='{ [weak _heap'+(', weak _state' if global_manifest is not None else '')+'] _receiver, _value in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; '+('guard let _state=_state else { throw VMError.unsupported("expired project") }; try _heap.requireCallbackGraph('+text(graph_id)+'); ' if global_manifest is not None else '')+' try _f'+op['callee']+'('+args+') }' if op['mode']=='set' else 'nil'
                 method='jsObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+'!, ';out.append(indent+'try _heap.'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', JSCallback(getter: '+getter+', setter: '+setter+', captures: '+str(len(names))+'))');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'try _heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsObjectSetLiteralPrototype': out.append(indent+'try _heap.jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_heap','_receiver']+names);next_fn='{ [weak _heap] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; return try _f'+op['nextFunction']+'('+args+') }';close_fn='nil' if op['closeFunction'] is None else '{ [weak _heap] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; return try _f'+op['closeFunction']+'('+args+') }'
+                args=', '.join(['_heap','_receiver']+names+(['_state'] if global_manifest is not None else []));next_fn='{ [weak _heap'+(', weak _state' if global_manifest is not None else '')+'] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; '+('guard let _state=_state else { throw VMError.unsupported("expired project") }; try _heap.requireCallbackGraph('+text(graph_id)+'); ' if global_manifest is not None else '')+' return try _f'+op['nextFunction']+'('+args+') }';close_fn='nil' if op['closeFunction'] is None else '{ [weak _heap'+(', weak _state' if global_manifest is not None else '')+'] _receiver in guard let _heap=_heap else { throw VMError.unsupported("expired heap") }; '+('guard let _state=_state else { throw VMError.unsupported("expired project") }; try _heap.requireCallbackGraph('+text(graph_id)+'); ' if global_manifest is not None else '')+' return try _f'+op['closeFunction']+'('+args+') }'
                 t=Type('jsiterator');expression='try _heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='try _heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='try _heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
@@ -364,6 +364,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
            'private struct JSAccessor { let getter:Any?, setter:Any?; static func size(_ x:Any?) -> Int { guard let x=x else { return 0 }; return (x as? [UInt16])?.count ?? (1+(x as! JSCallback).captures) }; var units:Int { Self.size(getter)+Self.size(setter) } }',
            'public final class JSIter { fileprivate let id:Int; fileprivate weak var owner:Heap?; fileprivate var keys:[[UInt16]]; fileprivate var receiver:JSObj?; fileprivate var next:((JSObj) throws -> Dynamic)?, close:((JSObj) throws -> Dynamic)?; fileprivate var index=0; fileprivate var done=false; fileprivate init(_ id:Int,_ owner:Heap,_ keys:[[UInt16]]) { self.id=id; self.owner=owner; self.keys=keys } }',
            'fileprivate final class Heap {',
+           '    var callbackGraph:String?=nil; func requireCallbackGraph(_ graph:String) throws { if callbackGraph != graph { throw VMError.unsupported("shared JavaScript callback function graph mismatch") } }',
            '    var jsIteratorUnits=0, jsAccessorUnits=0, jsFunctionUnits=0; var jsDefaultPrototype:JSObj?=nil',
            '    func jsKind(_ d:Dynamic) throws -> String { '+''.join('if d.tag == '+text(repr(Type(kind)))+' { '+('guard case let .jsobject(o)=d.value, o.owner === self else { throw VMError.thrown("INVALID_INPUT") }; ' if kind=='jsobject' else 'guard case let .jsfunction(f)=d.value, f.owner === self else { throw VMError.thrown("INVALID_INPUT") }; ' if kind=='jsfunction' else '')+'return '+text(kind)+' }; ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','text')+ (('bigint',) if has_bigint else ()))+'throw VMError.thrown("UNSUPPORTED_JS_VALUE") }',
            '    func jsTruthy(_ d:Dynamic) throws -> Bool { let k=try jsKind(d); switch (k,d.value) { case ("jsundefined",_), ("jsnull",_): return false; case ("jsobject",_), ("jsfunction",_): return true; case let ("bool",.bool(x)): return x; case let ("i32",.i32(x)): return x != 0; case let ("f64",.f64(x)): let n=Double(bitPattern:x); return n != 0 && !n.isNaN; case let ("text",.text(x?)): return !x.isEmpty; '+('case let ("bigint",.bigint(x)): return x != 0; ' if has_bigint else '')+'default: throw VMError.thrown("INVALID_INPUT") } }',
@@ -478,10 +479,18 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.append('private func _globalCheck(_ name:String,_ value:Value) throws -> Value { switch name {')
+        lines.append('private func _globalCheck(_ heap:Heap,_ name:String,_ value:Value) throws -> Value { switch name {')
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  case '+name+':')
-            if kind=='bigint': lines.append('    if case let .bigint(x)=value { return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
+            if kind=='dynamic':
+                lines.append('    guard case let .dynamic(d)=value else { throw VMError.thrown("INVALID_GLOBAL") }; switch (d.tag,d.value) {')
+                for k in ('jsnull','jsundefined','bool','i32','i64','f64'):
+                    lines.append('    case ('+text(repr(Type(k)))+', .'+k+'): return value')
+                lines.append('    case ('+text(repr(Type('text')))+', .text(let x?)) where x.count<=1000000: return value')
+                lines.append('    case ('+text(repr(Type('jsobject')))+', .jsobject), ('+text(repr(Type('jsfunction')))+', .jsfunction): _ = try heap.jsKind(d); return value')
+                if has_bigint: lines.append('    case ('+text(repr(Type('bigint')))+', .bigint(let x)): _ = _big(x); return value')
+                lines.append('    default: throw VMError.thrown("INVALID_GLOBAL") }')
+            elif kind=='bigint': lines.append('    if case let .bigint(x)=value { return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind in ('bool','i32','i64','f64'): lines.append('    if case .'+kind+' = value { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='bytes': lines.append('    if case let .bytes(x)=value, x.count<=1000000 { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
@@ -494,8 +503,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
           'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
           '  public init(_ initial:[String:Value]) throws { if initial.count != '+str(len(global_manifest['globals']))+' { throw VMError.thrown("INVALID_GLOBAL") }'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck('+name+',value) }')
-        lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
+            name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck(heap,'+name+',value) }')
+        lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(heap,name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
     if has_cfg_jump: lines.extend(['private struct _CfgJump: Error { let target: String; let args: [Any] }','private struct _StateRef { let get: () -> Any }','private func _resolveSlot(_ value: Any) -> Any { (value as? _StateRef)?.get() ?? value }','private struct _ReturnSignal: Error { let value: Any }'])
     for fn in functions.values():
         scope={};params=[]
@@ -540,7 +549,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
-    if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
+    if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; let previousEffects=heap.effects; heap.effects=effects; defer { heap.effects=previousEffects }')
+    if global_manifest is not None: lines.append('    let previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id)+'; defer { heap.callbackGraph=previousGraph }')
     claim=''
     if _owned_aggregate:
         roots=[v(op['id'])+'?.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
