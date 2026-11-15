@@ -1929,3 +1929,5 @@ Ruby and Dart generation now supports invocation-scoped callable accessors with 
 Swift generation supports invocation-scoped callable accessors and const captures; an inherited getter/setter example ran successfully. Mutable closures, callbacks across project invocations and broader testing remain open.
 
 Kotlin and C# source generation includes invocation-scoped callable accessor lowering and immutable capture snapshots. Only generation was checked: these compilers are unavailable locally, and general closures and shared-project callbacks remain unsupported.
+
+PHP and Lua source generation now includes invocation-scoped callable accessor lowering with snapshot captures. Only generation was checked; neither runtime is locally available. Their existing source-profile and runtime limits remain, and mutable closures/shared-project callbacks are unsupported.
