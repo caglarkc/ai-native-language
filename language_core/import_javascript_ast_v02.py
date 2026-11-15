@@ -339,7 +339,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if error.code!='UNSUPPORTED_FEATURE': raise
                             accessor_node=prop.get('value',{});mode=prop['kind'];params=accessor_node.get('params',[]);items=accessor_node.get('body',{}).get('body',[])
                             if accessor_node.get('type')!='FunctionExpression' or accessor_node.get('async') or accessor_node.get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
-                            if len(items)!=1:
+                            if len(items)!=1 or mode=='get' and items[0].get('type')!='ReturnStatement' or mode=='set' and items[0].get('type')!='ExpressionStatement':
                                 if (mode=='get' and params) or (mode=='set' and (len(params)!=1 or params[0].get('type')!='Identifier')): fail('UNSUPPORTED_FEATURE','JavaScript accessor parameters')
                                 pending=[items]
                                 while pending:
