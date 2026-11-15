@@ -309,11 +309,29 @@ class Extract {
         if(!(loop.getStatement() instanceof BlockTree body) || body.getStatements().isEmpty()) throw new IllegalArgumentException("loop body");
         TreePath bp=new TreePath(lp,body); StringJoiner assignments=new StringJoiner(",","[","]");
         for(StatementTree line:body.getStatements()) {
-          if(!(line instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree a) || !(a.getVariable() instanceof IdentifierTree)) throw new IllegalArgumentException("loop assignment");
-          TreePath esp=new TreePath(bp,es); TreePath ap=new TreePath(esp,a); TreePath target=new TreePath(ap,a.getVariable()); TreePath value=new TreePath(ap,a.getExpression());
-          Element element=trees.getElement(target);
-          if(element==null || !visibleVariables.contains(element) || !type(target).equals(type(value))) throw new IllegalArgumentException("loop binding");
-          assignments.add("{\"name\":"+q(element.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
+          if(!(line instanceof ExpressionStatementTree es)) throw new IllegalArgumentException("loop assignment");
+          TreePath esp=new TreePath(bp,es); Tree expr=es.getExpression(); TreePath ep=new TreePath(esp,expr);
+          Tree targetTree; Tree valueTree=null; String operator=null;
+          if(expr instanceof AssignmentTree a) { targetTree=a.getVariable(); valueTree=a.getExpression(); }
+          else if(expr instanceof CompoundAssignmentTree a && Set.of(Tree.Kind.PLUS_ASSIGNMENT,Tree.Kind.MINUS_ASSIGNMENT,Tree.Kind.MULTIPLY_ASSIGNMENT).contains(expr.getKind())) {
+            targetTree=a.getVariable(); valueTree=a.getExpression(); operator=expr.getKind()==Tree.Kind.PLUS_ASSIGNMENT ? "add" : expr.getKind()==Tree.Kind.MINUS_ASSIGNMENT ? "sub" : "mul";
+          } else if(expr instanceof UnaryTree u && Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(expr.getKind())) {
+            targetTree=u.getExpression(); operator=expr.getKind()==Tree.Kind.PREFIX_INCREMENT || expr.getKind()==Tree.Kind.POSTFIX_INCREMENT ? "add" : "sub";
+          } else throw new IllegalArgumentException("loop assignment");
+          if(!(targetTree instanceof IdentifierTree)) throw new IllegalArgumentException("loop assignment target");
+          TreePath target=new TreePath(ep,targetTree); Element element=trees.getElement(target); String targetType=type(target);
+          if(element==null || !visibleVariables.contains(element)) throw new IllegalArgumentException("loop binding");
+          String value;
+          if(operator==null) {
+            TreePath vp=new TreePath(ep,valueTree); if(!targetType.equals(type(vp))) throw new IllegalArgumentException("loop assignment conversion"); value=expression(vp,0);
+          } else {
+            if(!Set.of("int","long").contains(targetType)) throw new IllegalArgumentException("loop arithmetic type");
+            String right;
+            if(valueTree==null) right="{\"kind\":\"literal\",\"type\":"+q(targetType)+",\"value\":\"1\"}";
+            else { TreePath vp=new TreePath(ep,valueTree); if(!targetType.equals(type(vp))) throw new IllegalArgumentException("loop arithmetic conversion"); right=expression(vp,0); }
+            value="{\"kind\":\"binary\",\"type\":"+q(targetType)+",\"op\":"+q(operator)+",\"left\":"+expression(target,0)+",\"right\":"+right+"}";
+          }
+          assignments.add("{\"name\":"+q(element.getSimpleName().toString())+",\"expression\":"+value+"}");
         }
         return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1)+"}";
       }
