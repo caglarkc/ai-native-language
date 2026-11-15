@@ -953,3 +953,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript/TypeScript module initialization preserves supported assignments to previously declared mutable module globals after a runtime initializer call as ordered private steps. A JavaScript `setup(); x = (x + 2)|0` P smoke returned 42. Unmodeled statements, initialization before declarations, arbitrary effects and TypeScript execution are not covered.
 
 - JavaScript/TypeScript runtime initialization supports bounded `if` and `while` statements after initializer calls when their bodies only update declared mutable module globals through supported assignments. A JavaScript setup/loop/branch P smoke returned 42. Break/continue, declarations in these statements, arbitrary effects and TypeScript execution remain outside the verified profile.
+
+- A supported JavaScript/TypeScript module `if` or `while` can now begin runtime initialization without an earlier call; subsequent supported updates remain ordered. A JavaScript 39-to-42 loop P smoke passed. Other module statements after runtime execution begins remain restricted, and TypeScript execution was not checked.

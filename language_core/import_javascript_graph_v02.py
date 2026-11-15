@@ -109,7 +109,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 assignment=decl['expression'];target=assignment.get('left',{})
                 if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
                 module_steps[path].append(copy.deepcopy(assignment));continue
-            if after_runtime and k in ('IfStatement','WhileStatement'):
+            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k in ('IfStatement','WhileStatement'):
                 def supported_step(statement,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer control depth')
                     kind=statement.get('type')
@@ -123,7 +123,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                         assignment=statement.get('expression',{});target=assignment.get('left',{})
                         if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                     else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
-                supported_step(decl);module_steps[path].append(copy.deepcopy(decl));continue
+                supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
             if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k=='ImportDeclaration': continue
             if k=='ExportNamedDeclaration':
