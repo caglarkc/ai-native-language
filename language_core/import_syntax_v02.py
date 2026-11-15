@@ -541,6 +541,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
                 numeric,n=integer_literal(text(parts[0]),negative=True)
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
+            if language=='lua' and prefix=='-':
+                value_id,t=expression(parts[0],region,scope,depth+1)
+                if t!='i64': fail('UNSUPPORTED_FEATURE','Lua unary numeric type')
+                zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value_id}]);return out,'i64'
             if prefix in ('!','not'):
                 value_id,t=expression(parts[0],region,scope,depth+1)
                 if language=='lua': value_id=lua_truth(value_id,t,region)
@@ -601,6 +605,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language=='lua' and operator in ('+','-','*'):
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!='i64' or rt!='i64': fail('UNSUPPORTED_FEATURE','Lua arithmetic conversion')
+                out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'i64'
             if language=='php' and operator=='.':
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','PHP concatenation conversion')
