@@ -12,12 +12,30 @@ from .values_v02 import Type
 def emit_java_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
-    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
+    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
+    from .java_build_v02 import effect_manifest_from_build
+    for module in collection['modules']:
+        for entry in module['exports']:
+            source_manifest=entry.get('sourceManifest',{});build=source_manifest.get('build') if isinstance(source_manifest,dict) else None
+            if build is not None:
+                for item in effect_manifest_from_build(build,entry['program'])['effects']:
+                    if item['symbol'] in contracts and contracts[item['symbol']]!=item: fail('INCOMPATIBLE_BUNDLE','Java project effect conflict')
+                    contracts[item['symbol']]=item
+            else:
+                pending=[entry['program']['instructions']]
+                while pending:
+                    node=pending.pop()
+                    if isinstance(node,dict):
+                        if node.get('op')=='effectCall': fail('UNSUPPORTED_FEATURE','Java project effect provenance required')
+                        pending.extend(node.values())
+                    elif isinstance(node,list): pending.extend(node)
+    if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Java project effect initializers')
+    effect_manifest={'format':'0.1','effects':[contracts[name] for name in sorted(contracts)]} if contracts else None
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_java(entry['program'],global_manifest=manifest)
+            source=emit_java(entry['program'],global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None)
             match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','Java emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
@@ -76,4 +94,6 @@ def emit_java_project(collection):
         startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
     if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
     init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
