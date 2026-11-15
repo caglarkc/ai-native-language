@@ -21,7 +21,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
-    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift address input ABI')
+    if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -301,7 +301,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'public struct Event { public let kind:String; public let id:Int; public let detail:String; public let index:Int }',
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
            'public final class Obj { let id:Int; let kind:String; var fields:[String:Value]; init(_ id:Int,_ kind:String,_ fields:[String:Value]) { self.id=id; self.kind=kind; self.fields=fields } }',
-           'public final class Addr { fileprivate let owner:Heap; fileprivate let base:AnyObject; fileprivate let field:String?; fileprivate let offset:Int64; fileprivate let epoch:Int; fileprivate init(_ owner:Heap,_ base:AnyObject,_ field:String?,_ offset:Int64,_ epoch:Int) { self.owner=owner; self.base=base; self.field=field; self.offset=offset; self.epoch=epoch } }',
+           'public final class Addr { fileprivate let owner:Heap; fileprivate let base:AnyObject; fileprivate let field:String?; fileprivate let kind:String; fileprivate let offset:Int64; fileprivate let epoch:Int; fileprivate init(_ owner:Heap,_ base:AnyObject,_ field:String?,_ offset:Int64,_ epoch:Int,_ kind:String) { self.owner=owner; self.base=base; self.field=field; self.kind=kind; self.offset=offset; self.epoch=epoch } }',
            'public final class Arr { let id:Int; let kind:String; var values:[Value]; init(_ id:Int,_ kind:String,_ values:[Value]) { self.id=id; self.kind=kind; self.values=values } }',
            'public final class Dict { let id:Int; let kind:String; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int,_ kind:String) { self.id=id; self.kind=kind } }',
            'fileprivate final class Heap {',
@@ -320,11 +320,12 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            '    func dictGet(_ d:Dict?,_ k:[Int32]?) throws -> Value { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; guard let v=d.values[key] else { throw VMError.thrown("python.KeyError") }; log("dict_get",d.id); return v }',
            '    func dictSet(_ d:Dict?,_ k:[Int32]?,_ v:Value) throws { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; let fresh=d.values[key]==nil; if fresh && (elements>=1000000 || keyUnits+key.count>1000000) { fatalError("RESOURCE_LIMIT") }; log("dict_set",d.id); d.values[key]=v; if fresh { elements+=1; keyUnits+=key.count; d.order.append(key) } }',
            '    func dictDelete(_ d:Dict?,_ k:[Int32]?) throws { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; if d.values[key]==nil { throw VMError.thrown("python.KeyError") }; log("dict_delete",d.id); d.values.removeValue(forKey:key); d.order.removeAll { $0==key }; elements-=1; keyUnits-=key.count }',
-           '    func mint(_ b:AnyObject,_ f:String?,_ i:Int64) throws -> Addr? { let key=ObjectIdentifier(b); if addressDead.contains(key) { throw VMError.thrown("c.UndefinedBehavior") }; if addressCount>=10000 { fatalError("RESOURCE_LIMIT") }; addressCount+=1; return Addr(self,b,f,i,addressEpoch[key] ?? 0) }',
+           '    func mint(_ b:AnyObject,_ f:String?,_ i:Int64,_ kind:String) throws -> Addr? { let key=ObjectIdentifier(b); if addressDead.contains(key) { throw VMError.thrown("c.UndefinedBehavior") }; if addressCount>=10000 { fatalError("RESOURCE_LIMIT") }; addressCount+=1; return Addr(self,b,f,i,addressEpoch[key] ?? 0,kind) }',
            '    func addressCheck(_ p:Addr?) throws -> Int64 { guard let p=p else { throw VMError.thrown("c.UndefinedBehavior") }; if p.owner !== self { fatalError("foreign address") }; let key=ObjectIdentifier(p.base); if addressDead.contains(key) || (addressEpoch[key] ?? 0) != p.epoch { throw VMError.thrown("c.UndefinedBehavior") }; let n:Int64 = p.field == nil ? Int64((p.base as! Arr).values.count) : 1; if p.offset<0 || p.offset>n { throw VMError.thrown("c.UndefinedBehavior") }; return n }',
-           '    func addressArray(_ a:Arr?,_ i:Int64) throws -> Addr? { guard let a=a else { throw VMError.thrown("c.UndefinedBehavior") }; if arrays[ObjectIdentifier(a)] !== a { fatalError("foreign array") }; if i<0 || i>Int64(a.values.count) { throw VMError.thrown("c.UndefinedBehavior") }; return try mint(a,nil,i) }',
-           '    func addressField(_ o:Obj?,_ f:String) throws -> Addr? { guard let o=o else { throw VMError.thrown("c.UndefinedBehavior") }; if objects[ObjectIdentifier(o)] !== o || o.fields[f] == nil { fatalError("invalid field") }; return try mint(o,f,0) }',
-           '    func addressAdd(_ p:Addr?,_ d:Int64) throws -> Addr? { let n=try addressCheck(p); let a=p!; if d < -a.offset || d > n-a.offset { throw VMError.thrown("c.UndefinedBehavior") }; return try mint(a.base,a.field,a.offset+d) }',
+           '    func addressArray(_ a:Arr?,_ i:Int64) throws -> Addr? { guard let a=a else { throw VMError.thrown("c.UndefinedBehavior") }; if arrays[ObjectIdentifier(a)] !== a { fatalError("foreign array") }; if i<0 || i>Int64(a.values.count) { throw VMError.thrown("c.UndefinedBehavior") }; return try mint(a,nil,i,a.kind) }',
+           '    func addressFieldKind(_ nominal:String,_ field:String) throws -> String { '+''.join('if nominal == '+text(cid)+' && field == '+text(name)+' { return '+text(t.kind)+' }; ' for cid,fields in classes.items() for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'throw VMError.thrown("INVALID_INPUT") }',
+           '    func addressField(_ o:Obj?,_ f:String) throws -> Addr? { guard let o=o else { throw VMError.thrown("c.UndefinedBehavior") }; if objects[ObjectIdentifier(o)] !== o || o.fields[f] == nil { fatalError("invalid field") }; return try mint(o,f,0,addressFieldKind(o.kind,f)) }',
+           '    func addressAdd(_ p:Addr?,_ d:Int64) throws -> Addr? { let n=try addressCheck(p); let a=p!; if d < -a.offset || d > n-a.offset { throw VMError.thrown("c.UndefinedBehavior") }; return try mint(a.base,a.field,a.offset+d,a.kind) }',
            '    func addressLoad(_ p:Addr?) throws -> Value { let n=try addressCheck(p); let a=p!; if a.offset==n { throw VMError.thrown("c.UndefinedBehavior") }; return try a.field == nil ? arrayLoad(a.base as? Arr,Int32(a.offset)) : load(a.base as? Obj,a.field!) }',
            '    func addressStore(_ p:Addr?,_ v:Value) throws { let n=try addressCheck(p); let a=p!; if a.offset==n { throw VMError.thrown("c.UndefinedBehavior") }; if let f=a.field { try store(a.base as? Obj,f,v) } else { try arrayStore(a.base as? Arr,Int32(a.offset),v) } }',
            '    func addressPair(_ a:Addr?,_ b:Addr?) throws { _ = try addressCheck(a); _ = try addressCheck(b); if a!.base !== b!.base || a!.field != b!.field { throw VMError.thrown("c.UnsupportedPointerComparison") } }',
@@ -386,6 +387,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             else: lines.append('    if case let .unicode(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 && a.allSatisfy({ $0>=0 && $0<=1114111 }) { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
         lines.extend(['  default: throw VMError.thrown("INVALID_GLOBAL")','} }',
           'public final class ArrayHandle { fileprivate let owner:Heap; fileprivate let value:Arr; fileprivate init(_ owner:Heap,_ value:Arr) { self.owner=owner; self.value=value } }',
+          'public final class AddressHandle { fileprivate let owner:Heap; fileprivate let value:Addr; fileprivate init(_ owner:Heap,_ value:Addr) { self.owner=owner; self.value=value } }',
           'public final class DictionaryHandle { fileprivate let owner:Heap; fileprivate let value:Dict; fileprivate init(_ owner:Heap,_ value:Dict) { self.owner=owner; self.value=value } }',
           'public final class ObjectHandle { fileprivate let owner:Heap; fileprivate let value:Obj; fileprivate init(_ owner:Heap,_ value:Obj) { self.owner=owner; self.value=value } }',
           'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
@@ -410,8 +412,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     lines.extend(lower(instructions,{},'        ' if has_cfg_jump else '    ',top=True,required=True))
     if has_cfg_jump: lines.extend(['        fatalError("unreachable region end")','    } catch let signal as _ReturnSignal { return signal.value as! Value }'])
     lines.append('}')
-    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
-    args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array') else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
+    args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
@@ -434,6 +436,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
+    for op in inputs:
+        if op['type'].kind=='address':
+            arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
     lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]

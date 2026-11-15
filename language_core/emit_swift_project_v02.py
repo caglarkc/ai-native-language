@@ -1,5 +1,6 @@
 """Experimental Swift multi-entry source with a shared project state."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
@@ -12,12 +13,21 @@ from .values_v02 import Type
 def emit_swift_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_swift(entry['program'],global_manifest=manifest);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_swift(program,global_manifest=manifest);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Swift emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -77,6 +87,14 @@ def emit_swift_project(collection):
     api.extend(['public func arrayHandle(_ state:ProjectState,_ array:Arr) throws -> ArrayHandle { guard state.heap.arrays[ObjectIdentifier(array)] === array else { throw VMError.thrown("INVALID_INPUT") }; return ArrayHandle(state.heap,array) }',
       'public func newArray(_ state:ProjectState,_ kind:String,_ items:[Value]) throws -> ArrayHandle { guard ["bool","i32","i64","f64","dynamic"].contains(kind) else { throw VMError.thrown("INVALID_INPUT") }; let checked=try items.map { try _ownedProjectValue(state,kind,$0) }; let h=state.heap; guard h.sequence+1<=10000 && h.elements+checked.count<=1000000 && h.events.count+checked.count+1<=100000 else { throw VMError.thrown("RESOURCE_LIMIT") }; guard let a=try h.arrayNew(kind,Int32(checked.count)) else { throw VMError.thrown("INVALID_INPUT") }; for (i,v) in checked.enumerated() { try h.arrayStore(a,Int32(i),v) }; return ArrayHandle(h,a) }',
       'public func arrayItems(_ state:ProjectState,_ handle:ArrayHandle) throws -> [Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; return handle.value.values }'])
+    api.extend(['private func _ownedAddress(_ p:ProjectState,_ h:AddressHandle,_ kind:String) throws -> Addr { guard h.owner === p.heap && h.value.owner === p.heap && h.value.kind==kind else { throw VMError.thrown("INVALID_INPUT") }; return h.value }',
+      'public func arrayAddress(_ p:ProjectState,_ h:ArrayHandle,_ kind:String,_ offset:Int64) throws -> AddressHandle { guard h.owner === p.heap && h.value.kind==kind && ["bool","i32","i64"].contains(kind), let a=try p.heap.addressArray(h.value,offset) else { throw VMError.thrown("INVALID_INPUT") }; return AddressHandle(p.heap,a) }',
+      'public func fieldAddress(_ p:ProjectState,_ h:ObjectHandle,_ field:String) throws -> AddressHandle { guard h.owner === p.heap, let a=try p.heap.addressField(h.value,field) else { throw VMError.thrown("INVALID_INPUT") }; return AddressHandle(p.heap,a) }',
+      'public func addressHandle(_ p:ProjectState,_ value:Value) throws -> AddressHandle { guard case let .address(a?)=value, a.owner === p.heap else { throw VMError.thrown("INVALID_INPUT") }; return AddressHandle(p.heap,a) }',
+      'public func addressRead(_ p:ProjectState,_ h:AddressHandle,_ kind:String) throws -> Value { return try _ownedProjectValue(p,kind,p.heap.addressLoad(_ownedAddress(p,h,kind))) }',
+      'public func addressWrite(_ p:ProjectState,_ h:AddressHandle,_ kind:String,_ value:Value) throws { try p.heap.addressStore(_ownedAddress(p,h,kind),_ownedProjectValue(p,kind,value)) }',
+      'public func addressAdvance(_ p:ProjectState,_ h:AddressHandle,_ kind:String,_ delta:Int64) throws -> AddressHandle { guard let a=try p.heap.addressAdd(_ownedAddress(p,h,kind),delta) else { throw VMError.thrown("INVALID_INPUT") }; return AddressHandle(p.heap,a) }',
+      'public func invalidateAddress(_ p:ProjectState,_ h:AddressHandle,_ kind:String) throws { let a=try _ownedAddress(p,h,kind); _ = try p.heap.addressCheck(a); if let b=a.base as? Arr { try p.heap.addressInvalidate(b) } else if let b=a.base as? Obj { try p.heap.addressInvalidate(b) } else { throw VMError.thrown("INVALID_INPUT") } }'])
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
