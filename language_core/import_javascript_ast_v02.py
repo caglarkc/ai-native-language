@@ -206,7 +206,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
             null_prototype=bool(len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null')
-            default_prototype=not prototype and any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties)
+            proto_value=prototype[0].get('value',{}) if len(prototype)==1 else {}
+            explicit_default=bool(proto_value.get('type')=='MemberExpression' and not proto_value.get('computed') and not proto_value.get('optional') and proto_value.get('object',{}).get('type')=='Identifier' and proto_value['object'].get('name')=='Object' and proto_value.get('property',{}).get('name')=='prototype' and unshadowed_builtin('Object',scope))
+            default_prototype=explicit_default or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties))
             if null_prototype or default_prototype:
                 obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') for prop in properties)
                 if default_prototype:
@@ -471,6 +473,31 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
         top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
+        literal_bindings={};aliases={};dynamic_names=set();pending=[top]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,list): pending.extend(item);continue
+            if not isinstance(item,dict): continue
+            if item.get('type')=='VariableDeclarator' and item.get('id',{}).get('type')=='Identifier':
+                name=item['id']['name'];init=item.get('init') or {}
+                if init.get('type')=='ObjectExpression': literal_bindings[name]=id(init)
+                if init.get('type')=='Identifier': aliases[name]=init['name']
+            if item.get('type')=='MemberExpression':
+                base=item.get('object',{});prop=item.get('property',{})
+                if base.get('type')=='Identifier' and (item.get('computed') or prop.get('name') in ('__proto__','hasOwnProperty','propertyIsEnumerable','isPrototypeOf','toString','valueOf','toLocaleString')): dynamic_names.add(base['name'])
+            if item.get('type')=='BinaryExpression' and item.get('operator')=='in' and item.get('right',{}).get('type')=='Identifier': dynamic_names.add(item['right']['name'])
+            if item.get('type')=='CallExpression':
+                callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
+                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','setPrototypeOf','hasOwn','assign','keys'):
+                    dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
+            pending.extend(item.values())
+        changed=True
+        while changed:
+            changed=False
+            for name,source in aliases.items():
+                if name in dynamic_names and source not in dynamic_names: dynamic_names.add(source);changed=True
+        dynamic_literal_ids={literal_bindings[name] for name in dynamic_names if name in literal_bindings}
+
         let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'} | {p['name'] for p in fn['params']}
         captured_mutables=set();pending=[top];complex_control=False
         while pending:
