@@ -34,17 +34,41 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
-    def descriptor(kind): return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
+    def descriptor(kind):
+        if kind.startswith('list:'): return {'kind':'array','element':descriptor(kind[5:]),'nullable':False}
+        return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
         if fn.name in names or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
+    def list_index(array,index,region):
+        zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
+        length=ident();region.append({'op':'arrayLength','id':length,'array':array})
+        neg=ident();region.append({'op':'lt','id':neg,'left':index,'right':zero})
+        entry=ident();yes=ident();no=ident();normalized=ident();adjusted=ident()
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':neg,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda x:x['id'])
+        region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
+        low=ident();region.append({'op':'lt','id':low,'left':normalized,'right':zero})
+        region.append({'op':'if','condition':low,'then':[{'op':'throw','type':'python.IndexError'}],'else':[]})
+        valid=ident();region.append({'op':'lt','id':valid,'left':normalized,'right':length})
+        invalid=ident();region.append({'op':'not','id':invalid,'value':valid})
+        region.append({'op':'if','condition':invalid,'then':[{'op':'throw','type':'python.IndexError'}],'else':[]})
+        return normalized
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
         if isinstance(node,ast.Name) and node.id in global_bindings:
             binding=global_bindings[node.id];result=ident();region.append({'op':'globalLoad','id':result,'name':binding['name'],'type':descriptor(binding['kind'])});return result,binding['kind']
+        if isinstance(node,ast.List):
+            if not node.elts or len(node.elts)>1000000: fail('UNSUPPORTED_FEATURE','Python list literal size')
+            values=[expr(x,region,scope,depth+1) for x in node.elts];kind=values[0][1]
+            if kind not in ('bool','i32','bigint','f64') or any(t!=kind for _,t in values): fail('UNSUPPORTED_FEATURE','Python homogeneous scalar list')
+            length=ident();region.append({'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))})
+            array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor(kind),'length':length})
+            for i,(value,_) in enumerate(values):
+                index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)});region.append({'op':'arrayStore','array':array,'index':index,'value':value})
+            return array,'list:'+kind
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
             if type(value) is float and float_profile:
@@ -71,8 +95,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if name in scope: fail('UNRESOLVED_BINDING','local shadows call target')
             if name=='len' and len(node.args)==1:
                 value,kind=expr(node.args[0],region,scope,depth+1)
-                if kind!='unicode': fail('UNSUPPORTED_FEATURE','len operand')
-                result=ident();region.append({'op':'unicodeLength','id':result,'text':value})
+                if kind!='unicode' and not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','len operand')
+                result=ident();region.append({'op':'arrayLength','id':result,'array':value} if kind.startswith('list:') else {'op':'unicodeLength','id':result,'text':value})
                 if integer_profile=='bigint':
                     converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted,'bigint'
                 return result,'i32'
@@ -83,6 +107,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             fail('UNRESOLVED_BINDING','Python call')
         if isinstance(node,ast.Subscript):
             value,kind=expr(node.value,region,scope,depth+1);index,t=expr(node.slice,region,scope,depth+1)
+            if kind.startswith('list:'):
+                if t!='i32': fail('UNSUPPORTED_FEATURE','Python list requires i32 index profile')
+                index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':value,'index':index});return result,kind[5:]
             if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
             result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
@@ -154,6 +181,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Subscript):
+                    value,t=expr(item.value,region,scope);array,kind=expr(item.targets[0].value,region,scope);index,it=expr(item.targets[0].slice,region,scope)
+                    if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
+                    index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
                     if name in global_bindings:
