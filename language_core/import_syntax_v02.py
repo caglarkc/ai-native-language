@@ -357,6 +357,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind=='bool':
             entry=ident();yes=ident();no=ident();positive=ident();negative=ident();out=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'bytes','id':positive,'units':[116,114,117,101]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'bytes','id':negative,'units':[102,97,108,115,101]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bytes'},'entry':entry,'args':[],'blocks':blocks});return out
         fail('UNSUPPORTED_FEATURE','Lua tostring value type')
+    def lua_type(value,kind,region):
+        labels={'bool':'boolean','i64':'number','bytes':'string','luatable':'table','nil':'nil'}
+        if kind!='dynamic':
+            if kind not in labels: fail('UNSUPPORTED_FEATURE','Lua type value')
+            out=ident();region.append({'op':'bytes','id':out,'units':[ord(ch) for ch in labels[kind]]});return out
+        entry=ident();current=entry;blocks=[]
+        for tag in ('bool','i64','bytes','luatable','nil'):
+            typ={'kind':'text','nullable':True} if tag=='nil' else descriptor(tag)
+            test=ident();yes=ident();next_block=ident();result=ident()
+            blocks.append({'id':current,'params':[],'body':[{'op':'dynamicIs','id':test,'value':value,'type':typ}],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}})
+            blocks.append({'id':yes,'params':[],'body':[{'op':'bytes','id':result,'units':[ord(ch) for ch in labels[tag]]}],'term':{'kind':'yield','value':result}});current=next_block
+        fallback=ident();blocks.append({'id':current,'params':[],'body':[{'op':'bytes','id':fallback,'units':[]},{'op':'throw','type':'lua.Error'}],'term':{'kind':'yield','value':fallback}})
+        out=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bytes'},'entry':entry,'args':[],'blocks':blocks});return out
     def lua_equal(left,lt,right,rt,region):
         if lt not in ('dynamic','bool','i64','bytes','luatable') or rt not in ('dynamic','bool','i64','bytes','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
         if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
@@ -872,6 +885,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind==call_types[language]:
             if language=='lua':
                 target=field(node,'name');name=text(target)
+                if target['type']=='identifier' and name=='type' and name not in functions and name not in scope:
+                    arguments=children(field(node,'arguments'))
+                    if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua type arguments')
+                    value,t=expression(arguments[0],region,scope,depth+1);return lua_type(value,t,region),'bytes'
                 if target['type']=='identifier' and name in ('rawget','rawset') and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'));expected=2 if name=='rawget' else 3
                     if len(arguments)!=expected: fail('UNSUPPORTED_FEATURE','Lua raw table arguments')
