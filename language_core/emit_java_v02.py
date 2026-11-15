@@ -8,7 +8,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_java(program):
+def emit_java(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes, instructions = materialize(program)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
@@ -145,7 +150,12 @@ def emit_java(program):
                 emitted.extend([indent+'    default: throw new IllegalStateException("invalid CFG program counter");',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];typ=typename(t);args=[]
+                for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'.clone()' if param.kind=='bytes' else v(arg))
+                expression=cast(t,'_effectValue(_heap.effects.get('+java_string(op['symbol'])+').apply(java.util.List.of('+', '.join(args)+')), '+java_string(t.kind)+')')
+            elif kind=='const':
                 t=op['type']; typ=typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE', 'Java 0.2 constant')
                 value=op['value']
@@ -212,6 +222,7 @@ def emit_java(program):
            '  private static final class Arr { final int id; final Object[] values; Arr(int id, int n, Object value) { this.id=id; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
            '  private static final class Heap {',
            '    int sequence=0, elements=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
+           '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
            '    void log(Object... event) { if (events.size()>=100000) throw new IllegalStateException("RESOURCE_LIMIT"); events.add(java.util.List.of(event)); }',
            '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
@@ -228,6 +239,19 @@ def emit_java(program):
            '  private static boolean _textEquals(String a, String b) { return a.equals(b); }',
            '  private static int _codePointLength(String s) { return s.codePointCount(0,s.length()); }',
            '  private static String _codePointAt(String s, int i) { if (i < 0 || i >= s.codePointCount(0,s.length())) throw new StringIndexOutOfBoundsException(); int offset=s.offsetByCodePoints(0,i); return s.substring(offset,offset+Character.charCount(s.codePointAt(offset))); }']
+    if effect_manifest is not None:
+        lines.extend([
+            '  private static Object _effectValue(Object x,String kind) { if (kind.equals("bool") && x instanceof Boolean || kind.equals("i32") && x instanceof Integer || kind.equals("i64") && x instanceof Long) return x; if (kind.equals("bytes") && x instanceof byte[] b && b.length<=1000000) return b.clone(); throw new IllegalArgumentException("invalid effect result"); }',
+            '  private static String _sha(byte[] b) { try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(b)); } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); } }',
+            '  private static java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> _bindEffects(java.util.Map<String,byte[]> artifacts,java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> adapters,java.util.Set<String> permissions) {',
+            '    if (artifacts==null || adapters==null || permissions==null || artifacts.size()!='+str(len(effect_manifest['effects']))+' || adapters.size()!='+str(len(effect_manifest['effects']))+') throw new IllegalArgumentException("invalid effect bindings");',
+            '    var out=new java.util.HashMap<String,java.util.function.Function<java.util.List<Object>,Object>>();'])
+        for effect in effect_manifest['effects']:
+            symbol=java_string(effect['symbol']);permission=java_string(effect['permission']);digest=java_string(effect['artifactSha256'])
+            lines.append('    if (!permissions.contains('+permission+')) throw new IllegalArgumentException("effect permission denied");')
+            lines.append('    if (artifacts.get('+symbol+')==null || !_sha(artifacts.get('+symbol+')).equals('+digest+')) throw new IllegalArgumentException("adapter integrity failure");')
+            lines.append('    if (adapters.get('+symbol+')==null) throw new IllegalArgumentException("invalid adapter"); out.put('+symbol+', adapters.get('+symbol+'));')
+        lines.extend(['    return java.util.Map.copyOf(out);','  }'])
     for fn in functions.values():
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
@@ -238,6 +262,7 @@ def emit_java(program):
     values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
     for op in inputs:
         if op['type'].kind=='text':
@@ -250,7 +275,9 @@ def emit_java(program):
             arg=v(op['id']); check=arg+' != null' if op['type'].nullable else 'true'
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid Unicode input");')
             lines.append('    if ('+check+') { if ('+arg+'.length > 1000000) throw new IllegalArgumentException("invalid Unicode input"); for (int point : '+arg+') if (point < 0 || point > 1114111) throw new IllegalArgumentException("invalid Unicode input"); }')
-    lines.extend(['    Heap _heap = new Heap();',
+    lines.append('    Heap _heap = new Heap();')
+    if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    lines.extend([
                   '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
