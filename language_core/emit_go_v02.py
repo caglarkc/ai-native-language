@@ -21,7 +21,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
     pending=[program];has_js=False
     while pending:
@@ -32,7 +32,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         elif isinstance(item,list): pending.extend(item)
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    has_js |= _shared_js;has_f64 |= has_js;has_bigint |= has_js
+    has_js |= _shared_js or global_manifest is not None and any(x['type']['kind']=='dynamic' for x in global_manifest['globals']);has_f64 |= has_js;has_bigint |= has_js
     classes, instructions = materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Go address input requires project state')
@@ -517,18 +517,24 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
           'func NewAddressArray(p *Project,kind string,items []any,offset int64) *AddressHandle { if p==nil || p.heap==nil || (kind!="bool" && kind!="i32" && kind!="i64") || len(items)>1000000 || offset<0 || offset>int64(len(items)) { panic("invalid address input") }; h:=p.heap; values:=make([]any,len(items)); for i,v:=range items { values[i]=_dictionaryValue(kind,v) }; if h.sequence+1>10000 || h.elements+len(values)>1000000 || len(h.events)+len(values)+1>100000 { panic("RESOURCE_LIMIT") }; a:=h.arrayNew(kind,int32(len(values))); for i,v:=range values { h.arrayStore(a,int32(i),v) }; return &AddressHandle{owner:h,value:h.addressArray(a,offset)} }', 'type ObjectHandle struct { owner *Heap; value *Obj }', 'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
           'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; v:=_dictionaryValue(kind,e.Value); if o,ok:=v.(*Obj); ok && o.owner!=h { panic("foreign object") }; if d,ok:=v.(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:v}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
           'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); value:=h.dictGet(handle.value,k); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if o,ok:=value.(*Obj); ok { value=&ObjectHandle{owner:h,value:o} }; out=append(out,DictionaryEntry{Key:k.Points,Value:value}) }; return out }',
-          'func _globalCheck(name string,value any) any { switch name {'])
+          'func _globalCheck(heap *Heap,name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
-            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
-            bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''
-            lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
+            name=go_string(declaration['name']);kind=declaration['type']['kind']
+            if kind=='dynamic':
+                lines.append('  case '+name+': var d Dynamic; switch x:=value.(type) { case Dynamic: d=x; case *DynamicHandle: if x==nil { panic("invalid dynamic global") }; d=x.value; default: panic("invalid dynamic global") }; switch d.tag { case '+go_string(repr(Type('jsnull')))+', '+go_string(repr(Type('jsundefined')))+': if d.value!=nil { panic("invalid nullish global") }; return d; case '+go_string(repr(Type('jsobject')))+', '+go_string(repr(Type('jsfunction')))+': heap.jsKind(d); return d; case '+go_string(repr(Type('text')))+': x,ok:=d.value.(*Text); if !ok || x==nil || len(x.Units)>1000000 { panic("invalid text global") }; return Dynamic{tag:d.tag,value:&Text{Units:append([]uint16{},x.Units...)}} }; checked:=_dictionaryValue("dynamic",d).(Dynamic); if o,ok:=checked.value.(*Obj); ok && o.owner!=heap { panic("foreign dynamic object") }; return checked')
+            else:
+                typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
+                bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''
+                lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
         lines.extend(['  default: panic("unknown global") } }',
           'func NewProject(initial map[string]any) *Project { if len(initial)!='+str(len(global_manifest['globals']))+' { panic("invalid globals") }; h:=&Heap{events:[]any{},globals:map[string]any{}}'])
         for declaration in global_manifest['globals']:
-            name=go_string(declaration['name']);lines.append('  { value,ok:=initial['+name+']; if !ok { panic("missing global") }; h.globals['+name+']=_globalCheck('+name+',value) }')
+            name=go_string(declaration['name']);lines.append('  { value,ok:=initial['+name+']; if !ok { panic("missing global") }; h.globals['+name+']=_globalCheck(h,'+name+',value) }')
         lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
-          'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(name,value) }',
-          'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=value }'])
+          'func DynamicJSNull() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsnull')))+',value:nil}} }',
+          'func DynamicJSUndefined() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}} }',
+          'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(h,name,value) }',
+          'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(h,name,value); h.log("global_store",name); h.globals[name]=value }'])
     if has_cfg_jump: lines.extend(['type cfgJump struct { target string; args []any }','type slotRef struct { get func() any }','func _resolveSlot(value any) any { if ref,ok:=value.(slotRef); ok { return ref.get() }; return value }'])
     for fn in functions.values():
         scope={};params=[]

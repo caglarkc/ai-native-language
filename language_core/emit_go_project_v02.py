@@ -50,6 +50,7 @@ def emit_go_project(collection):
                 if marker not in tail: fail('INVALID_PROGRAM','Go owned project entry layout')
                 tail=tail.replace(marker,'\t_heap.claimOwned([]*Obj{'+', '.join(refs)+'})\n'+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
+    def go_string_placeholder(value): return 'string([]byte{'+', '.join(str(x) for x in repr(Type(value)).encode('utf-8'))+'})'
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind']
@@ -58,6 +59,7 @@ def emit_go_project(collection):
         elif kind=='bytes': expression='string([]byte{'+', '.join(str(x) for x in value.units)+'})'
         elif kind=='f64': expression='F64(0x'+format(value.bits,'016x')+')'
         elif kind=='bigint': expression='_bigParse(string([]byte{'+', '.join(str(x) for x in str(value).encode('utf-8'))+'}))'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic{tag:'+go_string_placeholder(value.type.kind)+',value:nil}'
         elif kind=='i32': expression='int32('+str(value)+')'
         elif kind=='i64': expression='int64(-9223372036854775807-1)' if value==-(1<<63) else 'int64('+str(value)+')'
         else: fail('UNSUPPORTED_FEATURE','Go project global initializer')
