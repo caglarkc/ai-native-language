@@ -471,14 +471,16 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     target_names=[t.id for t in targets]
                     if len(set(target_names))!=len(target_names) or any(name in scope or name in global_bindings or name in signatures or name in class_specs or name in exception_names for name in target_names): fail('UNSUPPORTED_FEATURE','Python dictionary loop binding')
                     if any(isinstance(n,ast.Name) and n.id in target_names and isinstance(n.ctx,ast.Load) for tail in items[position+1:] for n in ast.walk(tail)): fail('UNSUPPORTED_FEATURE','Python loop variable escape')
-                    if any(isinstance(n,ast.Delete) or isinstance(n,ast.Assign) and any(isinstance(target,ast.Subscript) for target in n.targets) or isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='append' for stmt in item.body for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during iteration')
                     dictionary,kind=expr(source,region,scope)
                     if not kind.startswith(('map:','list:')) or kind.startswith('list:') and mode!='keys': fail('UNSUPPORTED_FEATURE','Python iteration operand')
-                    length=ident();zero=ident();one=ident();length_op={'op':'dictLength','id':length,'dict':dictionary} if kind.startswith('map:') else {'op':'load','id':length,'object':dictionary,'field':'length'};region.extend([length_op,{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    if kind.startswith('map:') and any(isinstance(n,ast.Delete) or isinstance(n,ast.Assign) and any(isinstance(target,ast.Subscript) for target in n.targets) or isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='append' for stmt in item.body for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during iteration')
+                    length=ident();zero=ident();one=ident();length_op={'op':'dictLength','id':length,'dict':dictionary} if kind.startswith('map:') else {'op':'load','id':length,'object':dictionary,'field':'length'}
+                    if kind.startswith('map:'): region.append(length_op)
+                    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
                     names=list(scope);state=[];inner={}
                     for name in names:
                         initial,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':initial,'result':result});inner[name]=(slot,t)
-                    index=ident();index_result=ident();state.append({'id':index,'initial':zero,'result':index_result});test=ident();condition=[{'op':'lt','id':test,'left':index,'right':length}]
+                    index=ident();index_result=ident();state.append({'id':index,'initial':zero,'result':index_result});test=ident();condition=([length_op] if kind.startswith('list:') else [])+[{'op':'lt','id':test,'left':index,'right':length}]
                     key=ident();body_scope=dict(inner)
                     if kind.startswith('list:'):
                         array=ident();body=[{'op':'load','id':array,'object':dictionary,'field':'data'},{'op':'arrayLoad','id':key,'array':array,'index':index}];body_scope[target_names[0]]=(key,kind[5:])
