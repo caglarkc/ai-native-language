@@ -305,9 +305,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
             name=node.func.id
             if name in scope or name in global_bindings: fail('UNRESOLVED_BINDING','binding shadows call target')
-            if name=='list' and len(node.args)==1 and name not in signatures and name not in class_specs and not any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='list' for n in ast.walk(fn)):
+            if name in ('list','dict') and len(node.args)==1 and name not in signatures and name not in class_specs and not any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id==name for n in ast.walk(fn)):
                 value,kind=expr(node.args[0],region,scope,depth+1)
-                if not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python list conversion operand')
+                if not kind.startswith('list:' if name=='list' else 'map:'): fail('UNSUPPORTED_FEATURE','Python container conversion operand')
                 temporary='__p_copy_'+ident()
                 if temporary in scope or temporary in global_bindings or temporary in signatures: fail('CONFLICT','Python list temporary')
                 copied_scope=dict(scope);copied_scope[temporary]=(value,kind)

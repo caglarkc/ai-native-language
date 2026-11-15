@@ -1273,3 +1273,5 @@ Python built-in dictionaries now support no-argument shallow `copy()` through or
 Python full slices (`[:]` with omitted bounds and step) now shallow-copy supported internal lists and preserve supported immutable strings. The receiver is evaluated once. Explicit bounds/steps and custom slicing remain rejected. A P list mutation smoke returned 6; cross-target and comprehensive tests remain deferred.
 
 Python unshadowed `list(existing_list)` now performs the same shallow copy as built-in list.copy, evaluating its operand once. Other iterables, no-argument inference and custom constructors remain unsupported. A basic P mutation smoke returned 6; broad target validation remains deferred.
+
+Python unshadowed `dict(existing_dict)` now uses ordered shallow copy, with one operand evaluation. Iterable pairs, keyword construction, arbitrary mappings and no-argument inference remain unsupported. A basic P independent-mutation smoke returned 6; broader validation remains deferred.
