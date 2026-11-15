@@ -80,6 +80,36 @@ def import_python_graph(manifest,sources,*,program_id=None):
         if isinstance(node,ast.Name) and node.id in globals_by_module[module]:
             value=initial_values[globals_by_module[module][node.id]['name']]
             return value.to_string() if isinstance(value,UnicodeText) else value.to_float() if isinstance(value,Float64) else value
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Not):
+            value=initializer(node.operand,module,depth+1)
+            if type(value) is not bool: fail('UNSUPPORTED_FEATURE','Python initializer boolean type')
+            return not value
+        if isinstance(node,ast.BoolOp) and isinstance(node.op,(ast.And,ast.Or)):
+            for operand in node.values:
+                value=initializer(operand,module,depth+1)
+                if type(value) is not bool: fail('UNSUPPORTED_FEATURE','Python initializer boolean type')
+                if isinstance(node.op,ast.And) and not value: return False
+                if isinstance(node.op,ast.Or) and value: return True
+            return isinstance(node.op,ast.And)
+        if isinstance(node,ast.IfExp):
+            condition=initializer(node.test,module,depth+1)
+            if type(condition) is not bool: fail('UNSUPPORTED_FEATURE','Python initializer condition type')
+            return initializer(node.body if condition else node.orelse,module,depth+1)
+        if isinstance(node,ast.Compare):
+            left=initializer(node.left,module,depth+1)
+            for operator,operand in zip(node.ops,node.comparators):
+                right=initializer(operand,module,depth+1)
+                if type(left)!=type(right) or type(left) not in (int,float,str,bool): fail('UNSUPPORTED_FEATURE','Python initializer comparison type')
+                if isinstance(operator,ast.Eq): result=left==right
+                elif isinstance(operator,ast.NotEq): result=left!=right
+                elif isinstance(operator,ast.Lt): result=left<right
+                elif isinstance(operator,ast.LtE): result=left<=right
+                elif isinstance(operator,ast.Gt): result=left>right
+                elif isinstance(operator,ast.GtE): result=left>=right
+                else: fail('UNSUPPORTED_FEATURE','Python initializer comparison')
+                if not result: return False
+                left=right
+            return True
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
             value=initializer(node.operand,module,depth+1)
             if type(value) not in (int,float): fail('UNSUPPORTED_FEATURE','Python initializer unary type')
