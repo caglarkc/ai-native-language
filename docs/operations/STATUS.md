@@ -1505,3 +1505,5 @@ The restricted Java static initializer evaluator also accepts int-to-long assign
 Rust `as i64`, C# `(long)` and Kotlin `Int.toLong()`/`Long.toLong()` now use the shared widening operation for admitted signed inputs. Three P smokes preserved i32 minimum. Other casts, unsigned values, narrowing and target execution remain open.
 
 P now provides i64-to-i32 two’s-complement narrowing, with lowering across registered targets and linker support. Rust `as i32`, Kotlin `toInt()`, Java `(int)` and C# `unchecked((int)...)` use it in their admitted profiles; a P smoke covered i64 minimum and 32-bit boundaries, and Node returned -1 for 4294967295. All 17 targets emitted the small program, but only P and Node were executed. Checked C# narrowing, other conversions and target-specific equivalence remain open.
+
+The Lua integer numeric-for smoke also generated compilable Go and C source; those binaries were not executed. Other target compilation and semantic checks remain deferred.
