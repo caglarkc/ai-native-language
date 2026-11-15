@@ -169,6 +169,26 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='ObjectExpression':
             properties=node.get('properties')
             if not isinstance(properties,list) or len(properties)>4096: fail('UNSUPPORTED_FEATURE','JavaScript object literal')
+            def proto_property(prop):
+                key=prop.get('key',{})
+                return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
+            prototype=[p for p in properties if proto_property(p)]
+            if prototype and len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null':
+                obj=ident();region.append({'op':'jsObjectNew','id':obj})
+                for prop in properties:
+                    if prop is prototype[0]: continue
+                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
+                    key_node=prop.get('key',{})
+                    if prop.get('computed'):
+                        key,kt=expression(key_node,region,scope,depth+1)
+                        if kt!='text': fail('UNSUPPORTED_FEATURE','JavaScript computed property key coercion')
+                    else:
+                        name=key_node.get('name') if key_node.get('type')=='Identifier' else key_node.get('value') if key_node.get('type')=='Literal' else None
+                        if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object property key coercion')
+                        raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
+                    value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
+                    region.append({'op':'jsObjectSet','object':obj,'key':key,'value':value})
+                return obj,'jsobject'
             fields={};field_types={}
             for prop in properties:
                 key=prop.get('key',{})
