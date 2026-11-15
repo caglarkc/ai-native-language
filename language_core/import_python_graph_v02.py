@@ -39,10 +39,44 @@ def import_python_graph(manifest,sources,*,program_id=None):
         except (SyntaxError,UnicodeError,ValueError,RecursionError): fail('INVALID_FORMAT','Python graph syntax')
         trees[module]=tree;paths[module]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Python source set')
+    # Resolve supplied imports before evaluating any supported initializer.
+    dependencies={module:[] for module in trees}
+    for module,tree in trees.items():
+        for node in tree.body:
+            if isinstance(node,ast.Import):
+                for alias in node.names:
+                    if alias.name not in trees: fail('UNSUPPORTED_FEATURE','Python module import')
+                    if alias.name not in dependencies[module]: dependencies[module].append(alias.name)
+            elif isinstance(node,ast.ImportFrom) and node.module!='__future__':
+                if node.level or node.module not in trees: fail('UNSUPPORTED_FEATURE','Python import')
+                if node.module not in dependencies[module]: dependencies[module].append(node.module)
+    order=[];active=set();visited=set()
+    def initialize_order(module):
+        if module in active: fail('UNSUPPORTED_FEATURE','Python cyclic import')
+        if module in visited: return
+        active.add(module)
+        for dependency in dependencies[module]: initialize_order(dependency)
+        active.remove(module);visited.add(module);order.append(module)
+    if manifest['entryModule'] not in trees: fail('UNRESOLVED_BINDING','Python entry module')
+    initialize_order(manifest['entryModule']);reachable=set(visited)
+    for module in trees: initialize_order(module)
+    cross_effects=any(isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) for tree in trees.values() for node in tree.body)
+    if cross_effects and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','Python initializer effects require reachable source graph')
+    if cross_effects:
+        for tree in trees.values():
+            wrote=False
+            for node in tree.body:
+                if isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute): wrote=True
+                elif wrote and isinstance(node,(ast.Import,ast.ImportFrom)) and getattr(node,'module',None)!='__future__': fail('UNSUPPORTED_FEATURE','Python import after initializer side effect')
     functions={};classes={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
     def initializer(node,module,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Python initializer depth')
         if isinstance(node,ast.Constant) and type(node.value) in (bool,int,float,str): return node.value
+        if isinstance(node,ast.Attribute) and isinstance(node.value,ast.Name):
+            dependency=module_aliases[module].get(node.value.id)
+            if dependency is None or node.attr not in globals_by_module[dependency]: fail('UNRESOLVED_BINDING','Python initializer module global')
+            value=initial_values[globals_by_module[dependency][node.attr]['name']]
+            return value.to_string() if isinstance(value,UnicodeText) else value.to_float() if isinstance(value,Float64) else value
         if isinstance(node,ast.Name) and node.id in globals_by_module[module]:
             value=initial_values[globals_by_module[module][node.id]['name']]
             return value.to_string() if isinstance(value,UnicodeText) else value.to_float() if isinstance(value,Float64) else value
@@ -67,8 +101,8 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 return left%right
             except (ArithmeticError,ValueError,OverflowError): fail('UNSUPPORTED_FEATURE','Python initializer exception')
         fail('UNSUPPORTED_FEATURE','Python global initializer')
-    def store_initializer(module,name,kind,node):
-        value=initializer(node,module)
+    def store_initializer(module,name,kind,node,*,evaluation_module=None):
+        value=initializer(node,module if evaluation_module is None else evaluation_module)
         if kind=='f64' and type(value) is float: value=Float64.from_float(value)
         elif kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
         elif kind=='bigint' and type(value) is int:
@@ -78,8 +112,8 @@ def import_python_graph(manifest,sources,*,program_id=None):
         elif kind=='bool' and type(value) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
         key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
-    for module,tree in trees.items():
-        imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
+    for module in order:
+        tree=trees[module];imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         for node in tree.body:
             if isinstance(node,ast.FunctionDef):
                 if node.name in local: fail('CONFLICT','duplicate Python function')
@@ -92,6 +126,11 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.annotation.id)
                 if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
                 store_initializer(module,name,kind,node.value)
+            elif isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) and isinstance(node.targets[0].value,ast.Name):
+                target=node.targets[0];dependency=module_aliases[module].get(target.value.id)
+                if dependency is None or target.attr not in globals_by_module[dependency]: fail('UNRESOLVED_BINDING','Python initializer module global')
+                binding=globals_by_module[dependency][target.attr]
+                store_initializer(dependency,target.attr,binding['kind'],node.value,evaluation_module=module)
             elif isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name):
                 name=node.targets[0].id
                 if name not in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python untyped module assignment')
