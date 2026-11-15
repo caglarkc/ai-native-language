@@ -56,7 +56,10 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1)
                 protected=inner(item['body'],(join,names))
                 cleanup=inner(item.get('finally',{'kind':'sequence','items':[]}),None)
-                handlers={name:inner(body,(join,names)) for name,body in item.get('handlers',{}).items()}
+                source_handlers=item.get('handlers',{})
+                if isinstance(source_handlers,dict): handlers={name:inner(body,(join,names)) for name,body in source_handlers.items()}
+                elif isinstance(source_handlers,list): handlers=[{'type':entry['type'],'body':inner(entry['body'],(join,names))} for entry in source_handlers]
+                else: fail('INVALID_PROGRAM','CFG handlers')
                 block['body'].append({'op':'try','body':protected,'handlers':handlers,'finally':cleanup})
                 block['term']={'kind':'yieldUnit'}
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return

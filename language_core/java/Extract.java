@@ -316,6 +316,23 @@ class Extract {
       String other=branch.getElseStatement()==null ? "{\"kind\":\"sequence\",\"items\":[]}" : cfgStatement(new TreePath(path,branch.getElseStatement()),returns,depth+1);
       return "{\"kind\":\"if\",\"condition\":"+expression(test,0)+",\"then\":"+cfgStatement(new TreePath(path,branch.getThenStatement()),returns,depth+1)+",\"else\":"+other+"}";
     }
+    if(t instanceof TryTree attempt && attempt.getResources().isEmpty()) {
+      new TreePathScanner<Void,Void>() {
+        void noLocal(Tree target) { Element e=trees.getElement(new TreePath(getCurrentPath(),target)); if(e!=null && (e.getKind()==ElementKind.LOCAL_VARIABLE || e.getKind()==ElementKind.PARAMETER)) throw new IllegalArgumentException("CFG try local mutation"); }
+        @Override public Void visitVariable(VariableTree n,Void p) { Element e=trees.getElement(getCurrentPath());if(e!=null && e.getKind()==ElementKind.LOCAL_VARIABLE) throw new IllegalArgumentException("CFG try local declaration");return super.visitVariable(n,p); }
+        @Override public Void visitAssignment(AssignmentTree n,Void p) { noLocal(n.getVariable());return super.visitAssignment(n,p); }
+        @Override public Void visitCompoundAssignment(CompoundAssignmentTree n,Void p) { noLocal(n.getVariable());return super.visitCompoundAssignment(n,p); }
+        @Override public Void visitUnary(UnaryTree n,Void p) { if(Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(n.getKind())) noLocal(n.getExpression());return super.visitUnary(n,p); }
+      }.scan(path,null);
+      StringJoiner handlers=new StringJoiner(",","[","]");
+      for(CatchTree clause:attempt.getCatches()) {
+        TreePath cp=new TreePath(path,clause);Element variable=trees.getElement(new TreePath(cp,clause.getParameter()));String ty=variable.asType().toString();
+        if(!Set.of("java.lang.ArithmeticException","java.lang.NullPointerException","java.lang.StringIndexOutOfBoundsException","java.lang.ArrayIndexOutOfBoundsException","java.lang.NegativeArraySizeException","java.lang.IndexOutOfBoundsException","java.lang.RuntimeException","java.lang.Exception","java.lang.Throwable").contains(ty)) throw new IllegalArgumentException("CFG exception type");
+        handlers.add("{\"type\":"+q(ty)+",\"body\":"+cfgStatement(new TreePath(cp,clause.getBlock()),returns,depth+1)+"}");
+      }
+      String cleanup=attempt.getFinallyBlock()==null ? "{\"kind\":\"sequence\",\"items\":[]}" : cfgStatement(new TreePath(path,attempt.getFinallyBlock()),returns,depth+1);
+      return "{\"kind\":\"try\",\"body\":"+cfgStatement(new TreePath(path,attempt.getBlock()),returns,depth+1)+",\"handlers\":"+handlers+",\"finally\":"+cleanup+"}";
+    }
     if(t instanceof WhileLoopTree loop) {
       TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
       return "{\"kind\":\"loop\",\"condition\":"+expression(test,0)+",\"body\":"+cfgStatement(new TreePath(path,loop.getStatement()),returns,depth+1)+"}";
