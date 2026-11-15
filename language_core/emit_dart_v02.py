@@ -175,6 +175,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.hi ^ 0x80000000,'+v(op['value'])+'.lo)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt.from('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
@@ -278,6 +279,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'List<int> _unicodeAt(List<int>? s,int i) { final x=s!; if(i<0) i+=x.length; if(i<0 || i>=x.length) throw VMThrow("python.IndexError"); return List<int>.unmodifiable([x[i]]); }',
            'BigInt _big(BigInt x) { if(x.abs().toString().length>4096) throw StateError("RESOURCE_LIMIT"); return x; }',
            'BigInt _bigDiv(BigInt a,BigInt b,String kind) { if(b==BigInt.zero) throw VMThrow("python.ZeroDivisionError"); var q=a~/b; var r=a.remainder(b); if(r!=BigInt.zero && a.sign!=b.sign) { q-=BigInt.one; r+=b; } return _big(kind=="floorDiv" ? q : r); }',
+           'int _bigIndex(BigInt i) { if(i < BigInt.from(-2147483648) || i > BigInt.from(2147483647)) throw VMThrow("python.IndexError"); return i.toInt(); }',
            'List<int> _unicodeAtBig(List<int>? s,BigInt i) { if(i < BigInt.from(-2147483648) || i > BigInt.from(2147483647)) throw VMThrow("python.IndexError"); return _unicodeAt(s,i.toInt()); }',
            'int _wrap(int x,int bits) => x.toSigned(bits);',
            'int _div(int a,int b,int bits) { if(b==0) throw VMThrow("java.lang.ArithmeticException"); if(bits==64 && a==(-9223372036854775807-1) && b == -1) return a; return (a ~/ b).toSigned(bits); }']

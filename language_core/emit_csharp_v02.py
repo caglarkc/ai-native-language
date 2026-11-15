@@ -199,6 +199,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');expression='new F64('+v(op['value'])+'.Bits ^ 0x8000000000000000UL)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+string_literal(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='new System.Numerics.BigInteger('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='new int[]{'+', '.join(str(x) for x in op['units'])+'}'
@@ -310,6 +311,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.Length+b.Length>1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var r=new int[a.Length+b.Length]; System.Array.Copy(a,0,r,0,a.Length); System.Array.Copy(b,0,r,a.Length,b.Length); return r; }',
            '  private static System.Numerics.BigInteger _big(System.Numerics.BigInteger x) { if(System.Numerics.BigInteger.Abs(x).ToString().Length>4096) throw new System.InvalidOperationException("RESOURCE_LIMIT"); return x; }',
            '  private static System.Numerics.BigInteger _bigDiv(System.Numerics.BigInteger a,System.Numerics.BigInteger b,string kind) { if(b.IsZero) throw new PThrow("python.ZeroDivisionError"); System.Numerics.BigInteger r; var q=System.Numerics.BigInteger.DivRem(a,b,out r); if(!r.IsZero && a.Sign!=b.Sign) { q-=System.Numerics.BigInteger.One; r+=b; } return _big(kind=="floorDiv" ? q : r); }',
+           '  private static int _bigIndex(System.Numerics.BigInteger i) { if(i<int.MinValue || i>int.MaxValue) throw new PThrow("python.IndexError"); return (int)i; }',
            '  private static int[] _unicodeAtBig(int[] s,System.Numerics.BigInteger i) { if(i<int.MinValue || i>int.MaxValue) throw new PThrow("python.IndexError"); return _unicodeAt(s,(int)i); }',
            '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.Length; if (index<0 || index>=s.Length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static int _div32(int a, int b) { if (b == 0) throw new System.DivideByZeroException(); return a == int.MinValue && b == -1 ? int.MinValue : a / b; }',

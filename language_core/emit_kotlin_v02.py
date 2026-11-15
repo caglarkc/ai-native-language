@@ -188,6 +188,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.bits xor Long.MIN_VALUE)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='java.math.BigInteger.valueOf('+v(op['value'])+'.toLong())'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='intArrayOf('+', '.join(str(x) for x in op['units'])+')'
@@ -293,6 +294,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _unicodeConcat(a:IntArray?,b:IntArray?):IntArray { val x=_unicode(a); val y=_unicode(b); if(x.size.toLong()+y.size>1000000) error("RESOURCE_LIMIT"); return x+y }',
            '  private fun _big(x:java.math.BigInteger):java.math.BigInteger { if(x.abs().toString().length>4096) error("RESOURCE_LIMIT"); return x }',
            '  private fun _bigDiv(a:java.math.BigInteger,b:java.math.BigInteger,kind:String):java.math.BigInteger { if(b.signum()==0) throw VMThrow("python.ZeroDivisionError"); val qr=a.divideAndRemainder(b); if(qr[1].signum()!=0 && a.signum()!=b.signum()) { qr[0]=qr[0].subtract(java.math.BigInteger.ONE); qr[1]=qr[1].add(b) }; return _big(if(kind=="floorDiv") qr[0] else qr[1]) }',
+           '  private fun _bigIndex(i:java.math.BigInteger):Int { if(i<java.math.BigInteger.valueOf(Int.MIN_VALUE.toLong()) || i>java.math.BigInteger.valueOf(Int.MAX_VALUE.toLong())) throw VMThrow("python.IndexError"); return i.toInt() }',
            '  private fun _unicodeAtBig(s:IntArray?,i:java.math.BigInteger):IntArray { if(i<java.math.BigInteger.valueOf(Int.MIN_VALUE.toLong()) || i>java.math.BigInteger.valueOf(Int.MAX_VALUE.toLong())) throw VMThrow("python.IndexError"); return _unicodeAt(s,i.toInt()) }',
            '  private fun _unicodeAt(s:IntArray?,i:Int):IntArray { val x=_unicode(s); var index=i.toLong(); if(index<0) index+=x.size; if(index<0 || index>=x.size) throw VMThrow("python.IndexError"); return intArrayOf(x[index.toInt()]) }',
            '  private fun _div32(a:Int,b:Int):Int { if (b==0) throw VMThrow("java.lang.ArithmeticException"); return a/b }',

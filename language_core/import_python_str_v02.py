@@ -299,7 +299,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 result=ident();region.append({'op':'dictGet','id':result,'dict':value,'key':key});return result,kind[4:]
             index,t=expr(node.slice,region,scope,depth+1)
             if kind.startswith('list:'):
-                if t!='i32': fail('UNSUPPORTED_FEATURE','Python list requires i32 index profile')
+                if t=='bigint':
+                    converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':index});index=converted;t='i32'
+                if t!='i32': fail('UNSUPPORTED_FEATURE','Python list index type')
                 array,index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index})
                 if kind=='list:unicode':
                     unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':result,'type':descriptor('unicode')});result=unboxed
@@ -441,6 +443,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     index,it=expr(key,region,scope)
                     if kind=='list:dynamic' and t!='dynamic':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
+                    if it=='bigint':
+                        converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':index});index=converted;it='i32'
                     if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
                     if kind=='list:unicode':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed

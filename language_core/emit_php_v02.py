@@ -63,6 +63,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
+            elif k=='bigintToIndex': t=Type('i32');expr='_big_index('+v(op['value'])+')'
             elif k=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
             elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -223,6 +224,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'function _unicode_at($s,$index) { if(gmp_cmp($index,0)<0) $index=gmp_add($index,count($s)); if(gmp_cmp($index,0)<0 || gmp_cmp($index,count($s))>=0) throw new VMThrow("python.IndexError"); return [$s[gmp_intval($index)]]; }',
            'function _matches($t,$c) { $p=["java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"]; while($t!==null) { if($t===$c) return true; $t=$p[$t]??null; } return false; }',
            'function _big($x): GMP { if(!($x instanceof GMP) || strlen(gmp_strval(gmp_abs($x)))>4096) throw new RuntimeException("RESOURCE_LIMIT"); return $x; }',
+           'function _big_index(GMP $i): GMP { if(gmp_cmp($i,-2147483648)<0 || gmp_cmp($i,2147483647)>0) throw new VMThrow("python.IndexError"); return $i; }',
            'function _big_div(GMP $a,GMP $b,string $kind): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("python.ZeroDivisionError"); $q=gmp_div_q($a,$b,GMP_ROUND_MINUSINF); return _big($kind==="floorDiv" ? $q : gmp_sub($a,gmp_mul($b,$q))); }',
            'function _wrap(GMP $x,int $bits): GMP { $m=gmp_pow(2,$bits); $h=gmp_pow(2,$bits-1); return gmp_sub(gmp_mod(gmp_add($x,$h),$m),$h); }',
            'function _div(GMP $a,GMP $b,int $bits): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("java.lang.ArithmeticException"); return _wrap(gmp_div_q($a,$b,GMP_ROUND_ZERO),$bits); }']

@@ -83,6 +83,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
+            elif k=='bigintToIndex': t=Type('i32');expr='.big_index('+v(op['value'])+')'
             elif k=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
             elif k=='unicodeAtBig': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -205,6 +206,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '  .return_signal <- function(value) stop(structure(list(message="return",value=value),class=c("preturn","error","condition")))',
            '  .jump_signal <- function(target,args) stop(structure(list(message="jump",target=target,args=args),class=c("pjump","error","condition")))',
            '  .resolve_slot <- function(value) if(inherits(value,"pslotref")) value$cell$value else value',
+           '  .big_index <- function(i) { if(i < gmp::as.bigz("-2147483648") || i > gmp::as.bigz("2147483647")) .throw("python.IndexError"); i }',
            '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
            '  .throw_value <- function(value) stop(structure(list(message=value$type,kind=value$type,payload=value),class=c("pthrow","error","condition")))',
            '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',

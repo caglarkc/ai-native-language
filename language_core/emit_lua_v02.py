@@ -87,6 +87,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
+            elif k=='bigintToIndex': t=Type('i32');expr='_big_index('+v(op['value'])+')'
             elif k=='i32ToBigint': t=Type('bigint');expr='_bint.frominteger('+v(op['value'])+')'
             elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at_big('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -253,6 +254,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines[at:at]=['local function _big_check(x) if not _bint.isbint(x) then error("invalid bigint") end; local s=tostring(x); if s:sub(1,1)=="-" then s=s:sub(2) end; if #s>4096 then error("RESOURCE_LIMIT") end; return x end',
           'local function _big_parse(x) if _bint.isbint(x) then return _bint.tobint(_big_check(x),true) end; if type(x)~="string" or not x:match("^%-?%d+$") or x=="-0" then error("invalid bigint") end; local d=x:sub(1,1)=="-" and x:sub(2) or x; if #d>4096 or (#d>1 and d:sub(1,1)=="0") then error("invalid bigint") end; return _big_check(_bint(x)) end',
           'local function _big_div(a,b,kind) if _bint.iszero(b) then _throw("python.ZeroDivisionError") end; if kind=="floorDiv" then return _big_check(a//b) else return _big_check(a%b) end end',
+          'local function _big_index(i) if i<_bint(-2147483648) or i>_bint(2147483647) then _throw("python.IndexError") end; return _bint.tointeger(i) end',
           'local function _unicode_at_big(s,i) if i<_bint(-2147483648) or i>_bint(2147483647) then _throw("python.IndexError") end; return _unicode_at(s,_bint.tointeger(i)) end']
         lines=[line.replace('elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="dynamic" then value={tag='+text(repr(Type('bool')))+',value=false} end;', 'elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="dynamic" then value={tag='+text(repr(Type('bool')))+',value=false} elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
     if global_manifest is not None:

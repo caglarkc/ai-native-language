@@ -210,6 +210,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ (UInt64(1) << 63)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('try _f64Compare' if t.kind=='bool' else 'try _f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');expression='try _bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='try _unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='['+', '.join(str(x) for x in op['units'])+']'
@@ -329,6 +330,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         lines=[line.replace('f64(UInt64), text(', 'f64(UInt64), bigint(BigInt), text(').replace('case "i64": value = .i64(0); case "f64": value = .f64(0);', 'case "i64": value = .i64(0); case "f64": value = .f64(0); case "bigint": value = .bigint(BigInt(0));') for line in lines]
         lines.extend(['private func _big(_ x:BigInt) -> BigInt { if String(x.magnitude).count>4096 { fatalError("RESOURCE_LIMIT") }; return x }',
           'private func _bigDiv(_ a:BigInt,_ b:BigInt,_ kind:String) throws -> BigInt { if b==0 { throw VMError.thrown("python.ZeroDivisionError") }; var q=a/b; var r=a%b; if r != 0 && ((a<0) != (b<0)) { q-=1; r+=b }; return _big(kind=="floorDiv" ? q : r) }',
+          'private func _bigIndex(_ i:BigInt) throws -> Int32 { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return Int32(i.description)! }',
           'private func _unicodeAtBig(_ s:[Int32]?,_ i:BigInt) throws -> [Int32]? { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return try _unicodeAt(s,Int32(i.description)!) }'])
     value_kinds=['bool','i32','i64','f64','text','unicode','bytes','ref','array','dict','dynamic','exception']
     if has_bigint: value_kinds.append('bigint')

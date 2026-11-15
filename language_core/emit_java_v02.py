@@ -229,6 +229,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');typ='F64';expression='new F64('+v(op['value'])+'.bits() ^ Long.MIN_VALUE)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');typ=typename(t);expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+java_string(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');typ=typename(t);expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');typ=typename(t);expression='java.math.BigInteger.valueOf('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');typ='int[]';expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');typ='byte[]';expression='new byte[]{'+', '.join('(byte)'+str(x) for x in op['units'])+'}'
@@ -352,6 +353,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static java.math.BigInteger _big(java.math.BigInteger x) { if(x==null || x.abs().toString().length()>4096) throw new IllegalStateException("RESOURCE_LIMIT"); return x; }',
            '  private static java.math.BigInteger _bigDiv(java.math.BigInteger a,java.math.BigInteger b,String kind) { if(b.signum()==0) throw new PThrow("python.ZeroDivisionError"); var qr=a.divideAndRemainder(b); if(qr[1].signum()!=0 && a.signum()!=b.signum()) { qr[0]=qr[0].subtract(java.math.BigInteger.ONE); qr[1]=qr[1].add(b); } return _big(kind.equals("floorDiv") ? qr[0] : qr[1]); }',
+           '  private static int _bigIndex(java.math.BigInteger i) { if(i.compareTo(java.math.BigInteger.valueOf(Integer.MIN_VALUE))<0 || i.compareTo(java.math.BigInteger.valueOf(Integer.MAX_VALUE))>0) throw new PThrow("python.IndexError"); return i.intValue(); }',
            '  private static int[] _unicodeAtBig(int[] s,java.math.BigInteger i) { if(i.compareTo(java.math.BigInteger.valueOf(Integer.MIN_VALUE))<0 || i.compareTo(java.math.BigInteger.valueOf(Integer.MAX_VALUE))>0) throw new PThrow("python.IndexError"); return _unicodeAt(s,i.intValue()); }',
            '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.length; if (index<0 || index>=s.length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static String _concat(String a, String b) { if ((long)a.length()+b.length()>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); return a+b; }',

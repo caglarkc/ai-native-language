@@ -155,6 +155,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','bigint conversion')
                 new_id(op['id']);scope[op['id']]=Type('bigint')
+            elif kind=='bigintToIndex':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('bigint'): fail('INVALID_PROGRAM','bigint index conversion')
+                new_id(op['id']);scope[op['id']]=Type('i32')
             elif kind=='unicodeAtBig':
                 record(op,('op','id','text','index'))
                 if resolve(scope,op['text'])!=Type('unicode') or resolve(scope,op['index'])!=Type('bigint'): fail('INVALID_PROGRAM','Unicode bigint index')
@@ -486,6 +490,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     result=a+b if kind=='f64Add' else a-b if kind=='f64Sub' else a*b if kind=='f64Mul' else a/b if kind=='f64Div' else a==b if kind=='f64Eq' else a<b if kind=='f64Lt' else a<=b if kind=='f64Le' else a>b if kind=='f64Gt' else a>=b
                     scope[op['id']]=Float64.from_float(result) if kind in ('f64Add','f64Sub','f64Mul','f64Div') else result
                 elif kind=='i32ToBigint': scope[op['id']]=scope[op['value']]
+                elif kind=='bigintToIndex':
+                    value=scope[op['value']]
+                    if value < -(1<<31) or value >= (1<<31): raise VMThrow('python.IndexError')
+                    scope[op['id']]=value
                 elif kind=='unicodeAtBig': scope[op['id']]=scope[op['text']].at(scope[op['index']])
                 elif kind=='bytes': scope[op['id']]=ByteString(tuple(op['units']))
                 elif kind=='bytesConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])

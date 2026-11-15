@@ -205,6 +205,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+go_string(kind)+')'
+            elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='big.NewInt(int64('+v(op['value'])+'))'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='string([]byte{'+', '.join(str(x) for x in op['units'])+'})'
@@ -322,6 +323,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['func _big(x *big.Int) *big.Int { if x==nil || len(new(big.Int).Abs(x).String())>4096 { panic("RESOURCE_LIMIT") }; return x }',
           'func _bigParse(s string) *big.Int { x,ok:=new(big.Int).SetString(s,10); if !ok { panic("INVALID_PROGRAM") }; return _big(x) }',
           'func _bigDiv(a,b *big.Int,kind string) *big.Int { if b.Sign()==0 { panic(vmThrow{kind:"python.ZeroDivisionError"}) }; q,r:=new(big.Int),new(big.Int); q.QuoRem(a,b,r); if r.Sign()!=0 && a.Sign()!=b.Sign() { q.Sub(q,big.NewInt(1)); r.Add(r,b) }; if kind=="floorDiv" { return _big(q) }; return _big(r) }',
+          'func _bigIndex(i *big.Int) int32 { if !i.IsInt64() || i.Int64() < -2147483648 || i.Int64()>2147483647 { panic(vmThrow{kind:"python.IndexError"}) }; return int32(i.Int64()) }',
           'func _unicodeAtBig(s *Unicode,i *big.Int) *Unicode { if !i.IsInt64() || i.Int64() < -2147483648 || i.Int64()>2147483647 { panic(vmThrow{kind:"python.IndexError"}) }; return _unicodeAt(s,int32(i.Int64())) }'])
     if effect_manifest is not None:
         lines.insert(1, 'import ("crypto/sha256"; "encoding/hex")')
