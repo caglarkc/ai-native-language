@@ -9,7 +9,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=False):
+def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=False, _callback_graph=None):
     if type(_shared_js) is not bool: fail('INVALID_FORMAT','Go shared JavaScript runtime')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -38,6 +38,10 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Go address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','address':'*Addr','dynamic':'Dynamic','exception':'*PException','unit':'','jsobject':'*JSObj','jsiterator':'*JSIter','jsundefined':'any','jsnull':'any'}
     def typename(t):
@@ -247,12 +251,12 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(scope[op['value']]))+',value:'+v(op['value'])+'}'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+',value:nil}'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+go_string(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);lines.append(indent+name+' := '+v(key));names.append(name)
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', func(_receiver *JSObj,_args []Dynamic) Dynamic { return _f'+op['callee']+'('+args+') }, '+str(len(names))+')'
+                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', func(_receiver *JSObj,_args []Dynamic) Dynamic { '+check+'return _f'+op['callee']+'('+args+') }, '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expression='_heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', []Dynamic{'+', '.join(v(x) for x in op['args'])+'})'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expression='_heap.jsObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
@@ -262,7 +266,6 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='jsObjectDefineIteratorSymbol': lines.append(indent+'_heap.jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+')');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='_heap.jsRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='_heap.jsIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='_heap.jsObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -272,22 +275,22 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind in ('jsObjectSet','jsObjectDefineData'): lines.append(indent+'_heap.'+kind+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='jsObjectDefineForwardAccessor': lines.append(indent+'_heap.jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+', '+go_string(op['mode'])+', '+v(op['field'])+')');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+go_string(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);lines.append(indent+name+' := '+v(key));names.append(name)
                 args=', '.join(['_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                get='func(_receiver *JSObj) Dynamic { return _f'+op['callee']+'(_heap, '+args+') }' if op['mode']=='get' else 'nil'
-                setter='func(_receiver *JSObj, _value Dynamic) { _f'+op['callee']+'(_heap, '+args+') }' if op['mode']=='set' else 'nil'
+                get='func(_receiver *JSObj) Dynamic { '+check+'return _f'+op['callee']+'(_heap, '+args+') }' if op['mode']=='get' else 'nil'
+                setter='func(_receiver *JSObj, _value Dynamic) { '+check+'_f'+op['callee']+'(_heap, '+args+') }' if op['mode']=='set' else 'nil'
                 method='jsObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';lines.append(indent+'_heap.'+method+'('+v(op['object'])+', '+key+go_string(op['mode'])+', '+get+', '+setter+', '+str(len(names))+')');continue
             elif kind=='jsObjectSetPrototype': lines.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsObjectSetLiteralPrototype': lines.append(indent+'_heap.jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+go_string(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);lines.append(indent+name+' := '+v(key));names.append(name)
-                args=', '.join(['_receiver']+names);next_fn='func(_receiver *JSObj) Dynamic { return _f'+op['nextFunction']+'(_heap, '+args+') }';close_fn='nil' if op['closeFunction'] is None else 'func(_receiver *JSObj) Dynamic { return _f'+op['closeFunction']+'(_heap, '+args+') }'
+                args=', '.join(['_receiver']+names);next_fn='func(_receiver *JSObj) Dynamic { '+check+'return _f'+op['nextFunction']+'(_heap, '+args+') }';close_fn='nil' if op['closeFunction'] is None else 'func(_receiver *JSObj) Dynamic { '+check+'return _f'+op['closeFunction']+'(_heap, '+args+') }'
                 t=Type('jsiterator');expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
@@ -352,7 +355,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
            'type Dynamic struct { tag string; value any }',
            'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{kind:"python.TypeError"}) }; return x.value }',
            'type Obj struct { id int; kind string; owner *Heap; fields map[string]any }', 'type Arr struct { id int; kind string; owner *Heap; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
-           'type Addr struct { owner *Heap; base any; field string; kind string; offset int64; epoch int }', 'type Heap struct { sequence int; elements int; keyUnits int; jsIteratorUnits int; jsAccessorUnits int; jsFunctionUnits int; jsDefaultPrototype *JSObj; events []any; effects map[string]func([]any)any; globals map[string]any; addressCount int; addressEpoch map[any]int; addressDead map[any]bool; ownedRoots map[*Obj]*Obj; ownedGraphs map[*Obj]map[*Obj]bool; ownedEdges map[*Obj]map[string]bool }',
+           'type Addr struct { owner *Heap; base any; field string; kind string; offset int64; epoch int }', 'type Heap struct { callbackGraph string; sequence int; elements int; keyUnits int; jsIteratorUnits int; jsAccessorUnits int; jsFunctionUnits int; jsDefaultPrototype *JSObj; events []any; effects map[string]func([]any)any; globals map[string]any; addressCount int; addressEpoch map[any]int; addressDead map[any]bool; ownedRoots map[*Obj]*Obj; ownedGraphs map[*Obj]map[*Obj]bool; ownedEdges map[*Obj]map[string]bool }',
+           'func (h *Heap) requireCallbackGraph(graph string) { if graph!=h.callbackGraph { panic("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch") } }',
            'func (h *Heap) ownedFields(o *Obj) []string { '+''.join('if o.kind=='+go_string(cid)+' { return []string{'+', '.join(go_string(name) for name,t in fields.items() if t.kind=='ref')+'} }; ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'panic("unsupported owned object layout") }',
            'func (h *Heap) claimOwned(roots []*Obj) { plans:=map[*Obj]map[*Obj]bool{}; owners:=map[*Obj]*Obj{}; edges:=map[*Obj]map[string]bool{}; for _,root:=range roots { if root==nil || plans[root]!=nil { continue }; pending:=[]*Obj{root}; nodes:=map[*Obj]bool{}; for len(pending)>0 { o:=pending[len(pending)-1]; pending=pending[:len(pending)-1]; if o==nil || o.owner!=h { panic("foreign owned object") }; if h.addressDead[o] { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if nodes[o] { panic("aliased or cyclic owned subobject") }; owner:=h.ownedRoots[o]; if owner==nil { owner=owners[o] }; if owner!=nil && owner!=root { panic("subobject already owned") }; nodes[o]=true; owners[o]=root; for _,field:=range h.ownedFields(o) { child,ok:=o.fields[field].(*Obj); if !ok || child==nil || child.owner!=h { panic("invalid owned subobject") }; if edges[o]==nil { edges[o]=map[string]bool{} }; edges[o][field]=true; pending=append(pending,child) } }; if old:=h.ownedGraphs[root]; old!=nil { if len(old)!=len(nodes) { panic("owned graph changed") }; for node:=range nodes { if !old[node] { panic("owned graph changed") } } }; plans[root]=nodes }; if h.ownedRoots==nil { h.ownedRoots=map[*Obj]*Obj{}; h.ownedGraphs=map[*Obj]map[*Obj]bool{}; h.ownedEdges=map[*Obj]map[string]bool{} }; for node,root:=range owners { h.ownedRoots[node]=root }; for root,nodes:=range plans { h.ownedGraphs[root]=nodes }; for obj,fields:=range edges { if h.ownedEdges[obj]==nil { h.ownedEdges[obj]=map[string]bool{} }; for field:=range fields { h.ownedEdges[obj][field]=true } } }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
@@ -578,7 +582,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         else: condition=arg+'.owner!=_heap || '+arg+'.value==nil || '+arg+'.value.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)
         if not nullable: lines.append('\tif '+arg+'==nil { panic("invalid '+kind+' handle") }')
         lines.append('\tvar '+arg+'_value '+typename(op['type'])+'; if '+arg+'!=nil { if '+condition+' { panic("invalid '+kind+' handle") }; '+arg+'_value='+arg+'.value }')
-    if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
+    if effect_manifest is not None: lines.append('\tpreviousEffects:=_heap.effects; _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions); defer func() { _heap.effects=previousEffects }()')
+    if global_manifest is not None: lines.append('\tpreviousGraph:=_heap.callbackGraph; _heap.callbackGraph='+go_string(graph_id)+'; defer func() { _heap.callbackGraph=previousGraph }()')
     lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]

@@ -2,7 +2,7 @@
 import hashlib
 import copy
 import re
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -32,15 +32,14 @@ def emit_go_project(collection):
             public='Run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_go(program,global_manifest=manifest,_shared_js=shared_js)
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_go(program,global_manifest=manifest,_shared_js=shared_js,_callback_graph=graph)
             match=re.search(r'\nfunc (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Go emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Go runtime mismatch')
-            ids=set(re.findall(r'func (_f[0-9a-f]{32})\(',tail))
-            if function_ids & ids: fail('CONFLICT','function identity collision')
-            function_ids.update(ids)
+            tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('func Run(', 'func '+public+'(')
             source_manifest=entry.get('sourceManifest',{})
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
