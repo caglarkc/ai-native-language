@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_csharp_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -81,5 +81,10 @@ def emit_csharp_project(collection):
       '  public static System.Collections.Generic.List<DictionaryEntry> DictionaryItems(Project project,DictionaryHandle handle) { if(project==null || handle==null || handle.owner!=project.heap) throw new System.ArgumentException(); var outValues=new System.Collections.Generic.List<DictionaryEntry>(); for(int i=0;i<handle.value.Order.Count;i++) { var key=project.heap.DictKeyAt(handle.value,i); var value=project.heap.DictGet(handle.value,key); outValues.Add(new DictionaryEntry(key,value is Dynamic ? (object)new DynamicHandle { value=(Dynamic)value } : value is Obj ? (object)new ObjectHandle { owner=project.heap, value=(Obj)value } : _objectValue(handle.value.Kind,value))); } return outValues; }'])
     api.extend(['  public static ArrayHandle NewArray(Project project,string kind,System.Collections.Generic.IList<object> items) { if(project==null || items==null || !(kind=="bool" || kind=="i32" || kind=="i64" || kind=="bigint" || kind=="f64" || kind=="dynamic")) throw new System.ArgumentException(); var checkedValues=new object[items.Count]; for(int i=0;i<items.Count;i++) checkedValues[i]=_ownedValue(project,kind,items[i]); var h=project.heap; if(!h.CanAllocateArray(items.Count)) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var a=h.ArrayNew(kind,items.Count); for(int i=0;i<checkedValues.Length;i++) h.ArrayStore(a,i,checkedValues[i]); return new ArrayHandle { owner=h,value=a }; }',
       '  public static object[] ArrayItems(Project project,ArrayHandle handle) { if(project==null || handle==null || handle.owner!=project.heap || handle.value.Owner!=project.heap) throw new System.ArgumentException(); return handle.value.Values.ConvertAll(x => x is Dynamic ? (object)new DynamicHandle { value=(Dynamic)x } : x).ToArray(); }'])
-    init='  public static Project NewInitializedProject() { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    return NewProject(initial);\n  }\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('    { var r='+call+'(p); if(r.Kind!="return") { if(r.Value is PException e) throw new PThrow(e); throw new PThrow((string)r.Value); } }')
+    if startup: prefix=prefix.replace('public static Project NewProject(', 'private static Project NewProject(',1)
+    init='  public static Project NewInitializedProject() { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}

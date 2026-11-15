@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_kotlin_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -81,5 +81,10 @@ def emit_kotlin_project(collection):
     api.extend(['  data class DictionaryEntry(val key:IntArray,val value:Any?)',
       '  fun newDictionary(project:Project,kind:String,entries:List<DictionaryEntry>):DictionaryHandle { require(kind in setOf("bool","i32","i64","bigint","f64","unicode","dynamic"'+''.join(', '+kt(repr(Type('ref',cid))) for cid in classes)+')); val checked=entries.map { require(it.key.size<=1000000 && it.key.all { x -> x>=0 && x<=1114111 }); DictionaryEntry(it.key.clone(),_ownedValue(project,kind,it.value)) }; val keys=checked.map { it.key.toList() }.toSet(); val h=project.heap; require(h.sequence+1<=10000 && h.elements+keys.size<=1000000 && h.keyUnits+keys.sumOf { it.size }<=1000000 && h.events.size+checked.size+1<=100000); val d=h.dictNew(kind); checked.forEach { h.dictSet(d,it.key,it.value) }; return DictionaryHandle(h,d) }',
       '  fun dictionaryItems(project:Project,handle:DictionaryHandle):List<DictionaryEntry> { require(handle.owner === project.heap); return handle.value.values.map { (key,value) -> DictionaryEntry(key.toIntArray(),if(value is Dynamic) DynamicHandle(value) else if(value is Obj) ObjectHandle(project.heap,value) else _objectValue(handle.value.kind,value)) } }'])
-    init='  fun newInitializedProject():Project = newProject(mapOf('+', '.join(values)+'))\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('    run { val r='+call+'(p); if(r.kind!="return") { val value=r.value; if(value is PException) throw VMThrow(value.type,value); throw VMThrow(value as String) } }')
+    if startup: prefix=prefix.replace('  fun newProject(', '  private fun newProject(',1)
+    init='  fun newInitializedProject():Project {\n    val p=newProject(mapOf('+', '.join(values)+'))\n'+'\n'.join(startup)+'\n    return p\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
