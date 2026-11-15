@@ -201,7 +201,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             matches=[item for item in fields if item[2]==node.get('referencedMemberDecl') and item[0]==node.get('name')]
             if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
             return obj,matches[0]
-        def array_location(node,region,depth=0):
+        def array_location(node,region,depth=0,*,one_past=False):
             parts=node.get('inner',[])
             if len(parts)!=2: fail('UNSUPPORTED_FEATURE','C array subscript')
             base=parts[0];inner=base.get('inner',[])
@@ -215,9 +215,42 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if not kind.startswith(('array:','cellarray:')): fail('UNSUPPORTED_FEATURE','C array binding')
             _,element,length=kind.split(':');index,t=expr(parts[1],region,depth+1)
             if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C array index type')
-            zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'const','id':limit,'type':{'kind':t},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
+            zero=ident();limit=ident();negative=ident();outside=ident()
+            region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'const','id':limit,'type':{'kind':t},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
+            if one_past:
+                region.append({'op':'lt','id':outside,'left':limit,'right':index})
+            else:
+                inside=ident();region.extend([{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside}])
+            region.append({'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]})
             if t=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':index});index=narrowed
             return array,index,element,kind.startswith('cellarray:'),ref
+        def array_address_pair(left,right,region,depth):
+            # Keep the address's original array identity; ordinary object refs
+            # cannot represent the valid one-past pointer.
+            def unpack(node):
+                while node.get('kind') in ('ParenExpr','ImplicitCastExpr') and len(node.get('inner',[]))==1:
+                    node=node['inner'][0]
+                parts=node.get('inner',[])
+                if node.get('kind')!='UnaryOperator' or node.get('opcode')!='&' or len(parts)!=1 or parts[0].get('kind')!='ArraySubscriptExpr': return None
+                sub=parts[0];items=sub.get('inner',[])
+                if len(items)!=2: return None
+                base=items[0];base_items=base.get('inner',[])
+                if base.get('castKind')!='ArrayToPointerDecay' or len(base_items)!=1 or base_items[0].get('kind')!='DeclRefExpr': return None
+                ref=base_items[0].get('referencedDecl',{}).get('id')
+                # C does not sequence the operands; do not choose an order for
+                # side-effecting index expressions.
+                pending=[items[1]]
+                while pending:
+                    item=pending.pop();pending.extend(item.get('inner',[]))
+                    if item.get('kind') not in ('IntegerLiteral','DeclRefExpr','ParenExpr','ImplicitCastExpr'): return None
+                return ref,sub
+            a=unpack(left);b=unpack(right)
+            if a is None or b is None: return None
+            if a[0]!=b[0] or a[0] not in frame_locals: fail('UNSUPPORTED_FEATURE','C pointer comparison provenance')
+            _,i,element,_,_=array_location(a[1],region,depth,one_past=True)
+            _,j,other,_,_=array_location(b[1],region,depth,one_past=True)
+            if element!=other: fail('UNSUPPORTED_FEATURE','C pointer comparison element')
+            return i,j
         def direct_array_dereference(node):
             parts=node.get('inner',[])
             if node.get('kind')!='UnaryOperator' or node.get('opcode')!='*' or len(parts)!=1: return None
@@ -441,7 +474,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return predicate_result(out,region,condition)
             if kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=') and len(children)==2:
-                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                pair=array_address_pair(children[0],children[1],region,depth)
+                if pair is None:
+                    left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                else: left,right=pair;lt=rt='i32'
                 operator=n['opcode'];equality=operator in ('==','!=')
                 if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
                 if operator in ('>','<='): left,right=right,left
@@ -450,6 +486,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
                 return predicate_result(value,region,condition)
             if kind=='BinaryOperator' and n.get('opcode') in ('+','-') and len(children)==2:
+                pair=array_address_pair(children[0],children[1],region,depth) if n['opcode']=='-' else None
+                if pair is not None:
+                    if mapping.get(typename)!='i64': fail('UNSUPPORTED_FEATURE','C pointer difference type')
+                    left,right=pair;wide_left=ident();wide_right=ident();out=ident()
+                    region.extend([{'op':'i32ToI64','id':wide_left,'value':left},{'op':'i32ToI64','id':wide_right,'value':right},{'op':'sub','id':out,'left':wide_left,'right':wide_right}]);return out,'i64'
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C arithmetic conversion')
                 return checked_signed(left,right,lt,n['opcode'],region)
