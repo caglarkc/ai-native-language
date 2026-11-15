@@ -211,6 +211,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 elif field_type.startswith('struct:'):
                     nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
                 else: region.append({'op':'store','object':target,'field':name,'value':loaded})
+        def zero_value(kind,region):
+            if kind in ('bool','i32','i64'):
+                out=ident();region.append({'op':'const','id':out,'type':descriptor(kind),'value':False if kind=='bool' else '0'});return out
+            if kind.startswith('struct:'):
+                nominal,fields=structs[kind[7:]];values={}
+                for name,field_type,_,boxed in fields:
+                    value=zero_value(field_type,region)
+                    if boxed:
+                        cell=ident();region.append({'op':'alloc','id':cell,'class':cell_classes[field_type],'fields':{'value':value}});value=cell
+                    values[name]=value
+                out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out
+            fail('UNSUPPORTED_FEATURE','C implicit zero initializer')
         def array_init(n,kind,region,depth=0,*,boxed=False):
             _,element,length=kind.split(':');children=n.get('inner',[]);source_range=n.get('range',{});start=source_range.get('begin',{}).get('offset');end=source_range.get('end',{}).get('offset');filler=n.get('array_filler',[])
             if filler:
@@ -291,6 +303,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if t.startswith('cell:'):
                     loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[5:]
                 return value,t
+            if kind=='ImplicitValueInitExpr' and typename in mapping:
+                t=mapping[typename];return zero_value(t,region),t
             if kind=='ArraySubscriptExpr':
                 array,index,element,boxed,_=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index})
                 if boxed: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
