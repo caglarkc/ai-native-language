@@ -35,11 +35,10 @@ func kind(t types.Type) string {
     if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
-// Address-taken value locals must never be rebound: P keeps their heap cell stable.
+// Address-taken struct locals keep a stable P heap cell across assignments.
 func (e *extractor) freezeAddressed(body *ast.BlockStmt) {
     e.frozen=map[types.Object]bool{}
     ast.Inspect(body,func(n ast.Node) bool { if u,ok:=n.(*ast.UnaryExpr);ok && u.Op==token.AND { if id,ok:=u.X.(*ast.Ident);ok { obj:=e.info.Uses[id];if obj!=nil { e.frozen[obj]=true } } };return true })
-    ast.Inspect(body,func(n ast.Node) bool { if a,ok:=n.(*ast.AssignStmt);ok && a.Tok!=token.DEFINE { for _,target:=range a.Lhs { if id,ok:=target.(*ast.Ident);ok && e.frozen[e.info.Uses[id]] { reject() } } };return true })
 }
 func (e *extractor) sliceBound(x ast.Expr) int {
     if p,ok:=x.(*ast.ParenExpr); ok { return e.sliceBound(p.X) }
@@ -180,6 +179,12 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":value}
     case *ast.AssignStmt:
         if len(n.Lhs)!=1 || len(n.Rhs)!=1 { reject() }
+        if target,ok:=n.Lhs[0].(*ast.Ident);ok && n.Tok==token.ASSIGN && e.frozen[e.info.Uses[target]] {
+            obj:=e.info.Uses[target];name,ok:=e.vars[obj];if !ok { reject() };t:=kind(obj.Type());if !strings.HasPrefix(t,"struct:") { reject() }
+            value:=e.expr(n.Rhs[0],depth+1);if value["type"]!=t { reject() }
+            pointer:=map[string]any{"kind":"addressStruct","type":"ptr:"+t,"value":map[string]any{"kind":"variable","type":t,"name":name}}
+            return map[string]any{"kind":"structWrite","pointer":pointer,"value":value}
+        }
         if deref,ok:=n.Lhs[0].(*ast.StarExpr);ok {
             if n.Tok!=token.ASSIGN { reject() };pointer:=e.expr(deref.X,depth+1);value:=e.expr(n.Rhs[0],depth+1);t:=kind(e.info.TypeOf(deref));if !strings.HasPrefix(t,"struct:") || pointer["type"]!="ptr:"+t || value["type"]!=t { reject() }
             return map[string]any{"kind":"structWrite","pointer":pointer,"value":value}
