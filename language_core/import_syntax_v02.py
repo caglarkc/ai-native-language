@@ -206,6 +206,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if operator in ('!=','!==','<=','>='):
                 inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
             return out,'bool'
+        if language=='rust' and kind=='call_expression' and field(node,'function')['type']=='field_expression':
+            target=field(node,'function');receiver=field(target,'value');method=field(target,'field');name=text(method)
+            operations={'wrapping_add':'add','wrapping_sub':'sub','wrapping_mul':'mul'}
+            if name not in operations: fail('UNSUPPORTED_FEATURE','Rust intrinsic method')
+            arguments=children(field(node,'arguments'))
+            if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Rust intrinsic arguments')
+            left,lt=expression(receiver,region,scope,depth+1);right,rt=expression(arguments[0],region,scope,depth+1)
+            if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust intrinsic type')
+            out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
             if language=='kotlin':
