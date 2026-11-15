@@ -129,9 +129,16 @@ class LinkedProject:
                 for e in m['exports']:
                     if e['name']==name:
                         if effect_manifest is None: return emit_source(e['program'],target)
-                        if target!='python': fail('UNSUPPORTED_FEATURE','effect target unavailable')
-                        from .emit_python_v02 import emit_python
-                        return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='python':
+                            from .emit_python_v02 import emit_python
+                            return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='javascript':
+                            from .emit_javascript_v02 import emit_javascript
+                            return emit_javascript(e['program'],effect_manifest=effect_manifest)
+                        if target=='typescript':
+                            from .emit_typescript_v02 import emit_typescript
+                            return emit_typescript(e['program'],effect_manifest=effect_manifest)
+                        fail('UNSUPPORTED_FEATURE','effect target unavailable')
         fail('UNRESOLVED_BINDING','public entry')
     def package(self,*,expected_collection):
         snapshot=self.snapshot()

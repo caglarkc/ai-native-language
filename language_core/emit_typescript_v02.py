@@ -6,8 +6,8 @@ currently unchecked TypeScript; this is not a typed public API guarantee.
 from .emit_javascript_v02 import emit_javascript
 
 
-def emit_typescript(program):
-    source = emit_javascript(program)
+def emit_typescript(program, *, effect_manifest=None):
+    source = emit_javascript(program, effect_manifest=effect_manifest)
     suffix = 'module.exports = {run, VMThrow};\n'
     if not source.endswith(suffix):
         raise RuntimeError('unexpected JavaScript emitter module format')
