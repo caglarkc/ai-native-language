@@ -2035,3 +2035,5 @@ C/C++ and AMD64-via-C now generate the invocation-scoped user function value/cal
 Kotlin and C# source generation includes invocation-scoped user function values and calls. Only generation was checked; local compilers are unavailable. General function bodies, Symbol.iterator and shared project lifetime remain open.
 
 PHP and Lua source generation includes invocation-scoped user function values and calls. Only generation was checked; neither runtime is locally available. General function bodies, Symbol.iterator and shared lifetime remain open.
+
+R source generation includes invocation-scoped user function values and calls. Only generation was checked; R is unavailable. General function bodies, Symbol.iterator and shared project lifetime remain open.
