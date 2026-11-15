@@ -1765,3 +1765,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - The Java single-program shared-project emitter now generates an opaque project-owned address handle, validated native-address inputs/outputs, bounded array/field address factories and explicit base invalidation. The field factory is restricted to known scalar fields; cross-project and element-kind checks are emitted. Only source generation was checked; Java compilation, multi-entry project integration, host behavior and conformance remain unverified.
 
 - Java single-program project source additionally exposes `newAddressArray`, which validates scalar elements and bounds before allocating a project-owned array and address; Java compilation and host execution remain deferred.
+
+- Go single-program shared-project output now generates opaque owned address handles, typed pointer input/output checks, scalar array/known scalar field address factories and explicit base invalidation. Only source generation/Python syntax were checked; Go compilation, host execution and multi-entry integration remain unverified.
