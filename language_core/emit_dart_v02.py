@@ -222,6 +222,13 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 setter='(JSObj _receiver, Dynamic _value) => _f'+op['callee']+'('+args+')' if op['mode']=='set' else 'null'
                 out.append(indent+'_heap.jsObjectDefineCallableAccessor('+v(op['object'])+', '+v(op['key'])+'!, '+text(op['mode'])+', JSCallback('+getter+', '+setter+', '+str(len(names))+'));');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
+            elif kind=='jsIteratorNewUser':
+                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                sequence+=1;names=[]
+                for i,key in enumerate(op['captures']):
+                    name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'final '+name+' = '+v(key)+';');names.append(name)
+                args=', '.join(['_receiver']+names);next_fn='(JSObj _receiver) => _f'+op['nextFunction']+'('+args+')';close_fn='null' if op['closeFunction'] is None else '(JSObj _receiver) => _f'+op['closeFunction']+'('+args+')'
+                t=Type('jsiterator');expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
             elif kind=='jsIteratorClose': out.append(indent+'_heap.jsIteratorClose('+v(op['iterator'])+');');continue
@@ -279,7 +286,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
            'class JSBuiltin { final String name; final Heap owner; JSBuiltin(this.name,this.owner); } class JSProtoAccessor {}',
            'class JSCallback { final Dynamic Function(JSObj)? getter; final void Function(JSObj,Dynamic)? setter; final int captures; JSCallback(this.getter,this.setter,this.captures); }',
            'class JSAccessor { final Object? getter,setter; JSAccessor(this.getter,this.setter); static int size(Object? x) => x==null ? 0 : x is List<int> ? x.length : 1+(x as JSCallback).captures; int get units => size(getter)+size(setter); }',
-           'class JSIter { final int id; final Heap owner; final List<String> keys; int index=0; bool done=false; JSIter(this.id,this.owner,this.keys); }',
+           'class JSIter { final int id; final Heap owner; final List<String> keys; JSObj? receiver; Dynamic Function(JSObj)? next,close; int index=0; bool done=false; JSIter(this.id,this.owner,this.keys); }',
            'bool _dynamicRefIs(Dynamic x,Set<String> tags,Set<String> allowed) => tags.contains(x.tag) && x.value is Obj && allowed.contains((x.value as Obj).kind);',
            'Obj _dynamicRefUnbox(Dynamic x,Set<String> tags,Set<String> allowed) { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj; }',
            'Object? _dynamicUnbox(Dynamic x,String tag) { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value; }',
@@ -313,9 +320,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
            '  bool jsObjectDelete(JSObj o,List<int> key) { jsCheck(o); final k=String.fromCharCodes(key); log(["js_property_delete",o.id]); if(o.properties.containsKey(k)) { final old=o.properties.remove(k); o.nonEnumerable.remove(k); keyUnits-=key.length; if(old is JSAccessor) jsAccessorUnits-=old.units; } return true; }',
            '  int? jsIndex(String key) { if(key.isEmpty || key.length>10 || key.length>1 && key.codeUnitAt(0)==48) return null; for(final x in key.codeUnits) { if(x<48 || x>57) return null; } final n=int.parse(key); return n<4294967295 ? n : null; }',
            '  JSIter jsObjectKeys(JSObj o) { jsCheck(o); final numeric=<String>[], other=<String>[]; var units=0; for(final k in o.properties.keys) { if(o.nonEnumerable.contains(k)) continue; units+=k.length+1; if(jsIndex(k)==null) { other.add(k); } else { numeric.add(k); } } if(sequence>=10000 || jsIteratorUnits+units>1000000) throw StateError("RESOURCE_LIMIT"); numeric.sort((a,b)=>jsIndex(a)!.compareTo(jsIndex(b)!)); final it=JSIter(++sequence,this,[...numeric,...other]); jsIteratorUnits+=units; log(["js_keys_iterator",o.id]); return it; }',
-           '  Dynamic jsIteratorNext(JSIter it) { if(!identical(it.owner,this)) throw ArgumentError("foreign iterator"); log(["js_iterator_next",it.id]); if(it.done || it.index>=it.keys.length) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null); } return Dynamic('+text(repr(Type('text')))+',it.keys[it.index++].codeUnits); }',
+           '  JSIter jsUserIteratorNew(JSObj receiver,Dynamic Function(JSObj) next,Dynamic Function(JSObj)? close,int captures) { jsCheck(receiver); if(sequence>=10000 || jsIteratorUnits+1+captures>1000000) throw StateError("RESOURCE_LIMIT"); final it=JSIter(++sequence,this,[])..receiver=receiver..next=next..close=close; jsIteratorUnits+=1+captures; log(["js_user_iterator",receiver.id]); return it; }',
+           '  Dynamic jsIteratorNext(JSIter it) { if(!identical(it.owner,this)) throw ArgumentError("foreign iterator"); log(["js_iterator_next",it.id]); if(it.next!=null) { if(it.done) return Dynamic('+text(repr(Type('jsundefined')))+',null); final result=it.next!(it.receiver!); if(jsKind(result)!="jsobject") throw VMThrow("javascript.TypeError"); final o=result.value as JSObj; if(jsTruthy(jsObjectGet(o,"done".codeUnits))) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null); } return jsObjectGet(o,"value".codeUnits); } if(it.done || it.index>=it.keys.length) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null); } return Dynamic('+text(repr(Type('text')))+',it.keys[it.index++].codeUnits); }',
            '  bool jsIteratorDone(JSIter it) { if(!identical(it.owner,this)) throw ArgumentError("foreign iterator"); return it.done; }',
-           '  void jsIteratorClose(JSIter it) { if(!identical(it.owner,this)) throw ArgumentError("foreign iterator"); log(["js_iterator_close",it.id]); it.done=true; }',
+           '  void jsIteratorClose(JSIter it) { if(!identical(it.owner,this)) throw ArgumentError("foreign iterator"); log(["js_iterator_close",it.id]); if(!it.done && it.close!=null) { final result=it.close!(it.receiver!); if(jsKind(result)!="jsobject") throw VMThrow("javascript.TypeError"); } it.done=true; }',
            '  int addressCount=0; final addressEpoch=Map<Object,int>.identity(); final addressDead=Set<Object>.identity(); final _addresses=Set<Addr>.identity();',
            '  final ownedRoots=Map<Obj,Obj>.identity(); final ownedGraphs=Map<Obj,Set<Obj>>.identity(); final ownedEdges=Map<Obj,Set<String>>.identity();',
            '  void checkOwnedAlive(Obj o) { if(ownedRoots.containsKey(o) && addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior"); }',
