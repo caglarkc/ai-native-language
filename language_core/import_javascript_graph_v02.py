@@ -41,7 +41,41 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
         except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
         names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
-    functions={};global_vars={};exports={};imports={};aliases={};module_globals={};state=[]
+    functions={};global_vars={};exports={};imports={};aliases={};module_globals={};module_values={};state=[]
+    def static_value(node,path,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
+        kind=node.get('type')
+        if kind=='Literal' and type(node.get('value')) is bool: return node['value']
+        if kind=='Literal' and type(node.get('value')) is int and 0<=node['value']<(1<<31): return node['value']
+        if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
+        if kind=='UnaryExpression' and node.get('operator')=='-' and node.get('argument',{}).get('type')=='Literal':
+            value=node['argument'].get('value')
+            if type(value) is int and 0<value<=1<<31: return -value
+        if kind=='UnaryExpression' and node.get('operator')=='!':
+            value=static_value(node['argument'],path,depth+1)
+            if type(value) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
+            return not value
+        if kind=='LogicalExpression' and node.get('operator') in ('&&','||'):
+            left=static_value(node['left'],path,depth+1)
+            if type(left) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
+            if node['operator']=='&&' and not left or node['operator']=='||' and left: return left
+            right=static_value(node['right'],path,depth+1)
+            if type(right) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer logical type')
+            return right
+        if kind=='ConditionalExpression':
+            condition=static_value(node['test'],path,depth+1)
+            if type(condition) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
+            return static_value(node['consequent'] if condition else node['alternate'],path,depth+1)
+        if kind=='BinaryExpression' and node.get('operator') in ('===','!==','<','>','<=','>='):
+            left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
+            if type(left)!=type(right) or type(left) not in (bool,int) or op not in ('===','!==') and type(left) is not int: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
+            if op=='===': return left==right
+            if op=='!==': return left!=right
+            if op=='<': return left<right
+            if op=='>': return left>right
+            if op=='<=': return left<=right
+            return left>=right
+        fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
     def add_decl(path,decl,exported):
         kind=decl.get('type')
         if kind=='FunctionDeclaration':
@@ -57,15 +91,13 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
                 if ident.get('type')!='Identifier' or not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
                 if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
-                if init.get('type')=='Literal' and type(init.get('value')) is bool: kind='bool';value=init['value']
-                elif init.get('type')=='Literal' and type(init.get('value')) is int and 0<=init['value']<(1<<31): kind='i32';value=str(init['value'])
-                elif init.get('type')=='UnaryExpression' and init.get('operator')=='-' and init.get('argument',{}).get('type')=='Literal' and type(init['argument'].get('value')) is int and 0<init['argument']['value']<=1<<31: kind='i32';value=str(-init['argument']['value'])
-                else: fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
-                binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'};module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':value})
+                value=static_value(init,path);kind='bool' if type(value) is bool else 'i32'
+                module_values[path][name]=value
+                binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'};module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':value if kind=='bool' else str(value)})
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     for path in names:
-        exports[path]={};imports[path]=set();aliases[path]={};module_globals[path]={}
+        exports[path]={};imports[path]=set();aliases[path]={};module_globals[path]={};module_values[path]={}
         for decl in trees[path].get('body',[]):
             k=decl.get('type')
             if k=='ImportDeclaration': continue
