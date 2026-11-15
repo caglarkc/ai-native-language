@@ -550,7 +550,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
             if isinstance(item,ast.Try):
                 if item.orelse: fail('UNSUPPORTED_FEATURE','Python CFG try else')
-                if any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings for n in ast.walk(item)): fail('UNSUPPORTED_FEATURE','Python CFG try local mutation')
+                def local_writes(items):
+                    return {n.id for stmt in items for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings}
+                body_writes=local_writes(item.body);handler_writes=set().union(*(local_writes(h.body) for h in item.handlers))
+                if local_writes(item.finalbody): fail('UNSUPPORTED_FEATURE','Python CFG finally local mutation')
+                if body_writes and item.handlers: fail('UNSUPPORTED_FEATURE','Python CFG caught local mutation')
+                if any(isinstance(n,ast.Name) and isinstance(n.ctx,ast.Load) and n.id in body_writes|handler_writes for stmt in item.finalbody for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python CFG finally local dependency')
                 handlers={};seen=set()
                 for handler in item.handlers:
                     if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in seen: fail('UNSUPPORTED_FEATURE','Python CFG exception handler')
