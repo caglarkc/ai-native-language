@@ -65,17 +65,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':{'kind':t}})
         current=[scope]
-        def predicate_result(value,region,condition):
-            if condition or language=='cpp': return value,'bool'
+        def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out,'i32'
+        def predicate_result(value,region,condition):
+            return (value,'bool') if condition or language=='cpp' else bool_to_int(value,region)
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
-            if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename=='bool' and children[0].get('type',{}).get('qualType') in ('int','long'):
+            if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
             if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||') or kind=='UnaryOperator' and n.get('opcode')=='!'):
                 operand,t=expr(n,region,depth+1)
@@ -83,6 +84,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
                 child_type=children[0].get('type',{}).get('qualType')
+                if n.get('castKind')=='IntegralCast' and typename in ('int','long') and child_type in ('_Bool','bool'):
+                    operand,t=expr(children[0],region,depth+1)
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','C boolean conversion')
+                    value,_=bool_to_int(operand,region)
+                    if typename=='long': widened=ident();region.append({'op':'i32ToI64','id':widened,'value':value});return widened,'i64'
+                    return value,'i32'
                 if n.get('castKind')=='IntegralCast' and typename=='long' and child_type=='int':
                     operand,t=expr(children[0],region,depth+1)
                     if t!='i32': fail('UNSUPPORTED_FEATURE','C integer widening')

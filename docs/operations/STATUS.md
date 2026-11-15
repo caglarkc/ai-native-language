@@ -1549,3 +1549,5 @@ The R environment subset now supports unmasked `get(name, envir=env, inherits=FA
 C comparison and short-circuit logical expressions now also produce the required integer 0/1 outside condition context; C++ produces bool. A C/C++ P smoke of `(x > y) || x` checked zero and nonzero cases. Pointer, floating-point, side-effecting expression order, and wider compiler/target conformance remain open; comprehensive tests were deferred.
 
 C/C++ scalar logical negation `!` now uses zero/nonzero condition semantics and preserves the C integer versus C++ bool result type. Basic P checks returned 1/0 and true/false for zero/-1 respectively; wider cases and native target equivalence remain unverified.
+
+C/C++ scalar imports now also lower bool-to-int/long promotions and int/long-to-bool conversions using 0/1 and zero/nonzero semantics. P smoke covered both directions for C and C++; other integer ranks, unsigned and pointer conversions, and full target conformance remain open.
