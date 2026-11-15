@@ -25,7 +25,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','unit':'()'}
+    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','dynamic':'std::rc::Rc<Dynamic>','unit':'()'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
         return names[t.kind]
@@ -60,7 +60,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[t.kind]+'('+value+'.clone())'
+                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+value+'.clone())'
                 else: value='Value::Unit' if top else '()'
                 out.append(indent+'return Ok('+value+');');continue
             if kind=='throw':
@@ -160,31 +160,35 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.as_ref().unwrap().len() as i32'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(&'+v(op['text'])+', '+v(op['index'])+')?'
             elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
+            elif kind=='dynamicBox':
+                t=Type('dynamic');source=scope[op['value']];variant={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[source.kind];expression='Rc::new(Dynamic { tag:'+rust_string(repr(source))+', value:Value::'+variant+'('+v(op['value'])+'.clone()) })'
+            elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+rust_string(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(_dynamic_unbox(&'+v(op['value'])+', '+rust_string(repr(t))+')?)'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.borrow_mut().dict_new()?'
             elif kind=='dictLength': t=Type('i32');expression='_heap.borrow_mut().dict_length(&'+v(op['dict'])+')?'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.borrow_mut().dict_key_at(&'+v(op['dict'])+', '+v(op['index'])+')?'
             elif kind=='dictContains': t=Type('bool');expression='_heap.borrow_mut().dict_contains(&'+v(op['dict'])+', &'+v(op['key'])+')?'
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().dict_get(&'+v(op['dict'])+', &'+v(op['key'])+')?)'
             elif kind=='dictSet':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().dict_set(&'+v(op['dict'])+', &'+v(op['key'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().dict_set(&'+v(op['dict'])+', &'+v(op['key'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='dictDelete': out.append(indent+'_heap.borrow_mut().dict_delete(&'+v(op['dict'])+', &'+v(op['key'])+')?;');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.borrow_mut().array_new('+rust_string(op['element'].kind)+', '+v(op['length'])+')?'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.borrow_mut().array_length(&'+v(op['array'])+')?'
             elif kind=='arrayLoad':
                 t=scope[op['array']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().array_load(&'+v(op['array'])+', '+v(op['index'])+')?)'
             elif kind=='arrayAppend':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_append(&'+v(op['array'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_append(&'+v(op['array'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='arrayStore':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);pairs=[]
                 for field,key in op['fields'].items():
-                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[ft.kind]+'('+v(key)+'.clone()))')
+                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[ft.kind]+'('+v(key)+'.clone()))')
                 expression='_heap.borrow_mut().allocate('+rust_string(op['class'])+', vec!['+', '.join(pairs)+'])?'
             elif kind=='load':
                 t=classes[scope[op['object']].nominal][op['field']];expression='_as_'+t.kind+'(_heap.borrow_mut().load(&'+v(op['object'])+', '+rust_string(op['field'])+')?)'
             elif kind=='store':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
@@ -199,8 +203,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Rust 0.2 explicit terminal return required')
         return out
     lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
-           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Unit }',
+           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Dynamic(Rc<Dynamic>), Unit }',
            '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
+           '#[derive(Debug)] pub struct Dynamic { tag:String, value:Value }',
+           'fn _dynamic_unbox(x:&Rc<Dynamic>,tag:String)->Result<Value,String> { if x.tag!=tag { return Err("python.TypeError".into()) } Ok(x.value.clone()) }',
            '#[derive(Debug)] pub struct Dict { id:usize, values:std::collections::HashMap<Vec<i32>,Value>, order:Vec<Vec<i32>> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
            '#[derive(Default)] struct Heap { sequence:usize, elements:usize, key_units:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>, globals:std::collections::HashMap<String,Value> }',
@@ -216,7 +222,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
            ' fn dict_get(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>)->Result<Value,String> { let d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; let v=d.values.get(k.as_ref()).cloned().ok_or("python.KeyError")?; self.log(vec!["dict_get".into(),d.id.to_string()]); Ok(v) }',
            ' fn dict_set(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>,v:Value)->Result<(),String> { let mut d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow_mut(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; let fresh=!d.values.contains_key(k.as_ref()); if fresh && (self.elements>=1000000 || self.key_units+k.len()>1000000) { panic!("RESOURCE_LIMIT") } self.log(vec!["dict_set".into(),d.id.to_string()]); d.values.insert(k.as_ref().clone(),v); if fresh { self.elements+=1; self.key_units+=k.len(); d.order.push(k.as_ref().clone()) } Ok(()) }',
            ' fn dict_delete(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>)->Result<(),String> { let mut d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow_mut(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; if !d.values.contains_key(k.as_ref()) { return Err("python.KeyError".into()) } self.log(vec!["dict_delete".into(),d.id.to_string()]); d.values.remove(k.as_ref()); d.order.retain(|x| x!=k.as_ref()); self.elements-=1; self.key_units-=k.len(); Ok(()) }',
-           ' fn array_new(&mut self,kind:String,n:i32)->Result<Option<Rc<RefCell<Arr>>>,String> { if n<0 { return Err("java.lang.NegativeArraySizeException".into()) } let n=n as usize; if n>1000000 || self.elements+n>1000000 || self.sequence>=10000 { panic!("RESOURCE_LIMIT") } let value=match kind.as_str() { "bool"=>Value::Bool(false), "i32"=>Value::I32(0), "i64"=>Value::I64(0), "f64"=>Value::F64(0), "text"=>Value::Text(None), "unicode"=>Value::Unicode(None), "ref"=>Value::Ref(None), "array"=>Value::Array(None), "dict"=>Value::Dict(None), _=>panic!("INVALID_PROGRAM") }; self.sequence+=1; self.elements+=n; let id=self.sequence; let a=Rc::new(RefCell::new(Arr{id,values:vec![value;n]})); self.log(vec!["array_new".into(),id.to_string(),n.to_string()]); Ok(Some(a)) }',
+           ' fn array_new(&mut self,kind:String,n:i32)->Result<Option<Rc<RefCell<Arr>>>,String> { if n<0 { return Err("java.lang.NegativeArraySizeException".into()) } let n=n as usize; if n>1000000 || self.elements+n>1000000 || self.sequence>=10000 { panic!("RESOURCE_LIMIT") } let value=match kind.as_str() { "bool"=>Value::Bool(false), "i32"=>Value::I32(0), "i64"=>Value::I64(0), "f64"=>Value::F64(0), "text"=>Value::Text(None), "unicode"=>Value::Unicode(None), "ref"=>Value::Ref(None), "array"=>Value::Array(None), "dict"=>Value::Dict(None), "dynamic"=>Value::Dynamic(Rc::new(Dynamic{tag:'+rust_string(repr(Type('bool')))+',value:Value::Bool(false)})), _=>panic!("INVALID_PROGRAM") }; self.sequence+=1; self.elements+=n; let id=self.sequence; let a=Rc::new(RefCell::new(Arr{id,values:vec![value;n]})); self.log(vec!["array_new".into(),id.to_string(),n.to_string()]); Ok(Some(a)) }',
            ' fn array_length(&mut self,a:&Option<Rc<RefCell<Arr>>>)->Result<i32,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); self.log(vec!["array_length".into(),a.id.to_string()]); Ok(a.values.len() as i32) }',
            ' fn array_load(&mut self,a:&Option<Rc<RefCell<Arr>>>,i:i32)->Result<Value,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); if i<0 || i as usize>=a.values.len() { return Err("java.lang.ArrayIndexOutOfBoundsException".into()) } self.log(vec!["array_load".into(),a.id.to_string(),i.to_string()]); Ok(a.values[i as usize].clone()) }',
            ' fn array_append(&mut self,a:&Option<Rc<RefCell<Arr>>>,value:Value)->Result<(),String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let mut a=a.borrow_mut(); if a.values.len()>=1000000 || self.elements>=1000000 { panic!("RESOURCE_LIMIT") } self.log(vec!["array_append".into(),a.id.to_string(),a.values.len().to_string()]); a.values.push(value); self.elements+=1; Ok(()) }',
@@ -241,7 +247,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
           'fn _big_div(a:&num_bigint::BigInt,b:&num_bigint::BigInt,kind:String)->Result<num_bigint::BigInt,String> { let zero=num_bigint::BigInt::from(0); if b==&zero { return Err("python.ZeroDivisionError".into()) }; let mut q=a/b; let mut r=a%b; if r!=zero && ((a<&zero)!=(b<&zero)) { q-=1; r+=b; } Ok(_big(if kind=="floorDiv" {q} else {r})) }',
           'fn _unicode_at_big(s:&Option<Rc<Vec<i32>>>,i:&num_bigint::BigInt)->Result<Option<Rc<Vec<i32>>>,String> { if i<&num_bigint::BigInt::from(i32::MIN) || i>&num_bigint::BigInt::from(i32::MAX) { return Err("python.IndexError".into()) }; let n=i.to_string().parse::<i32>().map_err(|_|"python.IndexError".to_string())?; _unicode_at(s,n) }'])
     lines.extend(['fn _f64_op(a:u64,b:u64,k:String)->Result<u64,String> { let x=f64::from_bits(a); let y=f64::from_bits(b); if k=="f64Div" && y==0.0 { return Err("python.ZeroDivisionError".into()) }; let z=match k.as_str() { "f64Add"=>x+y, "f64Sub"=>x-y, "f64Mul"=>x*y, "f64Div"=>x/y, _=>panic!("INVALID_PROGRAM") }; Ok(z.to_bits()) }', 'fn _f64_compare(a:u64,b:u64,k:String)->Result<bool,String> { let x=f64::from_bits(a); let y=f64::from_bits(b); Ok(match k.as_str() { "f64Eq"=>x==y, "f64Lt"=>x<y, "f64Le"=>x<=y, "f64Gt"=>x>y, "f64Ge"=>x>=y, _=>panic!("INVALID_PROGRAM") }) }'])
-    value_kinds=[('f64','F64'),('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array'),('dict','Dict')]
+    value_kinds=[('f64','F64'),('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array'),('dict','Dict'),('dynamic','Dynamic')]
     if has_bigint: value_kinds.append(('bigint','Bigint'))
     for kind, variant in value_kinds:
         lines.append('fn _as_'+kind+'(v:Value)->'+names[kind]+' { if let Value::'+variant+'(x)=v { x } else { panic!("INVALID_PROGRAM") } }')

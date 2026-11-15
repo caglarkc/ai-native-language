@@ -580,3 +580,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Tagged dynamic değerler Dart VM ve Swift üretimine yayıldı; heterojen liste/append/`isinstance(str)` örneği ikisinde `world` döndürdü. Genel dinamik nesne davranışı ve kapsamlı testler henüz yok.
 
 - Tagged dynamic değerler Kotlin ve C# kaynak üretiminde temsil edilir; heterojen liste örneği için kaynak üretildi. Yerel derleyiciler bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- Rust üreticisine referansla taşınan tagged dynamic değerler ve dynamic dizi varsayılanı eklendi; heterojen liste örneğinden kaynak üretildi. Rust derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
