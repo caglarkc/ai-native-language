@@ -146,8 +146,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             function=ident();parameter=ident();upcast_wrappers[key]=function
             wrapper_definitions.append({'op':'function','id':function,'params':[{'id':parameter,'type':descriptor(actual)}],'returns':descriptor(expected),'body':[{'op':'return','value':parameter}]})
         result=ident();region.append({'op':'call','id':result,'callee':upcast_wrappers[key],'args':[value]});return result
-    def list_index_value(value,kind,region):
+    def index_error(message):
+        text=ident();error=ident()
+        return [{'op':'unicode','id':text,'points':[ord(c) for c in message]},{'op':'exceptionNew','id':error,'name':'python.IndexError','ancestors':['python.LookupError','python.Exception','python.BaseException'],'message':text},{'op':'throwValue','value':error}]
+    def list_index_value(value,kind,region,message='list index out of range'):
         if kind=='bigint':
+            for lower,upper,text in [(-(1<<63),1<<63,"cannot fit 'int' into an index-sized integer"), (-(1<<31),1<<31,message)]:
+                lo=ident();hi=ident();test_lo=ident();test_hi=ident()
+                region.extend([{'op':'const','id':lo,'type':{'kind':'bigint'},'value':str(lower)},{'op':'const','id':hi,'type':{'kind':'bigint'},'value':str(upper)},{'op':'lt','id':test_lo,'left':value,'right':lo},{'op':'lt','id':test_hi,'left':value,'right':hi},{'op':'if','condition':test_lo,'then':index_error(text),'else':[]}])
+                outside=ident();region.extend([{'op':'not','id':outside,'value':test_hi},{'op':'if','condition':outside,'then':index_error(text),'else':[]}])
             result=ident();region.append({'op':'bigintToIndex','id':result,'value':value});return result
         if kind=='bool':
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();result=ident()
@@ -160,7 +167,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if kind=='bigint':
             converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted
         return result
-    def list_index(obj,index,region):
+    def list_index(obj,index,region,message='list index out of range'):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
         length=ident();region.append({'op':'load','id':length,'object':obj,'field':'length'})
@@ -169,10 +176,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':neg,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda x:x['id'])
         region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
         low=ident();region.append({'op':'lt','id':low,'left':normalized,'right':zero})
-        region.append({'op':'if','condition':low,'then':[{'op':'throw','type':'python.IndexError'}],'else':[]})
+        region.append({'op':'if','condition':low,'then':index_error(message),'else':[]})
         valid=ident();region.append({'op':'lt','id':valid,'left':normalized,'right':length})
         invalid=ident();region.append({'op':'not','id':invalid,'value':valid})
-        region.append({'op':'if','condition':invalid,'then':[{'op':'throw','type':'python.IndexError'}],'else':[]})
+        region.append({'op':'if','condition':invalid,'then':index_error(message),'else':[]})
         return array,normalized
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
@@ -337,8 +344,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if kind=='list:unicode':
                     unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':result,'type':descriptor('unicode')});result=unboxed
                 return result,kind[5:]
-            if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
-            result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
+            if kind!='unicode' or t not in (integer_profile,'bool'): fail('UNSUPPORTED_FEATURE','string index')
+            index=list_index_value(index,t,region,'string index out of range')
+            length=ident();zero=ident();negative=ident();entry=ident();yes=ident();no=ident();adjusted=ident();normalized=ident()
+            region.extend([{'op':'unicodeLength','id':length,'text':value},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'lt','id':negative,'left':index,'right':zero}])
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
+            low=ident();valid=ident();invalid=ident();region.extend([{'op':'lt','id':low,'left':normalized,'right':zero},{'op':'if','condition':low,'then':index_error('string index out of range'),'else':[]},{'op':'lt','id':valid,'left':normalized,'right':length},{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':index_error('string index out of range'),'else':[]}])
+            result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':normalized});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):
@@ -481,10 +493,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if kind=='list:dynamic' and t!='dynamic':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                     if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list assignment types')
-                    index=list_index_value(index,it,region)
+                    index=list_index_value(index,it,region,'list assignment index out of range')
                     if kind=='list:unicode':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
-                    array,index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
+                    array,index=list_index(array,index,region,'list assignment index out of range');region.append({'op':'arrayStore','array':array,'index':index,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
                     if name in global_bindings:
