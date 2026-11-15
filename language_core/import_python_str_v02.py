@@ -42,6 +42,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     revision=ident()
     def annotation(node,*,allow_list=False):
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='dict':
+            if 'dict' in global_bindings or any(isinstance(item,(ast.FunctionDef,ast.ClassDef)) and item.name=='dict' for item in tree.body): fail('UNRESOLVED_BINDING','Python dict annotation shadowing')
             if not isinstance(node.slice,ast.Tuple) or len(node.slice.elts)!=2 or not isinstance(node.slice.elts[0],ast.Name) or node.slice.elts[0].id!='str': fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
             value_type=node.slice.elts[1]
             if isinstance(value_type,ast.Name) and value_type.id=='object':
@@ -51,6 +52,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if kind not in ('bool','i32','bigint','f64','unicode','dynamic') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
             return 'map:'+kind
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
+            if 'list' in global_bindings or any(isinstance(item,(ast.FunctionDef,ast.ClassDef)) and item.name=='list' for item in tree.body): fail('UNRESOLVED_BINDING','Python list annotation shadowing')
             if isinstance(node.slice,ast.Name) and node.slice.id=='object':
                 if 'object' in class_specs or 'object' in global_bindings or any(fn.name=='object' for fn in nodes): fail('UNRESOLVED_BINDING','Python object annotation shadowing')
                 kind='dynamic'
@@ -59,6 +61,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
             return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
+        if isinstance(name,str) and name in ('int','bool','str','float') and name in global_bindings: fail('UNRESOLVED_BINDING','Python annotation shadowing')
         if isinstance(name,str) and name in class_specs: return 'object:'+name
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
