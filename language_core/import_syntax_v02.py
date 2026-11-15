@@ -524,6 +524,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind in ('integer_literal','number_literal','integer','number'):
             numeric,n=integer_literal(value)
             out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
+        if language in ('rust','csharp') and kind in ('type_cast_expression','cast_expression'):
+            target=check_type(field(node,'type'));value,t=expression(field(node,'value'),region,scope,depth+1)
+            if target!='i64' or t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source numeric cast')
+            if t=='i32': out=ident();region.append({'op':'i32ToI64','id':out,'value':value});value=out
+            return value,'i64'
         if kind in ('parenthesized_expression',):
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source parentheses')
@@ -732,6 +737,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if [t for _,t in values]!=[t for _,t,_ in fields]: fail('INVALID_PROGRAM','Kotlin constructor signature')
                         out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':{field[0]:value[0] for field,value in zip(fields,values)}});return out,'class:'+name
                     if receiver is not None:
+                        if method=='toLong' and not arguments and receiver[1] in ('i32','i64'):
+                            if receiver[1]=='i64': return receiver
+                            out=ident();region.append({'op':'i32ToI64','id':out,'value':receiver[0]});return out,'i64'
                         if not receiver[1].startswith('class:'): fail('INVALID_PROGRAM','Kotlin method receiver')
                         key=receiver[1][6:]+'.'+method
                         if key not in functions: fail('UNRESOLVED_BINDING','Kotlin method')

@@ -1501,3 +1501,5 @@ Rust non-Copy struct methods can now use supported control flow through borrowed
 Java resolved external effect calls now widen admitted int arguments to an explicitly bound long parameter before adapter dispatch. A JDK 17 pinned-JAR/SharedProject smoke verified the adapter received i32 minimum as the i64 value. Artifact hashes, permissions and exact declared adapter signatures remain required; other numeric conversions and target execution remain open.
 
 The restricted Java static initializer evaluator also accepts int-to-long assignment within its existing pure same-class initializer profile. A JDK 17/SharedProject smoke initialized a long field from an int field and returned -1. General Java class-loading order and side-effectful initializers remain unsupported.
+
+Rust `as i64`, C# `(long)` and Kotlin `Int.toLong()`/`Long.toLong()` now use the shared widening operation for admitted signed inputs. Three P smokes preserved i32 minimum. Other casts, unsigned values, narrowing and target execution remain open.
