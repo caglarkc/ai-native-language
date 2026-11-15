@@ -41,7 +41,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def text(n):
         try: return raw[n['start']:n['end']].decode('utf-8')
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
-    class_specs={};method_owners={}
+    class_specs={};method_owners={};constructor_nodes={}
     def check_type(node):
         name=text(node);kind=('class:'+name if name in class_specs else _PROFILES[language].get(name))
         if kind is None: fail('UNSUPPORTED_FEATURE','source primitive type')
@@ -71,16 +71,47 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     method_owners[id(method)]=name;functions_only.append(method)
         units=[node for node in units if node['type']!='class_declaration']+functions_only
     if language=='csharp':
-        if len(units)!=1 or units[0]['type']!='class_declaration': fail('UNSUPPORTED_FEATURE','C# static class')
-        cls=units[0];mods=[text(x) for x in children(cls) if x['type']=='modifier']
-        if 'static' not in mods or any(x not in ('static','public','internal') for x in mods): fail('UNSUPPORTED_FEATURE','C# class modifiers')
-        if any(x['type'] not in ('modifier','identifier','declaration_list') for x in children(cls)): fail('UNSUPPORTED_FEATURE','C# class form')
-        units=children(field(cls,'body'))
+        if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
+        statics=[];instance_members=[];class_names=set()
+        for cls in units:
+            parts=children(cls);mods=[text(x) for x in parts if x['type']=='modifier'];name=text(field(cls,'name'))
+            if len(mods)!=len(set(mods)) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or any(x['type'] not in ('modifier','identifier','declaration_list') for x in parts): fail('UNSUPPORTED_FEATURE','C# class form')
+            if name in class_names: fail('CONFLICT','C# class identity')
+            class_names.add(name)
+            members=children(field(cls,'body'))
+            if 'static' in mods:
+                if set(mods)-{'static','public','internal'}: fail('UNSUPPORTED_FEATURE','C# static class modifiers')
+                statics.append(members);continue
+            if 'sealed' not in mods or set(mods)-{'sealed','public','internal'} or name in class_specs: fail('UNSUPPORTED_FEATURE','C# instance class modifiers')
+            fields=[];constructor=None;methods=[]
+            for member in members:
+                if member['type']=='field_declaration':
+                    bits=children(member);modifiers=[text(x) for x in bits if x['type']=='modifier'];declarations=[x for x in bits if x['type']=='variable_declaration']
+                    if modifiers!=['public'] or len(declarations)!=1 or len(bits)!=2: fail('UNSUPPORTED_FEATURE','C# field declaration')
+                    declaration=declarations[0];items=children(declaration);typename=text(field(declaration,'type'));kind=_PROFILES['csharp'].get(typename)
+                    if kind is None or len(items)!=2 or items[1]['type']!='variable_declarator' or len(children(items[1]))!=1: fail('UNSUPPORTED_FEATURE','C# field type or initializer')
+                    field_name=text(field(items[1],'name'))
+                    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name for x in fields): fail('UNSUPPORTED_FEATURE','C# field name')
+                    fields.append((field_name,kind,True))
+                elif member['type']=='constructor_declaration':
+                    if constructor is not None or text(field(member,'name'))!=name: fail('UNSUPPORTED_FEATURE','C# constructor overload')
+                    mods2=[text(x) for x in children(member) if x['type']=='modifier']
+                    if mods2!=['public'] or any(x['type'] not in ('modifier','identifier','parameter_list','block') for x in children(member)): fail('UNSUPPORTED_FEATURE','C# constructor form')
+                    constructor=member
+                elif member['type']=='method_declaration': methods.append(member)
+                else: fail('UNSUPPORTED_FEATURE','C# instance member')
+            if any(field[0]==name for field in fields) or any(text(field(method,'name'))==name or any(item[0]==text(field(method,'name')) for item in fields) for method in methods): fail('UNSUPPORTED_FEATURE','C# member name collision')
+            if constructor is None: fail('UNSUPPORTED_FEATURE','C# constructor required')
+            if len(fields)>100: fail('RESOURCE_LIMIT','C# class field count')
+            class_specs[name]=fields;constructor_nodes[id(constructor)]=name;method_owners[id(constructor)]=name;instance_members.append(constructor)
+            for method in methods: method_owners[id(method)]=name;instance_members.append(method)
+        if len(statics)!=1 or len(class_specs)>100: fail('UNSUPPORTED_FEATURE','C# entry static class')
+        units=statics[0]+instance_members
     if language=='php':
         if not units or units[0]['type']!='php_tag' or text(units[0])!='<?php': fail('UNSUPPORTED_FEATURE','PHP source tag')
         units=units[1:]
     expected={'csharp':'method_declaration','kotlin':'function_declaration','rust':'function_item','php':'function_definition','lua':'function_declaration'}[language]
-    if not units or len(units)>1000 or any(n['type']!=expected for n in units): fail('UNSUPPORTED_FEATURE','source top-level functions')
+    if not units or len(units)>1000 or any(n['type']!=expected and id(n) not in constructor_nodes for n in units): fail('UNSUPPORTED_FEATURE','source top-level functions')
     if language=='lua':
         if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','Lua signature')
         def read_signature(value):
@@ -93,14 +124,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     for node in units:
         name_node=field(node,'name');name=text(name_node)
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name): fail('UNSUPPORTED_FEATURE','source function name')
-        owner=method_owners.get(id(node));key=(owner+'.'+name) if owner else name.lower() if language=='php' else name
+        owner=method_owners.get(id(node));is_constructor=id(node) in constructor_nodes;key=(owner+'.@constructor' if is_constructor else owner+'.'+name) if owner else name.lower() if language=='php' else name
         if key in names: fail('INVALID_PROGRAM','duplicate source function')
         names.add(key)
         if language=='csharp':
             mods=[text(x) for x in children(node) if x['type']=='modifier']
-            if 'static' not in mods or any(x not in ('static','public','private','internal') for x in mods): fail('UNSUPPORTED_FEATURE','C# method modifiers')
+            if owner:
+                if mods!=['public']: fail('UNSUPPORTED_FEATURE','C# instance method visibility')
+            elif 'static' not in mods or any(x not in ('static','public','private','internal') for x in mods): fail('UNSUPPORTED_FEATURE','C# method modifiers')
             if any(x['type'] not in ('modifier','predefined_type','identifier','parameter_list','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','C# method form')
-            parameters=field(node,'parameters');return_kind=check_type(field(node,'returns'));body=field(node,'body')
+            parameters=field(node,'parameters');return_kind='unit' if is_constructor else check_type(field(node,'returns'));body=field(node,'body')
         elif language=='kotlin':
             parts=children(node)
             if len(parts)!=4 or [x['type'] for x in parts]!=['identifier','function_value_parameters','user_type','function_body']: fail('UNSUPPORTED_FEATURE','Kotlin function form')
@@ -139,13 +172,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             params.append((var,kind))
         if len(params)>64 or len({x for x,_ in params})!=len(params): fail('INVALID_PROGRAM','source parameters')
         if owner: params.insert(0,('@this','class:'+owner))
-        records.append({'name':name,'key':key,'owner':owner,'params':params,'returns':return_kind,'body':body})
-    if any(record['owner'] is None and record['name'] in class_specs for record in records): fail('UNSUPPORTED_FEATURE','Kotlin constructor name collision')
+        records.append({'name':name,'key':key,'owner':owner,'constructor':is_constructor,'params':params,'returns':return_kind,'body':body})
+    if any(record['owner'] is None and record['name'] in class_specs for record in records): fail('UNSUPPORTED_FEATURE','source constructor name collision')
     if entry_name is None:
         if len(records)!=1: fail('UNSUPPORTED_FEATURE','source entry selection')
         entry_name=records[0]['name']
     selected=[x for x in records if x['owner'] is None and x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
+    if any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:'): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
         for record in records:
@@ -177,6 +211,27 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if not match: fail('UNRESOLVED_BINDING','source variable')
                 out=ident();region.append({'op':'load','id':out,'object':receiver[0],'field':value});return out,match[0][1]
             return scope[value]
+        if language=='csharp' and kind=='member_access_expression':
+            target=field(node,'expression');member=field(node,'name')
+            if raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','C# field access')
+            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            match=[item for item in fields if item[0]==name]
+            if not match: fail('UNRESOLVED_BINDING','C# class field')
+            out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
+        if language=='csharp' and kind=='object_creation_expression':
+            name=text(field(node,'type'));key=name+'.@constructor'
+            if name not in class_specs or key not in functions or len(children(node))!=2: fail('UNSUPPORTED_FEATURE','C# object creation')
+            values=[]
+            for arg in children(field(node,'arguments')):
+                nested=children(arg)
+                if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','C# constructor argument')
+                values.append(expression(nested[0],region,scope,depth+1))
+            fid,expected,_=functions[key]
+            if [kind for _,kind in values]!=expected[1:]: fail('INVALID_PROGRAM','C# constructor signature')
+            fields={}
+            for field_name,kind,_ in class_specs[name]:
+                value=ident();region.append({'op':'const','id':value,'type':descriptor(kind),'value':False if kind=='bool' else '0'});fields[field_name]=value
+            obj=ident();region.append({'op':'alloc','id':obj,'class':class_ids[name],'fields':fields});region.append({'op':'callUnit','callee':fid,'args':[obj]+[value for value,_ in values]});return obj,'class:'+name
         if language=='kotlin' and kind=='navigation_expression':
             parts=children(node)
             if len(parts)!=2 or parts[1]['type']!='identifier' or raw[parts[0]['end']:parts[1]['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Kotlin property access')
@@ -276,6 +331,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
+            if language=='csharp' and field(node,'function')['type']=='member_access_expression':
+                target=field(node,'function');receiver=expression(field(target,'expression'),region,scope,depth+1);member=field(target,'name');name=text(member)
+                if raw[field(target,'expression')['end']:member['start']].decode('utf-8')!='.' or not receiver[1].startswith('class:'): fail('UNSUPPORTED_FEATURE','C# method receiver')
+                key=receiver[1][6:]+'.'+name
+                if key not in functions: fail('UNRESOLVED_BINDING','C# instance method')
+                values=[receiver]
+                for arg in children(field(node,'arguments')):
+                    nested=children(arg)
+                    if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','C# method argument')
+                    values.append(expression(nested[0],region,scope,depth+1))
+                fid,expected,returns=functions[key]
+                if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','C# method signature')
+                out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
             if language=='kotlin':
                 bits=children(node)
                 if len(bits)==2 and bits[1]['type']=='value_arguments':
@@ -314,7 +382,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 target=field(node,'name' if language=='lua' else 'function');arguments=field(node,'arguments')
             if target['type'] not in ('identifier','name'): fail('UNSUPPORTED_FEATURE','dynamic call')
             name=text(target);key=name.lower() if language=='php' else name;parts=[]
-            if language=='kotlin' and '@this' in scope:
+            if language in ('kotlin','csharp') and '@this' in scope:
                 receiver=scope['@this'];owner=receiver[1][6:];member=owner+'.'+name
                 if any(field[0]==name for field in class_specs[owner]): fail('UNSUPPORTED_FEATURE','Kotlin callable property')
                 if member in functions: key=member;parts.append(receiver)
@@ -371,8 +439,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if t!=expected: fail('UNSUPPORTED_FEATURE','C# local conversion')
                 scope[name]=(value,t);mutable[name]=True
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
-                target=field(parts[0],'left');value_node=field(parts[0],'right');name=text(target)
-                if target['type']!='identifier' or raw[target['end']:value_node['start']].decode('utf-8').strip()!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','C# local assignment')
+                target=field(parts[0],'left');value_node=field(parts[0],'right');name=text(target);operator=raw[target['end']:value_node['start']].decode('utf-8').strip();receiver=None;field_name=None
+                if target['type']=='member_access_expression':
+                    instance=field(target,'expression');member=field(target,'name')
+                    if raw[instance['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','C# field assignment')
+                    receiver=expression(instance,region,scope,depth+1);field_name=text(member)
+                elif target['type']=='identifier' and name not in scope and '@this' in scope: receiver=scope['@this'];field_name=name
+                if receiver is not None:
+                    fields=class_specs.get(receiver[1][6:],[]) if receiver[1].startswith('class:') else []
+                    selected_field=[item for item in fields if item[0]==field_name]
+                    if operator!='=' or len(selected_field)!=1: fail('UNSUPPORTED_FEATURE','C# field assignment')
+                    value,t=expression(value_node,region,scope,depth+1)
+                    if t!=selected_field[0][1]: fail('INVALID_PROGRAM','C# field assignment type')
+                    region.append({'op':'store','object':receiver[0],'field':field_name,'value':value});continue
+                if target['type']!='identifier' or operator!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','C# local assignment')
                 value,t=expression(value_node,region,scope,depth+1)
                 if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','C# assignment conversion')
                 scope[name]=(value,t)
@@ -731,7 +811,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','try_expression'): has_loop=True;break
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
-        elif language=='csharp' and body['type']=='block' and len(parts)>1:
+        elif language=='csharp' and body['type']=='block' and (len(parts)>1 or record['constructor']):
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
@@ -746,6 +826,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
+        if record['constructor']: lowered.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
