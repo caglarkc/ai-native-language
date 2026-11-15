@@ -46,8 +46,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if kind not in ('bool','i32','bigint','f64','unicode') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
             return 'map:'+kind
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
-            kind=annotation(node.slice)
-            if kind not in ('bool','i32','bigint','f64'): fail('UNSUPPORTED_FEATURE','Python list annotation')
+            if isinstance(node.slice,ast.Name) and node.slice.id=='object':
+                if 'object' in class_specs or 'object' in global_bindings or any(fn.name=='object' for fn in nodes): fail('UNRESOLVED_BINDING','Python object annotation shadowing')
+                kind='dynamic'
+            else: kind=annotation(node.slice)
+            if kind not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python list annotation')
             if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
             return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None

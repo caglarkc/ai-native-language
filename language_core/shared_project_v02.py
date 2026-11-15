@@ -132,7 +132,7 @@ class SharedProject:
             self.heap._check(element,value)
             if element.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
         if len(self.heap._objects)+len(self.heap._arrays)+len(self.heap._dicts)+2>self.heap._max_objects or self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+2+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','list input limit')
-        data=self.new_array({'kind':element.kind},items) if element.kind in ('bool','i32','i64','bigint','f64') else None
+        data=self.new_array({'kind':element.kind},items) if element.kind in ('bool','i32','i64','bigint','f64','dynamic') else None
         if data is None: fail('UNSUPPORTED_FEATURE','list element ABI')
         return self.heap.allocate(nominal,{'data':data,'length':len(items)})
     def list_items(self,ref):
