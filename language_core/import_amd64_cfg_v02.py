@@ -1,4 +1,4 @@
-"""Restricted SysV assembly branches lowered to P CFG; flags do not cross blocks."""
+"""Restricted SysV assembly branches and accumulator flow lowered to P CFG."""
 import re
 import secrets
 import shutil
@@ -60,7 +60,34 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
     else: issued.add(program_id)
     revision=ident();params=[{'op':'input','id':ident(),'type':{'kind':t}} for t in signature['params']]
     input_nodes=params
-    ids=[ident() for _ in blocks];output=[]
+    if signature['returns'] not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','assembly CFG return type')
+    successors=[]
+    for index,block in enumerate(blocks):
+        term=block['term']
+        if term is None:
+            if index+1>=len(blocks): fail('UNSUPPORTED_FEATURE','assembly fallthrough')
+            successors.append([index+1])
+        elif term[0]=='return': successors.append([])
+        elif term[0]=='jmp': successors.append([labels[term[1]]])
+        else:
+            if index+1>=len(blocks): fail('UNSUPPORTED_FEATURE','assembly conditional fallthrough')
+            successors.append([labels[term[1]],index+1])
+    reachable=set();pending=[0]
+    while pending:
+        index=pending.pop()
+        if index in reachable: continue
+        reachable.add(index);pending.extend(successors[index])
+    if len(reachable)!=len(blocks): fail('UNSUPPORTED_FEATURE','unreachable assembly block')
+    predecessors=[[] for _ in blocks]
+    for index,edges in enumerate(successors):
+        for target in edges: predecessors[target].append(index)
+    defines=[any(re.match(r'mov[ql]\s+',line) for line in block['instructions']) for block in blocks]
+    available=[True]*len(blocks);available[0]=False
+    while True:
+        updated=[False if i==0 else all(available[p] or defines[p] for p in predecessors[i]) for i in range(len(blocks))]
+        if updated==available: break
+        available=updated
+    initial=ident();ids=[ident() for _ in blocks];registers=[ident() for _ in blocks];output=[]
     regs32=['%edi','%esi','%edx','%ecx','%r8d','%r9d'];regs64=['%rdi','%rsi','%rdx','%rcx','%r8','%r9']
     def argument(register,width):
         regs=regs32 if width==32 else regs64
@@ -74,7 +101,7 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
         if not -(1<<(bits-1))<=value<(1<<(bits-1)): fail('UNSUPPORTED_FEATURE','assembly immediate range')
         out=ident();body.append({'op':'const','id':out,'type':{'kind':kind},'value':str(value)});return out
     for index,block in enumerate(blocks):
-        region=[];result=None;comparison=None;instructions=block['instructions'];term=block['term']
+        region=[];result=registers[index] if available[index] else None;comparison=None;instructions=block['instructions'];term=block['term']
         if term is None:
             if index+1>=len(blocks): fail('UNSUPPORTED_FEATURE','assembly fallthrough')
             term=('fallthrough',)
@@ -83,13 +110,21 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
             if cmp:
                 if comparison is not None or position!=len(instructions)-1 or term[0] not in ('je','jne','jl','jge','jg','jle'): fail('UNSUPPORTED_FEATURE','assembly flags lifetime')
                 width=32 if cmp.group(1)=='l' else 64
-                left,kind=argument(cmp.group(3),width);right=constant(cmp.group(2),kind,region,immediate32=width==64)
+                register=cmp.group(3);kind='i32' if width==32 else 'i64'
+                if register==('%eax' if width==32 else '%rax'):
+                    if result is None or signature['returns']!=kind: fail('UNRESOLVED_BINDING','assembly accumulator')
+                    left=result
+                else: left,kind=argument(register,width)
+                right=constant(cmp.group(2),kind,region,immediate32=width==64)
                 comparison=(left,right,kind);continue
             match=re.fullmatch(r'(mov|add|sub|imul)(l|q)\s+([^,\s]+)\s*,\s*(%eax|%rax)',line)
             if not match or comparison is not None: fail('UNSUPPORTED_FEATURE','assembly CFG instruction')
             op,suffix,operand,dest=match.groups();width=32 if suffix=='l' else 64;kind='i32' if width==32 else 'i64'
             if dest!=('%eax' if width==32 else '%rax') or signature['returns']!=kind: fail('UNSUPPORTED_FEATURE','assembly result width')
             if operand.startswith('$'): value=constant(operand[1:],kind,region,immediate32=op!='mov' and width==64)
+            elif operand==dest:
+                if result is None: fail('UNRESOLVED_BINDING','assembly accumulator')
+                value=result
             else: value,_=argument(operand,width)
             if op=='mov': result=value
             else:
@@ -101,7 +136,7 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
             region.append({'op':'return','value':result});terminator={'kind':'yieldUnit'}
         elif k in ('jmp','fallthrough'):
             target=ids[labels[term[1]]] if k=='jmp' else ids[index+1]
-            terminator={'kind':'jump','target':target,'args':[]}
+            terminator={'kind':'jump','target':target,'args':[result if result is not None else initial]}
         else:
             if comparison is None or index+1>=len(blocks): fail('UNSUPPORTED_FEATURE','assembly conditional branch')
             left,right,_=comparison
@@ -109,10 +144,12 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
             condition=ident();region.append({'op':'eq' if k in ('je','jne') else 'lt','id':condition,'left':left,'right':right})
             if k in ('jne','jge','jle'):
                 negated=ident();region.append({'op':'not','id':negated,'value':condition});condition=negated
-            terminator={'kind':'branch','condition':condition,'trueTarget':ids[labels[term[1]]],'trueArgs':[],'falseTarget':ids[index+1],'falseArgs':[]}
-        output.append({'id':ids[index],'params':[],'body':region,'term':terminator})
+            carried=[result if result is not None else initial]
+            terminator={'kind':'branch','condition':condition,'trueTarget':ids[labels[term[1]]],'trueArgs':carried,'falseTarget':ids[index+1],'falseArgs':carried}
+        output.append({'id':ids[index],'params':[{'id':registers[index],'type':{'kind':signature['returns']}}],'body':region,'term':terminator})
     output.sort(key=lambda b:b['id'])
-    program={'programId':program_id,'revision':revision,'entryName':entry,'classes':[],'instructions':input_nodes+[{'op':'cfgUnit','entry':ids[0],'args':[],'blocks':output}]}
+    seed={'op':'const','id':initial,'type':{'kind':signature['returns']},'value':'0'}
+    program={'programId':program_id,'revision':revision,'entryName':entry,'classes':[],'instructions':input_nodes+[seed,{'op':'cfgUnit','entry':ids[0],'args':[initial],'blocks':output}]}
     executable=clang or shutil.which('clang')
     if not executable: fail('UNSUPPORTED_FEATURE','clang unavailable')
     try: assembled=subprocess.run([executable,'--target=x86_64-unknown-linux-gnu','-c','-x','assembler','-o','/dev/null','-'],input=source.encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
