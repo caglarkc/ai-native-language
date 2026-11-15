@@ -47,14 +47,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             length=int(match.group(2))
             if not 1<=length<=1000000: fail('RESOURCE_LIMIT','C array length')
             mapping[typ]='array:'+mapping[match.group(1)]+':'+str(length)
-    if language=='c':
+    if language in ('c','cpp'):
         pending=[tree];cell_kinds=set()
         while pending:
             item=pending.pop();pending.extend(item.get('inner',[]))
             typ=item.get('type',{}).get('qualType')
-            if typ in ('int *','long *','_Bool *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool'}[typ])
+            if typ in ('int *','long *','_Bool *','bool *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool','bool *':'bool'}[typ])
         for kind in sorted(cell_kinds): cell_classes[kind]=ident()
-        for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool')):
+        for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool'),('bool *','bool')):
             if kind in cell_classes: mapping[typename]='scalarptr:'+kind
     # Only complete scalar C records and compiler-proven trivial C++ aggregates.
     for node in tree.get('inner',[]):
@@ -68,9 +68,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith('struct:') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             fields.append((field_name,mapping[typ],member['id']))
         kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
-        if language=='c': mapping['struct '+name+' *']='ptr:'+name
+        mapping['struct '+name+' *']='ptr:'+name
         if language=='cpp':
             mapping[name]=kind
+            mapping[name+' *']='ptr:'+name
             for member in node.get('inner',[]):
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
@@ -202,6 +203,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 out=ident();region.append({'op':'const','id':out,'type':descriptor(mapping[typename]),'value':None});return out,mapping[typename]
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
+            if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='PointerToBoolean' and typename=='bool':
+                return expr(children[0],region,depth+1,condition=True)
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
             if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||') or kind=='UnaryOperator' and n.get('opcode')=='!'):
@@ -234,16 +237,16 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return value,t
             if kind=='ArraySubscriptExpr':
                 array,index,element=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return out,element
-            if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
+            if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith(('struct:','cell:')): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
                 value,t=current[0][ref];ptr='ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
-            if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
+            if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
                 if not frame_addressable(children[0]): fail('UNSUPPORTED_FEATURE','C subobject pointer lifetime')
                 value,t=expr(children[0],region,depth+1)
                 if not t.startswith('struct:') or mapping.get(typename)!='ptr:'+t[7:]: fail('UNSUPPORTED_FEATURE','C subobject pointer')
                 ptr='ptr:'+t[7:];return pointer_value(value,ptr,region),ptr
-            if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
+            if kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
