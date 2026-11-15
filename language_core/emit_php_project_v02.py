@@ -1,5 +1,6 @@
 """Experimental PHP/GMP multi-entry source with a shared project heap."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
@@ -12,12 +13,21 @@ from .values_v02 import Type
 def emit_php_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_php(entry['program'],global_manifest=manifest);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_php(program,global_manifest=manifest);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -65,6 +75,13 @@ def emit_php_project(collection):
       'function dictionaryItems($project,$handle) { if(!($handle instanceof DictionaryHandle) || $handle->owner!==$project->heap || ($project->heap->dictionaries[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); $out=[]; foreach($handle->value->values as $key=>$value) $out[]=[$key==="" ? [] : array_values(unpack("N*",$key)),($value instanceof Obj ? new ObjectHandle($project->heap,$value) : _owned_project_value($project,$handle->value->kind,$value))]; return $out; }'])
     api.extend(['function newArray($project,$kind,$items) { if(!($project instanceof Project) || !in_array($kind,["bool","i32","i64","bigint","f64","dynamic"],true) || !is_array($items) || !array_is_list($items)) throw new InvalidArgumentException(); $values=array_map(fn($x)=>_owned_project_value($project,$kind,$x),$items); $h=$project->heap; if($h->sequence+1>10000 || $h->elements+count($values)>1000000 || count($h->events)+count($values)+1>100000) throw new RuntimeException("RESOURCE_LIMIT"); $a=$h->arrayNew($kind,gmp_init(count($values))); foreach($values as $i=>$v) $h->arrayStore($a,gmp_init($i),$v); return new ArrayHandle($h,$a); }',
       'function arrayItems($project,$handle) { if(!($handle instanceof ArrayHandle) || $handle->owner!==$project->heap || ($project->heap->arrays[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); return array_map(fn($x)=>_owned_project_value($project,$handle->value->kind,$x),$handle->value->values); }'])
+    api.extend(['function arrayAddress($project,$handle,$kind,$offset) { if(!($project instanceof Project) || !($handle instanceof ArrayHandle) || $handle->owner!==$project->heap || ($project->heap->arrays[spl_object_id($handle->value)]??null)!==$handle->value || $handle->value->kind!==$kind || !in_array($kind,["bool","i32","i64"],true)) throw new InvalidArgumentException("invalid address input"); $offset=_project_value("i64",$offset); return new AddressHandle($project->heap,$project->heap->addressArray($handle->value,$offset)); }',
+      'function fieldAddress($project,$handle,$field) { if(!($project instanceof Project) || !($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || ($project->heap->objects[spl_object_id($handle->value)]??null)!==$handle->value || !is_string($field)) throw new InvalidArgumentException("invalid object handle"); return new AddressHandle($project->heap,$project->heap->addressField($handle->value,$field)); }',
+      'function _ownedAddress($project,$handle,$kind) { if(!($project instanceof Project) || !($handle instanceof AddressHandle) || $handle->owner!==$project->heap || !$project->heap->addressIs($handle->value,$kind)) throw new InvalidArgumentException("invalid address handle"); return $handle->value; }',
+      'function addressRead($project,$handle,$kind) { return _project_value($kind,$project->heap->addressLoad(_ownedAddress($project,$handle,$kind))); }',
+      'function addressWrite($project,$handle,$kind,$value) { $project->heap->addressStore(_ownedAddress($project,$handle,$kind),_project_value($kind,$value)); }',
+      'function addressAdvance($project,$handle,$kind,$delta) { $p=_ownedAddress($project,$handle,$kind); return new AddressHandle($project->heap,$project->heap->addressAdd($p,_project_value("i64",$delta))); }',
+      'function invalidateAddress($project,$handle,$kind) { $project->heap->invalidateAddress(_ownedAddress($project,$handle,$kind)); }'])
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
