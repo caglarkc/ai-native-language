@@ -9,6 +9,7 @@ import hashlib
 from .codec import canonical, fail
 from .schema_v02 import validate
 from .import_python_str_v02 import import_python
+from .values_v02 import UnicodeText
 
 
 def import_python_graph(manifest,sources,*,program_id=None):
@@ -30,13 +31,23 @@ def import_python_graph(manifest,sources,*,program_id=None):
         except (SyntaxError,UnicodeError,ValueError,RecursionError): fail('INVALID_FORMAT','Python graph syntax')
         trees[module]=tree;paths[module]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Python source set')
-    functions={};imports={};bindings={};module_aliases={}
+    functions={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
     for module,tree in trees.items():
-        imports[module]=set();bindings[module]={};module_aliases[module]={};local=set()
+        imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         for node in tree.body:
             if isinstance(node,ast.FunctionDef):
                 if node.name in local: fail('CONFLICT','duplicate Python function')
                 local.add(node.name);functions[(module,node.name)]=node
+            elif isinstance(node,ast.AnnAssign) and isinstance(node.target,ast.Name) and isinstance(node.annotation,ast.Name) and node.value is not None:
+                name=node.target.id;kind={'str':'unicode','int':'i32','bool':'bool'}.get(node.annotation.id)
+                if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
+                try: value=ast.literal_eval(node.value)
+                except (ValueError,TypeError,SyntaxError): fail('UNSUPPORTED_FEATURE','Python global initializer')
+                if kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
+                elif kind=='i32' and type(value) is int and -(1<<31)<=value<(1<<31): pass
+                elif kind=='bool' and type(value) is bool: pass
+                else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
+                key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
             elif isinstance(node,ast.ImportFrom) and node.module=='__future__' and node.level==0 and [(a.name,a.asname) for a in node.names]==[('annotations',None)]: continue
             elif isinstance(node,ast.ImportFrom):
                 if node.level or node.module not in trees or any(a.name=='*' for a in node.names): fail('UNSUPPORTED_FEATURE','Python import')
@@ -52,7 +63,8 @@ def import_python_graph(manifest,sources,*,program_id=None):
                     if name in bindings[module] or name in module_aliases[module]: fail('CONFLICT','Python import binding')
                     module_aliases[module][name]=alias.name;imports[module].add(alias.name)
             else: fail('UNSUPPORTED_FEATURE','Python module initialization')
-        if local & (set(bindings[module])|set(module_aliases[module])): fail('CONFLICT','Python module binding shadow')
+        all_globals=set(globals_by_module[module])
+        if local & (set(bindings[module])|set(module_aliases[module])|all_globals) or all_globals & (set(bindings[module])|set(module_aliases[module])): fail('CONFLICT','Python module binding shadow')
     for module,items in bindings.items():
         for target in items.values():
             if target not in functions: fail('UNRESOLVED_BINDING','Python imported function')
@@ -68,13 +80,29 @@ def import_python_graph(manifest,sources,*,program_id=None):
     if len(set(encoded.values()))!=len(encoded): fail('CONFLICT','Python symbol collision')
     entry=(manifest['entryModule'],manifest['entry'])
     if entry not in functions or entry[1].startswith('_'): fail('UNRESOLVED_BINDING','Python public entry')
+    global_encoded={(module,name):'g_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest() for module,items in globals_by_module.items() for name in items}
+    global_bindings={global_encoded[(module,name)]:binding for module,items in globals_by_module.items() for name,binding in items.items()}
     rewritten=[]
     for (module,name),original in sorted(functions.items()):
-        fn=copy.deepcopy(original);local={a.arg for a in fn.args.args}
+        fn=copy.deepcopy(original);local={a.arg for a in fn.args.args};declared=set()
+        for node in ast.walk(fn):
+            if isinstance(node,ast.Global): declared.update(node.names)
+        if any(name not in globals_by_module[module] for name in declared): fail('UNRESOLVED_BINDING','Python global declaration')
         for node in ast.walk(fn):
             if isinstance(node,ast.Name) and isinstance(node.ctx,ast.Store): local.add(node.id)
             if node is not fn and isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef,ast.Lambda)): fail('UNSUPPORTED_FEATURE','nested Python scope')
+        local-=declared
         class Rewrite(ast.NodeTransformer):
+            def visit_Global(self,node): return None
+            def visit_Name(self,node):
+                if node.id in globals_by_module[module] and (node.id not in local or node.id in declared):
+                    return ast.copy_location(ast.Name(id=global_encoded[(module,node.id)],ctx=node.ctx),node)
+                return node
+            def visit_Attribute(self,node):
+                if isinstance(node.value,ast.Name) and node.value.id in module_aliases[module] and node.value.id not in local and node.attr in globals_by_module[module_aliases[module][node.value.id]]:
+                    if not isinstance(node.ctx,ast.Load): fail('UNSUPPORTED_FEATURE','Python imported global write')
+                    return ast.copy_location(ast.Name(id=global_encoded[(module_aliases[module][node.value.id],node.attr)],ctx=ast.Load()),node)
+                return self.generic_visit(node)
             def visit_Call(self,node):
                 node=self.generic_visit(node)
                 if isinstance(node.func,ast.Name) and node.func.id not in local:
@@ -89,25 +117,33 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 return node
         fn.name=encoded[(module,name)];rewritten.append(Rewrite().visit(fn))
     combined=ast.fix_missing_locations(ast.Module(body=rewritten,type_ignores=[]));metadata={}
-    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata)
+    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata,global_bindings=global_bindings)
     program['entryName']=entry[0]+'.'+entry[1];validate(program)
     symbols={module+'.'+name:{'id':metadata[encoded[(module,name)]],'source':paths[module],'public':not name.startswith('_')} for module,name in sorted(functions)}
     graph={module:sorted(items) for module,items in sorted(imports.items())}
-    return {'program':program,'imports':graph,'symbols':symbols,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
+    state_manifest={'format':'0.1','globals':[{'name':binding['name'],'type':({'kind':'unicode','nullable':False} if binding['kind']=='unicode' else {'kind':binding['kind']})} for _,binding in sorted(global_bindings.items(),key=lambda x:x[1]['name'])]}
+    return {'program':program,'imports':graph,'symbols':symbols,'stateManifest':state_manifest,'initialValues':initial_values,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
 
 
 def import_python_graph_collection(manifest,sources,entries):
     """Import selected public functions from the same closed source graph."""
     from .multi_project_v02 import validate_collection, _revision
     if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Python public entries')
-    modules={};graph=None
+    modules={};graph=None;state_manifest=None;initial_values=None
     for entry in entries:
         if not isinstance(entry,dict) or set(entry)!={'module','name'} or not isinstance(entry['module'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','Python public entry')
         selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name']
         result=import_python_graph(selected,sources)
         if graph is not None and result['imports']!=graph: fail('CONFLICT','Python source graph changed')
         graph=result['imports'];module=entry['module']
+        if state_manifest is not None and (state_manifest!=result['stateManifest'] or initial_values!=result['initialValues']): fail('CONFLICT','Python source initialization changed')
+        state_manifest=result['stateManifest'];initial_values=result['initialValues']
         record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':graph[module]})
         record['exports'].append({'name':entry['name'],'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':selected,'symbols':result['symbols'],'program':result['program']})
     for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
-    return {'collection':validate_collection({'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)]}),'imports':graph,'status':'unverified'}
+    stored=[]
+    for declaration in state_manifest['globals']:
+        value=initial_values[declaration['name']];kind=declaration['type']['kind']
+        stored.append({'name':declaration['name'],'type':declaration['type'],'initial':list(value.points) if kind=='unicode' else str(value) if kind=='i32' else value})
+    collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':{'format':'0.1','globals':stored}}
+    return {'collection':validate_collection(collection),'imports':graph,'stateManifest':state_manifest,'initialValues':initial_values,'status':'unverified'}

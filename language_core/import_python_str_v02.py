@@ -5,7 +5,7 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
     try:
         if len(source.encode('utf-8'))>1024*1024: fail('RESOURCE_LIMIT','source size')
@@ -16,6 +16,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None)
     if len(nodes)>1000: fail('RESOURCE_LIMIT','function count')
     entries=[n for n in nodes if (entry_name is None and not n.name.startswith('_')) or n.name==entry_name]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one public entry')
+    if global_bindings is None: global_bindings={}
+    if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','Python globals')
     issued=set()
     def ident():
         while True:
@@ -38,6 +40,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None)
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
+        if isinstance(node,ast.Name) and node.id in global_bindings:
+            binding=global_bindings[node.id];result=ident();region.append({'op':'globalLoad','id':result,'name':binding['name'],'type':descriptor(binding['kind'])});return result,binding['kind']
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
             if isinstance(value,str): region.append({'op':'unicode','id':vid,'points':[ord(c) for c in value]});return vid,'unicode'
@@ -128,6 +132,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None)
                     region.append({'op':'return','value':value});break
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
+                    if name in global_bindings:
+                        value,t=expr(item.value,region,scope);binding=global_bindings[name]
+                        if t!=binding['kind']: fail('INVALID_PROGRAM','Python global assignment type')
+                        region.append({'op':'globalStore','name':binding['name'],'type':descriptor(t),'value':value});continue
                     if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
                     if loop and name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
                     value,t=expr(item.value,region,scope)

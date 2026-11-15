@@ -9,7 +9,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, _revision
 from .schema_v02 import validate
 
-_PURE={'input','function','const','bytes','bytesConcat','bytesLength','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
+_PURE={'input','function','const','bytes','bytesConcat','bytesLength','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','globalLoad','globalStore','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
 
 def _functions(program):
     return {x['id']:x for x in program['instructions'] if x['op']=='function'}

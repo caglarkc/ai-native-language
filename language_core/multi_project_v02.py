@@ -24,8 +24,11 @@ def _revision():
     return value
 
 def validate_collection(collection):
-    if not isinstance(collection,dict) or set(collection)!={'format','revision','modules'} or collection['format']!='0.1': fail('INVALID_FORMAT','collection fields')
+    if not isinstance(collection,dict) or set(collection) not in ({'format','revision','modules'},{'format','revision','modules','state'}) or collection['format']!='0.1': fail('INVALID_FORMAT','collection fields')
     if not isinstance(collection['revision'],str) or not ID.fullmatch(collection['revision']): fail('INVALID_FORMAT','collection revision')
+    if 'state' in collection:
+        from .shared_project_v02 import decode_initial_state
+        decode_initial_state(collection['state'])
     modules=collection['modules']
     if not isinstance(modules,list) or not 1<=len(modules)<=1000: fail('RESOURCE_LIMIT','module count')
     names=[];ids=set()

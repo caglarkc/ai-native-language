@@ -10,7 +10,32 @@ from .schema_v02 import materialize, _type
 from .runtime_v02 import evaluate
 from .values_v02 import Heap
 
+def decode_initial_state(state):
+    from .values_v02 import UnicodeText
+    if not isinstance(state,dict) or set(state)!={'format','globals'} or state['format']!='0.1' or not isinstance(state['globals'],list): fail('INVALID_FORMAT','stored global state')
+    declarations=[];initial={};names=[]
+    for item in state['globals']:
+        if not isinstance(item,dict) or set(item)!={'name','type','initial'}: fail('INVALID_FORMAT','stored global declaration')
+        name=item['name'];t=_type(item['type']);v=item['initial']
+        if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
+        if t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
+        elif t.kind=='i32' and isinstance(v,str):
+            try: n=int(v)
+            except ValueError: fail('INVALID_FORMAT','stored integer')
+            if str(n)!=v or not -(1<<31)<=n<(1<<31): fail('INVALID_FORMAT','stored integer')
+            v=n
+        elif t.kind=='bool' and type(v) is bool: pass
+        else: fail('UNSUPPORTED_FEATURE','stored global initializer')
+        names.append(name);declarations.append({'name':name,'type':item['type']});initial[name]=v
+    if names!=sorted(set(names)): fail('INVALID_FORMAT','stored global ordering')
+    return {'format':'0.1','globals':declarations},initial
+
 class SharedProject:
+    @classmethod
+    def from_collection(cls,collection,**options):
+        if 'state' not in collection: fail('UNRESOLVED_BINDING','stored global state')
+        manifest,initial=decode_initial_state(collection['state'])
+        return cls(collection,manifest,initial,**options)
     def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000):
         validate_collection(collection);collection=copy.deepcopy(collection)
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
