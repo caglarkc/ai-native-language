@@ -217,6 +217,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 out.append(indent+'end')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            elif kind=='jsIteratorGuardThrow':
+                out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'rescue VMThrow');out.append(indent+'  begin');out.append(indent+'    @heap.js_iterator_close('+v(op['iterator'])+')');out.append(indent+'  rescue VMThrow');out.append(indent+'  end');out.append(indent+'  raise');out.append(indent+'end');continue
             elif kind=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '))
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]

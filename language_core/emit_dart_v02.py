@@ -38,7 +38,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         op=region[-1]
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (x['body'] for x in op['handlers'])
@@ -84,6 +84,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+');');continue
+            if kind=='jsIteratorGuardThrow':
+                out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'} on VMThrow catch (_iteratorError) {');out.append(indent+'  try { _heap.jsIteratorClose('+v(op['iterator'])+'); } on VMThrow catch (_) {}');out.append(indent+'  rethrow;');out.append(indent+'}');continue
             if kind=='try':
                 out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
