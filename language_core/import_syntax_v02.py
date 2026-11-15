@@ -135,13 +135,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if len(types)==1 and types[0]['type']=='type_identifier' and text(types[0]) in noncopy:
                             if len(names)!=1 or names[0]['type']!='identifier' or text(names[0]) in owned_names: ambiguous=True
                             else: owned_names.add(text(names[0]))
-                pending=[(function,False,None,None)];has_control=False;unsafe_owned=ambiguous
+                pending=[(function,False,None,None,False)];has_control=False;unsafe_owned=ambiguous;uses={name:[] for name in owned_names}
                 while pending:
-                    item,in_reference,parent,parent_field=pending.pop()
-                    pending.extend((part['node'],in_reference or item['type']=='reference_type',item['type'],part['field']) for part in item['children'])
+                    item,in_reference,parent,parent_field,in_loop=pending.pop()
+                    loop=in_loop or item['type'] in ('while_expression','loop_expression','for_expression')
+                    pending.extend((part['node'],in_reference or item['type']=='reference_type',item['type'],part['field'],loop) for part in item['children'])
                     if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): has_control=True
-                    if item['type']=='type_identifier' and text(item) in noncopy and not in_reference and not (parent in ('parameter','let_declaration') and parent_field=='type' or parent=='struct_expression' and parent_field=='name'): unsafe_owned=True
-                    if item['type']=='identifier' and text(item) in owned_names and not (parent in ('parameter','let_declaration') and parent_field=='pattern' or parent in ('field_expression','reference_expression') and parent_field=='value'): unsafe_owned=True
+                    if item['type']=='type_identifier' and text(item) in noncopy and not in_reference and not (parent in ('parameter','let_declaration') and parent_field=='type' or parent=='struct_expression' and parent_field=='name' or parent=='function_item' and parent_field=='return_type'): unsafe_owned=True
+                    if item['type']=='identifier' and text(item) in owned_names and not (parent in ('parameter','let_declaration') and parent_field=='pattern'):
+                        move=not (parent in ('field_expression','reference_expression') and parent_field=='value');uses[text(item)].append((item['start'],move,in_loop))
+                for references in uses.values():
+                    for offset,move,in_loop in references:
+                        if move and (in_loop or any(other>offset for other,_,_ in references)): unsafe_owned=True
                 if has_control and unsafe_owned: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with ownership moves')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
