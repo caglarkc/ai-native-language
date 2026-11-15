@@ -1121,3 +1121,5 @@ C and C++ source generators now support lexical state cells in regions without a
 The AMD64 SysV emitter delegates to C lowering and consequently generated assembly for the same non-jump lexical state example; the assembly was not executed. It inherits C's explicit CFG-jump limitation and is not a full Assembly semantics implementation.
 
 The structural inventory now descends into state scopes and counts slot types and enclosed operations. This prevents target resource estimates from silently omitting protected state regions; a basic inventory check observed the nested try, state accesses and CFG jump. Inventory remains structural and is not a semantic proof.
+
+Revision-checked block transactions now traverse state-scope bodies, making enclosed CFG blocks addressable for edits. A minimal same-terminator replacement reached a nested block and created a new revision; broader edit and persistence validation remains deferred.
