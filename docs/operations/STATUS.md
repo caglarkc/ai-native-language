@@ -1199,3 +1199,5 @@ Python CFG lowering now supports bounded list iteration with nested control, bre
 Python collection and primitive annotations now reject known project-global or source declaration shadowing of the builtin names they rely on. A normal typed list still imported and returned 1; a source declaration shadowing `list` was rejected. General annotation evaluation and runtime rebinding remain unsupported.
 
 The Python source adapter rejects an entry name that would shadow its `ExceptionValue` payload type. A bare `raise IndexError()` also produced an empty native message in the basic adapter check; other builtin exception message mappings remain incomplete.
+
+Python CFG iteration now also accepts supported `str` values and iterates their stored Unicode code points, with the same bounded control-flow rules as list iteration. A continue example over `a😀b` returned 2 in P, native Python adapter and Node output. Custom string subclasses, arbitrary iterator protocols and general loop-variable lifetime semantics remain unsupported.
