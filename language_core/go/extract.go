@@ -71,7 +71,7 @@ func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
     name,ok:=call.Fun.(*ast.Ident);if !ok || call.Ellipsis.IsValid() || len(call.Args)!=2 { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok || builtin.Name()!="copy" { reject() }
     if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() }
     left,right:=e.expr(call.Args[0],depth+1),e.expr(call.Args[1],depth+1);if left["type"]!=right["type"] || !strings.HasPrefix(left["type"].(string),"slice:") { reject() }
-    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n<0 || n>1000000 { reject() }
+    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if n<0 || other<0 { n=-1 } else if other<n { n=other };if n>1000000 { reject() }
     return map[string]any{"kind":"sliceCopy","type":"i32","destination":left,"source":right,"count":n}
 }
 func zeroValue(t types.Type) map[string]any {
@@ -206,7 +206,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.ExprStmt:
         call,ok:=n.X.(*ast.CallExpr);if !ok { reject() };name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="copy" { return map[string]any{"kind":"effect","value":e.sliceCopy(call,depth+1)} }
-        if builtin.Name()=="clear" && !call.Ellipsis.IsValid() && len(call.Args)==1 { if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };slice:=e.expr(call.Args[0],depth+1);if !strings.HasPrefix(slice["type"].(string),"slice:") { reject() };length,_:=e.sliceLimits(call.Args[0]);if length<0 { reject() };return map[string]any{"kind":"effect","value":map[string]any{"kind":"sliceClear","type":"i32","array":slice,"count":length}} }
+        if builtin.Name()=="clear" && !call.Ellipsis.IsValid() && len(call.Args)==1 { if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };slice:=e.expr(call.Args[0],depth+1);if !strings.HasPrefix(slice["type"].(string),"slice:") { reject() };length,_:=e.sliceLimits(call.Args[0]);return map[string]any{"kind":"effect","value":map[string]any{"kind":"sliceClear","type":"i32","array":slice,"count":length}} }
         reject()
     case *ast.ReturnStmt:
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}

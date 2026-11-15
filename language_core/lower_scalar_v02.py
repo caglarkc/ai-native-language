@@ -146,9 +146,9 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             count_id=ident();new_length=ident();result=ident();flag=ident();region.extend([{'op':'const','id':count_id,'type':{'kind':'i32'},'value':str(count)},{'op':'add','id':new_length,'left':length,'right':count_id}]);region.append({'op':'const','id':flag,'type':{'kind':'bool'},'value':False} if count else {'op':'load','id':flag,'object':source,'field':'isNil'});region.append({'op':'alloc','id':result,'class':descriptor(t)['nominal'],'fields':{'data':data,'offset':offset,'length':new_length,'capacity':cap,'isNil':flag}});return result,t
         if k=='sliceClear':
             header,kind=expression(node['array'],region,scope,depth+1);count=node['count']
-            if not kind.startswith('slice:') or type(count) is not int or not 0<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice clear')
+            if not kind.startswith('slice:') or type(count) is not int or not -1<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice clear')
             element=kind[6:];data=ident();offset=ident();zero=ident();one=ident();limit=ident();cleared=ident();index=ident();final=ident();test=ident();physical=ident();next_index=ident()
-            region.extend([{'op':'load','id':data,'object':header,'field':'data'},{'op':'load','id':offset,'object':header,'field':'offset'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':str(count)}])
+            region.extend([{'op':'load','id':data,'object':header,'field':'data'},{'op':'load','id':offset,'object':header,'field':'offset'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}]);region.append({'op':'load','id':limit,'object':header,'field':'length'} if count<0 else {'op':'const','id':limit,'type':{'kind':'i32'},'value':str(count)})
             if element=='bytes':
                 empty=ident();region.extend([{'op':'bytes','id':empty,'units':[]},{'op':'dynamicBox','id':cleared,'value':empty}])
             elif element in ('i32','i64','bool'): region.append({'op':'const','id':cleared,'type':{'kind':element},'value':False if element=='bool' else '0'})
@@ -156,18 +156,23 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             region.append({'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':limit}],'test':test,'body':[{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':cleared},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]});return zero,'i32'
         if k=='sliceCopy':
             destination,dt=expression(node['destination'],region,scope,depth+1);source,st=expression(node['source'],region,scope,depth+1);count=node['count']
-            if dt!=st or not dt.startswith('slice:') or type(count) is not int or not 0<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice copy')
+            if dt!=st or not dt.startswith('slice:') or type(count) is not int or not -1<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice copy')
             src_data=ident();src_offset=ident();dst_data=ident();dst_offset=ident();region.extend([{'op':'load','id':src_data,'object':source,'field':'data'},{'op':'load','id':src_offset,'object':source,'field':'offset'},{'op':'load','id':dst_data,'object':destination,'field':'data'},{'op':'load','id':dst_offset,'object':destination,'field':'offset'}]);values=[]
-            if count<=256:
+            if 0<=count<=256:
                 for i in range(count):
                     index=ident();physical=ident();value=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'add','id':physical,'left':src_offset,'right':index},{'op':'arrayLoad','id':value,'array':src_data,'index':physical}]);values.append((index,value))
                 for index,value in values:
                     physical=ident();region.extend([{'op':'add','id':physical,'left':dst_offset,'right':index},{'op':'arrayStore','array':dst_data,'index':physical,'value':value}])
             else:
-                element=dt[6:];size=ident();scratch=ident();zero=ident();one=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':str(count)},{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic' if element=='bytes' else element},'length':size},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                element=dt[6:];size=ident();scratch=ident();zero=ident();one=ident()
+                if count<0:
+                    left=ident();right=ident();test=ident();entry=ident();yes=ident();no=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':left}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':right}}];blocks.sort(key=lambda x:x['id']);region.extend([{'op':'load','id':left,'object':destination,'field':'length'},{'op':'load','id':right,'object':source,'field':'length'},{'op':'lt','id':test,'left':left,'right':right},{'op':'cfg','id':size,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks}])
+                else: region.append({'op':'const','id':size,'type':{'kind':'i32'},'value':str(count)})
+                region.extend([{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic' if element=='bytes' else element},'length':size},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
                 for src,dst,offset_src,offset_dst in ((src_data,scratch,src_offset,zero),(scratch,dst_data,zero,dst_offset)):
                     index=ident();final=ident();test=ident();src_index=ident();dst_index=ident();value=ident();next_index=ident()
                     region.append({'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':size}],'test':test,'body':[{'op':'add','id':src_index,'left':offset_src,'right':index},{'op':'arrayLoad','id':value,'array':src,'index':src_index},{'op':'add','id':dst_index,'left':offset_dst,'right':index},{'op':'arrayStore','array':dst,'index':dst_index,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]})
+            if count<0: return size,'i32'
             result=ident();region.append({'op':'const','id':result,'type':{'kind':'i32'},'value':str(count)});return result,'i32'
         if k=='sliceRangeLoad':
             array,kind=expression(node['array'],region,scope,depth+1);index,index_kind=expression(node['index'],region,scope,depth+1)
