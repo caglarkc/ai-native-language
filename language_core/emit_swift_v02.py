@@ -159,6 +159,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expression='try _heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad':
                 t=scope[op['array']].element;expression='try _as_'+t.kind+'(_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+'))'
+            elif kind=='arrayAppend':
+                t=scope[op['value']];out.append(indent+'try _heap.arrayAppend('+v(op['array'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
             elif kind=='arrayStore':
                 t=scope[op['value']];out.append(indent+'try _heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
             elif kind=='alloc':
@@ -199,6 +201,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            '    func arrayLength(_ a:Arr?) throws -> Int32 { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; log("array_length",a.id); return Int32(a.values.count) }',
            '    func check(_ a:Arr?,_ i:Int32) throws -> Arr { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; if i<0 || Int(i)>=a.values.count { throw VMError.thrown("java.lang.ArrayIndexOutOfBoundsException") }; return a }',
            '    func arrayLoad(_ a:Arr?,_ i:Int32) throws -> Value { let a=try check(a,i); log("array_load",a.id,"",Int(i)); return a.values[Int(i)] }',
+           '    func arrayAppend(_ a:Arr?,_ v:Value) throws { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; if a.values.count>=1000000 || elements>=1000000 { fatalError("RESOURCE_LIMIT") }; log("array_append",a.id,"",a.values.count); a.values.append(v); elements+=1 }',
            '    func arrayStore(_ a:Arr?,_ i:Int32,_ v:Value) throws { let a=try check(a,i); log("array_store",a.id,"",Int(i)); a.values[Int(i)]=v }',
            '}',
            'private func _matches(_ value:String,_ caught:String)->Bool { var t:String?=value; while let x=t { if x==caught { return true }; switch x { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; case "java.lang.RuntimeException": t="java.lang.Exception"; case "java.lang.Exception": t="java.lang.Throwable"; default: t=nil } }; return false }',

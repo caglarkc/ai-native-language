@@ -72,6 +72,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayNew': t=Type('array',element=op['element']);expr='@heap.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expr='@heap.array_length('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expr='@heap.array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='arrayAppend': out.append(indent+'@heap.array_append('+v(op['array'])+', '+v(op['value'])+')');continue
             elif kind=='arrayStore': out.append(indent+'@heap.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);fields=', '.join(text(k)+' => '+v(x) for k,x in op['fields'].items());expr='@heap.allocate('+text(op['class'])+', {'+fields+'})'
@@ -100,6 +101,9 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                     if params: lines.append(level+', '.join(v(p['id']) for p in params)+' = '+', '.join(v(x) for x in args))
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'next']);return lines
                 entry=blocks[op['entry']]
+                for block in op['blocks']:
+                    for param in block['params']: out.append(indent+v(param['id'])+' = nil')
+                if kind=='cfg': out.append(indent+v(op['id'])+' = nil')
                 if entry['params']: out.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
                 out.extend([indent+'_pc'+uid+' = '+str(numbers[op['entry']]),indent+'loop do',indent+'  case _pc'+uid])
                 for block in op['blocks']:
@@ -137,6 +141,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
+           '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; end',
            '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
            '  def _float_value(x); raise ArgumentError unless x.instance_of?(FloatValue); FloatValue.new(x.bits); end',
            '  def _float_number(x); [_float_value(x).bits].pack("Q>").unpack1("G"); end',
