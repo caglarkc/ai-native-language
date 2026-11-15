@@ -267,8 +267,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
-            elif kind in ('jsUndefined','jsNull','jsObjectNew'):
-                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind=='jsObjectNew' else 'dynamic')
+            elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype'):
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype') else 'dynamic')
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 record(op,('op','id','left','right') if kind=='jsStrictEqual' else ('op','id','value'))
                 if kind=='jsStrictEqual':
@@ -615,6 +615,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsObjectDefaultPrototype': scope[op['id']]=heap.js_object_default_prototype()
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])
                 elif kind in ('jsObjectHas','jsObjectHasOwn'): scope[op['id']]=heap.js_object_has(scope[op['object']],scope[op['key']],own=kind=='jsObjectHasOwn')
                 elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])

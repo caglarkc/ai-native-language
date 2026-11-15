@@ -205,10 +205,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 key=prop.get('key',{})
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
-            if prototype and len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null':
+            null_prototype=bool(len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null')
+            default_prototype=not prototype and any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties)
+            if null_prototype or default_prototype:
                 obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') for prop in properties)
+                if default_prototype:
+                    parent=ident();boxed=ident();region.extend([{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':boxed,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':boxed}])
                 for prop in properties:
-                    if prop is prototype[0]: continue
+                    if prototype and prop is prototype[0]: continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
                         if vt=='dynamic' and nullish_literal(source,scope): continue
@@ -293,6 +297,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='MemberExpression':
             base=node.get('object',{});prop=node.get('property',{})
             if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
+            if not node.get('computed') and base.get('type')=='Identifier' and base.get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='prototype':
+                result=ident();region.append({'op':'jsObjectDefaultPrototype','id':result});return result,'jsobject'
             base_value=expression(base,region,scope,depth+1);value,kind=base_value
             if node.get('computed') is False and prop.get('type')=='Identifier' and prop.get('name')=='length':
                 if kind=='text':

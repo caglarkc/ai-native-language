@@ -110,6 +110,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
             elif kind=='jsObjectNew':
                 scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_new()')
+            elif kind=='jsObjectDefaultPrototype':
+                scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_default_prototype()')
             elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
                 scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'js_object_get','jsObjectHas':'js_object_has','jsObjectHasOwn':'js_object_has','jsObjectDelete':'js_object_delete'}[kind]
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwn' else '')+')')
