@@ -28,6 +28,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -35,7 +36,14 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
                 hs=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in hs): return True
         return False
-    sequence=0
+    pending=[instructions];has_completion=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_completion=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    sequence=0;slot_types={}
     def lower(region,scope,indent):
         nonlocal sequence
         out=[]
@@ -120,8 +128,19 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];expr='.f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
                 if k=='callUnit': out.append(indent+expr);continue
-            elif k=='return': out.append(indent+'return('+v(op['value'])+')');continue
-            elif k=='returnUnit': out.append(indent+'return(NULL)');continue
+            elif k=='return': out.append(indent+('.return_signal('+v(op['value'])+')' if has_completion else 'return('+v(op['value'])+')'));continue
+            elif k=='returnUnit': out.append(indent+('.return_signal(NULL)' if has_completion else 'return(NULL)'));continue
+            elif k=='stateScope':
+                if not has_completion: fail('UNSUPPORTED_FEATURE','R cleanup state without completion')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'.s'+slot['id']+' <- new.env(parent=emptyenv()); .s'+slot['id']+'$value <- '+v(slot['initial']))
+                out.extend(lower(op['body'],dict(scope),indent));continue
+            elif k=='stateGet': t=slot_types[op['slot']];expr='.s'+op['slot']+'$value'
+            elif k=='stateSet': out.append(indent+'.s'+op['slot']+'$value <- '+v(op['value']));continue
+            elif k=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['structure(list(cell=.s'+refs[i]+'),class="pslotref")' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'.jump_signal('+text(op['target'])+', list('+', '.join(args)+'))');continue
             elif k=='throw': out.append(indent+'.throw('+text(op['type'])+')');continue
             elif k=='if': out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'}');continue
             elif k=='loop':
@@ -140,22 +159,33 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
                     ps=blocks[target]['params'];lines=[]
                     if ps: lines.append(level+'.edge'+uid+' <- list('+', '.join(v(x) for x in args)+')')
                     for i,p in enumerate(ps): lines.append(level+v(p['id'])+' <- .edge'+uid+'[['+str(i+1)+'L]]')
-                    lines.extend([level+'.pc'+uid+' <- '+str(numbers[target])+'L',level+'next']);return lines
+                    lines.append(level+'.pc'+uid+' <- '+str(numbers[target])+'L');
+                    if not has_completion: lines.append(level+'next')
+                    return lines
                 entry=blocks[op['entry']]
                 for p,arg in zip(entry['params'],op['args']): out.append(indent+v(p['id'])+' <- '+v(arg))
-                out.extend([indent+'.pc'+uid+' <- '+str(numbers[op['entry']])+'L',indent+'repeat {'])
+                out.extend([indent+'.pc'+uid+' <- '+str(numbers[op['entry']])+'L',indent+'.done'+uid+' <- FALSE',indent+'repeat {'])
+                if has_completion: out.append(indent+'  .completion'+uid+' <- tryCatch({')
                 for j,block in enumerate(op['blocks']):
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'  '+('if' if j==0 else 'else if')+' (.pc'+uid+' == '+str(numbers[block['id']])+'L) {');out.extend(lower(block['body'],local,indent+'    '));term=block['term'];level=indent+'    '
-                    if term['kind']=='yield': out.extend([level+v(op['id'])+' <- '+v(term['value']),level+'break'])
-                    elif term['kind']=='yieldUnit': out.append(level+'break')
+                    if term['kind']=='yield': out.extend([level+v(op['id'])+' <- '+v(term['value']),level+('.done'+uid+' <- TRUE' if has_completion else 'break')])
+                    elif term['kind']=='yieldUnit': out.append(level+('.done'+uid+' <- TRUE' if has_completion else 'break'))
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else: out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
                     out.append(indent+'  }')
-                out.extend([indent+'  else stop("invalid CFG program counter")',indent+'}'])
+                out.append(indent+'  else stop("invalid CFG program counter")')
+                if has_completion:
+                    out.extend([indent+'    NULL',indent+'  }, error=function(e) e)',indent+'  if (!is.null(.completion'+uid+')) {',indent+'    if (!inherits(.completion'+uid+', "pjump")) stop(.completion'+uid+')'])
+                    for j,block in enumerate(op['blocks']):
+                        out.append(indent+'    '+('if' if j==0 else 'else if')+' (identical(.completion'+uid+'$target, '+text(block['id'])+')) {')
+                        for i,param in enumerate(block['params']): out.append(indent+'      '+v(param['id'])+' <- .resolve_slot(.completion'+uid+'$args[['+str(i+1)+'L]])')
+                        out.append(indent+'      .pc'+uid+' <- '+str(numbers[block['id']])+'L');out.append(indent+'    }')
+                    out.extend([indent+'    else stop(.completion'+uid+')',indent+'  }',indent+'  if (.done'+uid+') break'])
+                out.append(indent+'}')
                 if k=='cfg': scope[op['id']]=op['type']
                 continue
             elif k=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','R return in try region')
+                if not has_completion and contains_return([op]): fail('UNSUPPORTED_FEATURE','R return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'.pending'+uid+' <- tryCatch({');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)')
                 hs=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if hs:
@@ -172,6 +202,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+v(op['id'])+' <- '+expr)
         return out
     lines=['local({', '  if (!requireNamespace("gmp", quietly=TRUE)) stop("gmp package required")',
+           '  .return_signal <- function(value) stop(structure(list(message="return",value=value),class=c("preturn","error","condition")))',
+           '  .jump_signal <- function(target,args) stop(structure(list(message="jump",target=target,args=args),class=c("pjump","error","condition")))',
+           '  .resolve_slot <- function(value) if(inherits(value,"pslotref")) value$cell$value else value',
            '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
            '  .throw_value <- function(value) stop(structure(list(message=value$type,kind=value$type,payload=value),class=c("pthrow","error","condition")))',
            '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',
@@ -272,8 +305,16 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         lines.append('    .global_write <- function(name,value) { value <- .global_check(name,value); .log(list("global_store",name)); assign(name,value,envir=.project$globals); invisible(NULL) }')
     for fn in functions.values():
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
-        lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'      '));lines.append('      NULL');lines.append('    }')
-    lines.append('    .execute <- function() {');lines.extend(lower(instructions,{},'      '));lines.append('      NULL');lines.append('    }')
+        lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {')
+        if has_completion: lines.append('      tryCatch({')
+        lines.extend(lower(fn['body'],scope,'        ' if has_completion else '      '));lines.append('      NULL')
+        if has_completion: lines.append('      }, preturn=function(e) e$value)')
+        lines.append('    }')
+    lines.append('    .execute <- function() {')
+    if has_completion: lines.append('      tryCatch({')
+    lines.extend(lower(instructions,{},'        ' if has_completion else '      '));lines.append('      NULL')
+    if has_completion: lines.append('      }, preturn=function(e) e$value)')
+    lines.append('    }')
     lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=if(is.null(e$payload)) e$kind else e$payload))', ('    if(result$kind=="return" && is.environment(result$value) && ((!is.null(result$value$id) && identical(.heap$objects[[as.character(result$value$id)]],result$value)) || (!is.null(result$value$id) && identical(.heap$dictionaries[[as.character(result$value$id)]],result$value)) || (!is.null(result$value$id) && identical(.heap$arrays[[as.character(result$value$id)]],result$value)))) result$value <- list(owner=.heap,value=result$value)' if global_manifest is not None else '    # no project handles'), '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
     if global_manifest is not None:
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project)') for line in lines]
