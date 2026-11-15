@@ -98,11 +98,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
             {'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'textUnitAt','id':item,'text':source,'index':index},{'op':'dynamicBox','id':item_box,'value':item},{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKey','id':key,'value':key_box},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':item_box},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
     def copy_array_data(target,source,element,region,*,define=False):
-        if element not in ('i32','bool','text'): fail('UNSUPPORTED_FEATURE','JavaScript array spread element')
+        if element not in ('i32','bool','text','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript array spread element')
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();current=ident();present=ident();item=ident();boxed=ident();key_box=ident();key=ident();next_index=ident()
         body=[{'op':'arrayLoad','id':item,'array':source,'index':index}]
-        value=item if element=='text' else boxed
-        if element!='text': body.append({'op':'dynamicBox','id':boxed,'value':item})
+        value=item if element in ('text','dynamic') else boxed
+        if element not in ('text','dynamic'): body.append({'op':'dynamicBox','id':boxed,'value':item})
         body.extend([{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKey','id':key,'value':key_box},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':value}])
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayLength','id':length,'array':source},
             {'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'arrayLength','id':current,'array':source},{'op':'lt','id':present,'left':index,'right':current},{'op':'if','condition':present,'then':body,'else':[]},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
@@ -309,12 +309,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             cid=object_shapes[shape];result=ident();region.append({'op':'alloc','id':result,'class':cid,'fields':dict(sorted(fields.items()))});return result,'object:'+cid
         if k=='ArrayExpression':
             elements=node.get('elements')
-            if not isinstance(elements,list) or not elements or len(elements)>1000000 or any(x is None or x.get('type')=='SpreadElement' for x in elements): fail('UNSUPPORTED_FEATURE','JavaScript array literal')
-            values=[expression(x,region,scope,depth+1) for x in elements];element=values[0][1]
-            if element not in ('i32','bool','text') or any(t!=element for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array element type')
+            if not isinstance(elements,list) or len(elements)>1000000 or any(x is None or x.get('type')=='SpreadElement' for x in elements): fail('UNSUPPORTED_FEATURE','JavaScript array literal')
+            values=[expression(x,region,scope,depth+1) for x in elements]
+            if any(t not in ('i32','bool','text','dynamic','jsobject') for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array element type')
+            element=values[0][1] if values and values[0][1] in ('i32','bool','text') and all(t==values[0][1] for _,t in values) else 'dynamic'
             length=ident();array=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':{'kind':'dynamic' if element=='text' else element},'length':length}])
-            for i,(value,_) in enumerate(values):
-                value=array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
+            for i,(value,vt) in enumerate(values):
+                value=dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
             return array,'array:'+element+':'+str(len(values))
         if k=='MemberExpression':
             base=node.get('object',{});prop=node.get('property',{})
@@ -449,6 +450,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 end=normalize_bound(region,ident,bounds[1][0],'i32',length) if len(bounds)>1 else length;end=ordered_end(region,ident,start,end)
                 result,_=copy_range(region,ident,array,{'kind':'dynamic' if element=='text' else element},start,end)
                 return result,kind if not bounds else 'array:'+element+':0'
+            if method=='splice' and kind.split(':')[1]=='dynamic': fail('UNSUPPORTED_FEATURE','dynamic JavaScript array splice')
             if method=='splice':
                 safe_array_removal(fn)
                 if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript splice arguments')
@@ -479,8 +481,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 region.append({'op':'arrayPop','array':array});return array_unbox(value,element,region),element
             if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript array push arguments')
             values=[expression(arg,region,scope,depth+1) for arg in arguments]
-            if any(t!=kind.split(':')[1] for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
-            for value,_ in values: region.append({'op':'arrayAppend','array':array,'value':array_box(value,kind.split(':')[1],region)})
+            element=kind.split(':')[1]
+            if element!='dynamic' and any(t!=element for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
+            for value,vt in values: region.append({'op':'arrayAppend','array':array,'value':dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region)})
             result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
@@ -605,8 +608,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
                             region.append({'op':'store','object':obj,'field':name,'value':value});continue
                         array,element,index=array_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
-                        if t!=element: fail('UNSUPPORTED_FEATURE','JavaScript array assignment type')
-                        region.append({'op':'arrayStore','array':array,'index':index,'value':array_box(value,element,region)});continue
+                        if element!='dynamic' and t!=element: fail('UNSUPPORTED_FEATURE','JavaScript array assignment type')
+                        region.append({'op':'arrayStore','array':array,'index':index,'value':dynamic_value(value,t,region) if element=='dynamic' else array_box(value,element,region)});continue
                     if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     var=target['name']
                     if var in global_bindings and var not in scope:
@@ -834,7 +837,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if kind not in ('text','jsiterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
                     element='text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
-                    region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
+                    region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'jsUndefined','id':initial} if element=='dynamic' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
                 if synthetic=='forOfValue':
                     array,kind=local[item['array']];index,index_kind=local[item['counter']]
                     if kind=='jsiterator':
