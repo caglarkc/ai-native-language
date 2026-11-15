@@ -21,7 +21,7 @@ from .import_go_v02 import import_go
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
-    ('go','0.2','go-byte-string'): 'Go scalar and byte-string subset with byte-valued P inputs',
+    ('go','0.2','go-byte-string'): 'Go scalar and internal byte-string subset; string entry inputs rejected',
     ('go','0.2','go-scalar'): 'Go typed scalar single-file subset',
     ('typescript','0.2','typescript-i32'): 'TypeScript-checked i32/boolean function subset',
     ('javascript','0.2','javascript-i32'): 'JavaScript Acorn-bound i32/boolean function subset',

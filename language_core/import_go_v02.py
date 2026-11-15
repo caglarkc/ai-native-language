@@ -42,6 +42,7 @@ def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_s
             elif isinstance(item,list): stack.extend(item)
     entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one exported Go entry')
+    if any(param['type']=='bytes' for param in entries[0]['params']): fail('UNSUPPORTED_FEATURE','Go byte-string entry input lacks P boundary validation')
     issued=set()
     def ident():
         while True:
