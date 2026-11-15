@@ -1,7 +1,7 @@
 """Experimental Dart VM multi-entry source with a shared project state."""
 import hashlib
 import copy
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -22,7 +22,8 @@ def emit_dart_project(collection):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_dart(program,global_manifest=manifest,_owned_aggregate=owned);marker='class Program { late Heap _heap;'
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_dart(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);marker='class Program { late Heap _heap;'
             if source.count(marker)!=1: fail('INVALID_PROGRAM','Dart emitter layout')
             head,tail=source.split(marker,1)
             if prefix is None: prefix=head
@@ -40,6 +41,7 @@ def emit_dart_project(collection):
         elif kind=='unicode': expression='<int>['+', '.join(str(x) for x in value.points)+']'
         elif kind=='f64': expression='F64(0x'+format(value.bits,'016x')[:8]+',0x'+format(value.bits,'016x')[8:]+')'
         elif kind=='bigint': expression='BigInt.parse("'+str(value)+'")'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic('+repr(repr(Type(value.type.kind)))+',null)'
         elif kind in ('i32','i64'): expression='(-9223372036854775807-1)' if value==-(1<<63) else str(value)
         else: fail('UNSUPPORTED_FEATURE','Dart project global initializer')
         values.append(key+': '+expression)

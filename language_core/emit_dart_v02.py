@@ -5,7 +5,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -17,12 +17,16 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'void','jsobject':'JSObj','jsiterator':'JSIter','jsundefined':'Object?','jsnull':'Object?'}
     def typename(t):
@@ -211,12 +215,14 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', null)'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'final '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', (JSObj _receiver,List<Dynamic> _args) => _f'+op['callee']+'('+args+'), '+str(len(names))+')'
+                if global_manifest is not None:
+                    heapname='_functionHeap'+str(sequence);out.append(indent+'final '+heapname+' = _heap;');call=heapname+'.sharedCall('+text(graph_id)+', '+text(op['callee'])+', <Object?>['+args+']) as Dynamic'
+                else: call='_f'+op['callee']+'('+args+')'
+                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', (JSObj _receiver,List<Dynamic> _args) => '+call+', '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expression='_heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', <Dynamic>['+', '.join(v(x) for x in op['args'])+'])'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expression='_heap.jsObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
@@ -226,7 +232,6 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsObjectDefineIteratorSymbol': out.append(indent+'_heap.jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+');');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='_heap.jsRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='_heap.jsIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='_heap.jsObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -236,22 +241,27 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'_heap.'+kind+'('+v(op['object'])+', '+v(op['key'])+'!, '+v(op['value'])+');');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'_heap.jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+'!, '+text(op['mode'])+', '+v(op['field'])+'!);');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'final '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                getter='(JSObj _receiver) => _f'+op['callee']+'('+args+')' if op['mode']=='get' else 'null'
-                setter='(JSObj _receiver, Dynamic _value) => _f'+op['callee']+'('+args+')' if op['mode']=='set' else 'null'
+                if global_manifest is not None:
+                    heapname='_accessorHeap'+str(sequence);out.append(indent+'final '+heapname+' = _heap;');call=heapname+'.sharedCall('+text(graph_id)+', '+text(op['callee'])+', <Object?>['+args+'])'
+                else: call='_f'+op['callee']+'('+args+')'
+                getter='(JSObj _receiver) => '+call+(' as Dynamic' if global_manifest is not None else '') if op['mode']=='get' else 'null'
+                setter='(JSObj _receiver, Dynamic _value) { '+call+'; }' if op['mode']=='set' else 'null'
                 method='jsObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+'!, ';out.append(indent+'_heap.'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', JSCallback('+getter+', '+setter+', '+str(len(names))+'));');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsObjectSetLiteralPrototype': out.append(indent+'_heap.jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'final '+name+' = '+v(key)+';');names.append(name)
-                args=', '.join(['_receiver']+names);next_fn='(JSObj _receiver) => _f'+op['nextFunction']+'('+args+')';close_fn='null' if op['closeFunction'] is None else '(JSObj _receiver) => _f'+op['closeFunction']+'('+args+')'
+                args=', '.join(['_receiver']+names)
+                if global_manifest is not None:
+                    heapname='_iteratorHeap'+str(sequence);out.append(indent+'final '+heapname+' = _heap;');call=lambda fid: heapname+'.sharedCall('+text(graph_id)+', '+text(fid)+', <Object?>['+args+']) as Dynamic'
+                else: call=lambda fid: '_f'+fid+'('+args+')'
+                next_fn='(JSObj _receiver) => '+call(op['nextFunction']);close_fn='null' if op['closeFunction'] is None else '(JSObj _receiver) => '+call(op['closeFunction'])
                 t=Type('jsiterator');expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
@@ -323,6 +333,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
            'class Arr { final int id; final String kind; final Heap owner; final List<Object?> values; Arr(this.id,this.kind,this.owner,this.values); }',
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
+           '  Object? Function(String,String,List<Object?>)? callbackDispatch; Object? sharedCall(String graph,String id,List<Object?> args) { final d=callbackDispatch; if(d==null) throw StateError("UNSUPPORTED_FEATURE: inactive callback"); return d(graph,id,args); }',
            '  int jsIteratorUnits=0, jsAccessorUnits=0, jsFunctionUnits=0; JSObj? jsDefaultPrototype;',
            '  String jsKind(Dynamic d) { '+''.join('if(d.tag=='+text(repr(Type(kind)))+') { '+('if(d.value is! JSObj || !identical((d.value as JSObj).owner,this)) throw ArgumentError("foreign object"); ' if kind=='jsobject' else 'if(d.value is JSBuiltin) { if(!identical((d.value as JSBuiltin).owner,this)) throw ArgumentError("foreign function"); } else if(d.value is JSUserFunction) { if(!identical((d.value as JSUserFunction).owner,this)) throw ArgumentError("foreign function"); } else { throw ArgumentError("invalid function"); } ' if kind=='jsfunction' else '')+'return '+text(kind)+'; } ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'throw ArgumentError("unsupported JavaScript value"); }',
            '  bool jsTruthy(Dynamic d) { final k=jsKind(d), x=d.value; switch(k) { case "jsundefined": case "jsnull": return false; case "jsobject": case "jsfunction": return true; case "bool": return x as bool; case "i32": return x!=0; case "bigint": return x!=BigInt.zero; case "text": return (x as List<int>).isNotEmpty; case "f64": final n=(x as F64).value; return n!=0 && !n.isNaN; default: throw ArgumentError(); } }',
@@ -426,12 +437,18 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['Object? _globalCheck(String name,Object? value) {'])
+        lines.extend(['Object? _globalCheck(Heap heap,String name,Object? value) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             lines.append('  if(name=='+name+') {')
             if nullable: lines.append('    if(value==null) return null;')
-            if kind=='f64': lines.append('    if(value is! F64) throw ArgumentError("invalid global"); return value;')
+            if kind=='dynamic':
+                lines.append('    if(value is! Dynamic) throw ArgumentError("invalid dynamic global"); final d=value;')
+                lines.append('    if(<String>{'+', '.join(text(repr(Type(k))) for k in ('jsnull','jsundefined'))+'}.contains(d.tag)) { if(d.value!=null) throw ArgumentError("invalid nullish global"); return d; }')
+                lines.append('    if(<String>{'+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction'))+'}.contains(d.tag)) { heap.jsKind(d); return d; }')
+                lines.append('    if(d.tag=='+text(repr(Type('bool')))+' && d.value is bool || d.tag=='+text(repr(Type('i32')))+' && d.value is int && (d.value as int)>=-2147483648 && (d.value as int)<=2147483647 || d.tag=='+text(repr(Type('i64')))+' && d.value is int || d.tag=='+text(repr(Type('f64')))+' && d.value is F64 || d.tag=='+text(repr(Type('bigint')))+' && d.value is BigInt && identical(_big(d.value as BigInt),d.value)) return d;')
+                lines.append('    if(d.tag=='+text(repr(Type('text')))+' && d.value is List<int> && (d.value as List<int>).length<=1000000 && (d.value as List<int>).every((x)=>x>=0 && x<=65535)) return Dynamic(d.tag,List<int>.unmodifiable(d.value as List<int>)); throw ArgumentError("unsupported dynamic global");')
+            elif kind=='f64': lines.append('    if(value is! F64) throw ArgumentError("invalid global"); return value;')
             elif kind=='bigint': lines.append('    if(value is! BigInt) throw ArgumentError("invalid global"); return _big(value);')
             elif kind=='bool': lines.append('    if(value is! bool) throw ArgumentError("invalid global"); return value;')
             elif kind in ('i32','i64'): lines.append('    if(value is! int'+(' || value < -2147483648 || value > 2147483647' if kind=='i32' else '')+') throw ArgumentError("invalid global"); return value;')
@@ -446,10 +463,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
           'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> globals={}; final String contract='+text(contract)+';',
           '  ProjectState(Map<String,Object?> initial) { if(initial.length!='+str(len(global_manifest['globals']))+') throw ArgumentError("invalid globals");'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); globals['+name+']=_globalCheck('+name+',initial['+name+']);')
-        lines.extend(['  }', '  Object? read(String name) { if(!globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return globals[name]; }', '  void write(String name,Object? value) { value=_globalCheck(name,value); heap.log(["global_store",name]); globals[name]=value; }', '}'])
+            name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); globals['+name+']=_globalCheck(heap,'+name+',initial['+name+']);')
+        lines.extend(['  }', '  Object? read(String name) { if(!globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return globals[name]; }', '  void write(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); globals[name]=value; }', '}'])
     if has_cfg_jump: lines.extend(['class _CfgJump { final String target; final List<Object?> args; _CfgJump(this.target,this.args); }','class _StateRef { final Object? Function() get; _StateRef(this.get); }','Object? _resolveSlot(Object? value) => value is _StateRef ? value.get() : value;'])
-    lines.append('class Program { late Heap _heap;'+(' late ProjectState _state;' if global_manifest is not None else ''))
+    lines.append('class Program { late Heap _heap; bool _running=false;'+(' late ProjectState _state;' if global_manifest is not None else ''))
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(typename(p['type'])+' '+v(p['id']))
@@ -460,6 +477,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None: args+=['ProjectState projectState']; values+=(', ' if values else '')+'projectState'
     if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
+    if global_manifest is not None: lines.append('  if(_running) throw StateError("UNSUPPORTED_FEATURE: reentrant Dart program instance");')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
         if kind=='bigint': lines.append('  _big('+arg+');')
@@ -483,11 +501,14 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || !_heap._addresses.contains('+arg+'._value) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid address handle");')
-    if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    if effect_manifest is not None: lines.append('  final previousEffects=_heap.effects; _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     if _owned_aggregate:
         roots=[v(op['id'])+'?._value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  _heap.claimOwned(<Obj?>['+', '.join(roots)+']);')
-    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value is Addr ? AddressHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    if global_manifest is not None:
+        table=', '.join(text(fid)+': _f'+fid for fid in functions)
+        lines.append('  _running=true; final callbackHeap=_heap, previousDispatch=_heap.callbackDispatch; callbackHeap.callbackDispatch=(origin,id,values) { if(origin!='+text(graph_id)+') throw StateError("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch"); final functions=<String,Function>{'+table+'}; final fn=functions[id]; if(fn==null) throw StateError("UNSUPPORTED_FEATURE: missing callback"); return Function.apply(fn,values); };')
+    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value is Addr ? AddressHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', ('  finally { '+('callbackHeap.callbackDispatch=previousDispatch; _running=false; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
