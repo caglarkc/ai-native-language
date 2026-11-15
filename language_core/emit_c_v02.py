@@ -1,7 +1,6 @@
 """Experimental C11/C++ source lowering for primitive P/0.2 regions.
 
-Requires two's-complement exact-width integer types. Heap and exception
-regions are explicitly rejected; the generated ABI is experimental.
+Requires two's-complement exact-width integer types. Abrupt return from exception regions is rejected; the generated ABI is experimental.
 """
 from .codec import fail
 from .schema_v02 import materialize
@@ -11,23 +10,36 @@ from .values_v02 import Type
 def emit_c(program, *, cpp=False):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','C 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','ref':'Obj *','array':'Arr *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','ref':'o','array':'a'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
         return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+    def contains_return(region):
+        for op in region:
+            k=op['op']
+            if k in ('return','returnUnit'): return True
+            if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if k=='try':
+                handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
+        return False
     sequence=0
-    def lower(region,scope,indent,*,top=False,required=False,returns=None):
+    def lower(region,scope,indent,*,top=False,required=False,returns=None,error_label=None):
         nonlocal sequence
         out=[]
         def guard(level):
+            if error_label: return level+'if (_ctx->error) goto '+error_label+';'
             if top: return level+'if (_ctx->error) return _zero();'
             if returns.kind=='unit': return level+'if (_ctx->error) return;'
             return level+'if (_ctx->error) return 0;'
@@ -41,20 +53,39 @@ def emit_c(program, *, cpp=False):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal return')
                 if top:
                     if kind=='return':
-                        t=scope[op['value']];out.append(indent+'return _value_'+{'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u'}[t.kind]+'('+v(op['value'])+');')
+                        t=scope[op['value']];out.append(indent+'return _value_'+variant(t)+'('+v(op['value'])+');')
                     else: out.append(indent+'return _zero();')
                 else: out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return;'))
                 continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal throw')
+                out.append(indent+'_ctx->error = '+c_string(op['type'])+';');out.append(guard(indent));continue
+            if kind=='try':
+                if contains_return([op]): fail('UNSUPPORTED_FEATURE','C 0.2 return in try region')
+                sequence+=1;uid=str(sequence);catch='_catch'+uid;final='_final'+uid;end='_done'+uid
+                out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL;',indent+'  {'])
+                out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch))
+                out.extend([indent+'  }',indent+'  goto '+final+';',indent+catch+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;'])
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                for i,(name,body,poly) in enumerate(handlers):
+                    test='_matches(_pending'+uid+', '+c_string(name)+')' if poly else 'strcmp(_pending'+uid+', '+c_string(name)+') == 0'
+                    out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
+                    out.extend(lower(body,dict(scope),indent+'    ',top=top,returns=returns,error_label=final));out.append(indent+'  }')
+                if handlers: out.append(indent+'  else { _ctx->error = _pending'+uid+'; }')
+                else: out.append(indent+'  _ctx->error = _pending'+uid+';')
+                out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;',indent+'  {'])
+                out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,returns=returns,error_label=end))
+                out.extend([indent+'  }',indent+'  if (!_ctx->error) _ctx->error = _pending'+uid+';',indent+end+':;',guard(indent+'  '),indent+'}']);continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 unreachable continuation')
-                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top,returns=returns));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top,returns=returns));out.append(indent+'}');continue
+                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'}');continue
             if kind=='loop':
                 sequence+=1;uid=str(sequence);local=dict(scope)
                 for item in op['state']:
                     t=scope[item['initial']];local[item['id']]=t;out.append(indent+typename(t)+' '+v(item['id'])+' = '+v(item['initial'])+';')
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','C 0.2 unconditional loop condition completion')
-                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top,returns=returns));out.append(indent+'  if (!'+v(op['test'])+') break;')
-                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top,returns=returns))
+                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'  if (!'+v(op['test'])+') break;')
+                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top,returns=returns,error_label=error_label))
                 if not terminal(op['body']):
                     for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'  '+typename(local[item['id']])+' _next'+uid+'_'+str(i)+' = '+v(value)+';')
                     for i,item in enumerate(op['state']): out.append(indent+'  '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
@@ -76,7 +107,7 @@ def emit_c(program, *, cpp=False):
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+';')
                 out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {',indent+'  switch (_pc'+uid+') {'])
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top,returns=returns));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top,returns=returns,error_label=error_label));term=block['term'];level=indent+'      '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'goto _end'+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+'goto _end'+uid+';')
@@ -89,7 +120,7 @@ def emit_c(program, *, cpp=False):
                 continue
             checked=False
             if kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='NULL' if t.kind in ('text','unicode') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='NULL' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
             elif kind in ('text','unicode'):
                 t=Type(kind);points=op['units'] if kind=='text' else op['points'];name='_data'+op['id']
                 out.append(indent+'static const uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in points) if points else '0u')+'};')
@@ -104,6 +135,22 @@ def emit_c(program, *, cpp=False):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
+            elif kind=='arrayLength': t=Type('i32');expression='_array_length(_ctx, '+v(op['array'])+')';checked=True
+            elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
+            elif kind=='arrayStore':
+                t=scope[op['value']];out.extend([indent+'_array_store(_ctx, '+v(op['array'])+', '+v(op['index'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);fields=list(op['fields']);name='_fields'+op['id']
+                if fields:
+                    out.append(indent+'Value '+name+'[] = {'+', '.join('_value_'+variant(scope[op['fields'][f]])+'('+v(op['fields'][f])+')' for f in fields)+'};')
+                expression='_allocate(_ctx, '+c_string(op['class'])+', '+(name if fields else 'NULL')+', '+str(len(fields))+')';checked=True
+            elif kind=='load':
+                owner=scope[op['object']];t=classes[owner.nominal][op['field']];index=list(classes[owner.nominal]).index(op['field'])
+                expression='_load(_ctx, '+v(op['object'])+', '+str(index)+', '+c_string(op['field'])+').data.'+variant(t);checked=True
+            elif kind=='store':
+                owner=scope[op['object']];t=scope[op['value']];index=list(classes[owner.nominal]).index(op['field'])
+                out.extend([indent+'_store(_ctx, '+v(op['object'])+', '+str(index)+', '+c_string(op['field'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
@@ -118,10 +165,25 @@ def emit_c(program, *, cpp=False):
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct { const char *error; Allocation *allocations; } Context;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; const Text *t; const Text *u; } data; } Value;', 'typedef struct { const char *error; Value value; Allocation *allocations; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; const Text *t; const Text *u; Obj *o; Arr *a; } data; } Value;',
+           'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; Value *values; };',
+           'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
+           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; } Context;',
+           'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
+           'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
            'static void *_alloc(Context *c,size_t n) { Allocation *a=(Allocation*)malloc(sizeof(Allocation)+n); if (!a) abort(); a->next=c->allocations; c->allocations=a; return a+1; }',
-           ('extern "C" ' if cpp else '')+'void result_release(Result *r) { Allocation *a=r->allocations; while (a) { Allocation *next=a->next; free(a); a=next; } r->allocations=NULL; r->value=_zero(); }',
+           ('extern "C" ' if cpp else '')+'void result_release(Result *r) { Allocation *a=r->allocations; while (a) { Allocation *next=a->next; free(a); a=next; } r->allocations=NULL; r->events=NULL; r->event_count=0; r->value=_zero(); }',
+           'static bool _matches(const char *t,const char *caught) { while(t) { if(strcmp(t,caught)==0) return true; if(strcmp(t,"java.lang.ArithmeticException")==0 || strcmp(t,"java.lang.NullPointerException")==0 || strcmp(t,"java.lang.NegativeArraySizeException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.ArrayIndexOutOfBoundsException")==0 || strcmp(t,"java.lang.StringIndexOutOfBoundsException")==0) t="java.lang.IndexOutOfBoundsException"; else if(strcmp(t,"java.lang.IndexOutOfBoundsException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.RuntimeException")==0) t="java.lang.Exception"; else if(strcmp(t,"java.lang.Exception")==0) t="java.lang.Throwable"; else t=NULL; } return false; }',
+           'static void _log(Context *c,const char *kind,size_t id,const char *detail,int64_t index) { if(c->event_count>=100000) abort(); if(c->event_count==c->event_capacity) { size_t n=c->event_capacity ? c->event_capacity*2 : 64; Event *e=(Event*)_alloc(c,n*sizeof(Event)); if(c->event_count) memcpy(e,c->events,c->event_count*sizeof(Event)); c->events=e; c->event_capacity=n; } Event e={kind,id,detail,index}; c->events[c->event_count++]=e; }',
+           'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
+           'static Value _load(Context *c,Obj *o,size_t i,const char *field) { if(!o) { c->error="java.lang.NullPointerException"; return _zero(); } if(i>=o->size) abort(); _log(c,"load",o->id,field,0); return o->fields[i]; }',
+           'static void _store(Context *c,Obj *o,size_t i,const char *field,Value v) { if(!o) { c->error="java.lang.NullPointerException"; return; } if(i>=o->size) abort(); _log(c,"store",o->id,field,0); o->fields[i]=v; }',
+           'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
+           'static int32_t _array_length(Context *c,Arr *a) { if(!a) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"array_length",a->id,NULL,0); return (int32_t)a->size; }',
+           'static bool _array_check(Context *c,Arr *a,int32_t i) { if(!a) { c->error="java.lang.NullPointerException"; return false; } if(i<0 || (size_t)i>=a->size) { c->error="java.lang.ArrayIndexOutOfBoundsException"; return false; } return true; }',
+           'static Value _array_load(Context *c,Arr *a,int32_t i) { if(!_array_check(c,a,i)) return _zero(); _log(c,"array_load",a->id,NULL,i); return a->values[i]; }',
+           'static void _array_store(Context *c,Arr *a,int32_t i,Value v) { if(!_array_check(c,a,i)) return; _log(c,"array_store",a->id,NULL,i); a->values[i]=v; }',
            'static const Text *_new_text(Context *c,const uint32_t *p,size_t n) { if (n>1000000) abort(); Text *t=(Text*)_alloc(c,sizeof(Text)); t->size=n; t->units=(uint32_t*)_alloc(c,n*sizeof(uint32_t)); if(n) memcpy(t->units,p,n*sizeof(uint32_t)); return t; }',
            'static bool _equal(const Text *a,const Text *b) { if (!a || !b) return a==b; if(a->size!=b->size) return false; for(size_t i=0;i<a->size;i++) if(a->units[i]!=b->units[i]) return false; return true; }',
            'static bool _text_equals(Context *c,const Text *a,const Text *b) { if(!a) { c->error="java.lang.NullPointerException"; return false; } return _equal(a,b); }',
@@ -150,10 +212,10 @@ def emit_c(program, *, cpp=False):
     for op in inputs:
         if op['type'].kind in ('text','unicode'):
             arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '1114111u'
-            if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL}; return bad; }')
-            lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL}; return bad; }')
-            lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL}; return bad; }')
-    lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  Result result = {ctx.error, value, ctx.allocations}; return result;', '}'])
+            if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
+            lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
+            lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
+    lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
