@@ -747,3 +747,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` heap/nominal doğrulamalı liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. PHP/GMP yok; sözdizimi ve çalışma doğrulanmadı.
 
 - Lua `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrollü liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. Lua çalışma ortamı yok; sözdizimi/çalışma doğrulanmadı.
+
+- R/GMP `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrollü liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. R/GMP yok; sözdizimi/çalışma doğrulanmadı.

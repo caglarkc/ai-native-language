@@ -17,7 +17,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
     if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','R nullable handle input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -94,6 +94,11 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='exceptionIs': t=Type('bool');expr='.matches('+v(op['value'])+', '+text(op['name'])+')'
             elif k=='throwValue': out.append(indent+'.throw_value('+v(op['value'])+')');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='list(tag='+text(repr(scope[op['value']]))+', value='+v(op['value'])+')'
+            elif k in ('dynamicRefIs','dynamicRefUnbox'):
+                source=v(op['value']);tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                condition='is.list('+source+') && '+source+'$tag %in% c('+', '.join(text(tag) for tag in tags)+') && is.environment('+source+'$value) && identical(.heap$objects[[as.character('+source+'$value$id)]],'+source+'$value) && '+source+'$value$kind %in% c('+', '.join(text(cid) for cid in allowed)+')'
+                if k=='dynamicRefIs': t=Type('bool');expr='('+condition+')'
+                else: t=op['type'];out.append(indent+'if (!('+condition+')) .throw("python.TypeError")');expr=source+'$value'
             elif k=='dynamicIs': t=Type('bool');expr='identical('+v(op['value'])+'$tag, '+text(repr(op['type']))+')'
             elif k=='dynamicUnbox': t=op['type'];expr='.dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new('+text(op['element'].kind)+')'
