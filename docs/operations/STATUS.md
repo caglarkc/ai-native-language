@@ -1899,3 +1899,5 @@ P, its interpreter and Python/JavaScript generators support a restricted own acc
 Java generation now handles the same restricted forwarding descriptors and data definitions, including receiver-based inherited access and property resource accounting. One inherited getter/setter program was compiled and run successfully. The other target generators remain pending; broader descriptor behavior and tests remain deferred.
 
 Go generation also handles the restricted forwarding descriptors and own data definitions with receiver-based lookup and bounded property accounting. One inherited getter/setter program compiled and ran; broader tests and remaining targets are pending.
+
+Ruby generation supports the same restricted forwarding descriptors and own data definitions. A small inherited getter/setter example ran; general accessors and broader validation remain pending.
