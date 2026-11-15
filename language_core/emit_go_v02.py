@@ -228,6 +228,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='int32(len(_text('+v(op['text'])+').Units))'
             elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textUnitAt': t=Type('text');expression='&Text{Units: []uint16{uint16(_charAt('+v(op['text'])+', '+v(op['index'])+'))}}'
             elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textOrElse': t=Type('text');expression='_textOrElse('+v(op['text'])+', '+v(op['fallback'])+')'

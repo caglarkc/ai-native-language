@@ -93,6 +93,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
         region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectHasOwn','id':present,'object':source,'key':key},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
+    def copy_text_data(target,source,region,*,define=False):
+        zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
+        region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
+            {'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'textUnitAt','id':item,'text':source,'index':index},{'op':'dynamicBox','id':item_box,'value':item},{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKey','id':key,'value':key_box},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':item_box},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
     def nullish_literal(node,scope):
         return node.get('type')=='Literal' and node.get('raw')=='null' or node.get('type')=='Identifier' and node.get('name')=='undefined' and unshadowed_builtin('undefined',scope)
     def forward_accessor_field(prop):
@@ -222,7 +226,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
-                        if vt=='dynamic' and nullish_literal(source,scope): continue
+                        if vt=='dynamic' and nullish_literal(source,scope) or vt in ('bool','i32'): continue
+                        if vt=='text': copy_text_data(obj,value,region,define=accessors or default_prototype);continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
                         copy_object_data(obj,value,region,define=accessors or default_prototype)
                         continue
@@ -398,7 +403,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     evaluated=[expression(arg,region,scope,depth+1) for arg in arguments];target,tt=evaluated[0]
                     if tt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign target')
                     for source,(value,vt) in zip(arguments[1:],evaluated[1:]):
-                        if vt=='dynamic' and nullish_literal(source,scope): continue
+                        if vt=='dynamic' and nullish_literal(source,scope) or vt in ('bool','i32'): continue
+                        if vt=='text': copy_text_data(target,value,region);continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign source')
                         copy_object_data(target,value,region)
                     return target,'jsobject'

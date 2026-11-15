@@ -79,6 +79,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expr='_text('+v(op['text'])+').length'
             elif kind=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textUnitAt': t=Type('text');expr='[_char_at('+v(op['text'])+', '+v(op['index'])+')].freeze'
             elif kind=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textOrElse': t=Type('text');expr='('+v(op['text'])+'.nil? ? '+v(op['fallback'])+' : '+v(op['text'])+')'

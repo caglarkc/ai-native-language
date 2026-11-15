@@ -190,6 +190,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').length'
             elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textUnitAt': t=Type('text');expression='<int>[_charAt('+v(op['text'])+', '+v(op['index'])+')]'
             elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textOrElse': t=Type('text');expression='('+v(op['text'])+' ?? '+v(op['fallback'])+')'

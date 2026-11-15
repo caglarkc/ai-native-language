@@ -96,6 +96,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='codePointLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_length()')
             elif kind=='codePointAt': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_at('+v(op['index'])+')')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
+            elif kind=='textUnitAt': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text((_text('+v(op['text'])+').char_at('+v(op['index'])+'),))')
             elif kind=='exceptionNew':
                 scope[op['id']]=Type('exception');lines.append(prefix+v(op['id'])+' = ExceptionValue('+repr(op['name'])+', '+repr(tuple(op['ancestors']))+', '+v(op['message'])+')')
             elif kind=='exceptionMessage': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['value'])+'.message')

@@ -114,6 +114,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='codePointLength': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _codePointLength('+v(op['text'])+');')
             elif kind=='codePointAt': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = _codePointAt('+v(op['text'])+', '+v(op['index'])+');')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = _charAt('+v(op['text'])+', '+v(op['index'])+');')
+            elif kind=='textUnitAt': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze([Number(_charAt('+v(op['text'])+', '+v(op['index'])+'))]);')
             elif kind=='exceptionNew': scope[op['id']]=Type('exception');lines.append(prefix+'let '+v(op['id'])+' = new PException('+q(op['name'])+', '+q(op['ancestors'])+', '+v(op['message'])+');')
             elif kind=='exceptionMessage': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['value'])+'.message;')
             elif kind=='exceptionIs': scope[op['id']]=Type('bool');lines.append(prefix+'let '+v(op['id'])+' = _matches('+v(op['value'])+', '+q(op['name'])+');')

@@ -93,6 +93,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             elif k=='concat': t=Type('text');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='length': t=Type('i32');expr='gmp::as.bigz(length(.text('+v(op['text'])+')))'
             elif k=='charAt': t=Type('i32');expr='gmp::as.bigz(.char_at('+v(op['text'])+', '+v(op['index'])+'))'
+            elif k=='textUnitAt': t=Type('text');expr='as.integer(.char_at('+v(op['text'])+', '+v(op['index'])+'))'
             elif k=='codePointLength': t=Type('i32');expr='gmp::as.bigz(.cp_length('+v(op['text'])+'))'
             elif k=='codePointAt': t=Type('text');expr='.cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='textOrElse': t=Type('text');expr='if(is.null('+v(op['text'])+')) '+v(op['fallback'])+' else '+v(op['text'])

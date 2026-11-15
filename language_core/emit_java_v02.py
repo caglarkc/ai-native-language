@@ -257,6 +257,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind=='concat': t=Type('text');typ='String';expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');typ='int';expression=v(op['text'])+'.length()'
             elif kind=='charAt': t=Type('i32');typ='int';expression='(int) '+v(op['text'])+'.charAt('+v(op['index'])+')'
+            elif kind=='textUnitAt': t=Type('text');typ='String';expression='String.valueOf('+v(op['text'])+'.charAt('+v(op['index'])+'))'
             elif kind=='codePointLength': t=Type('i32');typ='int';expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');typ='String';expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textOrElse': t=Type('text');typ='String';expression='('+v(op['text'])+' == null ? '+v(op['fallback'])+' : '+v(op['text'])+')'

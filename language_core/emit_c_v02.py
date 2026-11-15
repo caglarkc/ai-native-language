@@ -287,6 +287,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='concat': t=Type('text');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_length(_ctx, '+v(op['text'])+')';checked=True
             elif kind=='charAt': t=Type('i32');expression='_char_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
+            elif kind=='textUnitAt': t=Type('text');expression='_text_unit_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='codePointLength': t=Type('i32');expression='_cp_length(_ctx, '+v(op['text'])+')';checked=True
             elif kind=='codePointAt': t=Type('text');expression='_cp_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='textOrElse': t=Type('text');expression='('+v(op['text'])+' ? '+v(op['text'])+' : '+v(op['fallback'])+')'
@@ -436,6 +437,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
            'static int32_t _length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } return (int32_t)s->size; }',
            'static size_t _width(const Text *s,size_t i) { return s->units[i]>=0xd800 && s->units[i]<=0xdbff && i+1<s->size && s->units[i+1]>=0xdc00 && s->units[i+1]<=0xdfff ? 2 : 1; }',
            'static int32_t _char_at(Context *c,const Text *s,int32_t i) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } if(i<0 || (size_t)i>=s->size) { c->error="java.lang.StringIndexOutOfBoundsException"; return 0; } return (int32_t)s->units[i]; }',
+           'static const Text *_text_unit_at(Context *c,const Text *s,int32_t i) { uint32_t u=(uint32_t)_char_at(c,s,i); if(c->error) return NULL; return _new_text(c,&u,1); }',
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']

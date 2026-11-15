@@ -240,6 +240,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='concat': t=Type('text');expression='_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
             elif kind=='length': t=Type('i32');expression='_text(&'+v(op['text'])+')?.len() as i32'
             elif kind=='charAt': t=Type('i32');expression='_char_at(&'+v(op['text'])+', '+v(op['index'])+')?'
+            elif kind=='textUnitAt': t=Type('text');expression='Some(Rc::new(vec![_char_at(&'+v(op['text'])+', '+v(op['index'])+')? as u16]))'
             elif kind=='codePointLength': t=Type('i32');expression='_code_point_length(&'+v(op['text'])+')?'
             elif kind=='codePointAt': t=Type('text');expression='_code_point_at(&'+v(op['text'])+', '+v(op['index'])+')?'
             elif kind=='textOrElse': t=Type('text');expression=v(op['text'])+'.clone().or_else(|| '+v(op['fallback'])+'.clone())'

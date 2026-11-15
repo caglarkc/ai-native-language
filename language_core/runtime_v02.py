@@ -204,12 +204,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right'))
                 if resolve(scope,op['left']).kind!='text' or resolve(scope,op['right']).kind!='text': fail('INVALID_PROGRAM','text equality input')
                 new_id(op['id']);scope[op['id']]=Type('bool')
-            elif kind in ('concat','length','charAt','codePointLength','codePointAt'):
-                fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind in ('charAt','codePointAt') else ('op','id','text')
+            elif kind in ('concat','length','charAt','textUnitAt','codePointLength','codePointAt'):
+                fields=('op','id','left','right') if kind=='concat' else ('op','id','text','index') if kind in ('charAt','textUnitAt','codePointAt') else ('op','id','text')
                 record(op,fields); textids=[op['left'],op['right']] if kind=='concat' else [op['text']]
                 if any(resolve(scope,i).kind!='text' or kind=='concat' and resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
-                if kind in ('charAt','codePointAt') and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
-                new_id(op['id']);scope[op['id']]=Type('text' if kind in ('concat','codePointAt') else 'i32')
+                if kind in ('charAt','textUnitAt','codePointAt') and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
+                new_id(op['id']);scope[op['id']]=Type('text' if kind in ('concat','textUnitAt','codePointAt') else 'i32')
             elif kind in ('addressFromArray','addressFromField'):
                 record(op,('op','id','array','index') if kind=='addressFromArray' else ('op','id','object','field'))
                 if kind=='addressFromArray':
@@ -618,6 +618,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='textUnitAt':
+                    if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
+                    scope[op['id']]=Text((scope[op['text']].char_at(scope[op['index']]),))
                 elif kind=='exceptionNew': scope[op['id']]=ExceptionValue(op['name'],tuple(op['ancestors']),scope[op['message']])
                 elif kind=='exceptionMessage': scope[op['id']]=scope[op['value']].message
                 elif kind=='exceptionIs': scope[op['id']]=exception_matches(scope[op['value']],op['name'])
