@@ -174,7 +174,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 fn=functions[key]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':key[0],'name':key[1]});after_runtime_call=True;continue
-            if after_runtime_call and isinstance(node,(ast.Assign,ast.If,ast.While)):
+            if (after_runtime_call or manifest.get('runtimeInitialization',False) and _collection and isinstance(node,ast.While)) and isinstance(node,(ast.Assign,ast.If,ast.While)):
                 names=set()
                 def runtime_assignments(item,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','Python runtime initializer branch depth')
@@ -195,7 +195,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 if (module,internal) in functions or (module,internal) in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
                 body=([ast.Global(names=sorted(names))] if names else [])+[copy.deepcopy(node),ast.Return(value=ast.Constant(value=0))]
                 fn=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=body,decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
-                generated_initializers[module].append(fn);functions[(module,internal)]=fn;runtime_steps.append({'module':module,'name':internal});continue
+                generated_initializers[module].append(fn);functions[(module,internal)]=fn;runtime_steps.append({'module':module,'name':internal});after_runtime_call=True;continue
             if after_runtime_call and not isinstance(node,ast.Pass): fail('UNSUPPORTED_FEATURE','Python statements after runtime initializer call')
             if isinstance(node,ast.If):
                 def safe_branch(items,depth=0):

@@ -925,3 +925,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python runtime initializer steps can include a `while` without `else`, containing the already bounded global assignments/conditional forms. An initializer changing bigint global 39 to 42 in a loop passed a P smoke. `break`, `continue`, loop `else`, arbitrary side effects and general Python execution remain unsupported; normal runtime resource limits apply.
 
 - Runtime initializer assignments and conditions may read supported globals through a supplied imported module after prior initializer calls; those reads occur against shared runtime state rather than a precomputed value. A two-module setup/read/update smoke returned 42. Precomputed cross-module reads under runtime initialization and cross-module writes remain rejected.
+
+- A supported Python module-level `while` can now be the first runtime initializer step without a preceding function call; it switches subsequent supported updates to runtime order. A 39-to-42 bigint smoke passed. Existing restrictions on loop statements, later declarations and broader initialization remain.
