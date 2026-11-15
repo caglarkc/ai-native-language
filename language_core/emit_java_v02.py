@@ -54,7 +54,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         if not region: return False
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
@@ -65,7 +65,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     counter=0;slot_types={}
@@ -104,6 +104,14 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
                 continue
+            if kind=='jsIteratorGuard':
+                counter+=1;uid=str(counter);iterator=v(op['iterator']);close='_iteratorClose'+uid;error='_iteratorError'+uid
+                emitted.append(indent+'boolean '+close+' = true;');emitted.append(indent+'try {');emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return))
+                if not terminal(op['body']): emitted.append(indent+'  '+close+' = false;')
+                emitted.append(indent+'}')
+                if has_cfg_jump:
+                    emitted.append(indent+'catch (_CfgJump _iteratorJump'+uid+') {');emitted.append(indent+'  if (_iteratorJump'+uid+'.target.equals('+java_string(op['continueTarget'])+')) '+close+' = false;');emitted.append(indent+'  throw _iteratorJump'+uid+';');emitted.append(indent+'}')
+                emitted.append(indent+'catch (RuntimeException '+error+') {');emitted.append(indent+'  '+close+' = false;');emitted.append(indent+'  if (_exceptionType('+error+') == null) throw '+error+';');emitted.append(indent+'  try { if (!_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+'); } catch (RuntimeException _closeError'+uid+') { if (_exceptionType(_closeError'+uid+') == null) throw _closeError'+uid+'; }');emitted.append(indent+'  throw '+error+';');emitted.append(indent+'} finally {');emitted.append(indent+'  if ('+close+' && !_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+');');emitted.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 counter+=1;uid=str(counter);emitted.append(indent+'try {');emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return));emitted.append(indent+'} catch (RuntimeException _iteratorError'+uid+') {');emitted.append(indent+'  if (_exceptionType(_iteratorError'+uid+') == null) throw _iteratorError'+uid+';');emitted.append(indent+'  try { if (!_heap.jsIteratorDone('+v(op['iterator'])+')) _heap.jsIteratorClose('+v(op['iterator'])+'); } catch (RuntimeException _closeError'+uid+') { if (_exceptionType(_closeError'+uid+') == null) throw _closeError'+uid+'; }');emitted.append(indent+'  throw _iteratorError'+uid+';');emitted.append(indent+'}');continue
             if kind=='try':

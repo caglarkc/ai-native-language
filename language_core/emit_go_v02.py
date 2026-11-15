@@ -50,7 +50,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         if not region: return False
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
@@ -61,7 +61,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -102,6 +102,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
                 lines.append(indent+'panic(vmThrow{kind:'+go_string(op['type'])+'})');continue
+            if kind=='jsIteratorGuard':
+                iterator=v(op['iterator']);lines.append(indent+'func() {');lines.append(indent+'\tdefer func() {');lines.append(indent+'\t\tif original := recover(); original != nil {');lines.append(indent+'\t\t\tif _, ok := original.(vmThrow); ok {');lines.append(indent+'\t\t\t\tfunc() { defer func() { if closeError := recover(); closeError != nil { if _, ok := closeError.(vmThrow); !ok { panic(closeError) } } }(); if !_heap.jsIteratorDone('+iterator+') { _heap.jsIteratorClose('+iterator+') } }()');lines.append(indent+'\t\t\t} else if jump, ok := original.(cfgJump); ok {');lines.append(indent+'\t\t\t\tif jump.target != '+go_string(op['continueTarget'])+' && !_heap.jsIteratorDone('+iterator+') { _heap.jsIteratorClose('+iterator+') }');lines.append(indent+'\t\t\t} else if _, ok := original.(completion); ok {');lines.append(indent+'\t\t\t\tif !_heap.jsIteratorDone('+iterator+') { _heap.jsIteratorClose('+iterator+') }');lines.append(indent+'\t\t\t}');lines.append(indent+'\t\t\tpanic(original)');lines.append(indent+'\t\t}');lines.append(indent+'\t}()');lines.extend(lower(op['body'],dict(scope),indent+'\t',top=top,in_try=True));lines.append(indent+'}()');continue
             if kind=='jsIteratorGuardThrow':
                 lines.append(indent+'func() {');lines.append(indent+'\tdefer func() {');lines.append(indent+'\t\tif original := recover(); original != nil {');lines.append(indent+'\t\t\tif _, ok := original.(vmThrow); ok {');lines.append(indent+'\t\t\t\tfunc() { defer func() { if closeError := recover(); closeError != nil { if _, ok := closeError.(vmThrow); !ok { panic(closeError) } } }(); if !_heap.jsIteratorDone('+v(op['iterator'])+') { _heap.jsIteratorClose('+v(op['iterator'])+') } }()');lines.append(indent+'\t\t\t}');lines.append(indent+'\t\t\tpanic(original)');lines.append(indent+'\t\t}');lines.append(indent+'\t}()');lines.extend(lower(op['body'],dict(scope),indent+'\t',top=top,in_try=True));lines.append(indent+'}()');continue
             if kind=='try':
