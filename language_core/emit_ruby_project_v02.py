@@ -33,10 +33,10 @@ def emit_ruby_project(collection):
         else: fail('UNSUPPORTED_FEATURE','Ruby project global initializer')
         values.append(key+' => '+expression)
     def rb(value): return '['+', '.join(str(x) for x in value.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
-    classes={}
+    classes={};class_mro={}
     for module in collection['modules']:
         for entry in module['exports']:
-            own,_=materialize(entry['program']);classes.update(own)
+            own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=['  def self.new_object(state,kind,fields)', '    raise ArgumentError unless fields.instance_of?(Hash)']
     allowed=[]
     for cid,fields in sorted(classes.items()):
@@ -46,6 +46,9 @@ def emit_ruby_project(collection):
         for name,t in fields.items(): api.append('      values['+rb(name)+']=state.check(fields.fetch('+rb(name)+'),['+rb(t.kind)+',false])')
         api.append('      return state.wrap_object(state.heap.allocate(kind,values)); end')
     api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); obj.fields.transform_values { |value| value.instance_of?(Array) ? value.dup : value }', '  end'])
+    reference_cases=', '.join(rb(cid)+'=>['+', '.join(rb(child) for child in classes if cid in class_mro[child])+']' for cid in classes)
+    nominal_tags=', '.join(rb(cid)+'=>'+rb(repr(Type('ref',cid))) for cid in classes)
+    api.extend(['  def self.dynamic_object(state,handle,nominal)', '    refs={'+reference_cases+'}; tags={'+nominal_tags+'}; raise ArgumentError unless refs.key?(nominal); object=state.resolve_object(handle,refs[nominal]); state.check(Dynamic.new(tags[nominal],object),["dynamic",false])', '  end'])
     api.extend(['  def self.dynamic(state,kind,value)', '    tags={'+', '.join(rb(k)+'=>'+rb(repr(Type(k))) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless tags.key?(kind); Dynamic.new(tags.fetch(kind),state.check(value,[kind,false])).freeze', '  end', '  def self.list_kind(kind)'])
     list_types=[]
     for cid,fields in sorted(classes.items()):

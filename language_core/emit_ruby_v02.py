@@ -17,7 +17,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby nullable object input ABI')
@@ -82,6 +82,11 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionIs': t=Type('bool');expr='_matches('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='throwValue': out.append(indent+'raise VMThrow.new('+v(op['value'])+')');continue
             elif kind=='dynamicBox': t=Type('dynamic');expr='Dynamic.new('+text(repr(scope[op['value']]))+', '+v(op['value'])+').freeze'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments=v(op['value'])+', ['+', '.join(text(x) for x in tags)+'], ['+', '.join(text(x) for x in allowed)+']'
+                if kind=='dynamicRefIs': t=Type('bool');expr='_dynamic_ref_is('+arguments+')'
+                else: t=op['type'];expr='_dynamic_ref_unbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(op['type']))+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expr='@heap.dict_new'
@@ -176,6 +181,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
            '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; end',
            '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
+           '  def _dynamic_ref_is(x,tags,allowed); x.instance_of?(Dynamic) && tags.include?(x.tag) && @heap.owns_object?(x.value) && allowed.include?(x.value.kind); end',
+           '  def _dynamic_ref_unbox(x,tags,allowed); raise VMThrow.new("python.TypeError") unless _dynamic_ref_is(x,tags,allowed); x.value; end',
            '  def _dynamic_unbox(x,tag); raise VMThrow.new("python.TypeError") unless x.tag==tag; x.value; end',
            '  def _float_value(x); raise ArgumentError unless x.instance_of?(FloatValue); FloatValue.new(x.bits); end',
            '  def _float_number(x); [_float_value(x).bits].pack("Q>").unpack1("G"); end',
@@ -208,8 +215,9 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        ref_tags=', '.join(text(repr(Type('ref',cid,nullable)))+'=>['+', '.join(text(child) for child in classes if cid in classes.mro[child])+']' for cid in classes for nullable in (False,True))
         lines.extend(['  class ProjectState', '    attr_reader :heap, :contract', '    def initialize(heap,contract,types,slots); @heap=heap; @contract=contract; @types=types; @slots=slots; @handles=ObjectSpace::WeakMap.new; @dict_handles=ObjectSpace::WeakMap.new; end',
-          '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="dynamic"; tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless value.instance_of?(Dynamic) && tags.key?(value.tag); return Dynamic.new(value.tag,check(value.value,[tags.fetch(value.tag),false])).freeze; elsif kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="f64"; raise ArgumentError unless value.instance_of?(FloatValue); value=FloatValue.new(value.bits); elsif kind=="bigint"; raise ArgumentError unless value.instance_of?(Integer) && value.abs.to_s.length<=4096; elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
+          '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="dynamic"; refs={'+ref_tags+'}; if value.instance_of?(Dynamic) && refs.key?(value.tag); raise ArgumentError unless @heap.owns_object?(value.value) && refs[value.tag].include?(value.value.kind); return Dynamic.new(value.tag,value.value).freeze; end; tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless value.instance_of?(Dynamic) && tags.key?(value.tag); return Dynamic.new(value.tag,check(value.value,[tags.fetch(value.tag),false])).freeze; elsif kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="f64"; raise ArgumentError unless value.instance_of?(FloatValue); value=FloatValue.new(value.bits); elsif kind=="bigint"; raise ArgumentError unless value.instance_of?(Integer) && value.abs.to_s.length<=4096; elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
           '    def wrap_object(value); raise ArgumentError unless @heap.owns_object?(value); token=Object.new; @handles[token]=value; token; end',
           '    def resolve_object(token,allowed); value=@handles[token]; raise ArgumentError unless @heap.owns_object?(value) && allowed.include?(value.kind); value; end',
           '    def wrap_dict(value,kind); raise ArgumentError unless @heap.owns_dict?(value); token=Object.new; @dict_handles[token]=[value,kind]; token; end',
