@@ -495,9 +495,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     for name in names:
                         initial,t=scope[name];slot=ident();result=ident()
                         state.append({'id':slot,'initial':initial,'result':result});inner[name]=(slot,t)
-                    condition=[];test,t=expr(item.test,condition,inner)
+                    condition=[];test_node=item.test;body_items=item.body
+                    if body_items and isinstance(body_items[0],ast.If):
+                        guard=body_items[0]
+                        if not guard.orelse and len(guard.body)==1 and isinstance(guard.body[0],ast.Break):
+                            test_node=ast.BoolOp(op=ast.And(),values=[item.test,ast.UnaryOp(op=ast.Not(),operand=guard.test)])
+                            body_items=body_items[1:]
+                    test,t=expr(test_node,condition,inner)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
-                    body_scope=dict(inner);body=statements(item.body,body_scope,depth+1,loop=True)
+                    body_scope=dict(inner);body=statements(body_items,body_scope,depth+1,loop=True)
                     region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
                     for name,item_state in zip(names,state): scope[name]=(item_state['result'],scope[name][1])
                 elif isinstance(item,ast.If):

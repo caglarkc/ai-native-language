@@ -201,7 +201,9 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                         return
                     if isinstance(item,ast.While):
                         if item.orelse: fail('UNSUPPORTED_FEATURE','Python runtime initializer loop else')
-                        for child in item.body: runtime_assignments(child,depth+1)
+                        body=item.body
+                        if body and isinstance(body[0],ast.If) and not body[0].orelse and len(body[0].body)==1 and isinstance(body[0].body[0],ast.Break): body=body[1:]
+                        for child in body: runtime_assignments(child,depth+1)
                         return
                     if not isinstance(item,ast.Assign) or len(item.targets)!=1 or not isinstance(item.targets[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python runtime initializer statement')
                     name=item.targets[0].id
