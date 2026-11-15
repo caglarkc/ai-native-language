@@ -29,6 +29,15 @@ Each source record has `path` and `sha256`; entries have `module`, `source`, and
   compile-scope direct dependencies with the classpath. The lock check compares
   `compileClasspath` coordinates. Inheritance, dependency management, profiles,
   unsupported scopes/forms, and module-path or multi-release JARs are rejected.
+- Optional `resolution`: `{format: "0.1", sourceRoots, direct, edges}` is a
+  caller-supplied resolved project graph. Roots are sorted, non-overlapping paths
+  relative to the project root (`.` means the root itself); every supplied
+  source must belong to one root. `direct` is a sorted coordinate list and
+  `edges` is a sorted list of `{from, to}` coordinates. Every pinned artifact
+  must be reachable from a direct dependency. The POM check also requires its
+  direct dependencies to match `direct`. This model records supplied build
+  results; it does not execute a build, discover omitted sources, or establish
+  that the reported graph matches the build tool's actual resolution.
 
 The returned collection embeds source and build provenance, while
 `effectManifests` describes the per-entry adapter contracts. `SharedProject`

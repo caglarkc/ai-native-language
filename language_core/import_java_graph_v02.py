@@ -34,6 +34,9 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None,dependency
         from contextlib import nullcontext
         build_context=nullcontext((None,{}))
     with build_context as (classpath,external_bindings):
+        if 'build' in manifest and 'resolution' in manifest['build']:
+            from .java_build_v02 import validate_resolution
+            validate_resolution(manifest['build']['resolution'],{item['coordinate'] for item in manifest['build']['dependencies']},names)
         for entry in entries:
             if not isinstance(entry,dict) or set(entry)!={'module','source','signature'} or not all(isinstance(entry[k],str) and entry[k] for k in entry): fail('INVALID_FORMAT','Java public entry')
             base=entry['source']

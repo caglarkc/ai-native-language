@@ -19,7 +19,7 @@ _KIND={'int':'i32','long':'i64','boolean':'bool'}
 
 def validate_java_build(build, artifacts, build_files=None):
     required={'system','dependencies','bindings'}
-    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor'} or build['system'] not in ('maven','gradle','resolved'): fail('INVALID_FORMAT','Java resolved build context')
+    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor','resolution'} or build['system'] not in ('maven','gradle','resolved'): fail('INVALID_FORMAT','Java resolved build context')
     if 'descriptor' not in build and build_files is not None: fail('INVALID_FORMAT','unexpected Java build files')
     deps=build['dependencies'];bindings=build['bindings']
     if not isinstance(deps,list) or len(deps)>100 or not isinstance(bindings,list) or len(bindings)>100 or not isinstance(artifacts,dict): fail('INVALID_FORMAT','Java build artifacts')
@@ -57,6 +57,7 @@ def validate_java_build(build, artifacts, build_files=None):
         except (zipfile.BadZipFile,RuntimeError,ValueError,OSError): fail('INVALID_FORMAT','Java dependency archive')
         records[coordinate]=raw
     if set(artifacts)!=set(records): fail('INVALID_FORMAT','extra Java dependency artifact')
+    if 'resolution' in build: validate_resolution(build['resolution'],set(records))
     if 'descriptor' in build: validate_build_descriptor(build,build_files,set(records))
     result={};symbols=set()
     for binding in bindings:
@@ -72,6 +73,34 @@ def validate_java_build(build, artifacts, build_files=None):
         if binding['params']!=expected or binding['returns'] not in ({'kind':'bool'},{'kind':'i32'},{'kind':'i64'}): fail('INCOMPATIBLE_BUNDLE','Java external signature contract')
         result[signature]=binding;symbols.add(symbol)
     return records,result
+
+
+
+def validate_resolution(resolution,coordinates,source_paths=None):
+    """Validate a caller-supplied resolved dependency graph and source roots.
+
+    The graph is provenance supplied by the caller; it is not proof that a
+    particular build tool evaluated its input correctly.
+    """
+    if not isinstance(resolution,dict) or set(resolution)!={'format','sourceRoots','direct','edges'} or resolution['format']!='0.1': fail('INVALID_FORMAT','Java resolved project model')
+    roots=resolution['sourceRoots'];direct=resolution['direct'];edges=resolution['edges']
+    if not isinstance(roots,list) or not 1<=len(roots)<=100 or not all(isinstance(root,str) and (root=='.' or root and not root.startswith('/') and '\\' not in root and all(part not in ('','.','..') for part in root.split('/'))) for root in roots) or roots!=sorted(set(roots)): fail('INVALID_FORMAT','Java source roots')
+    if any(a=='.' or b.startswith(a+'/') for a in roots for b in roots if a!=b): fail('CONFLICT','overlapping Java source roots')
+    if not isinstance(direct,list) or not all(isinstance(c,str) for c in direct) or direct!=sorted(set(direct)) or not set(direct)<=coordinates: fail('INVALID_FORMAT','Java direct dependencies')
+    if not isinstance(edges,list) or len(edges)>10000: fail('INVALID_FORMAT','Java dependency graph')
+    pairs=[];adj={name:[] for name in coordinates}
+    for edge in edges:
+        if not isinstance(edge,dict) or set(edge)!={'from','to'} or not isinstance(edge['from'],str) or not isinstance(edge['to'],str) or edge['from'] not in coordinates or edge['to'] not in coordinates or edge['from']==edge['to']: fail('INVALID_FORMAT','Java dependency edge')
+        pair=(edge['from'],edge['to']);pairs.append(pair);adj[pair[0]].append(pair[1])
+    if pairs!=sorted(set(pairs)): fail('INVALID_FORMAT','Java dependency edge order')
+    reached=set();pending=list(direct)
+    while pending:
+        node=pending.pop()
+        if node not in reached: reached.add(node);pending.extend(adj[node])
+    if reached!=coordinates: fail('UNRESOLVED_BINDING','Java dependency graph has unreachable artifacts')
+    if source_paths is not None:
+        if any(not isinstance(path,str) or sum(root=='.' or path.startswith(root+'/') for root in roots)!=1 for path in source_paths): fail('UNRESOLVED_BINDING','Java source outside resolved roots')
+    return resolution
 
 
 def validate_build_descriptor(build,files,coordinates):
@@ -115,6 +144,7 @@ def validate_build_descriptor(build,files,coordinates):
                 if not _COORD.fullmatch(coordinate) or coordinate in direct: fail('UNSUPPORTED_FEATURE','Maven unresolved dependency')
                 direct.add(coordinate)
         if not direct<=coordinates: fail('UNRESOLVED_BINDING','Maven direct dependency missing from classpath')
+        if 'resolution' in build and set(build['resolution'].get('direct',[]))!=direct: fail('INCOMPATIBLE_BUNDLE','Maven direct dependency graph')
     else:
         locked=set();empty_compile=False
         for raw_line in text.splitlines():
@@ -157,7 +187,7 @@ def resolved_java_build(build,artifacts,build_files=None):
 def effect_manifest_from_build(build,program):
     """Derive the exact per-program adapter contract stored in source provenance."""
     required={'system','dependencies','bindings'}
-    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor'} or build['system'] not in ('maven','gradle','resolved') or not isinstance(build['bindings'],list): fail('INVALID_FORMAT','Java resolved build context')
+    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor','resolution'} or build['system'] not in ('maven','gradle','resolved') or not isinstance(build['bindings'],list): fail('INVALID_FORMAT','Java resolved build context')
     declarations={}
     for binding in build['bindings']:
         if not isinstance(binding,dict) or set(binding) not in ({'java','dependency','symbol','params','returns','artifactSha256','permission'},{'java','dependency','symbol','params','returns','artifactSha256','permission','javaReturns'}) or not isinstance(binding['symbol'],str) or binding['symbol'] in declarations: fail('INVALID_FORMAT','Java external binding')
