@@ -45,11 +45,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     for cls in class_nodes:
         if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.keywords or cls.decorator_list: fail('UNSUPPORTED_FEATURE','Python class form')
         if cls.bases:
-            if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name) or cls.bases[0].id not in class_specs or len(cls.body)!=1 or not isinstance(cls.body[0],ast.Pass): fail('UNSUPPORTED_FEATURE','Python inheritance form')
-            parent=class_specs[cls.bases[0].id];methods={}
-            for method in parent['method_sources']:
+            if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name) or cls.bases[0].id not in class_specs or not cls.body or any(not isinstance(x,(ast.FunctionDef,ast.Pass)) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python inheritance form')
+            parent=class_specs[cls.bases[0].id];methods={};sources={method.name:method for method in parent['method_sources']};overrides=set()
+            for method in cls.body:
+                if isinstance(method,ast.Pass): continue
+                if method.name.startswith('__') or method.name in overrides or method.name in parent['fields'] or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python inherited method form')
+                overrides.add(method.name);sources[method.name]=method
+            for method in sources.values():
                 generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
-            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'methods':methods,'method_sources':parent['method_sources']}
+            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'methods':methods,'method_sources':list(sources.values())}
             continue
         if not cls.body or any(not isinstance(x,ast.FunctionDef) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python class form')
         constructors=[x for x in cls.body if x.name=='__init__']
