@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 
 def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20):
@@ -63,6 +64,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':{'kind':t}})
+        current=[scope]
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
@@ -73,8 +75,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return expr(children[0],region,depth+1,condition)
             if kind=='DeclRefExpr':
                 ref=n.get('referencedDecl',{}).get('id')
-                if ref not in scope: fail('UNRESOLVED_BINDING','C parameter')
-                return scope[ref]
+                if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
+                return current[0][ref]
             if kind=='BinaryOperator' and len(children)==2 and n.get('opcode') in ('&&','||') and (condition or language=='cpp' and typename=='bool'):
                 left,lt=expr(children[0],region,depth+1,condition=True)
                 if lt!='bool': fail('UNSUPPORTED_FEATURE','C logical truthiness conversion')
@@ -135,6 +137,55 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 region.append({'op':'if','condition':condition,'then':statement(children[1],depth+1),'else':statement(children[2],depth+1)})
             else: fail('UNSUPPORTED_FEATURE','C statement')
             return region
-        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(body)})
+        def cfg_record(n,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','C CFG depth')
+            kind=n.get('kind');children=n.get('inner',[])
+            if kind=='CompoundStmt': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in children]}
+            if kind=='DeclStmt': return {'kind':'sequence','items':[{'kind':'local','source':x} for x in children]}
+            if kind in ('BreakStmt','ContinueStmt'): return {'kind':'break' if kind=='BreakStmt' else 'continue'}
+            if kind=='ReturnStmt': return {'kind':'return','source':n}
+            if kind=='IfStmt' and len(children) in (2,3):
+                return {'kind':'if','condition':children[0],'then':cfg_record(children[1],depth+1),'else':cfg_record(children[2],depth+1) if len(children)==3 else {'kind':'sequence','items':[]}}
+            if kind=='WhileStmt' and len(children)==2: return {'kind':'loop','condition':children[0],'body':cfg_record(children[1],depth+1)}
+            if kind=='ForStmt' and len(children)==5 and not children[1]:
+                init,_,test,post,body_node=children
+                prefix=[] if not init else [cfg_record(init,depth+1)]
+                loop={'kind':'loop','condition':test or None,'body':cfg_record(body_node,depth+1),'post':cfg_record(post,depth+1) if post else {'kind':'sequence','items':[]}}
+                return {'kind':'sequence','items':prefix+[loop]}
+            if kind=='BinaryOperator' and n.get('opcode')=='=': return {'kind':'local','source':n}
+            if kind=='NullStmt': return {'kind':'sequence','items':[]}
+            fail('UNSUPPORTED_FEATURE','C CFG statement')
+        def cfg_expression(n,region,local):
+            current[0]=local
+            if n is None:
+                value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
+            return expr(n,region,condition=True)
+        def cfg_leaf(item,local,depth):
+            current[0]=local;n=item['source'];kind=n.get('kind');children=n.get('inner',[]);region=[]
+            if kind=='ReturnStmt':
+                if len(children)!=1: fail('UNSUPPORTED_FEATURE','C return')
+                value,t=expr(children[0],region)
+                if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
+                region.append({'op':'return','value':value});return region
+            if kind=='VarDecl':
+                typ=mapping.get(n.get('type',{}).get('qualType'));name=n.get('id')
+                if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
+                value,t=expr(children[0],region)
+                if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
+                local[name]=(value,t);return region
+            if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
+                target=children[0];ref=target.get('referencedDecl',{}).get('id')
+                if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C local assignment')
+                value,t=expr(children[1],region)
+                if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C assignment conversion')
+                local[ref]=(value,t);return region
+            fail('UNSUPPORTED_FEATURE','C CFG leaf')
+        pending=[body];has_loop=False
+        while pending:
+            item=pending.pop()
+            if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
+            pending.extend(item.get('inner',[]))
+        lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf) if has_loop else statement(body)
+        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

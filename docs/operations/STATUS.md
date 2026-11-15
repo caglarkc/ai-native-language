@@ -1015,3 +1015,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python range CFG now rejects any function-local assignment/deletion of the `range` name, including one that precedes the loop; this prevents mistaking a shadowed callable for the builtin. A basic shadowing check returned `UNSUPPORTED_FEATURE`.
 
 - A Go shared-CFG loop smoke returned 42 from inside a branch and 7 when the loop completed normally. This checks one return path; return across try/finally and broad target behavior are not established.
+
+- Clang-resolved C/C++ scalar sources now use shared CFG lowering for supported local declarations/assignments, while/for, nested if, unlabeled break/continue and return. Signed arithmetic remains rejected where overflow semantics are unmodeled; only existing exact-type expression/call forms are accepted. C and C++ source-to-P for-loop smokes each returned 4. General C/C++ syntax, pointers, undefined behavior, build dependencies and cross-target verification remain open.
