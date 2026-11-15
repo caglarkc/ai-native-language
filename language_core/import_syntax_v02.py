@@ -16,8 +16,9 @@ from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
 from .php_string_v02 import php_quoted_string
 from .kotlin_string_v02 import kotlin_quoted_string
+from .csharp_string_v02 import csharp_quoted_string
 
-_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
+_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool','string':'text'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
 def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False):
@@ -294,9 +295,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[]
+    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':False} if kind=='text' else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
@@ -311,6 +312,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind=='bool':
             entry=ident();yes=ident();no=ident();positive=ident();negative=ident();out=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'text','id':positive,'units':[116,114,117,101]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'text','id':negative,'units':[102,97,108,115,101]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'text','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out
         fail('UNSUPPORTED_FEATURE','Kotlin string conversion')
+    def csharp_nullable_text(value,region):
+        if 'nullable' not in text_wrappers:
+            wrapper=ident();argument=ident();text_wrappers['nullable']=wrapper;typ={'kind':'text','nullable':True}
+            move_definitions.append({'op':'function','id':wrapper,'params':[{'id':argument,'type':typ}],'returns':typ,'body':[{'op':'return','value':argument}]})
+        out=ident();region.append({'op':'call','id':out,'callee':text_wrappers['nullable'],'args':[value]});return out
     def source_convert(value,actual,expected,region):
         if actual==expected: return value
         if language=='csharp' and (actual,expected)==('i32','i64'):
@@ -404,6 +410,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='csharp' and kind=='string_literal':
+            out=ident();region.append({'op':'text','id':out,'units':csharp_quoted_string(value)});return out,'text'
+        if language=='csharp' and kind=='null_literal':
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'text','nullable':True},'value':None});return out,'text'
         if language=='kotlin' and kind=='string_literal':
             if not value.startswith('\"') or value.startswith('\"\"\"') or not value.endswith('\"'): fail('UNSUPPORTED_FEATURE','Kotlin string literal form')
             interpolations={part['start']:part for part in children(node) if part['type']=='interpolation'}
@@ -551,7 +561,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             values=[(source_convert(value,kind,want,region),want) for (value,kind),want in zip(values,expected[1:])]
             fields={}
             for field_name,kind,_ in class_specs[name]:
-                value=ident();region.append({'op':'const','id':value,'type':descriptor(kind),'value':False if kind=='bool' else '0'});fields[field_name]=value
+                value=ident();region.append({'op':'const','id':value,'type':descriptor(kind),'value':None if kind=='text' else False if kind=='bool' else '0'});fields[field_name]=value
             obj=ident();region.append({'op':'alloc','id':obj,'class':class_ids[name],'fields':fields});region.append({'op':'callUnit','callee':fid,'args':[obj]+[value for value,_ in values]});return obj,'class:'+name
         if language=='kotlin' and kind=='navigation_expression':
             parts=children(node)
@@ -673,6 +683,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='i64' or rt!='i64': fail('UNSUPPORTED_FEATURE','Lua arithmetic conversion')
                 out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'i64'
+            if language=='csharp' and operator=='+':
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','C# string conversion')
+                empty=ident();a=ident();b=ident();out=ident();region.extend([{'op':'text','id':empty,'units':[]},{'op':'textOrElse','id':a,'text':left,'fallback':empty},{'op':'textOrElse','id':b,'text':right,'fallback':empty},{'op':'concat','id':out,'left':a,'right':b}]);return out,'text'
             if language=='php' and operator=='.':
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','PHP concatenation conversion')
@@ -705,6 +719,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
             equality=operator in ('==','!=','===','!==')
+            if language=='csharp' and equality and lt==rt=='text':
+                left=csharp_nullable_text(left,region);right=csharp_nullable_text(right,region);out=ident();region.append({'op':'eq','id':out,'left':left,'right':right})
+                if operator=='!=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,'bool'
             if language=='csharp' and {lt,rt}=={'i32','i64'}:
                 left=source_convert(left,lt,'i64',region);right=source_convert(right,rt,'i64',region);lt=rt='i64'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
