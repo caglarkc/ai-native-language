@@ -267,6 +267,26 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind in ('jsUndefined','jsNull','jsObjectNew'):
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind=='jsObjectNew' else 'dynamic')
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                record(op,('op','id','object','key'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript object operand')
+                new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool')
+            elif kind=='jsObjectSet':
+                record(op,('op','object','key','value'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object assignment')
+            elif kind=='jsObjectSetPrototype':
+                record(op,('op','object','prototype'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['prototype'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object prototype')
+            elif kind=='jsObjectKeys':
+                record(op,('op','id','object'))
+                if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript object operand')
+                new_id(op['id']);scope[op['id']]=Type('jsiterator')
+            elif kind in ('jsIteratorNext','jsIteratorDone','jsIteratorClose'):
+                record(op,('op','iterator') if kind=='jsIteratorClose' else ('op','id','iterator'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript iterator operand')
+                if kind!='jsIteratorClose': new_id(op['id']);scope[op['id']]=Type('bool' if kind=='jsIteratorDone' else 'dynamic')
             elif kind in ('dynamicIs','dynamicUnbox','dynamicRefIs','dynamicRefUnbox'):
                 record(op,('op','id','value','type'));t=op['type']
                 if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(t,Type) or t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic operation type')
@@ -575,6 +595,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='exceptionIs': scope[op['id']]=exception_matches(scope[op['value']],op['name'])
                 elif kind=='throwValue': return Completion.throwing(scope[op['value']])
                 elif kind=='dynamicBox': scope[op['id']]=DynamicValue(value_types[op['value']],scope[op['value']])
+                elif kind in ('jsUndefined','jsNull'): scope[op['id']]=DynamicValue(Type('jsundefined' if kind=='jsUndefined' else 'jsnull'),None)
+                elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])
+                elif kind in ('jsObjectHas','jsObjectHasOwn'): scope[op['id']]=heap.js_object_has(scope[op['object']],scope[op['key']],own=kind=='jsObjectHasOwn')
+                elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])
+                elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
+                elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
+                elif kind=='jsObjectKeys': scope[op['id']]=heap.js_keys_iterator(scope[op['object']])
+                elif kind=='jsIteratorNext': scope[op['id']]=heap.js_iterator_next(scope[op['iterator']])
+                elif kind=='jsIteratorDone': scope[op['id']]=heap.js_iterator_done(scope[op['iterator']])
+                elif kind=='jsIteratorClose': heap.js_iterator_close(scope[op['iterator']])
                 elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                     value=scope[op['value']];matches=value.type.kind=='ref' and value.value is not None and heap.is_subclass(heap.object_class(value.value),op['type'].nominal)
                     if kind=='dynamicRefIs': scope[op['id']]=matches

@@ -116,7 +116,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -130,7 +130,7 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class ExceptionValue:
@@ -166,7 +166,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_iterators={}; self._js_iterator_key_units=0; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -188,6 +188,7 @@ class Heap:
         if len(self._events)>=self._max_events: fail('RESOURCE_LIMIT','effect trace limit')
         self._events.append(event)
     def _check(self,t,value):
+        if t.kind in ('jsundefined','jsnull') and value is None: return
         if value is None:
             if t.kind in ('ref','text','unicode','array','dict','address') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
@@ -203,6 +204,8 @@ class Heap:
         if t.kind=='ref' and isinstance(value,Ref):
             obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if obj is not None and self.is_subclass(obj[0],t.nominal): return
+        if t.kind in ('jsobject','jsiterator') and isinstance(value,Ref) and value.heap_id==self._heap_id and isinstance(value.object_id,str):
+            if value.object_id in (self._js_objects if t.kind=='jsobject' else self._js_iterators): return
         if t.kind=='array' and isinstance(value,Ref):
             array=self._arrays.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if array is not None and array[0]==t.element: return
@@ -222,10 +225,10 @@ class Heap:
         if nominal not in self._classes: fail('UNRESOLVED_BINDING','class not defined')
         schema=self._classes[nominal]
         if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
-        if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         for name,t in schema.items(): self._check(t,fields[name])
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
         self._log(('allocate',identifier,nominal)); self._objects[identifier]=(nominal,dict(fields)); return Ref(self._heap_id,identifier)
     def load(self,ref,field):
         nominal,values=self._object(ref)
@@ -267,13 +270,81 @@ class Heap:
             if previous is not None and previous!=nodes: fail('CONFLICT','owned object graph changed')
             planned[root.object_id]=nodes
         self._owned_roots.update(owners);self._owned_graphs.update(planned);self._owned_edges.update(all_edges)
+    def _js_allocate_id(self):
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        identifier=secrets.token_hex(16)
+        while any(identifier in table for table in (self._objects,self._arrays,self._dicts,self._js_objects,self._js_iterators)): identifier=secrets.token_hex(16)
+        return identifier
+    def _js_object(self,ref):
+        self._check(Type('jsobject'),ref)
+        return self._js_objects[ref.object_id]
+    def js_object_new(self):
+        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'prototype':None};return Ref(self._heap_id,identifier)
+    def js_object_set_prototype(self,ref,value):
+        obj=self._js_object(ref);self._check(Type('dynamic'),value)
+        if value.type.kind=='jsnull': parent=None
+        elif value.type.kind=='jsobject': parent=value.value;self._js_object(parent)
+        else: raise VMThrow('javascript.TypeError')
+        cursor=parent
+        while cursor is not None:
+            if cursor==ref: raise VMThrow('javascript.TypeError')
+            cursor=self._js_object(cursor)['prototype']
+        self._log(('js_prototype_set',ref.object_id));obj['prototype']=parent
+    def js_object_get(self,ref,key,*,own=False):
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
+        self._js_object(ref);cursor=ref
+        while cursor is not None:
+            obj=self._js_object(cursor);value=obj['properties'].get(key.units)
+            if value is not None: self._log(('js_property_get',ref.object_id,key.units));return value
+            cursor=None if own else obj['prototype']
+        self._log(('js_property_get',ref.object_id,key.units));return DynamicValue(Type('jsundefined'),None)
+    def js_object_has(self,ref,key,*,own=False):
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
+        self._js_object(ref);cursor=ref;found=False
+        while cursor is not None:
+            obj=self._js_object(cursor)
+            if key.units in obj['properties']: found=True;break
+            cursor=None if own else obj['prototype']
+        self._log(('js_property_has',ref.object_id,key.units,own));return found
+    def js_object_set(self,ref,key,value):
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
+        obj=self._js_object(ref);self._check(Type('dynamic'),value);fresh=key.units not in obj['properties']
+        if fresh and (len(obj['properties'])>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
+        self._log(('js_property_set',ref.object_id,key.units));obj['properties'][key.units]=value
+        if fresh: self._dict_key_units+=len(key.units)
+    def js_object_delete(self,ref,key):
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
+        obj=self._js_object(ref);self._log(('js_property_delete',ref.object_id,key.units))
+        if key.units in obj['properties']: del obj['properties'][key.units];self._dict_key_units-=len(key.units)
+        return True
+    def js_keys_iterator(self,ref):
+        keys=list(self._js_object(ref)['properties'])
+        def array_index(key):
+            if not key or len(key)>10 or any(x<48 or x>57 for x in key): return None
+            s=''.join(chr(x) for x in key)
+            if len(s)>1 and s[0]=='0': return None
+            n=int(s);return n if n<4294967295 else None
+        indices=sorted((array_index(k),k) for k in keys if array_index(k) is not None)
+        ordered=[k for _,k in indices]+[k for k in keys if array_index(k) is None]
+        size=sum(len(k)+1 for k in ordered)
+        if self._js_iterator_key_units+size>1000000: fail('RESOURCE_LIMIT','JavaScript iterator key limit')
+        identifier=self._js_allocate_id();self._log(('js_keys_iterator',ref.object_id));self._js_iterator_key_units+=size;self._js_iterators[identifier]={'keys':ordered,'index':0,'done':False};return Ref(self._heap_id,identifier)
+    def js_iterator_next(self,ref):
+        self._check(Type('jsiterator'),ref);it=self._js_iterators[ref.object_id]
+        self._log(('js_iterator_next',ref.object_id))
+        if it['done'] or it['index']>=len(it['keys']): it['done']=True;return DynamicValue(Type('jsundefined'),None)
+        key=it['keys'][it['index']];it['index']+=1;return DynamicValue(Type('text',nullable=False),Text(key))
+    def js_iterator_done(self,ref):
+        self._check(Type('jsiterator'),ref);return self._js_iterators[ref.object_id]['done']
+    def js_iterator_close(self,ref):
+        self._check(Type('jsiterator'),ref);self._log(('js_iterator_close',ref.object_id));self._js_iterators[ref.object_id]['done']=True
     def allocate_array(self,element,length):
         if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
         Type('array',nullable=False,element=element)
         if length<0: raise VMThrow('java.lang.NegativeArraySizeException')
-        if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
         default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else Float64(0) if element.kind=='f64' else DynamicValue(Type('bool'),False) if element.kind=='dynamic' else None
         self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
         return Ref(self._heap_id,identifier)
@@ -351,9 +422,9 @@ class Heap:
         self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def allocate_dict(self,element):
         Type('dict',element=element)
-        if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
         self._log(('dict_new',identifier));self._dicts[identifier]=(element,{})
         return Ref(self._heap_id,identifier)
     def _dict(self,ref):

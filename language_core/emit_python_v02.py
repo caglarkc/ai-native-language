@@ -103,6 +103,19 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='throwValue': lines.append(prefix+'raise VMThrow('+v(op['value'])+')')
             elif kind=='dynamicBox':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue('+repr(scope[op['value']])+', '+v(op['value'])+')')
+            elif kind in ('jsUndefined','jsNull'):
+                scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue(Type('+repr('jsundefined' if kind=='jsUndefined' else 'jsnull')+'), None)')
+            elif kind=='jsObjectNew':
+                scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_new()')
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'js_object_get','jsObjectHas':'js_object_has','jsObjectHasOwn':'js_object_has','jsObjectDelete':'js_object_delete'}[kind]
+                lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwn' else '')+')')
+            elif kind=='jsObjectSet': lines.append(prefix+'_heap.js_object_set('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='jsObjectSetPrototype': lines.append(prefix+'_heap.js_object_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
+            elif kind=='jsObjectKeys': scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_keys_iterator('+v(op['object'])+')')
+            elif kind in ('jsIteratorNext','jsIteratorDone'):
+                scope[op['id']]=Type('dynamic' if kind=='jsIteratorNext' else 'bool');lines.append(prefix+v(op['id'])+' = _heap.'+('js_iterator_next' if kind=='jsIteratorNext' else 'js_iterator_done')+'('+v(op['iterator'])+')')
+            elif kind=='jsIteratorClose': lines.append(prefix+'_heap.js_iterator_close('+v(op['iterator'])+')')
             elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                 source=v(op['value']);condition=source+'.type.kind == "ref" and '+source+'.value is not None and _heap.is_subclass(_heap.object_class('+source+'.value), '+repr(op['type'].nominal)+')'
                 if kind=='dynamicRefIs': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = '+condition)
