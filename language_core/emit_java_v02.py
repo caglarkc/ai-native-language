@@ -1,6 +1,6 @@
 """Experimental Java 21 lowering for a primitive P/0.2 region subset.
 
-Objects, Unicode scalar strings and effects are explicitly rejected. The
+Python Unicode scalar strings and exception regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
@@ -10,15 +10,20 @@ from .values_v02 import Type
 
 def emit_java(program):
     classes, instructions = materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE', 'Java 0.2 class definitions')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
         return names[t.kind]
     def v(key): return '_v' + key
+    def java_string(value):
+        raw=value.encode('utf-16-le','surrogatepass')
+        return 'new String(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
+    def cast(t, expression):
+        typ={'bool':'Boolean','i32':'Integer','i64':'Long'}.get(t.kind,typename(t))
+        return '('+typ+') '+expression
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -70,10 +75,10 @@ def emit_java(program):
                 numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']); default='false' if typ=='boolean' else 'null' if typ=='String' else '0'
+                        typ=typename(param['type']); default='false' if typ=='boolean' else '0' if typ in ('int','long') else 'null'
                         emitted.append(indent+typ+' '+v(param['id'])+' = '+default+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);default='false' if typ=='boolean' else 'null' if typ=='String' else '0'
+                    typ=typename(op['type']);default='false' if typ=='boolean' else '0' if typ in ('int','long') else 'null'
                     emitted.append(indent+typ+' '+v(op['id'])+' = '+default+';')
                 def edge(target,args,level):
                     params=blocks[target]['params']; lines=[]
@@ -111,7 +116,7 @@ def emit_java(program):
                 t=op['type']; typ=typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE', 'Java 0.2 constant')
                 value=op['value']
-                expression='null' if t.kind=='text' else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
+                expression='null' if t.kind in ('text','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text':
                 t=Type('text');typ='String'
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
@@ -121,6 +126,25 @@ def emit_java(program):
             elif kind=='codePointLength': t=Type('i32');typ='int';expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');typ='String';expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='arrayNew':
+                t=Type('array',element=op['element']);typ='Arr';typename(op['element'])
+                expression='_heap.arrayNew('+java_string(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');typ='int';expression='_heap.arrayLength('+v(op['array'])+')'
+            elif kind=='arrayLoad':
+                t=scope[op['array']].element;typ=typename(t)
+                expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayStore':
+                emitted.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);typ='Obj'
+                keys=', '.join(java_string(k) for k in op['fields'])
+                values=', '.join(v(x) for x in op['fields'].values())
+                expression='_heap.allocate('+java_string(op['class'])+', new String[]{'+keys+'}, new Object[]{'+values+'})'
+            elif kind=='load':
+                t=classes[scope[op['object']].nominal][op['field']];typ=typename(t)
+                expression=cast(t,'_heap.load('+v(op['object'])+', '+java_string(op['field'])+')')
+            elif kind=='store':
+                emitted.append(indent+'_heap.store('+v(op['object'])+', '+java_string(op['field'])+', '+v(op['value'])+');');continue
             elif kind=='not': t=Type('bool');typ='boolean';expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand)
@@ -129,7 +153,7 @@ def emit_java(program):
                 expression=('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 fn=functions[op['callee']];t=fn['returns'];typename(t)
-                expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': emitted.append(indent+expression+';');continue
                 typ=typename(t)
             else: fail('UNSUPPORTED_FEATURE','Java 0.2 operation '+kind)
@@ -140,6 +164,19 @@ def emit_java(program):
 
     lines=['public final class Program {', '  private Program() {}',
            '  public record Result(String kind, Object value, java.util.List<Object> events) {}',
+           '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
+           '  private static final class Arr { final int id; final Object[] values; Arr(int id, int n, Object value) { this.id=id; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
+           '  private static final class Heap {',
+           '    int sequence=0, elements=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
+           '    void log(Object... event) { if (events.size()>=100000) throw new IllegalStateException("RESOURCE_LIMIT"); events.add(java.util.List.of(event)); }',
+           '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
+           '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
+           '    void store(Obj obj, String field, Object value) { java.util.Objects.requireNonNull(obj); log("store",obj.id,field); obj.fields.put(field,value); }',
+           '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
+           '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.values.length; }',
+           '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
+           '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
+           '  }',
            '  private static String _concat(String a, String b) { if ((long)a.length()+b.length()>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); return a+b; }',
            '  private static boolean _textEquals(String a, String b) { return a.equals(b); }',
            '  private static int _codePointLength(String s) { return s.codePointCount(0,s.length()); }',
@@ -148,11 +185,11 @@ def emit_java(program):
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
             scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
-        lines.append('  private static '+result+' _f'+fn['id']+'('+', '.join(params)+') {')
+        lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
     values=', '.join(v(op['id']) for op in inputs)
-    lines.append('  private static Object _execute('+', '.join(args)+') {')
+    lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
     lines.append('  public static Result run('+', '.join(args)+') {')
     for op in inputs:
@@ -160,7 +197,8 @@ def emit_java(program):
             arg=v(op['id']); condition=(arg+' != null && ' if op['type'].nullable else '')+arg+'.length() > 1000000'
             if not op['type'].nullable: condition=arg+' == null || '+condition
             lines.append('    if ('+condition+') throw new IllegalArgumentException("invalid text input");')
-    lines.extend(['    try { return new Result("return", _execute('+values+'), java.util.List.of()); }',
-                  '    catch (ArithmeticException | NullPointerException | StringIndexOutOfBoundsException error) { return new Result("throw", error.getClass().getName(), java.util.List.of()); }',
+    lines.extend(['    Heap _heap = new Heap();',
+                  '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
+                  '    catch (ArithmeticException | NullPointerException | StringIndexOutOfBoundsException | NegativeArraySizeException | ArrayIndexOutOfBoundsException error) { return new Result("throw", error.getClass().getName(), java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     return '\n'.join(lines)+'\n'
