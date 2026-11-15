@@ -77,7 +77,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k=='stateScope' and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
