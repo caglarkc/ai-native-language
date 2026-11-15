@@ -17,8 +17,9 @@ from .lower_cfg_v02 import lower_cfg
 _PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool'},'lua':{}}
 
 
-def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20):
+def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False):
     if language not in _PROFILES: fail('UNSUPPORTED_FEATURE','source language')
+    if type(project_handles) is not bool or project_handles and language!='rust': fail('INVALID_FORMAT','source object entry mode')
     if not isinstance(source,str): fail('INVALID_FORMAT','source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -213,10 +214,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if len(parts)!=4 or [x['type'] for x in parts]!=['identifier','function_value_parameters','user_type','function_body']: fail('UNSUPPORTED_FEATURE','Kotlin function form')
             parameters=parts[1];return_kind=check_type(parts[2]);body=parts[3]
         elif language=='rust':
-            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
+            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','type_identifier','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
             if any(text(x)!='pub' for x in children(node) if x['type']=='visibility_modifier'): fail('UNSUPPORTED_FEATURE','Rust visibility')
             parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
-            if return_kind.startswith('class:'): fail('UNSUPPORTED_FEATURE','Rust struct function return')
         elif language=='php':
             prefix=raw[node['start']:name_node['start']].decode('utf-8')
             if not re.fullmatch(r'public\s+function\s+' if owner else r'function\s+',prefix): fail('UNSUPPORTED_FEATURE','PHP function form')
@@ -225,7 +225,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         else:
             if any(x['type'] not in ('identifier','parameters','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Lua function form')
             parameters=field(node,'parameters');return_kind=None;body=field(node,'body')
-        params=[]
+        params=[];parameter_mutability={}
         for param in children(parameters):
             if language=='rust' and owner and param['type']=='self_parameter': continue
             if language=='lua':
@@ -242,22 +242,22 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if language=='php':
                     if not re.fullmatch(re.escape(text(type_node))+r'[ \t]+\$[A-Za-z_][A-Za-z0-9_]*',text(param)): fail('UNSUPPORTED_FEATURE','PHP parameter form')
                 elif language=='rust':
-                    if not re.fullmatch(re.escape(var)+r'[ \t]*:[ \t]*'+re.escape(text(type_node)),text(param)): fail('UNSUPPORTED_FEATURE','Rust parameter form')
+                    if not re.fullmatch(r'(?:mut[ \t]+)?'+re.escape(var)+r'[ \t]*:[ \t]*'+re.escape(text(type_node)),text(param)): fail('UNSUPPORTED_FEATURE','Rust parameter form')
+                    parameter_mutability[var]=bool(re.match(r'mut[ \t]+',text(param)))
                 else:
                     if not re.fullmatch(re.escape(text(type_node))+r'[ \t]+'+re.escape(var),text(param)): fail('UNSUPPORTED_FEATURE','C# parameter form')
             if not re.fullmatch(r'\$?[A-Za-z_][A-Za-z0-9_]*',var): fail('UNSUPPORTED_FEATURE','source parameter name')
             params.append((var,kind))
         if len(params)>64 or len({x for x,_ in params})!=len(params): fail('INVALID_PROGRAM','source parameters')
-        if language=='rust' and any(kind.startswith('class:') for _,kind in params): fail('UNSUPPORTED_FEATURE','Rust struct function parameters')
         if owner: params.insert(0,('@this','class:'+owner))
-        records.append({'name':name,'key':key,'owner':owner,'constructor':is_constructor,'receiverMutable':rust_methods.get(id(node),False),'params':params,'returns':return_kind,'body':body})
+        records.append({'name':name,'key':key,'owner':owner,'constructor':is_constructor,'receiverMutable':rust_methods.get(id(node),False),'parameterMutable':parameter_mutability,'params':params,'returns':return_kind,'body':body})
     if any(record['owner'] is None and record['name'] in class_specs for record in records): fail('UNSUPPORTED_FEATURE','source constructor name collision')
     if entry_name is None:
         if len(records)!=1: fail('UNSUPPORTED_FEATURE','source entry selection')
         entry_name=records[0]['name']
     selected=[x for x in records if x['owner'] is None and x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
-    if any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:'): fail('UNSUPPORTED_FEATURE','source object entry ABI')
+    if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
         for record in records:
@@ -524,7 +524,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         while pending:
                             part=pending.pop();pending.extend(children(part))
                             if part['type'] in ('identifier','self') and text(part)==text(receiver): fail('UNSUPPORTED_FEATURE','Rust mutable receiver argument borrow')
-                    values.append(expression(arg,region,scope,depth+1))
+                    value,kind=expression(arg,region,scope,depth+1)
+                    if kind.startswith('class:'): value=rust_copy(value,kind,region)
+                    values.append((value,kind))
                 fid,expected,returns=functions[key]
                 if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','Rust method signature')
                 out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
@@ -596,7 +598,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     nested=children(arg)
                     if len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','source call argument form')
                     arg=nested[0]
-                parts.append(expression(arg,region,scope,depth+1))
+                value,t=expression(arg,region,scope,depth+1)
+                if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
+                parts.append((value,t))
             fid,expected,returns=functions[key]
             if [t for _,t in parts]!=expected: fail('INVALID_PROGRAM','source call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in parts]});return out,returns
@@ -627,6 +631,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='lua' and t=='dynamic' and returns in ('i64','bool'):
             result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(returns)});value=result;t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
+        if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
         region.append({'op':'return','value':value});return region
     def csharp_block(node,scope,mutable,returns,depth=0,*,loop=False):
         if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','C# block form')
@@ -1072,7 +1077,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         fid,kinds,returns=functions[record['key']];scope={};params=[]
         for (name,_),kind in zip(record['params'],kinds):
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':descriptor(kind)})
-            if name=='@this' and record['receiverMutable']: mutable_refs.add(value)
+            if name=='@this' and record['receiverMutable'] or record['parameterMutable'].get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
         body=record['body'];parts=children(body)
         if language=='rust' and body['type']=='block' and len(parts)>1:
             pending=[body];has_loop=False
@@ -1080,7 +1085,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 item=pending.pop()
                 if item['type']=='while_expression': has_loop=True;break
                 pending.extend(children(item))
-            lowered=rust_cfg(body,scope,{name:False for name in scope},returns) if has_loop else rust_block(body,scope,{name:False for name in scope},returns)
+            lowered=rust_cfg(body,scope,{name:record['parameterMutable'].get(name,False) for name in scope},returns) if has_loop else rust_block(body,scope,{name:record['parameterMutable'].get(name,False) for name in scope},returns)
         elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
             pending=[parts[0]];has_loop=False
             while pending:
@@ -1109,5 +1114,6 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         else: lowered=return_region(body,scope,returns)
         if record['constructor']: lowered.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
-    entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
+    entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
+    args=[rust_copy(item['id'],kind,entry_setup) if language=='rust' and kind.startswith('class:') else item['id'] for item,kind in zip(inputs,kinds)]
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+inputs+entry_setup+[{'op':'call','id':out,'callee':fid,'args':args},{'op':'return','value':out}]})
