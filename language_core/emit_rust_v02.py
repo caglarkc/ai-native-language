@@ -35,7 +35,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
-    if global_manifest is not None and any(op['type'].kind in ('jsobject','jsiterator') for op in inputs): fail('UNSUPPORTED_FEATURE','Rust shared JavaScript raw handle input')
+    if global_manifest is not None and any(op['type'].kind in ('jsobject','jsiterator','dynamic') for op in inputs): fail('UNSUPPORTED_FEATURE','Rust shared JavaScript raw or dynamic input')
     names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','address':'Option<std::rc::Rc<Addr>>','dynamic':'std::rc::Rc<Dynamic>','exception':'std::rc::Rc<PException>','unit':'()','jsobject':'usize','jsiterator':'usize'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
