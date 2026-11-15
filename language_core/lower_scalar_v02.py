@@ -23,9 +23,15 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if kind.startswith('struct:'):
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
             return {'kind':'ref','nominal':struct_ids[kind],'nullable':False}
-        if kind.startswith('slice:'): return {'kind':'array','element':{'kind':kind[6:]},'nullable':False}
+        if kind.startswith('slice:'): return {'kind':'array','element':{'kind':'dynamic' if kind[6:]=='bytes' else kind[6:]},'nullable':False}
         return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
+    def slice_box(value,kind,region):
+        if kind!='bytes': return value
+        result=ident();region.append({'op':'dynamicBox','id':result,'value':value});return result
+    def slice_unbox(value,kind,region):
+        if kind!='bytes': return value
+        result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(kind)});return result
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
         k=node['kind'];t=node['type']
@@ -67,21 +73,21 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             out=ident();region.append({'op':'load','id':out,'object':obj,'field':node['field']});return out,t
         if k=='sliceNew':
             element=t[6:] if t.startswith('slice:') else None
-            if element not in ('i32','i64','bool'): fail('INVALID_PROGRAM','Scalar slice element')
+            if element not in ('i32','i64','bool','bytes'): fail('INVALID_PROGRAM','Scalar slice element')
             values=[expression(item,region,scope,depth+1) for item in node['values']]
             if any(kind!=element for _,kind in values): fail('INVALID_PROGRAM','Scalar slice value')
-            length=ident();array=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':{'kind':element},'length':length}])
+            length=ident();array=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':{'kind':'dynamic' if element=='bytes' else element},'length':length}])
             for i,(value,_) in enumerate(values):
-                index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
+                value=slice_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
             return array,t
         if k=='sliceRangeLoad':
             array,kind=expression(node['array'],region,scope,depth+1);index,index_kind=expression(node['index'],region,scope,depth+1)
             if kind!='slice:'+t or index_kind!='i32': fail('INVALID_PROGRAM','Scalar slice range index')
-            out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return out,t
+            out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return slice_unbox(out,t,region),t
         if k=='sliceIndex':
             array,kind=expression(node['array'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice index type')
-            index=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayLoad','id':out,'array':array,'index':index}]);return out,t
+            index=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayLoad','id':out,'array':array,'index':index}]);return slice_unbox(out,t,region),t
         if k=='length':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bytes' and not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar length operand')
@@ -194,7 +200,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         elif k=='arraySet':
             array,kind=expression(node['array'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
-            index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayStore','array':array,'index':index,'value':value}])
+            value=slice_box(value,t,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayStore','array':array,'index':index,'value':value}])
         elif k=='globalSet':
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')

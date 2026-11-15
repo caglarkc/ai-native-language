@@ -50,7 +50,7 @@ def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_s
         while stack:
             item=stack.pop()
             if isinstance(item,dict):
-                if item.get('type')=='bytes' or item.get('returns')=='bytes': fail('UNSUPPORTED_FEATURE','Go byte string profile required')
+                if item.get('type') in ('bytes','slice:bytes') or item.get('returns') in ('bytes','slice:bytes'): fail('UNSUPPORTED_FEATURE','Go byte string profile required')
                 stack.extend(item.values())
             elif isinstance(item,list): stack.extend(item)
     entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name) and (entry_source is None or n['source']==entry_source)]

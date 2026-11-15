@@ -65,7 +65,7 @@ def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30,_colle
         while stack:
             value=stack.pop()
             if isinstance(value,dict):
-                if value.get('type')=='bytes' or value.get('returns')=='bytes': fail('UNSUPPORTED_FEATURE','Go byte string profile required')
+                if value.get('type') in ('bytes','slice:bytes') or value.get('returns') in ('bytes','slice:bytes'): fail('UNSUPPORTED_FEATURE','Go byte string profile required')
                 stack.extend(value.values())
             elif isinstance(value,list): stack.extend(value)
     nodes.sort(key=lambda x:x['name']);symbols={};entry=manifest['entryPackage']+'::'+manifest['entry']
