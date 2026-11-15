@@ -44,10 +44,10 @@ def emit_c_project(collection,*,cpp=False):
         values.append(expression)
     link='extern "C" ' if cpp else ''
     body=('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  return p;'
-    classes={}
+    classes={};class_mro={}
     for module in collection['modules']:
         for entry in module['exports']:
-            own,_=materialize(entry['program']);classes.update(own)
+            own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=[link+'Obj *newObject(Project *project,const char *kind,const Value *fields,size_t count) { if(!project || project->ctx.project!=project || !kind || (count && !fields)) return NULL;']
     for cid,fields in sorted(classes.items()):
         tags={'bool':1,'i32':2,'i64':3,'f64':9}
@@ -60,6 +60,11 @@ def emit_c_project(collection,*,cpp=False):
     for kind,tag in dynamic_kinds.items():
         check=' if(!value.data.u || value.data.u->size>1000000 || (value.data.u->size && !value.data.u->units)) return _zero(); for(size_t i=0;i<value.data.u->size;i++) if(value.data.u->units[i]>1114111u) return _zero(); value=_value_u(_new_text(c,value.data.u->units,value.data.u->size));' if kind=='unicode' else ''
         api.append('  if(strcmp(kind,"'+kind+'") == 0) { if(value.tag!='+str(tag)+') return _zero();'+check+' return _value_y(_dynamic_box(c,"'+repr(Type(kind))+'",value)); }')
+    api.extend(['  return _zero();','}'])
+    api.append(link+'Value newDynamicObject(Project *p,Obj *object,const char *nominal) { if(!p || p->ctx.project!=p || !nominal) return _zero(); Obj *owned=p->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned) return _zero();')
+    for cid in sorted(classes):
+        allowed=[child for child in classes if cid in class_mro[child]];condition=' || '.join('strcmp(owned->kind,"'+child+'")==0' for child in allowed)
+        api.append('  if(strcmp(nominal,"'+cid+'")==0 && ('+condition+')) return _value_y(_dynamic_box(&p->ctx,"'+repr(Type('ref',cid))+'",_value_o(owned)));')
     api.extend(['  return _zero();','}'])
     api.append('static int _projectListTag(const char *kind) {')
     for cid,fields in sorted(classes.items()):

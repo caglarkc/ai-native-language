@@ -23,7 +23,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable object input ABI')
@@ -204,6 +204,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'->message'
             elif kind=='exceptionIs': t=Type('bool');expression='_matches_exception('+v(op['value'])+', '+c_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                source=v(op['value']);tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                tag_check=' || '.join('strcmp('+source+'->tag, '+c_string(tag)+')==0' for tag in tags) or 'false'
+                class_check=' || '.join('_dynamic_ref_class(_ctx, '+source+', '+c_string(cid)+')' for cid in allowed) or 'false'
+                condition=source+' && ('+tag_check+') && ('+class_check+')'
+                if kind=='dynamicRefIs': t=Type('bool');expression='('+condition+')'
+                else: t=op['type'];expression='_dynamic_ref_unbox(_ctx, '+source+', ('+condition+'))';checked=True
             elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'unicode':5,'bigint':8,'f64':9,'dynamic':11}[op['element'].kind])+')';checked=True
@@ -287,6 +294,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
     at=next(i for i,x in enumerate(lines) if x.startswith('static void *_alloc('))+1
     lines[at:at]=['static Dynamic *_dynamic_box(Context *c,const char *tag,Value value) { Dynamic *x=(Dynamic*)_alloc(c,sizeof(Dynamic)); x->tag=tag; x->value=value; x->next=c->dynamics; c->dynamics=x; return x; }', 'static Value _dynamic_unbox(Context *c,Dynamic *x,const char *tag) { if(!x || strcmp(x->tag,tag)!=0) { c->error="python.TypeError"; return _zero(); } return x->value; }']
+    lines[at+2:at+2]=['static bool _dynamic_ref_class(Context *c,Dynamic *d,const char *kind) { if(!d || d->value.tag!=6 || !d->value.data.o) return false; Obj *o=c->objects; while(o && o!=d->value.data.o) o=o->next; return o && strcmp(o->kind,kind)==0; }', 'static Obj *_dynamic_ref_unbox(Context *c,Dynamic *d,bool match) { if(!match) { c->error="python.TypeError"; return NULL; } return d->value.data.o; }']
     if '"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals']):
         lines.insert(0,'#include <float.h>')
         lines.insert(1,'#ifdef __FAST_MATH__\n#error fast_math_not_supported\n#endif\n#if FLT_RADIX != 2 || DBL_MANT_DIG != 53 || DBL_MAX_EXP != 1024\n#error IEEE_binary64_required\n#endif')

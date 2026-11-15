@@ -735,3 +735,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Swift `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject`, proje heap'ine ait nesnenin dynamic list/dict içinde gerçek alt türüne göre daraltılmasını sağlar; Base etiketli Child override Swift smoke'ta 7 verdi (CFG derleyici uyarısı mevcut). Genel nested alan/hostile-host ve kapsamlı doğrulama açık.
 
 - Ruby `dynamicRefIs`/`dynamicRefUnbox` ve `ProjectFactory.dynamic_object` proje heap nesnelerini dynamic list/dict içinde somut alt türe göre daraltır; Base etiketli Child override Ruby smoke'ta 7 verdi. Hostile-host, genel nested alan ve kapsamlı doğrulama açık.
+
+- C/C++ `dynamicRefIs`/`dynamicRefUnbox` ve `newDynamicObject`, proje heap kimliği/nominal alt türle dinamik nesne referanslarını list/dict içinde taşır; Base etiketli Child override C11/C++17 smoke'ta 7 verdi. AMD64 SysV aynı örnekten assembly üretti, çalıştırılmadı. Nested alan, hostile-host ve kapsamlı doğrulama açık.
