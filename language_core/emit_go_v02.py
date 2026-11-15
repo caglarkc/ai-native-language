@@ -8,7 +8,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_go(program):
+def emit_go(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -109,7 +114,10 @@ def emit_go(program):
                 lines.extend([indent+'\tdefault: panic("invalid CFG program counter")',indent+'\t}',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];expression='_effectValue(_heap.effects['+go_string(op['symbol'])+']([]any{'+', '.join(v(x) for x in op['args'])+'}), '+go_string(t.kind)+').('+typename(t)+')'
+            elif kind=='const':
                 t=op['type'];typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
                 value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
@@ -155,7 +163,7 @@ def emit_go(program):
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
            'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }',
-           'type Heap struct { sequence int; elements int; events []any }',
+           'type Heap struct { sequence int; elements int; events []any; effects map[string]func([]any)any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
            'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
@@ -179,6 +187,15 @@ def emit_go(program):
            'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }',
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
+    if effect_manifest is not None:
+        lines.insert(1, 'import ("crypto/sha256"; "encoding/hex")')
+        lines.append('func _effectValue(x any, kind string) any { switch kind { case "bool": if _,ok:=x.(bool); ok { return x }; case "i32": if _,ok:=x.(int32); ok { return x }; case "i64": if _,ok:=x.(int64); ok { return x }; case "bytes": if v,ok:=x.(string); ok && len(v)<=1000000 { return v } }; panic("invalid effect result") }')
+        lines.append('func _bindEffects(artifacts map[string][]byte, adapters map[string]func([]any)any, permissions map[string]bool) map[string]func([]any)any {')
+        lines.append('  if len(artifacts)!='+str(len(effect_manifest['effects']))+' || len(adapters)!='+str(len(effect_manifest['effects']))+' { panic("invalid effect bindings") }; out:=map[string]func([]any)any{}')
+        for effect in effect_manifest['effects']:
+            symbol=go_string(effect['symbol']);permission=go_string(effect['permission']);digest=go_string(effect['artifactSha256'])
+            lines.append('  { if !permissions['+permission+'] { panic("effect permission denied") }; data,ok:=artifacts['+symbol+']; if !ok { panic("missing artifact") }; hash:=sha256.Sum256(data); if hex.EncodeToString(hash[:])!='+digest+' { panic("adapter integrity failure") }; adapter,ok:=adapters['+symbol+']; if !ok || adapter==nil { panic("invalid adapter") }; out['+symbol+']=adapter }')
+        lines.extend(['  return out','}'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+' '+typename(param['type']))
@@ -190,6 +207,7 @@ def emit_go(program):
         lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
+    if effect_manifest is not None: args+=['effectArtifacts map[string][]byte','effectAdapters map[string]func([]any)any','effectPermissions map[string]bool']
     lines.append('func Run('+', '.join(args)+') (result Result) {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
@@ -202,5 +220,7 @@ def emit_go(program):
             if kind=='unicode': lines.append('\t\tfor _, point := range '+arg+'.Points { if point < 0 || point > 1114111 { panic("invalid input") } }')
             lines.append('\t\t'+arg+' = &'+('Text' if kind=='text' else 'Unicode')+'{'+field+': append([]'+typ+'{}, '+arg+'.'+field+'...)}')
             lines.append('\t}')
-    lines.extend(['\t_heap := &Heap{events:[]any{}}', '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}', '}'])
+    lines.append('\t_heap := &Heap{events:[]any{}}')
+    if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
+    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}', '}'])
     return '\n'.join(lines)+'\n'
