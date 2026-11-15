@@ -435,6 +435,47 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def dynamic_cfg(node,scope,returns):
+        def convert(item,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','source CFG depth')
+            kind=item['type'];parts=children(item)
+            if kind in ('block','compound_statement'): return {'kind':'sequence','items':[convert(x,depth+1) for x in parts]}
+            if kind in ('else_statement','else_clause'):
+                if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source CFG else')
+                return convert(parts[0],depth+1)
+            if kind=='while_statement': return {'kind':'loop','condition':field(item,'condition'),'body':convert(field(item,'body'),depth+1)}
+            if kind=='if_statement':
+                alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
+                if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','source CFG branch')
+                then=field(item,'body' if language=='php' else 'consequence')
+                return {'kind':'if','condition':field(item,'condition'),'then':convert(then,depth+1),'else':convert(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
+            if kind in ('break_statement','continue_statement'):
+                keyword='break' if kind=='break_statement' else 'continue'
+                if language=='lua' and keyword=='continue' or language=='php' and not re.fullmatch(keyword+r'\s*;',text(item)): fail('UNSUPPORTED_FEATURE','source loop control')
+                return {'kind':keyword}
+            if kind=='return_statement': return {'kind':'return','source':item}
+            if language=='php' and kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression': return {'kind':'local','source':parts[0]}
+            if language=='lua' and kind=='assignment_statement': return {'kind':'local','source':item}
+            fail('UNSUPPORTED_FEATURE','source CFG statement')
+        record=convert(node)
+        def leaf(item,local,depth):
+            source=item['source']
+            if item['kind']=='return': return return_region(source,local,returns,depth)
+            if language=='php':
+                left=field(source,'left');right=field(source,'right')
+                if left['type']!='variable_name' or raw[left['end']:right['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','PHP local assignment')
+            else:
+                parts=children(source)
+                if len(parts)!=2 or parts[0]['type']!='variable_list' or parts[1]['type']!='expression_list': fail('UNSUPPORTED_FEATURE','Lua assignment')
+                lefts=children(parts[0]);rights=children(parts[1])
+                if len(lefts)!=1 or len(rights)!=1 or lefts[0]['type']!='identifier': fail('UNSUPPORTED_FEATURE','Lua assignment binding')
+                left,right=lefts[0],rights[0]
+            name=text(left)
+            if name not in local: fail('UNSUPPORTED_FEATURE','source CFG unbound assignment')
+            region=[];value,t=expression(right,region,local,depth+1)
+            if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
+            local[name]=(value,t);return region
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
     def csharp_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False):
             if depth>64: fail('RESOURCE_LIMIT','C# CFG depth')
@@ -571,6 +612,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
+        elif language in ('php','lua') and body['type'] in ('compound_statement','block'):
+            pending=[body];has_loop=False
+            while pending:
+                item=pending.pop()
+                if item['type']=='while_statement': has_loop=True;break
+                pending.extend(children(item))
+            lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
