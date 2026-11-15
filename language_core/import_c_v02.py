@@ -1,7 +1,7 @@
 """Clang-bound C/C++ scalar functions directly into experimental P/0.2.
 
-This is a closed-world scalar subset. Signed arithmetic and most conversions
-are rejected; no 0.1 migration is activated by this importer.
+This is a closed-world scalar and bounded-record subset. Unsupported arithmetic
+and conversions are rejected; no 0.1 migration is activated by this importer.
 """
 import json
 import re
@@ -108,6 +108,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             for name,_,_ in fields:
                 loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,loaded))
             for name,loaded in values: region.append({'op':'store','object':target,'field':name,'value':loaded})
+        def checked_signed(left,right,kind,operator,region):
+            zero=ident();value=ident();left_neg=ident();right_neg=ident();value_neg=ident();same_inputs=ident();same_result=ident();different_result=ident()
+            region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'add' if operator=='+' else 'sub','id':value,'left':left,'right':right},{'op':'lt','id':left_neg,'left':left,'right':zero},{'op':'lt','id':right_neg,'left':right,'right':zero},{'op':'lt','id':value_neg,'left':value,'right':zero},{'op':'eq','id':same_inputs,'left':left_neg,'right':right_neg},{'op':'eq','id':same_result,'left':left_neg,'right':value_neg},{'op':'not','id':different_result,'value':same_result}])
+            candidate=same_inputs
+            if operator=='-': candidate=ident();region.append({'op':'not','id':candidate,'value':same_inputs})
+            region.append({'op':'if','condition':candidate,'then':[{'op':'if','condition':different_result,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}],'else':[]})
+            return value,kind
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
@@ -194,6 +201,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if operator in ('!=','<=','>='):
                     inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
                 return predicate_result(value,region,condition)
+            if kind=='BinaryOperator' and n.get('opcode') in ('+','-') and len(children)==2:
+                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C arithmetic conversion')
+                return checked_signed(left,right,lt,n['opcode'],region)
             if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
                 test,ct=expr(children[0],region,depth+1,condition=True)
                 if ct!='bool': fail('UNSUPPORTED_FEATURE','C conditional truthiness conversion')
@@ -216,6 +227,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value=ident();region.append({'op':'call','id':value,'callee':call_id,'args':[v for v,_ in args]});return value,ret
             if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
+            elif kind=='UnaryOperator' and n.get('opcode') in ('+','-') and len(children)==1:
+                value,t=expr(children[0],region,depth+1)
+                if t not in ('i32','i64') or mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C unary arithmetic')
+                if n['opcode']=='+': return value,t
+                zero=ident();region.append({'op':'const','id':zero,'type':{'kind':t},'value':'0'});return checked_signed(zero,value,t,'-',region)
             if kind=='CXXBoolLiteralExpr' and typename=='bool':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':n['value']});return value,'bool'
             if kind=='IntegerLiteral' and typename in ('int','long'):
@@ -256,6 +272,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 loop={'kind':'loop','condition':test or None,'body':cfg_record(body_node,depth+1),'post':cfg_record(post,depth+1) if post else {'kind':'sequence','items':[]}}
                 return {'kind':'sequence','items':prefix+[loop]}
             if kind=='BinaryOperator' and n.get('opcode')=='=': return {'kind':'local','source':n}
+            if kind=='CompoundAssignOperator' and n.get('opcode') in ('+=','-=') or kind=='UnaryOperator' and n.get('opcode') in ('++','--'): return {'kind':'local','source':n}
             if kind=='CXXOperatorCallExpr': return {'kind':'local','source':n}
             if kind=='NullStmt': return {'kind':'sequence','items':[]}
             fail('UNSUPPORTED_FEATURE','C CFG statement')
@@ -277,6 +294,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value,t=expr(children[0],region)
                 if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
                 local[name]=(copy_struct(value,t,region),t);return region
+            if kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','++','--'):
+                target=children[0] if children else {};ref=target.get('referencedDecl',{}).get('id')
+                if target.get('kind')!='DeclRefExpr' or ref not in local or local[ref][1] not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
+                left,t=local[ref];operator='+' if n['opcode'] in ('+=','++') else '-'
+                if n['opcode'] in ('++','--'):
+                    if len(children)!=1: fail('UNSUPPORTED_FEATURE','C increment')
+                    right=ident();region.append({'op':'const','id':right,'type':{'kind':t},'value':'1'})
+                else:
+                    if len(children)!=2: fail('UNSUPPORTED_FEATURE','C compound assignment')
+                    right,rt=expr(children[1],region)
+                    if rt!=t or n.get('computeResultType',{}).get('qualType')!=target.get('type',{}).get('qualType'): fail('UNSUPPORTED_FEATURE','C compound assignment conversion')
+                value,_=checked_signed(left,right,t,operator,region);local[ref]=(value,t);return region
             if kind=='CXXOperatorCallExpr' and len(children)==3:
                 callee,target,rhs=children
                 callee_children=callee.get('inner',[]);rhs_children=rhs.get('inner',[])
