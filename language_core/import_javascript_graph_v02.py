@@ -123,6 +123,9 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                             for part in (statement.get('init'),statement.get('update')):
                                 if part is not None: supported_step({'type':'ExpressionStatement','expression':part},depth+1,loops)
                         supported_step(statement['body'],depth+1,loops+1)
+                    elif kind=='TryStatement':
+                        if statement.get('handler') is not None or statement.get('finalizer') is None: fail('UNSUPPORTED_FEATURE','JavaScript initializer catch or missing finally')
+                        supported_step(statement['block'],depth+1,loops);supported_step(statement['finalizer'],depth+1,loops)
                     elif kind in ('BreakStatement','ContinueStatement'):
                         if not loops or statement.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript initializer loop control')
                     elif kind=='ExpressionStatement':

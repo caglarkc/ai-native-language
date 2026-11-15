@@ -271,6 +271,26 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind in ('BreakStatement','ContinueStatement'):
                 if item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript labeled loop control')
                 return {'kind':'break' if kind=='BreakStatement' else 'continue'}
+            if kind=='TryStatement':
+                if item.get('handler') is not None or item.get('finalizer') is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG catch or missing finally')
+                locals_declared={param['name'] for param in fn['params']};pending=[fn['body']]
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                pending=[item['block'],item['finalizer']]
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type') in ('VariableDeclaration','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                        if candidate.get('type')=='AssignmentExpression':
+                            target=candidate.get('left',{})
+                            if target.get('type')!='Identifier' or target['name'] not in global_bindings or target['name'] in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                return {'kind':'try','body':cfg_record(item['block'],depth+1),'finally':cfg_record(item['finalizer'],depth+1)}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1),'else':cfg_record(item['alternate'],depth+1) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind in ('WhileStatement','ForStatement'):
