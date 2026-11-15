@@ -414,3 +414,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby açık global manifest ve ProjectState ile çoklu public koleksiyonu tek Ruby kaynağına indirir; public sınıf ad eşlemesi ve saklı başlangıç factory'si üretilir. İki Go package/iki public giriş→Ruby ortak state 0→1→1 temel smoke geçti. Global ref/array, heap/exception kimlik farkları, concurrency/rollback ve kapsamlı doğrulama açık.
 
 - Dart VM açık global manifestli çoklu public proje tek Dart kaynağı, ortak heap/state ve saklı başlangıç factory'si üretir. Go iki package/iki giriş→Dart 0→1→1 temel smoke geçti; ilk çoklu wrapper denemesi yanlış yöntemi yeniden adlandırdığı için derlenmedi, düzeltilip tekrarlandı. Global ref/array, Dart Web, concurrency/rollback ve kapsamlı doğrulama açık.
+
+- Swift açık global manifestli çoklu public proje tek kaynak, ortak heap/state ve saklı başlangıç factory'si üretir; global tip/sınır denetimi uygulanır. Go iki package/iki giriş→Swift 0→1→1 temel compile/run smoke geçti. Global ref/array, concurrency/rollback ve kapsamlı doğrulama açık.

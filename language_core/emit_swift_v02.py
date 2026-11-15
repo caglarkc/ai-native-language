@@ -4,12 +4,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_swift(program, *, effect_manifest=None):
+def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -114,7 +120,13 @@ def emit_swift(program, *, effect_manifest=None):
                 out.extend([indent+'    default: fatalError("invalid CFG program counter")',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression='_as_'+t.kind+'(try _state.read('+text(op['name'])+'))'
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];out.append(indent+'try _state.write('+text(op['name'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=['.'+variant(param)+'('+v(arg)+')' for arg,param in zip(op['args'],op['params'])]
                 expression='_as_'+t.kind+'(try _checkedEffectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+'))'
@@ -154,7 +166,7 @@ def emit_swift(program, *, effect_manifest=None):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
                 expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
+                t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+(', _state' if global_manifest is not None else '')+')'
                 if kind=='callUnit': out.append(indent+expression);continue
             else: fail('UNSUPPORTED_FEATURE','Swift 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression)
@@ -166,7 +178,7 @@ def emit_swift(program, *, effect_manifest=None):
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
            'public final class Obj { let id:Int; var fields:[String:Value]; init(_ id:Int,_ fields:[String:Value]) { self.id=id; self.fields=fields } }',
            'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
-           'private final class Heap {',
+           'fileprivate final class Heap {',
            '    var sequence=0; var elements=0; var events:[Event]=[]',
            '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
@@ -201,13 +213,32 @@ def emit_swift(program, *, effect_manifest=None):
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('    do { guard permissions.contains('+permission+'), let data=artifacts['+symbol+'], let adapter=adapters['+symbol+'] else { return nil }; if SHA256.hash(data:data).map({ String(format:"%02x",$0) }).joined() != '+digest+' { return nil }; result['+symbol+']=adapter }')
         lines.extend(['    return result','}'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.append('private func _globalCheck(_ name:String,_ value:Value) throws -> Value { switch name {')
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  case '+name+':')
+            if kind in ('bool','i32','i64'): lines.append('    if case .'+kind+' = value { return value }; throw VMError.thrown("INVALID_GLOBAL")')
+            elif kind=='bytes': lines.append('    if case let .bytes(x)=value, x.count<=1000000 { return value }; throw VMError.thrown("INVALID_GLOBAL")')
+            elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
+            else: lines.append('    if case let .unicode(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 && a.allSatisfy({ $0>=0 && $0<=1114111 }) { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
+        lines.extend(['  default: throw VMError.thrown("INVALID_GLOBAL")','} }',
+          'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
+          '  public init(_ initial:[String:Value]) throws { if initial.count != '+str(len(global_manifest['globals']))+' { throw VMError.thrown("INVALID_GLOBAL") }'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck('+name+',value) }')
+        lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
-        lines.append('private func _f'+fn['id']+'(_ _heap: Heap'+''.join(', '+p for p in params)+') throws -> '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
+        lines.append('private func _f'+fn['id']+'(_ _heap: Heap'+''.join(', '+p for p in params)+(', _ _state:ProjectState' if global_manifest is not None else '')+') throws -> '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
     args=['_ '+v(op['id'])+': '+typename(op['type']) for op in inputs]
-    lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    execute_args=list(args)
+    if global_manifest is not None: execute_args+=['_ _state:ProjectState']
+    lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
     values=', '.join(v(op['id']) for op in inputs)
+    if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
     for op in inputs:
@@ -216,7 +247,9 @@ def emit_swift(program, *, effect_manifest=None):
         if kind in ('text','unicode'):
             if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
             lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
-    lines.append('    let heap=Heap()')
+    if global_manifest is not None: lines.append('    if projectState.contract != '+text(contract)+' { return Outcome(result:.failure(.thrown("INVALID_GLOBAL")),events:[]) }; let _state=projectState; let heap=projectState.heap; let eventStart=heap.events.count')
+    else: lines.append('    let heap=Heap()')
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
-    lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
+    lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
+    if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
     return '\n'.join(lines)+'\n'
