@@ -21,7 +21,7 @@ def emit_r_project(collection):
         if kind=='bool': expression='TRUE' if value else 'FALSE'
         elif kind=='bytes': expression='c('+', '.join(str(x)+'L' for x in value.units)+')' if value.units else 'integer(0)'
         elif kind=='unicode': expression='c('+', '.join(str(x)+'L' for x in value.points)+')' if value.points else 'integer(0)'
-        elif kind in ('i32','i64'): expression='gmp::as.bigz("'+str(value)+'")'
+        elif kind in ('i32','i64','bigint'): expression='gmp::as.bigz("'+str(value)+'")'
         else: fail('UNSUPPORTED_FEATURE','R project global initializer')
         values.append(expression)
     first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+')))']

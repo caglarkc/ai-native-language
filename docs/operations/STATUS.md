@@ -452,3 +452,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart VM P bigint lowering `BigInt` ile eklendi: 4096 basamak sınırı, Python işaretli floor/modulo, büyük Unicode index ve shared global. Python→Dart 80 basamak negatif floor ve çoklu public büyük global temel smoke geçti. Dart Web ve bağımsız oracle/kapsamlı test açık.
 
 - PHP/GMP bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; PHP/GMP yok, sözdizimi/çalışma, GMP yuvarlama API'si ve kapsamlı oracle doğrulanmadı.
+
+- R/GMP bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; R/GMP yok, sözdizimi/çalışma ve kapsamlı oracle doğrulanmadı.
