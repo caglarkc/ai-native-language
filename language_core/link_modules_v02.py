@@ -73,3 +73,53 @@ def link_collection(collection,bindings):
             program['instructions']=copy.deepcopy(all_functions)+root;program['revision']=_revision();validate(program)
     linked['revision']=_revision();validate_collection(linked)
     return {'collection':linked,'bindings':records,'status':'unverified'}
+
+_GRAPH_MAGIC=b'AIGRPH02\n'
+
+def encode_link_graph(collection,bindings):
+    """Persist unlinked source programs and explicit edges, validating first."""
+    import hashlib
+    from .codec import canonical
+    link_collection(collection,bindings)
+    raw=canonical({'format':'0.1','collection':collection,'bindings':bindings})
+    if len(raw)>128*1024*1024: fail('RESOURCE_LIMIT','link graph size')
+    return _GRAPH_MAGIC+hashlib.sha256(raw).digest()+raw
+
+def decode_link_graph(data):
+    import hashlib
+    from .codec import canonical,parse
+    if not isinstance(data,bytes) or len(data)<len(_GRAPH_MAGIC)+32 or not data.startswith(_GRAPH_MAGIC): fail('INVALID_FORMAT','link graph header')
+    checksum=data[len(_GRAPH_MAGIC):len(_GRAPH_MAGIC)+32];raw=data[len(_GRAPH_MAGIC)+32:]
+    if hashlib.sha256(raw).digest()!=checksum: fail('INTEGRITY_FAILURE','link graph hash')
+    graph=parse(raw)
+    if canonical(graph)!=raw or not isinstance(graph,dict) or set(graph)!={'format','collection','bindings'} or graph['format']!='0.1': fail('INVALID_FORMAT','link graph fields')
+    link_collection(graph['collection'],graph['bindings'])
+    return graph
+
+class LinkedProject:
+    """Process-local revision edits, with link validation before accepting edits."""
+    def __init__(self,collection,bindings):
+        from .multi_project_v02 import MultiProject
+        link_collection(collection,bindings)
+        self._project=MultiProject(collection);self._bindings=copy.deepcopy(bindings)
+    def snapshot(self): return self._project.snapshot()
+    def apply(self,module,name,txid,expected_collection,expected_program,edits):
+        from .multi_project_v02 import MultiProject
+        candidate=MultiProject(self.snapshot())
+        candidate.apply(module,name,txid,expected_collection,expected_program,edits)
+        link_collection(candidate.snapshot(),self._bindings)
+        return self._project.apply(module,name,txid,expected_collection,expected_program,edits)
+    def emit(self,module,name,target,*,expected_collection):
+        from .targets_v02 import emit_source
+        snapshot=self.snapshot()
+        if snapshot['revision']!=expected_collection: fail('STALE_REVISION','collection revision changed')
+        linked=link_collection(snapshot,self._bindings)['collection']
+        for m in linked['modules']:
+            if m['name']==module:
+                for e in m['exports']:
+                    if e['name']==name: return emit_source(e['program'],target)
+        fail('UNRESOLVED_BINDING','public entry')
+    def package(self,*,expected_collection):
+        snapshot=self.snapshot()
+        if snapshot['revision']!=expected_collection: fail('STALE_REVISION','collection revision changed')
+        return encode_link_graph(snapshot,self._bindings)
