@@ -43,6 +43,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             return scope[node['name']]
         if k=='literal':
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='derefStruct':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if not t.startswith('struct:') or kind!='ptr:'+t: fail('INVALID_PROGRAM','Scalar struct dereference')
+            return value,t
         if k=='addressStruct':
             value,kind=expression(node['value'],region,scope,depth+1)
             if not t.startswith('ptr:struct:') or t[4:]!=kind: fail('INVALID_PROGRAM','Scalar struct pointer')

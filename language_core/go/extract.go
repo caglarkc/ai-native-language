@@ -97,6 +97,8 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
             return map[string]any{"kind":"structLoad","type":t,"object":e.expr(n.X,depth+1),"field":n.Sel.Name}
         }
         if name,ok:=e.globals[e.info.Uses[n.Sel]]; ok { return map[string]any{"kind":"global","type":t,"name":name} }; reject()
+    case *ast.StarExpr:
+        if !strings.HasPrefix(t,"struct:") { reject() };value:=e.expr(n.X,depth+1);if value["type"]!="ptr:"+t { reject() };return map[string]any{"kind":"derefStruct","type":t,"value":value}
     case *ast.UnaryExpr:
         if n.Op==token.AND && strings.HasPrefix(t,"ptr:struct:") {
             if _,ok:=n.X.(*ast.CompositeLit);!ok { reject() };value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
