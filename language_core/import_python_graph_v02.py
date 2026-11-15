@@ -165,7 +165,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         pending=deque(tree.body);after_runtime_call=False
         while pending:
             node=pending.popleft()
-            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
+            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)) and not (_collection and isinstance(node,ast.If)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
             if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.args and not node.value.keywords:
                 target=node.value.func;key=None
                 if isinstance(target,ast.Name): key=bindings[module].get(target.id,(module,target.id))
@@ -174,7 +174,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 fn=functions[key]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':key[0],'name':key[1]});after_runtime_call=True;continue
-            if (after_runtime_call or manifest.get('runtimeInitialization',False) and _collection and isinstance(node,ast.While)) and isinstance(node,(ast.Assign,ast.If,ast.While)):
+            if (after_runtime_call or manifest.get('runtimeInitialization',False) and _collection and (isinstance(node,ast.While) or isinstance(node,ast.If) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)))) and isinstance(node,(ast.Assign,ast.If,ast.While)):
                 names=set()
                 def runtime_assignments(item,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','Python runtime initializer branch depth')
