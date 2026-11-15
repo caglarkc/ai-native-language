@@ -15,7 +15,7 @@ import (
     "strings"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; capacities map[types.Object]int; frozen map[types.Object]bool; nextVar int }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; capacities map[types.Object]int; rangeIndexes map[types.Object]bool; frozen map[types.Object]bool; nextVar int }
 func reject() { panic("unsupported Go source") }
 // Until build contexts are modeled, reject names that may select a platform,
 // architecture or test build. This also conservatively rejects other underscores.
@@ -149,6 +149,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         }
         if n.Ellipsis.IsValid() { reject() }
         if _,ok:=e.info.Uses[name].(*types.TypeName); ok && t=="i32" && len(n.Args)==1 {
+            if index,ok:=n.Args[0].(*ast.Ident);ok && e.rangeIndexes[e.info.Uses[index]] { obj:=e.info.Uses[index];name,ok:=e.vars[obj];if !ok { reject() };return map[string]any{"kind":"variable","type":"i32","name":name} }
             call,ok:=n.Args[0].(*ast.CallExpr); if !ok { reject() }
             builtin,ok:=call.Fun.(*ast.Ident); if !ok { reject() }; object,ok:=e.info.Uses[builtin].(*types.Builtin)
             if ok && object.Name()=="copy" { return e.sliceCopy(call,depth+1) }
@@ -271,17 +272,25 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if n.Tok==token.BREAK { return map[string]any{"kind":"break"} }
         return map[string]any{"kind":"continue"}
     case *ast.RangeStmt:
-        if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok || key.Name!="_" { reject() };value,ok:=n.Value.(*ast.Ident);if !ok || value.Name=="_" { reject() }
+        if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok { reject() }
+        var value *ast.Ident;if n.Value!=nil { value,ok=n.Value.(*ast.Ident);if !ok { reject() } }
         source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
-        var valueObject types.Object;items:=[]map[string]any{}
-        if n.Tok==token.DEFINE { valueObject=e.info.Defs[value];if valueObject==nil { reject() };e.nextVar++;e.vars[valueObject]=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":e.vars[valueObject],"type":element,"new":true,"value":zeroValue(valueObject.Type())}) } else { valueObject=e.info.Uses[value];if valueObject==nil { reject() } }
-        valueName,ok:=e.vars[valueObject];if !ok || kind(valueObject.Type())!=element { reject() }
+        items:=[]map[string]any{};valueName:="";indexName:=""
+        if key.Name!="_" {
+            if n.Tok!=token.DEFINE { reject() };obj:=e.info.Defs[key];if obj==nil || !types.Identical(obj.Type(),types.Typ[types.Int]) { reject() };e.nextVar++;indexName=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=indexName;e.rangeIndexes[obj]=true;items=append(items,map[string]any{"kind":"local","name":indexName,"type":"i32","new":true,"value":map[string]any{"kind":"literal","type":"i32","value":"0"}})
+        }
+        if value!=nil && value.Name!="_" {
+            var obj types.Object;if n.Tok==token.DEFINE { obj=e.info.Defs[value];if obj==nil { reject() };e.nextVar++;e.vars[obj]=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":e.vars[obj],"type":element,"new":true,"value":zeroValue(obj.Type())}) } else { obj=e.info.Uses[value];if obj==nil { reject() } }
+            valueName,ok=e.vars[obj];if !ok || kind(obj.Type())!=element { reject() }
+        }
+        if indexName=="" && valueName=="" { reject() }
         e.nextVar++;counter:=fmt.Sprintf("l%d",e.nextVar);zero:=map[string]any{"kind":"literal","type":"i32","value":"0"};one:=map[string]any{"kind":"literal","type":"i32","value":"1"};counterValue:=map[string]any{"kind":"variable","type":"i32","name":counter}
         items=append(items,map[string]any{"kind":"local","name":counter,"type":"i32","new":true,"value":zero})
         condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":map[string]any{"kind":"literal","type":"i32","value":fmt.Sprint(bound)}}
         e.nextVar++;captured:=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":captured,"type":sliceType,"new":true,"value":e.expr(source,depth+1)})
-        array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue}
-        body:=map[string]any{"kind":"sequence","items":[]map[string]any{{"kind":"local","name":valueName,"type":element,"new":false,"value":load},e.stmt(n.Body,depth+1)}}
+        bodyItems:=[]map[string]any{};if indexName!="" { bodyItems=append(bodyItems,map[string]any{"kind":"local","name":indexName,"type":"i32","new":false,"value":counterValue}) }
+        if valueName!="" { array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue};bodyItems=append(bodyItems,map[string]any{"kind":"local","name":valueName,"type":element,"new":false,"value":load}) }
+        bodyItems=append(bodyItems,e.stmt(n.Body,depth+1));body:=map[string]any{"kind":"sequence","items":bodyItems}
         post:=map[string]any{"kind":"local","name":counter,"type":"i32","new":false,"value":map[string]any{"kind":"binary","type":"i32","op":"add","left":counterValue,"right":one}}
         items=append(items,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post});return map[string]any{"kind":"sequence","items":items}
     case *ast.ForStmt:
@@ -308,7 +317,7 @@ func main() {
     for _,file:=range files { for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl);ok && gen.Tok==token.TYPE { for _,spec:=range gen.Specs { ts,ok:=spec.(*ast.TypeSpec);if !ok || ts.TypeParams!=nil || ts.Assign.IsValid() { reject() };if _,ok:=ts.Type.(*ast.StructType);!ok { reject() };kind(info.Defs[ts.Name].Type()) };continue };fn,ok:=decl.(*ast.FuncDecl); if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name]; if obj==nil || obj.Pkg()!=pkg { reject() }; e.functions[obj]=fn.Name.Name } }
     result:=[]map[string]any{}
     for _,file:=range files { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue }; obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() }
-        params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{};e.capacities=map[types.Object]int{};e.freezeAddressed(fn.Body)
+        params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{};e.capacities=map[types.Object]int{};e.rangeIndexes=map[types.Object]bool{};e.freezeAddressed(fn.Body)
         if (strings.HasPrefix(kind(sig.Results().At(0).Type()),"slice:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"struct:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"ptr:")) { reject() }
         for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" || (strings.HasPrefix(kind(p.Type()),"slice:") || strings.HasPrefix(kind(p.Type()),"struct:") || strings.HasPrefix(kind(p.Type()),"ptr:")) { reject() }; name:=fmt.Sprintf("p%d",i); e.vars[p]=name; params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
         result=append(result,map[string]any{"name":fn.Name.Name,"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
