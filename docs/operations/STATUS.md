@@ -328,3 +328,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go P/0.2 emitter `bytes` için yerel değişmez `string` ABI'si, byte literal/concat/length/equality ve giriş uzunluğu kontrolü üretir. Go kaynak→P→üretilmiş Go ile `[0,195,169,255]+[255]` temel derleme/çalıştırma sonucu uzunluk 5, son byte 255 oldu. Diğer hedefler (Python/JS/TS hariç) byte değerlerini hâlâ açık reddeder; kapsamlı test yapılmadı.
 
 - Java P/0.2 emitter `bytes` için kopyalanan `byte[]` giriş ABI'si, literal/concat/length ve içerik eşitliği üretir. Go kaynak→P→Java byte smoke JDK 17 ile derlenip çalıştı: uzunluk 5, son byte 255. İlk `javac` denemesi macOS Java launcher bulunamadığı için çalışmadı; kurulu Homebrew JDK yolu kullanıldı. Java byte array dönüşü açık ABI ve kapsamlı doğrulama yapılmadı.
+
+- Ruby P/0.2 emitter `bytes` için dondurulmuş 0..255 integer dizisi ABI'si ile literal/concat/length/equality ve giriş sınırı üretir. Go→P→Ruby temel smoke `[0,195,169,255,255]` ve 256 ret geçti; genel eşdeğerlik ve kapsamlı test yapılmadı.

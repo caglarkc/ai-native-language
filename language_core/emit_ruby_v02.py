@@ -1,11 +1,10 @@
 """Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_ruby(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -21,8 +20,8 @@ def emit_ruby(program):
             if kind=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' = _in'+str(inputs.index(op)));continue
             if kind=='const':
                 t=op['type'];value=op['value'];expr='nil' if value is None else 'true' if value is True else 'false' if value is False else str(value)
-            elif kind in ('text','unicode'):
-                t=Type(kind);expr='['+', '.join(str(x) for x in op['units' if kind=='text' else 'points'])+'].freeze'
+            elif kind in ('text','unicode','bytes'):
+                t=Type(kind);expr='['+', '.join(str(x) for x in op['points' if kind=='unicode' else 'units'])+'].freeze'
             elif kind=='not': t=Type('bool');expr='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if kind in ('eq','lt') else operand
@@ -36,6 +35,8 @@ def emit_ruby(program):
             elif kind=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') == '+v(op['right'])
+            elif kind=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
@@ -130,9 +131,9 @@ def emit_ruby(program):
         if kind=='bool': condition='!('+name+' == true || '+name+' == false)'
         elif kind in ('i32','i64'): condition='!'+name+'.instance_of?(Integer) || '+name+' < -(1 << '+str(int(kind[1:])-1)+') || '+name+' >= (1 << '+str(int(kind[1:])-1)+')'
         else:
-            upper='65535' if kind=='text' else '1114111';condition='!'+name+'.instance_of?(Array) || '+name+'.length>1000000 || '+name+'.any? { |x| !x.instance_of?(Integer) || x<0 || x>'+upper+' }'
+            upper='65535' if kind=='text' else '255' if kind=='bytes' else '1114111';condition='!'+name+'.instance_of?(Array) || '+name+'.length>1000000 || '+name+'.any? { |x| !x.instance_of?(Integer) || x<0 || x>'+upper+' }'
             if t.nullable: condition=name+' != nil && ('+condition+')'
         lines.append('    raise ArgumentError, "invalid input" if '+condition)
-        if kind in ('text','unicode'): lines.append('    '+name+' = '+name+'.dup.freeze unless '+name+'.nil?')
+        if kind in ('text','unicode','bytes'): lines.append('    '+name+' = '+name+'.dup.freeze unless '+name+'.nil?')
     lines.extend(['    @heap=Heap.new', '    begin', '      value=_execute('+', '.join(args)+')', '      {kind:"return", value:value, events:@heap.events}', '    rescue VMThrow => e', '      {kind:"throw", value:e.type, events:@heap.events}', '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'
