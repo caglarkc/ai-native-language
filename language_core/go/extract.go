@@ -118,28 +118,17 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
         if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
         reject()
+    case *ast.BranchStmt:
+        if n.Label!=nil || (n.Tok!=token.BREAK && n.Tok!=token.CONTINUE) { reject() }
+        if n.Tok==token.BREAK { return map[string]any{"kind":"break"} }
+        return map[string]any{"kind":"continue"}
     case *ast.ForStmt:
         out:=[]map[string]any{}; if n.Init!=nil { out=append(out,e.stmt(n.Init,depth+1)) }
         condition:=map[string]any{"kind":"literal","type":"bool","value":true}
         if n.Cond!=nil { condition=e.expr(n.Cond,0) }
-        lines:=n.Body.List;guardedBreak:=false;var guardedContinue map[string]any
-        if len(lines)>0 {
-            if guard,ok:=lines[0].(*ast.IfStmt);ok && guard.Init==nil && guard.Else==nil && len(guard.Body.List)==1 {
-                if branch,ok:=guard.Body.List[0].(*ast.BranchStmt);ok && branch.Tok==token.BREAK && branch.Label==nil {
-                    test:=e.expr(guard.Cond,0);if test["type"]!="bool" { reject() }
-                    condition=map[string]any{"kind":"binary","type":"bool","op":"and","left":condition,"right":map[string]any{"kind":"not","type":"bool","value":test}}
-                    lines=lines[1:];guardedBreak=true
-                } else if branch,ok:=guard.Body.List[0].(*ast.BranchStmt);ok && branch.Tok==token.CONTINUE && branch.Label==nil {
-                    guardedContinue=e.expr(guard.Cond,0);if guardedContinue["type"]!="bool" { reject() }
-                    lines=lines[1:]
-                }
-            }
-        }
-        if n.Cond==nil && !guardedBreak { reject() }
-        body:=e.sequence(lines,depth+1)
-        if guardedContinue!=nil { body=map[string]any{"kind":"if","condition":guardedContinue,"then":map[string]any{"kind":"sequence","items":[]map[string]any{}},"else":body} }
-        if n.Post!=nil { body=map[string]any{"kind":"sequence","items":[]map[string]any{body,e.stmt(n.Post,depth+1)}} }
-        out=append(out,map[string]any{"kind":"loop","condition":condition,"body":body})
+        body:=e.stmt(n.Body,depth+1);post:=map[string]any{"kind":"sequence","items":[]map[string]any{}}
+        if n.Post!=nil { post=e.stmt(n.Post,depth+1) }
+        out=append(out,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post})
         return map[string]any{"kind":"sequence","items":out}
     };reject();return nil
 }

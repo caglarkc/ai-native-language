@@ -353,6 +353,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if op.get('op') in ('return','returnUnit','throw','throwValue'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
+            if op.get('op')=='cfgUnit':
+                blocks={block['id']:block for block in op['blocks']};pending=[op['entry']];seen=set();completes=False
+                while pending:
+                    key=pending.pop()
+                    if key in seen: continue
+                    seen.add(key);block=blocks[key]
+                    if terminates(block['body']): continue
+                    term=block['term'];kind=term['kind']
+                    if kind=='yieldUnit': completes=True;break
+                    if kind=='jump': pending.append(term['target'])
+                    elif kind=='branch': pending.extend((term['trueTarget'],term['falseTarget']))
+                if not completes: return True
         return False
     for fn in functions.values():
         local=TypeScope()

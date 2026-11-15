@@ -164,12 +164,67 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 region.append({'op':'if','condition':condition,'then':statements(node['then'],dict(scope),returns,depth+1,branch=True,loop=loop),'else':statements(node['else'],dict(scope),returns,depth+1,branch=True,loop=loop)})
         else: fail('UNSUPPORTED_FEATURE','Scalar statement')
         return region
+    def cfg_statements(node,initial_scope,returns):
+        # Each edge carries all live scalar bindings. Unique source binding IDs
+        # keep lexical block locals distinct; joins retain only incoming names.
+        blocks=[]
+        def block_for(scope):
+            if len(blocks)>=1024: fail('RESOURCE_LIMIT','Scalar CFG blocks')
+            block={'id':ident(),'params':[],'body':[],'term':None};local={}
+            for name,(_,kind) in scope.items():
+                pid=ident();block['params'].append({'id':pid,'type':descriptor(kind)});local[name]=(pid,kind)
+            blocks.append(block);return block,local
+        def edge(block,target,scope,names):
+            if block['term'] is not None: fail('INVALID_PROGRAM','Scalar CFG terminator')
+            block['term']={'kind':'jump','target':target['id'],'args':[scope[name][0] for name in names]}
+        def compile_items(items,block,scope,continuation,loop_stack,depth=0):
+            if depth>128: fail('RESOURCE_LIMIT','Scalar CFG depth')
+            items=flatten_sequence(items)
+            for position,item in enumerate(items):
+                kind=item['kind'];tail=items[position+1:]
+                if kind in ('local','globalSet'):
+                    block['body'].extend(statements(item,scope,returns,depth+1));continue
+                if kind=='return':
+                    block['body'].extend(statements(item,scope,returns,depth+1));block['term']={'kind':'yieldUnit'};return
+                if kind in ('break','continue'):
+                    if not loop_stack: fail('INVALID_PROGRAM','Scalar loop control')
+                    target,names=loop_stack[-1][0 if kind=='break' else 1]
+                    edge(block,target,scope,names);return
+                if kind=='if':
+                    condition,t=expression(item['condition'],block['body'],scope)
+                    if t!='bool': fail('INVALID_PROGRAM','Scalar condition type')
+                    names=list(scope);yes,ys=block_for(scope);no,ns=block_for(scope);join,joined=block_for(scope)
+                    args=[scope[n][0] for n in names]
+                    block['term']={'kind':'branch','condition':condition,'trueTarget':yes['id'],'trueArgs':args,'falseTarget':no['id'],'falseArgs':args}
+                    compile_items([item['then']],yes,ys,(join,names),loop_stack,depth+1)
+                    compile_items([item['else']],no,ns,(join,names),loop_stack,depth+1)
+                    compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
+                if kind=='loop':
+                    names=list(scope);header,hs=block_for(scope);body,bs=block_for(scope);post,ps=block_for(scope);after,ats=block_for(scope)
+                    edge(block,header,scope,names)
+                    test,t=expression(item['condition'],header['body'],hs)
+                    if t!='bool': fail('INVALID_PROGRAM','Scalar loop condition')
+                    args=[hs[n][0] for n in names]
+                    header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':after['id'],'falseArgs':args}
+                    stack=loop_stack+[((after,names),(post,names))]
+                    compile_items([item['body']],body,bs,(post,names),stack,depth+1)
+                    compile_items([item.get('post',{'kind':'sequence','items':[]})],post,ps,(header,names),loop_stack,depth+1)
+                    compile_items(tail,after,ats,continuation,loop_stack,depth+1);return
+                fail('UNSUPPORTED_FEATURE','Scalar CFG statement')
+            if continuation is None: block['term']={'kind':'yieldUnit'}
+            else: edge(block,continuation[0],scope,continuation[1])
+        entry,scope=block_for(initial_scope)
+        compile_items([node],entry,scope,None,[])
+        blocks.sort(key=lambda b:b['id'])
+        return [{'op':'cfgUnit','entry':entry['id'],'args':[value for value,_ in initial_scope.values()],'blocks':blocks}]
     functions=[]
     for n in nodes:
         fid,kinds,returns=signatures[n['name']];scope={};params=[]
         for p,t in zip(n['params'],kinds):
             value=ident();scope[p['name']]=(value,t);params.append({'id':value,'type':descriptor(t)})
-        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statements(n['body'],scope,returns)})
+        # Go and Dart records can use the same CFG machinery, including nested
+        # branches and all live locals; post executes on continue but not break.
+        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':cfg_statements(n['body'],scope,returns)})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({n['name']:{'id':signatures[n['name']][0],'public':n.get('public',True),'source':n.get('source','')} for n in nodes})

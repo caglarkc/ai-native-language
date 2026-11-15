@@ -85,6 +85,8 @@ Map<String,Object?> assignment(Expression action,Map<Object,String> vars,Map<Obj
 }
 Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,String> functions,[int depth=0]) {
   if(depth>64) reject();
+  if(stmt is BreakStatement) { if(stmt.label!=null) reject(); return {'kind':'break'}; }
+  if(stmt is ContinueStatement) { if(stmt.label!=null) reject(); return {'kind':'continue'}; }
   if(stmt is Block) return {'kind':'sequence','items':stmt.statements.map((s)=>statement(s,vars,functions,depth+1)).toList()};
   if(stmt is VariableDeclarationStatement) return {'kind':'sequence','items':declarations(stmt.variables,vars,functions,depth+1)};
   if(stmt is ExpressionStatement) return assignment(stmt.expression,vars,functions,depth+1);
@@ -98,7 +100,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
     if(parts.condition==null) reject();
     final condition=expression(parts.condition!,vars,functions,depth+1), body=statement(stmt.body,vars,functions,depth+1), post=<Map<String,Object?>>[];
     for(final update in parts.updaters) { post.add(assignment(update,vars,functions,depth+1)); }
-    items.add({'kind':'loop','condition':condition,'body':{'kind':'sequence','items':[body,...post]}});
+    items.add({'kind':'loop','condition':condition,'body':body,'post':{'kind':'sequence','items':post}});
     return {'kind':'sequence','items':items};
   }
   if(stmt is ReturnStatement && stmt.expression!=null) return {'kind':'return','value':expression(stmt.expression!,vars,functions)};
