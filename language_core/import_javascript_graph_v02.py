@@ -1,7 +1,7 @@
 """Closed ES-module graph importer for explicit i32/boolean signatures.
 
 Imports are statically bound to supplied artifacts. Module-level state permits
-only literal bool/i32 let/const initializers; dynamic import and module effects
+bounded pure bool/i32 let/const initializers; dynamic import and module effects
 are rejected. Node/Acorn remain unbound external tooling.
 """
 import copy

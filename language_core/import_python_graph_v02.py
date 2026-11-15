@@ -1,7 +1,8 @@
-"""Closed-world, function-only Python Unicode source module graph importer.
+"""Closed-world Python source graph importer with bounded initialization.
 
-Imports bind supplied modules statically; module execution, mutable globals,
-relative/wildcard imports, decorators and dynamic import behavior are rejected.
+Supplied modules are bound statically. Typed globals and an opt-in bounded
+runtime initialization profile are supported; general module execution,
+relative/wildcard imports, decorators and dynamic imports are rejected.
 """
 import ast
 import copy
