@@ -80,6 +80,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') == '+v(op['right'])
             elif kind=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expr=v(op['text'])+'.length'
+            elif kind=='bytesToUnicode': t=Type('unicode');expr=v(op['text'])+'.dup'
             elif kind=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'

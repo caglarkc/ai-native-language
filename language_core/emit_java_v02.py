@@ -245,6 +245,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind=='bytes': t=Type('bytes');typ='byte[]';expression='new byte[]{'+', '.join('(byte)'+str(x) for x in op['units'])+'}'
             elif kind=='bytesConcat': t=Type('bytes');typ='byte[]';expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');typ='int';expression=v(op['text'])+'.length'
+            elif kind=='bytesToUnicode': t=Type('unicode');typ='int[]';expression='_bytesUnicode('+v(op['text'])+')'
             elif kind=='unicode': t=Type('unicode');typ='int[]';expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
             elif kind=='unicodeConcat': t=Type('unicode');typ='int[]';expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');typ='int';expression=v(op['text'])+'.length'
@@ -361,6 +362,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
            '    void arrayPop(Arr a) { java.util.Objects.requireNonNull(a); if(a.size==0) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.size-1); a.values[--a.size]=null; elements--; }',
            '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
            '  }',
+           '  private static int[] _bytesUnicode(byte[] a) { int[] out=new int[a.length]; for(int i=0;i<a.length;i++) out[i]=a[i]&255; return out; }',
            '  private static byte[] _bytesConcat(byte[] a, byte[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); byte[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static java.math.BigInteger _big(java.math.BigInteger x) { if(x==null || x.abs().toString().length()>4096) throw new IllegalStateException("RESOURCE_LIMIT"); return x; }',

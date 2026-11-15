@@ -231,6 +231,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='bytes': t=Type('bytes');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['units'])+']))'
             elif kind=='bytesConcat': t=Type('bytes');expression='_unicode_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
             elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'.as_ref().unwrap().len() as i32'
+            elif kind=='bytesToUnicode': t=Type('unicode');expression=v(op['text'])+'.clone()'
             elif kind=='unicode': t=Type('unicode');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['points'])+']))'
             elif kind=='concat': t=Type('text');expression='_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
             elif kind=='length': t=Type('i32');expression='_text(&'+v(op['text'])+')?.len() as i32'

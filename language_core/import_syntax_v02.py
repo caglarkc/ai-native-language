@@ -202,7 +202,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if language=='lua':
         if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','Lua signature')
         def read_signature(value):
-            if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or any(x not in ('i64','bool') for x in value['params']) or value['returns'] not in ('i64','bool'): fail('INVALID_FORMAT','Lua signature')
+            if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or any(x not in ('i64','bool','bytes') for x in value['params']) or value['returns'] not in ('i64','bool','bytes'): fail('INVALID_FORMAT','Lua signature')
             return value['params'],value['returns']
         main_sig=read_signature({'params':signature['params'],'returns':signature['returns']});helpers=signature.get('helpers',{})
         if not isinstance(helpers,dict): fail('INVALID_FORMAT','Lua helper signatures')
@@ -295,11 +295,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
     def lua_equal(left,lt,right,rt,region):
-        if lt not in ('dynamic','bool','i64','luatable') or rt not in ('dynamic','bool','i64','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
+        if lt not in ('dynamic','bool','i64','bytes','luatable') or rt not in ('dynamic','bool','i64','bytes','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
         if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
         if rt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':right});right=boxed
         entry=ident();current=entry;blocks=[]
-        for kind in ('bool','i64','luatable','nil'):
+        for kind in ('bool','i64','bytes','luatable','nil'):
             t={'kind':'text','nullable':True} if kind=='nil' else descriptor(kind)
             left_test,right_test,check_right,compare,next_block=(ident() for _ in range(5))
             blocks.append({'id':current,'params':[],'body':[{'op':'dynamicIs','id':left_test,'value':left,'type':t}],'term':{'kind':'branch','condition':left_test,'trueTarget':check_right,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}})
@@ -345,6 +345,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]});return out
         value,kind=expression(key,region,scope,depth+1)
         if kind=='i64': return lua_integer_key(value,region)
+        if kind=='bytes':
+            converted=ident();prefix=ident();out=ident();region.extend([{'op':'bytesToUnicode','id':converted,'text':value},{'op':'unicode','id':prefix,'points':[115,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':converted}]);return out
         if kind=='bool':
             yes=ident();no=ident();entry=ident();true_value=ident();false_value=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':true_value,'points':[98,58,49]}],'term':{'kind':'yield','value':true_value}},{'id':no,'params':[],'body':[{'op':'unicode','id':false_value,'points':[98,58,48]}],'term':{'kind':'yield','value':false_value}}];blocks.sort(key=lambda block:block['id'])
@@ -368,6 +370,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='lua' and kind=='string':
+            if len(value)<2 or value[0] not in ('\"',"'") or value[-1]!=value[0] or any(ord(ch)<32 or ch in ('\\',value[0]) for ch in value[1:-1]): fail('UNSUPPORTED_FEATURE','Lua string literal escapes')
+            out=ident();region.append({'op':'bytes','id':out,'units':list(value[1:-1].encode('utf-8'))});return out,'bytes'
         if language=='lua' and kind=='nil':
             null=ident();out=ident();region.append({'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None});region.append({'op':'dynamicBox','id':out,'value':null});return out,'dynamic'
         if language=='lua' and kind=='table_constructor':
@@ -727,7 +732,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             region.append({'op':'if','condition':value,'then':return_region(yes,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit),'else':return_region(no,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit)});return region
         if not explicit and not implicit and language!='rust': fail('UNSUPPORTED_FEATURE','explicit source return required')
         region=[];value,t=expression(node,region,scope)
-        if language=='lua' and t=='dynamic' and returns in ('i64','bool'):
+        if language=='lua' and t=='dynamic' and returns in ('i64','bool','bytes'):
             result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(returns)});value=result;t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)

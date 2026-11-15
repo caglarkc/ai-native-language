@@ -98,6 +98,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='textEquals': t=Type('bool');expr='_equal(_text('+v(op['left'])+'), '+v(op['right'])+')'
             elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='#'+v(op['text'])
+            elif k=='bytesToUnicode': t=Type('unicode');expr=v(op['text'])
             elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'

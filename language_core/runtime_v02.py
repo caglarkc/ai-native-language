@@ -173,6 +173,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 values=[op['left'],op['right']] if kind=='bytesConcat' else [op['text']]
                 if any(resolve(scope,x)!=Type('bytes') for x in values): fail('INVALID_PROGRAM','byte string input')
                 new_id(op['id']);scope[op['id']]=Type('bytes' if kind=='bytesConcat' else 'i32')
+            elif kind=='bytesToUnicode':
+                record(op,('op','id','text'))
+                if resolve(scope,op['text'])!=Type('bytes'): fail('INVALID_PROGRAM','byte conversion input')
+                new_id(op['id']);scope[op['id']]=Type('unicode')
             elif kind=='unicode':
                 record(op,('op','id','points'))
                 if not isinstance(op['points'],list): fail('INVALID_PROGRAM','Unicode points')
@@ -501,6 +505,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='bytes': scope[op['id']]=ByteString(tuple(op['units']))
                 elif kind=='bytesConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='bytesLength': scope[op['id']]=len(scope[op['text']].units)
+                elif kind=='bytesToUnicode': scope[op['id']]=UnicodeText(scope[op['text']].units)
                 elif kind=='unicode': scope[op['id']]=UnicodeText(tuple(op['points']))
                 elif kind=='unicodeConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='unicodeLength': scope[op['id']]=len(scope[op['text']].points)

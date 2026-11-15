@@ -74,6 +74,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') === '+v(op['right'])
             elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
+            elif k=='bytesToUnicode': t=Type('unicode');expr=v(op['text'])
             elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'

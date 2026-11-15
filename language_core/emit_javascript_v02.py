@@ -97,6 +97,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')
             elif kind=='bytesConcat': scope[op['id']]=Type('bytes');lines.append(prefix+'let '+v(op['id'])+' = _concat('+v(op['left'])+', '+v(op['right'])+');')
             elif kind=='bytesLength': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt('+v(op['text'])+'.length);')
+            elif kind=='bytesToUnicode': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze([...'+v(op['text'])+']);')
             elif kind=='unicode': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['points'])+');')
             elif kind=='unicodeConcat': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = _concat('+v(op['left'])+', '+v(op['right'])+');')
             elif kind=='unicodeLength': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt('+v(op['text'])+'.length);')

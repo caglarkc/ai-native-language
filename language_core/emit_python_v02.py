@@ -80,6 +80,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = ByteString('+repr(tuple(op['units']))+')')
             elif kind=='bytesConcat': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='bytesLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.units)')
+            elif kind=='bytesToUnicode': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = UnicodeText('+v(op['text'])+'.units)')
             elif kind=='unicode': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = UnicodeText('+repr(tuple(op['points']))+')')
             elif kind=='unicodeConcat': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='unicodeLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.points)')

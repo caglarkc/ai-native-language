@@ -194,6 +194,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='bytes': t=Type('bytes');expression='intArrayOf('+', '.join(str(x) for x in op['units'])+')'
             elif kind=='bytesConcat': t=Type('bytes');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'
+            elif kind=='bytesToUnicode': t=Type('unicode');expression=v(op['text'])+'!!.clone()'
             elif kind=='unicode': t=Type('unicode');expression='intArrayOf('+', '.join(str(x) for x in op['points'])+')'
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').length'

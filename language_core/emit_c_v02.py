@@ -267,6 +267,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='textEquals': t=Type('bool');expression='_text_equals(_ctx, '+v(op['left'])+', '+v(op['right'])+')';checked=True
             elif kind=='bytesConcat': t=Type('bytes');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
+            elif kind=='bytesToUnicode': t=Type('unicode');expression='_new_text(_ctx, '+v(op['text'])+'->units, '+v(op['text'])+'->size)'
             elif kind=='unicodeConcat': t=Type('unicode');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True

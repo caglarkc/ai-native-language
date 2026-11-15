@@ -205,6 +205,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='bytes': t=Type('bytes');expression='new int[]{'+', '.join(str(x) for x in op['units'])+'}'
             elif kind=='bytesConcat': t=Type('bytes');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'.Length'
+            elif kind=='bytesToUnicode': t=Type('unicode');expression='(int[])'+v(op['text'])+'.Clone()'
             elif kind=='unicode': t=Type('unicode');expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').Length'

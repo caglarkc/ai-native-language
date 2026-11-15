@@ -94,6 +94,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='textEquals': t=Type('bool');expr='identical(.text('+v(op['left'])+'), '+v(op['right'])+')'
             elif k=='bytesConcat': t=Type('bytes');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
+            elif k=='bytesToUnicode': t=Type('unicode');expr=v(op['text'])
             elif k=='unicodeConcat': t=Type('unicode');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
             elif k=='unicodeAt': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
