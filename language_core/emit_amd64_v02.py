@@ -23,6 +23,10 @@ typedef long double max_align_t;
 #define INT32_MIN (-2147483647-1)
 #define INT32_MAX 2147483647
 #define INT64_MIN (-9223372036854775807L-1)
+#define UINT64_C(x) x##UL
+#define FLT_RADIX __FLT_RADIX__
+#define DBL_MANT_DIG __DBL_MANT_DIG__
+#define DBL_MAX_EXP __DBL_MAX_EXP__
 extern void *malloc(size_t);
 extern void *calloc(size_t,size_t);
 extern void free(void *);
@@ -74,7 +78,7 @@ def emit_amd64(program, *, compiler=None, effect_manifest=None, global_manifest=
 
 
 def compile_amd64(source,*,compiler=None):
-    if '#include <float.h>' in source: fail('UNSUPPORTED_FEATURE','AMD64 f64 lowering not yet available')
+    if '#include <float.h>' in source: source=source.replace('#include <float.h>','',1)
     for line in _INCLUDES:
         if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
         source=source.replace(line,'',1)

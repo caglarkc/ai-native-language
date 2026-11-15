@@ -496,3 +496,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Lua P/0.2 üretimine sekiz baytlık `f64` taşıyıcısı, `string.pack/unpack` üzerinden aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; Lua çalışma zamanı bulunmadığından çalıştırılmadı ve 8 baytlık `double` kontrolü IEEE davranışının tam kanıtı değildir. Doğal Lua float importu ve kapsamlı testler yapılmadı.
 
 - R P/0.2 üretimine sekiz baytlık `f64` taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi; R'nin NaN karşılaştırma sonucu açıkça false'a çevrilir. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; R/gmp bulunmadığından çalıştırılmadı. Doğal R float importu ve kapsamlı testler yapılmadı.
+
+- Önceki AMD64 f64 reddi, clang x86_64 Linux freestanding ortamında binary64 makroları ve `UINT64_C` tanımları eklenerek kaldırıldı. İki public girişli Python float projesinden AMD64 assembly üretildi; Linux ortamında bağlama/çalıştırma, libc ABI, NaN ve kapsamlı testler doğrulanmadı.
