@@ -1,6 +1,6 @@
 """Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -31,6 +30,10 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             kind=op['op']
             if kind=='function': continue
             if kind=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];out.append(indent+'case @heap.object_class('+v(op['receiver'])+')')
+                for nominal,callee in sorted(op['candidates'].items()): out.append(indent+'when '+text(nominal));out.append(indent+'  '+v(op['id'])+' = _f'+callee+'('+', '.join([v(op['receiver'])]+[v(x) for x in op['args']])+')')
+                out.extend([indent+'else',indent+'  raise "invalid virtual target"',indent+'end']);scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expr='@project_state.read('+text(op['name'])+')'
@@ -150,10 +153,11 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
-           '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
+           '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
            '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
-           '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,fields.dup); log("allocate",o.id,kind); o; end',
+           '    def object_class(o); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; o.kind; end',
+           '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,kind,fields.dup); log("allocate",o.id,kind); o; end',
            '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("load",o.id,f); o.fields.fetch(f); end',
            '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
            '    def dict_new; raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; d=Dict.new(@sequence,{}); log("dict_new",d.id); d; end',

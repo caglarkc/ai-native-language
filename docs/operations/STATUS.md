@@ -614,3 +614,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer. Temel parametreye sırasıyla alt sınıf ve temel sınıf nesnesi geçiren JDK 17 örnekleri 7 ve 42 döndürdü. Public nesne ABI'si, çoklu kalıtım ve kapsamlı doğrulama yok.
 
 - Go üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer; temel tür parametresine alt sınıf geçirildiğinde override örneği 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.
+
+- Ruby üreticisi P virtualCall için heap nesnesinin somut sınıf kimliğini kullanır; temel tür parametresinde alt sınıf override örneği 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.
