@@ -675,3 +675,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby ProjectFactory `new_dictionary`/`dictionary_items`, sahipli scalar veya dynamic etiketli sözlük girdilerini sunar; Unicode/bool dynamic değerleri iki public girişte Ruby smoke'ta true/true verdi. Sözlük return ABI'si açık reddedilir; nested referanslar, kaynak sınırında rollback, hostile-host ve kapsamlı doğrulama eksiktir.
 
 - Dart çoklu giriş ProjectState/heap için scalar alanlı ObjectHandle, `newObject`/`objectFields` eklendi; iki giriş ve host okuması Dart smoke'ta 42/42/42 verdi. Nullable/karmaşık alan, liste/dict public ABI, hostile-host ve kapsamlı doğrulama hâlâ eksik.
+
+- Dart ortak ProjectState `newList`/`listItems` scalar typed liste handle sunar; iki girişin append/okuma örneği Dart smoke'ta 42/8/[42,8] verdi. Dynamic/iç içe liste, sözlük ABI, hostile-host ve kapsamlı doğrulama eksiktir.

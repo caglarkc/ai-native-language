@@ -5,6 +5,7 @@ from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_dart_v02 import emit_dart
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_dart_project(collection):
@@ -49,5 +50,13 @@ def emit_dart_project(collection):
         keys=', '.join(dart(name) for name in fields);checks=', '.join(dart(name)+': _objectFieldValue('+dart(t.kind)+',fields['+dart(name)+'])' for name,t in fields.items())
         api.append('  if(kind=='+dart(cid)+') { if(fields.length!='+str(len(fields))+' || !fields.keys.toSet().containsAll(<String>{'+keys+'})) throw ArgumentError("invalid object fields"); return ObjectHandle._(state.heap,state.heap.allocate(kind,<String,Object?>{'+checks+'})); }')
     api.extend(['  throw ArgumentError("unsupported object class");','}', 'Map<String,Object?> objectFields(ProjectState state,ObjectHandle handle) { if(!identical(state.heap,handle._owner)) throw ArgumentError("invalid object handle"); return Map.unmodifiable(handle._value.fields); }'])
+    api.append('String _listKind(String kind) {')
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        api.append('  if(kind=='+dart(cid)+') return '+dart(data.element.kind)+';')
+    api.extend(['  throw ArgumentError("unsupported list class");','}',
+      'ObjectHandle newList(ProjectState state,String kind,List<Object?> items) { final element=_listKind(kind); final checked=items.map((v)=>_objectFieldValue(element,v)).toList(); final h=state.heap; if(h.sequence+2>10000 || h.elements+checked.length>1000000 || h.events.length+checked.length+2>100000) throw StateError("RESOURCE_LIMIT"); final data=h.arrayNew(element,checked.length); for(var i=0;i<checked.length;i++) { h.arrayStore(data,i,checked[i]); } return ObjectHandle._(h,h.allocate(kind,{"data":data,"length":checked.length})); }',
+      'List<Object?> listItems(ProjectState state,ObjectHandle handle) { if(!identical(handle._owner,state.heap)) throw ArgumentError("invalid list handle"); _listKind(handle._value.kind); final data=handle._value.fields["data"], length=handle._value.fields["length"]; if(data is! Arr || length is! int || length!=data.values.length) throw ArgumentError("invalid list contents"); return List.unmodifiable(data.values); }'])
     init='\nProjectState newInitializedProject() => ProjectState({'+', '.join(values)+'});\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
