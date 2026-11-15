@@ -2,6 +2,7 @@
 
 The R profile admits finite whole numeric doubles in i32 range excluding negative zero, and booleans;
 NA/NaN, alternate dispatch, environment overrides and arithmetic are excluded.
+A closed named-list subset uses copy-on-replacement value semantics.
 This grammar parser is not R's parser or a type checker.
 """
 import json
@@ -71,7 +72,9 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();functions={}
+    revision=ident();functions={};list_shapes={};class_ids={};class_fields={}
+    def descriptor(kind):
+        return {'kind':'ref','nominal':class_ids[kind[5:]],'nullable':False} if kind.startswith('list:') else {'kind':kind}
     for r in records:
         kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
         if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')
@@ -79,6 +82,26 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','R expression depth')
         k=node['type'];value=text(node)
+        if k=='extract_operator' and node.get('operator')=='$':
+            target=field(node,'lhs');member=field(node,'rhs')
+            if member['type']!='identifier': fail('UNSUPPORTED_FEATURE','R list field')
+            obj,t=expression(target,region,scope,depth+1);name=text(member);fields=class_fields.get(t[5:],[]) if t.startswith('list:') else []
+            matches=[item for item in fields if item[0]==name]
+            if len(matches)!=1: fail('UNSUPPORTED_FEATURE','R missing or partially matched list field')
+            out=ident();region.append({'op':'load','id':out,'object':obj,'field':name});return out,matches[0][1]
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='list':
+            if 'list' in scope or 'list' in functions: fail('UNSUPPORTED_FEATURE','R masked list function')
+            values={};types={}
+            for arg in children(field(node,'arguments')):
+                if arg['type']=='comma': continue
+                if arg['type']!='argument' or len(children(arg))!=2: fail('UNSUPPORTED_FEATURE','R named list argument')
+                key=field(arg,'name');value_node=field(arg,'value');name=text(key)
+                if key['type']!='identifier' or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',name) or name in values: fail('UNSUPPORTED_FEATURE','R list field name')
+                value,t=expression(value_node,region,scope,depth+1);values[name]=value;types[name]=t
+            shape=tuple(sorted(types.items()))
+            if shape not in list_shapes:
+                name='RList_'+str(len(list_shapes));list_shapes[shape]=name;class_ids[name]=ident();class_fields[name]=list(shape)
+            name=list_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'list:'+name
         if k=='identifier':
             if value not in scope: fail('UNRESOLVED_BINDING','R variable')
             return scope[value]
@@ -150,6 +173,35 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         value,t=expression(node,region,scope)
         if t!=returns: fail('INVALID_PROGRAM','R return type')
         region.append({'op':'return','value':value});return region
+    def list_block(node,scope,returns):
+        parts=children(node);region=[]
+        for index,item in enumerate(parts):
+            if item['type']=='binary_operator' and item.get('operator')=='<-':
+                left=field(item,'lhs');right=field(item,'rhs')
+                if left['type']=='identifier':
+                    name=text(left)
+                    if name in functions or name=='list': fail('UNSUPPORTED_FEATURE','R local function masking')
+                    value,t=expression(right,region,scope)
+                    if name in scope and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','R local type change')
+                    scope[name]=(value,t)
+                elif left['type']=='extract_operator' and left.get('operator')=='$':
+                    target=field(left,'lhs');member=field(left,'rhs')
+                    if target['type']!='identifier' or member['type']!='identifier' or text(target) not in scope: fail('UNSUPPORTED_FEATURE','R list replacement target')
+                    obj,t=scope[text(target)];fields=class_fields.get(t[5:],[]) if t.startswith('list:') else [];name=text(member);match=[item for item in fields if item[0]==name]
+                    if len(match)!=1: fail('UNSUPPORTED_FEATURE','R list replacement field')
+                    value,kind=expression(right,region,scope)
+                    if kind!=match[0][1]: fail('UNSUPPORTED_FEATURE','R list field type change')
+                    copied={}
+                    for field_name,_ in fields:
+                        if field_name==name: copied[field_name]=value
+                        else:
+                            loaded=ident();region.append({'op':'load','id':loaded,'object':obj,'field':field_name});copied[field_name]=loaded
+                    replacement=ident();region.append({'op':'alloc','id':replacement,'class':class_ids[t[5:]],'fields':copied});scope[text(target)]=(replacement,t)
+                else: fail('UNSUPPORTED_FEATURE','R assignment target')
+                if index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
+            elif index==len(parts)-1: region.extend(statement(item,scope,returns))
+            else: fail('UNSUPPORTED_FEATURE','R list block statement')
+        return region
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['name']];scope={};params=[]
@@ -184,7 +236,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             current=pending.pop()
             if current['type']=='while_statement': has_loop=True;break
             pending.extend(children(current))
-        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else statement(record['body'],scope,returns)
+        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=functions[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind in fields]} for name,fields in class_fields.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
