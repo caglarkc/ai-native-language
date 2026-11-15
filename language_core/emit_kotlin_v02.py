@@ -17,7 +17,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable object input ABI')
@@ -28,6 +28,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value):
         raw=value.encode('utf-16-le','surrogatepass')
         return 'String(charArrayOf('+', '.join(str(raw[i] | raw[i+1]<<8)+'.toChar()' for i in range(0,len(raw),2))+'))'
@@ -175,7 +176,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+')')
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(op['element'].kind)+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -309,7 +310,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    require('+arg+'.owner === heap && setOf('+', '.join(text(cid) for cid in allowed)+').contains('+arg+'.value.kind))')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    require('+arg+'.owner === heap && '+arg+'.value.kind == '+text(op['type'].element.kind)+')')
+            arg=v(op['id']);lines.append('    require('+arg+'.owner === heap && '+arg+'.value.kind == '+text(dict_kind(op['type'].element))+')')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
     lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
