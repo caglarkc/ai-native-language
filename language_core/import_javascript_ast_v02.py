@@ -88,6 +88,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='text': return value
         if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
         boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
+    def copy_object_data(target,source,region):
+        iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident()
+        region.append({'op':'jsObjectKeys','id':iterator,'object':source})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectSet','object':target,'key':key,'value':field}],'next':[]})
+    def nullish_literal(node,scope):
+        return node.get('type')=='Literal' and node.get('raw')=='null' or node.get('type')=='Identifier' and node.get('name')=='undefined' and unshadowed_builtin('undefined',scope)
     def js_property_key(node,region,scope,depth):
         prop=node.get('property',{})
         if node.get('computed'):
@@ -182,11 +188,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if prop is prototype[0]: continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
-                        if vt=='dynamic' and (source.get('type')=='Literal' and source.get('raw')=='null' or source.get('type')=='Identifier' and source.get('name')=='undefined' and unshadowed_builtin('undefined',scope)): continue
+                        if vt=='dynamic' and nullish_literal(source,scope): continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
-                        iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident()
-                        region.append({'op':'jsObjectKeys','id':iterator,'object':value})
-                        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':value,'key':key},{'op':'jsObjectSet','object':obj,'key':key,'value':field}],'next':[]})
+                        copy_object_data(obj,value,region)
                         continue
                     if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
@@ -314,8 +318,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','setPrototypeOf','hasOwn'):
+            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','setPrototypeOf','hasOwn','assign'):
                 method=prop['name'];arguments=node.get('arguments',[])
+                if method=='assign':
+                    if not 1<=len(arguments)<=1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object.assign arguments')
+                    evaluated=[expression(arg,region,scope,depth+1) for arg in arguments];target,tt=evaluated[0]
+                    if tt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign target')
+                    for source,(value,vt) in zip(arguments[1:],evaluated[1:]):
+                        if vt=='dynamic' and nullish_literal(source,scope): continue
+                        if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign source')
+                        copy_object_data(target,value,region)
+                    return target,'jsobject'
                 if len(arguments)!=(1 if method=='create' else 2) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object method arguments')
                 if method=='create':
                     proto,pt=expression(arguments[0],region,scope,depth+1);proto=dynamic_value(proto,pt,region);out=ident();region.append({'op':'jsObjectNew','id':out});region.append({'op':'jsObjectSetPrototype','object':out,'prototype':proto});return out,'jsobject'
