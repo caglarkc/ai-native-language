@@ -22,10 +22,11 @@ from .csharp_string_v02 import csharp_quoted_string
 _PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool','string':'text'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
-def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False,nominal_namespace=None):
+def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False,nominal_namespace=None,rust_usize_bits=None):
     if language not in _PROFILES: fail('UNSUPPORTED_FEATURE','source language')
     if type(project_handles) is not bool or project_handles and language!='rust': fail('INVALID_FORMAT','source object entry mode')
     if nominal_namespace is not None and (language!='rust' or not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','source nominal namespace')
+    if rust_usize_bits is not None and (language!='rust' or type(rust_usize_bits) is not int or rust_usize_bits not in (32,64)): fail('INVALID_FORMAT','Rust usize target width')
     if not isinstance(source,str): fail('INVALID_FORMAT','source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -54,6 +55,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='rust' and node['type']=='array_type':
             element=field(node,'element');length=field(node,'length');kind=_PROFILES['rust'].get(text(element));raw_length=text(length)
             if kind not in ('i32','i64','bool') or length['type']!='integer_literal' or not re.fullmatch(r'[1-9][0-9]*',raw_length) or int(raw_length)>1000000: fail('UNSUPPORTED_FEATURE','Rust array type')
+            if rust_usize_bits is None and int(raw_length)>65535: fail('UNSUPPORTED_FEATURE','Rust array target width unspecified')
             return 'rustarray:'+kind+':'+raw_length
         if language=='rust' and node['type']=='reference_type':
             inner=field(node,'type');name=text(inner);prefix=raw[node['start']:inner['start']].decode('utf-8')
@@ -534,6 +536,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if not match or int(match.group(1))>=int(length): fail('UNSUPPORTED_FEATURE','Rust constant array index')
             value=ident();region.append({'op':'const','id':value,'type':{'kind':'i32'},'value':match.group(1)});return array,value,element
         if index_node['type']=='type_cast_expression' and text(field(index_node,'type'))=='usize':
+            if rust_usize_bits is None: fail('UNSUPPORTED_FEATURE','Rust usize target width unspecified')
             value,t=expression(field(index_node,'value'),region,scope,depth+1)
             if t!='i32': fail('UNSUPPORTED_FEATURE','Rust array index cast width')
             zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'lt','id':negative,'left':value,'right':zero},{'op':'lt','id':inside,'left':value,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]}]);return array,value,element
@@ -553,6 +556,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if not items or any(part['field']=='length' for part in node['children']): fail('UNSUPPORTED_FEATURE','Rust array initializer form')
             values=[expression(item,region,scope,depth+1) for item in items];element=values[0][1]
             if element not in ('i32','i64','bool') or any(t!=element for _,t in values) or len(values)>1000000: fail('UNSUPPORTED_FEATURE','Rust array element type')
+            if rust_usize_bits is None and len(values)>65535: fail('UNSUPPORTED_FEATURE','Rust array target width unspecified')
             size=ident();out=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':out,'element':descriptor(element),'length':size}])
             for i,(value,_) in enumerate(values):
                 index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':out,'index':index,'value':value}])

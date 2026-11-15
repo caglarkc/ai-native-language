@@ -14,7 +14,7 @@ from .codec import fail
 from .import_syntax_v02 import import_syntax
 
 
-def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20,project_handles=False,nominal_namespace=None):
+def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20,project_handles=False,nominal_namespace=None,rust_usize_bits=None):
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or root_source not in sources or entry_source not in sources: fail('INVALID_FORMAT','Rust source context')
     helper=Path(__file__).parent/'tree_sitter'/'parse.py';dependencies=Path(__file__).resolve().parent.parent/'.agent-local'/'tree-sitter'
     if not dependencies.is_dir(): fail('UNSUPPORTED_FEATURE','Tree-sitter dependencies unavailable')
@@ -63,10 +63,10 @@ def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id
     if visited!=set(sources): fail('UNRESOLVED_BINDING','unused Rust source')
     if entry_name is not None and entry_name not in entry_names: fail('UNRESOLVED_BINDING','Rust entry source')
     if entry_name is None and function_count!=1: fail('UNSUPPORTED_FEATURE','choose Rust entry')
-    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=entry_name,program_id=program_id,timeout=timeout,project_handles=project_handles,nominal_namespace=nominal_namespace)
+    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=entry_name,program_id=program_id,timeout=timeout,project_handles=project_handles,nominal_namespace=nominal_namespace,rust_usize_bits=rust_usize_bits)
 
 
-def import_rust_modules(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20):
+def import_rust_modules(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20,rust_usize_bits=None):
     """Import a closed Rust `mod name;` tree of scalar functions.
 
     Qualified calls may enter only explicitly public child modules and public
@@ -137,4 +137,4 @@ def import_rust_modules(sources,*,root_source,entry_source,entry_name,program_id
         chunk=raws[path][node['start']:node['end']]
         for start,end,replacement in sorted(replacements,reverse=True): chunk=chunk[:start-node['start']]+replacement.encode()+chunk[end-node['start']:]
         pieces.append(chunk.decode('utf-8'))
-    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=names[entries[0]],program_id=program_id,timeout=timeout)
+    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=names[entries[0]],program_id=program_id,timeout=timeout,rust_usize_bits=rust_usize_bits)
