@@ -23,7 +23,7 @@ def _type(value,depth=0):
     if kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
-    if kind in ('array','dict') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
+    if kind in ('array','dict','address') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
 class ClassTable(dict):
@@ -190,8 +190,17 @@ def reject_f64(program):
         elif isinstance(item,list): stack.extend(item)
 
 
-def reject_dict_abi(instructions, *, allow_scalar_handles=False, allow_object_handles=False, allow_dynamic_handles=False, allow_nested_handles=False, allow_dynamic_ref=False, allow_ref_handles=False):
+def reject_dict_abi(instructions, *, allow_scalar_handles=False, allow_object_handles=False, allow_dynamic_handles=False, allow_nested_handles=False, allow_dynamic_ref=False, allow_ref_handles=False, allow_address=False):
     """Reject boundary values until target-owned handles exist."""
+    if not allow_address:
+        pending=[instructions]
+        while pending:
+            node=pending.pop()
+            if isinstance(node,Type) and node.kind=='address': fail('UNSUPPORTED_FEATURE','native address lowering unavailable')
+            if isinstance(node,dict):
+                if str(node.get('op','')).startswith('address'): fail('UNSUPPORTED_FEATURE','native address lowering unavailable')
+                pending.extend(node.values())
+            elif isinstance(node,list): pending.extend(node)
     if not allow_dynamic_ref:
         pending=[instructions]
         while pending:

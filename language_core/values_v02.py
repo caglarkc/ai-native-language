@@ -116,12 +116,14 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
             if self.element.kind in ('bytes','exception'): fail('UNSUPPORTED_FEATURE','array element default unavailable')
-            if self.element.kind in ('ref','text','unicode','array','dict') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
+            if self.element.kind in ('ref','text','unicode','array','dict','address') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
+        elif self.kind=='address':
+            if not isinstance(self.element,Type) or self.element.kind not in ('bool','i32','i64') or self.nominal is not None: fail('UNSUPPORTED_FEATURE','address element type')
         elif self.kind=='dict':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','dictionary element type')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
@@ -153,11 +155,18 @@ class Ref:
     heap_id: str
     object_id: str
 
+@dataclass(frozen=True)
+class Address:
+    # A random handle indexes a heap-private record.  Host-supplied handles
+    # must belong to the same heap and must have been minted by it.
+    heap_id: str
+    handle_id: str
+
 class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -180,7 +189,7 @@ class Heap:
         self._events.append(event)
     def _check(self,t,value):
         if value is None:
-            if t.kind in ('ref','text','unicode','array','dict') and t.nullable: return
+            if t.kind in ('ref','text','unicode','array','dict','address') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
         if t.kind=='exception' and isinstance(value,ExceptionValue): return
         if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
@@ -197,6 +206,9 @@ class Heap:
         if t.kind=='array' and isinstance(value,Ref):
             array=self._arrays.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if array is not None and array[0]==t.element: return
+        if t.kind=='address' and isinstance(value,Address):
+            record=self._addresses.get(value.handle_id) if value.heap_id==self._heap_id and isinstance(value.handle_id,str) else None
+            if record is not None and record[2]==t.element: return
         if t.kind=='dict' and isinstance(value,Ref):
             dictionary=self._dicts.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if dictionary is not None and dictionary[0]==t.element: return
@@ -249,14 +261,60 @@ class Heap:
         if type(index) is not int: fail('INVALID_PROGRAM','array index')
         if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
         self._check(element,value);self._log(('array_store',ref.object_id,index));values[index]=value
+    def _address(self,address):
+        if address is None: raise VMThrow('c.UndefinedBehavior')
+        if not isinstance(address,Address) or address.heap_id!=self._heap_id or not isinstance(address.handle_id,str) or address.handle_id not in self._addresses: fail('INVALID_PROGRAM','invalid address handle')
+        base,field,element,offset,epoch=self._addresses[address.handle_id]
+        if base.object_id in self._address_dead or self._address_epoch.get(base.object_id,0)!=epoch: raise VMThrow('c.UndefinedBehavior')
+        length=len(self._array(base)[1]) if field is None else 1
+        if not 0<=offset<=length: raise VMThrow('c.UndefinedBehavior')
+        return base,field,element,offset,length
+    def _mint_address(self,base,field,element,offset):
+        if base.object_id in self._address_dead: raise VMThrow('c.UndefinedBehavior')
+        if len(self._addresses)>=self._max_objects: fail('RESOURCE_LIMIT','address handle limit')
+        identifier=secrets.token_hex(16)
+        while identifier in self._addresses: identifier=secrets.token_hex(16)
+        self._addresses[identifier]=(base,field,element,offset,self._address_epoch.get(base.object_id,0));return Address(self._heap_id,identifier)
+    def address_array(self,base,offset):
+        if base is None: raise VMThrow('c.UndefinedBehavior')
+        element,values=self._array(base)
+        if element.kind not in ('bool','i32','i64') or type(offset) is not int: fail('INVALID_PROGRAM','address array type')
+        if not 0<=offset<=len(values): raise VMThrow('c.UndefinedBehavior')
+        return self._mint_address(base,None,element,offset)
+    def address_field(self,base,field):
+        if base is None: raise VMThrow('c.UndefinedBehavior')
+        nominal,_=self._object(base);element=self._classes[nominal].get(field)
+        if element is None or element.kind not in ('bool','i32','i64'): fail('INVALID_PROGRAM','address field type')
+        return self._mint_address(base,field,element,0)
+    def address_add(self,address,delta):
+        base,field,element,offset,length=self._address(address)
+        if type(delta) is not int or not 0<=offset+delta<=length: raise VMThrow('c.UndefinedBehavior')
+        return self._mint_address(base,field,element,offset+delta)
+    def address_load(self,address):
+        base,field,_,offset,length=self._address(address)
+        if offset==length: raise VMThrow('c.UndefinedBehavior')
+        return self.array_load(base,offset) if field is None else self.load(base,field)
+    def address_store(self,address,value):
+        base,field,_,offset,length=self._address(address)
+        if offset==length: raise VMThrow('c.UndefinedBehavior')
+        if field is None: self.array_store(base,offset,value)
+        else: self.store(base,field,value)
+    def address_compare(self,left,right,operation):
+        if operation=='eq' and (left is None or right is None): return left is right
+        a=self._address(left);b=self._address(right)
+        if a[:2]!=b[:2]: raise VMThrow('c.UnsupportedPointerComparison')
+        return a[3]==b[3] if operation=='eq' else a[3]<b[3] if operation=='lt' else a[3]-b[3]
+    def address_invalidate(self,base):
+        if not isinstance(base,Ref) or base.heap_id!=self._heap_id or base.object_id not in self._arrays and base.object_id not in self._objects: fail('INVALID_PROGRAM','invalid address base')
+        self._address_dead.add(base.object_id)
     def array_append(self,ref,value):
         element,values=self._array(ref);self._check(element,value)
         if len(values)>=1000000 or self._array_elements>=1000000: fail('RESOURCE_LIMIT','array limit')
-        self._log(('array_append',ref.object_id,len(values)));values.append(value);self._array_elements+=1
+        self._log(('array_append',ref.object_id,len(values)));values.append(value);self._array_elements+=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def array_pop(self,ref):
         _,values=self._array(ref)
         if not values: raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
-        self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1
+        self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def allocate_dict(self,element):
         Type('dict',element=element)
         if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')

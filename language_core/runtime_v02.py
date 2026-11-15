@@ -19,7 +19,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) or t.kind=='unit' for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
     def check_nominal(t):
         if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','nominal class')
-        if t.kind in ('array','dict'): check_nominal(t.element)
+        if t.kind in ('array','dict','address'): check_nominal(t.element)
     for fields in classes.values():
         for t in fields.values(): check_nominal(t)
     issued=set(); value_types={}; functions={}; input_types=[]; count=0
@@ -43,7 +43,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     def compatible(actual,expected):
         if actual==expected: return True
         if actual.kind=='ref' and expected.kind=='ref': return (not actual.nullable or expected.nullable) and is_subclass(actual.nominal,expected.nominal)
-        return actual.kind in ('text','unicode','array','dict') and actual.kind==expected.kind and actual.element==expected.element and not actual.nullable and expected.nullable
+        return actual.kind in ('text','unicode','array','dict','address') and actual.kind==expected.kind and actual.element==expected.element and not actual.nullable and expected.nullable
     def handler_items(handlers):
         if isinstance(handlers,dict):
             if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
@@ -67,7 +67,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','dict','ref','array'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','dict','ref','array','address'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -81,7 +81,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     valid=type(v) is int
                     if valid: bounded_bigint(v)
                 elif t.kind in ('i32','i64'): valid=type(v) is int and -(1<<(int(t.kind[1:])-1))<=v<(1<<(int(t.kind[1:])-1))
-                elif t.kind in ('ref','text','unicode','array'): valid=t.nullable and v is None
+                elif t.kind in ('ref','text','unicode','array','address'): valid=t.nullable and v is None
                 else: valid=False
                 if not valid: fail('INVALID_PROGRAM','constant value')
                 new_id(op['id']);scope[op['id']]=t
@@ -210,11 +210,39 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if any(resolve(scope,i).kind!='text' or kind=='concat' and resolve(scope,i).nullable for i in textids): fail('INVALID_PROGRAM','text input')
                 if kind in ('charAt','codePointAt') and resolve(scope,op['index']).kind!='i32': fail('INVALID_PROGRAM','index type')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind in ('concat','codePointAt') else 'i32')
+            elif kind in ('addressFromArray','addressFromField'):
+                record(op,('op','id','array','index') if kind=='addressFromArray' else ('op','id','object','field'))
+                if kind=='addressFromArray':
+                    base=resolve(scope,op['array'])
+                    if base.kind!='array' or resolve(scope,op['index'])!=Type('i64'): fail('INVALID_PROGRAM','address array operand')
+                    element=base.element
+                else:
+                    base=resolve(scope,op['object']);field=op['field']
+                    if base.kind!='ref' or base.nominal not in classes or not isinstance(field,str) or field not in classes[base.nominal]: fail('UNRESOLVED_BINDING','address field')
+                    element=classes[base.nominal][field]
+                if element.kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','address element type')
+                new_id(op['id']);scope[op['id']]=Type('address',element=element)
+            elif kind=='addressAdd':
+                record(op,('op','id','address','delta'));pointer=resolve(scope,op['address'])
+                if pointer.kind!='address' or resolve(scope,op['delta'])!=Type('i64'): fail('INVALID_PROGRAM','address arithmetic')
+                new_id(op['id']);scope[op['id']]=Type('address',element=pointer.element)
+            elif kind in ('addressLoad','addressStore'):
+                record(op,('op','id','address') if kind=='addressLoad' else ('op','address','value'));pointer=resolve(scope,op['address'])
+                if pointer.kind!='address': fail('INVALID_PROGRAM','address operand')
+                if kind=='addressLoad': new_id(op['id']);scope[op['id']]=pointer.element
+                elif not compatible(resolve(scope,op['value']),pointer.element): fail('INVALID_PROGRAM','address store type')
+            elif kind in ('addressEq','addressLt','addressDiff'):
+                record(op,('op','id','left','right'));left=resolve(scope,op['left']);right=resolve(scope,op['right'])
+                if left.kind!='address' or right.kind!='address' or left.element!=right.element: fail('INVALID_PROGRAM','address comparison')
+                new_id(op['id']);scope[op['id']]=Type('i64' if kind=='addressDiff' else 'bool')
+            elif kind=='addressInvalidate':
+                record(op,('op','base'));base=resolve(scope,op['base'])
+                if base.kind not in ('array','ref'): fail('INVALID_PROGRAM','address lifetime base')
             elif kind=='arrayNew':
                 record(op,('op','id','element','length'));element=op['element']
                 if not isinstance(element,Type) or resolve(scope,op['length'])!=Type('i32'): fail('INVALID_PROGRAM','array allocation type')
                 check_nominal(element)
-                if element.kind in ('ref','text','unicode','array') and not element.nullable: fail('UNSUPPORTED_FEATURE','array reference element nullability')
+                if element.kind in ('ref','text','unicode','array','address') and not element.nullable: fail('UNSUPPORTED_FEATURE','array reference element nullability')
                 new_id(op['id']);scope[op['id']]=Type('array',element=element)
             elif kind in ('arrayLength','arrayLoad','arrayStore'):
                 record(op,('op','id','array') if kind=='arrayLength' else ('op','id','array','index') if kind=='arrayLoad' else ('op','array','index','value'))
@@ -425,7 +453,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if arguments is None: arguments=[]
     if not isinstance(arguments,list) or len(arguments)!=len(input_types): fail('INVALID_PROGRAM','input arity')
     for t,value in zip(input_types,arguments):
-        if t.kind in ('dict','ref','array'):
+        if t.kind in ('dict','ref','array','address'):
             if _shared_state is None: fail('UNSUPPORTED_FEATURE','reference input requires shared project')
             _shared_state._check_value(t,value);valid=True
         elif t.kind=='bool': valid=type(value) is bool
@@ -564,6 +592,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='dictGet': scope[op['id']]=heap.dict_get(scope[op['dict']],scope[op['key']])
                 elif kind=='dictSet': heap.dict_set(scope[op['dict']],scope[op['key']],scope[op['value']])
                 elif kind=='dictDelete': heap.dict_delete(scope[op['dict']],scope[op['key']])
+                elif kind=='addressFromArray': scope[op['id']]=heap.address_array(scope[op['array']],scope[op['index']])
+                elif kind=='addressFromField': scope[op['id']]=heap.address_field(scope[op['object']],op['field'])
+                elif kind=='addressAdd': scope[op['id']]=heap.address_add(scope[op['address']],scope[op['delta']])
+                elif kind=='addressLoad': scope[op['id']]=heap.address_load(scope[op['address']])
+                elif kind=='addressStore': heap.address_store(scope[op['address']],scope[op['value']])
+                elif kind in ('addressEq','addressLt','addressDiff'): scope[op['id']]=heap.address_compare(scope[op['left']],scope[op['right']],{'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[kind])
+                elif kind=='addressInvalidate': heap.address_invalidate(scope[op['base']])
                 elif kind=='arrayNew': scope[op['id']]=heap.allocate_array(op['element'],scope[op['length']])
                 elif kind=='arrayLength': scope[op['id']]=heap.array_length(scope[op['array']])
                 elif kind=='arrayLoad': scope[op['id']]=heap.array_load(scope[op['array']],scope[op['index']])

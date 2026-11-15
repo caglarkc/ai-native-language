@@ -15,8 +15,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_nested_handles=global_manifest is not None,allow_dynamic_ref=True)
-    if global_manifest is None and any(op['op']=='input' and op['type'].kind in ('ref','array') for op in instructions): fail('UNSUPPORTED_FEATURE','object and array inputs require project-owned handles')
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_nested_handles=global_manifest is not None,allow_dynamic_ref=True,allow_address=True)
+    if global_manifest is None and any(op['op']=='input' and op['type'].kind in ('ref','array','address') for op in instructions): fail('UNSUPPORTED_FEATURE','object and array inputs require project-owned handles')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
@@ -123,6 +123,14 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 scope[op['id']]=scope[op['dict']].element;lines.append(prefix+v(op['id'])+' = _heap.dict_get('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': lines.append(prefix+'_heap.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='dictDelete': lines.append(prefix+'_heap.dict_delete('+v(op['dict'])+', '+v(op['key'])+')')
+            elif kind=='addressFromArray': scope[op['id']]=Type('address',element=scope[op['array']].element);lines.append(prefix+v(op['id'])+' = _heap.address_array('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='addressFromField': scope[op['id']]=Type('address',element=classes[scope[op['object']].nominal][op['field']]);lines.append(prefix+v(op['id'])+' = _heap.address_field('+v(op['object'])+', '+repr(op['field'])+')')
+            elif kind=='addressAdd': scope[op['id']]=Type('address',element=scope[op['address']].element);lines.append(prefix+v(op['id'])+' = _heap.address_add('+v(op['address'])+', '+v(op['delta'])+')')
+            elif kind=='addressLoad': scope[op['id']]=scope[op['address']].element;lines.append(prefix+v(op['id'])+' = _heap.address_load('+v(op['address'])+')')
+            elif kind=='addressStore': lines.append(prefix+'_heap.address_store('+v(op['address'])+', '+v(op['value'])+')')
+            elif kind in ('addressEq','addressLt','addressDiff'):
+                scope[op['id']]=Type('i64' if kind=='addressDiff' else 'bool');lines.append(prefix+v(op['id'])+' = _heap.address_compare('+v(op['left'])+', '+v(op['right'])+', '+repr({'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[kind])+')')
+            elif kind=='addressInvalidate': lines.append(prefix+'_heap.address_invalidate('+v(op['base'])+')')
             elif kind=='arrayNew':
                 scope[op['id']]=Type('array',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_array('+repr(op['element'])+', '+v(op['length'])+')')
             elif kind=='arrayLength':
@@ -224,7 +232,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
-        if kind in ('dict','ref','array'):
+        if kind in ('dict','ref','array','address'):
             lines.append('    _state._check_value('+repr(item['type'])+', '+name+')');continue
         if kind=='f64':
             lines.append('    if type('+name+') is not Float64: raise ValueError("invalid input")');continue

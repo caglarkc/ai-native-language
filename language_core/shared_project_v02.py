@@ -128,6 +128,15 @@ class SharedProject:
         """Return a snapshot; nested references remain owned by the project."""
         _,values=self.heap._array(ref)
         return list(values)
+    def array_address(self,array,offset=0):
+        """Mint an owned, bounded address into a project-owned scalar array."""
+        return self.heap.address_array(array,offset)
+    def field_address(self,object_ref,field):
+        """Mint an owned address of a scalar field in a project-owned object."""
+        return self.heap.address_field(object_ref,field)
+    def invalidate_address_base(self,base):
+        """End the address lifetime of a project-owned array or object."""
+        self.heap.address_invalidate(base)
     def new_list(self,nominal,items):
         """Construct the importer's typed list representation in this heap."""
         from .values_v02 import Type
