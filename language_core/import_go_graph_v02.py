@@ -24,8 +24,10 @@ def verify_go_graph_sources(manifest,sources):
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Go graph source set')
     return True
 
-def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30):
-    if not isinstance(manifest,dict) or set(manifest)!={'format','entryPackage','entry','byteStrings','sources'} or manifest['format']!='0.1': fail('INVALID_FORMAT','Go graph manifest')
+def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30,_collection=False):
+    required={'format','entryPackage','entry','byteStrings','sources'};optional={'runtimeInitialization','runtimeRoot'}
+    if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','Go graph manifest')
+    if type(manifest.get('runtimeInitialization',False)) is not bool or 'runtimeRoot' in manifest and (not manifest.get('runtimeInitialization',False) or not isinstance(manifest['runtimeRoot'],str)): fail('INVALID_FORMAT','Go runtime initialization')
     if not isinstance(manifest['entryPackage'],str) or not manifest['entryPackage'] or not isinstance(manifest['entry'],str) or not manifest['entry'] or type(manifest['byteStrings']) is not bool: fail('INVALID_FORMAT','Go graph entry')
     records=manifest['sources']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict): fail('INVALID_FORMAT','Go graph sources')
@@ -67,12 +69,32 @@ def import_go_graph(manifest,sources,*,program_id=None,go=None,timeout=30):
                 stack.extend(value.values())
             elif isinstance(value,list): stack.extend(value)
     nodes.sort(key=lambda x:x['name']);symbols={};entry=manifest['entryPackage']+'::'+manifest['entry']
-    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols)
-    graph={key:sorted(value) for key,value in sorted(imports.items())}
+    graph={key:sorted(value) for key,value in sorted(imports.items())};init_nodes=[n for n in nodes if n.get('isInit')]
+    if init_nodes and (not manifest.get('runtimeInitialization',False) or not _collection): fail('UNSUPPORTED_FEATURE','Go runtime initializer requires collection profile')
+    runtime_steps=[]
+    if manifest.get('runtimeInitialization',False):
+        root=manifest.get('runtimeRoot',manifest['entryPackage']);reachable=set();pending=[root]
+        while pending:
+            package=pending.pop()
+            if package in reachable: continue
+            if package not in graph: fail('UNRESOLVED_BINDING','Go runtime root package')
+            reachable.add(package);pending.extend(graph[package])
+        if reachable!=set(graph): fail('UNSUPPORTED_FEATURE','Go runtime initializer requires reachable graph')
+        remaining=set(reachable);initialized=set();order=[]
+        while remaining:
+            ready=sorted(p for p in remaining if set(graph[p])<=initialized)
+            if not ready: fail('UNSUPPORTED_FEATURE','Go cyclic package initialization')
+            package=ready[0];remaining.remove(package);initialized.add(package);order.append(package)
+        for package in order:
+            package_nodes=[n for n in init_nodes if n['name'].startswith(package+'::')]
+            for n in sorted(package_nodes,key=lambda x:(x['source'],x['initOrdinal'])):
+                runtime_steps.append({'module':package,'name':n['name'][len(package)+2:]})
+    internal=any(entry==step['module']+'::'+step['name'] for step in runtime_steps)
+    program=lower_scalar(nodes,entry_name=entry,program_id=program_id,symbol_metadata=symbols,allow_internal=internal and _collection)
     globals_.sort(key=lambda x:x['name']);state={'format':'0.1','globals':globals_}
     from .shared_project_v02 import decode_initial_state
     decode_initial_state(state)
-    return {'program':program,'state':state,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'imports':graph,'symbols':symbols,'status':'unverified'}
+    return {'program':program,'state':state,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'initializers':runtime_steps,'imports':graph,'symbols':symbols,'status':'unverified'}
 
 
 def import_go_graph_collection(manifest,sources,entries):
@@ -80,11 +102,20 @@ def import_go_graph_collection(manifest,sources,entries):
     from .multi_project_v02 import validate_collection, _revision
     import copy
     if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Go public entries')
-    modules={};graph=None;state=None
-    for entry in entries:
+    modules={};graph=None;state=None;runtime_steps=None
+    if manifest.get('runtimeInitialization',False) and any(not isinstance(entry,dict) or entry.get('package')!=manifest.get('entryPackage') for entry in entries): fail('UNSUPPORTED_FEATURE','Go runtime initializers require root public entries')
+    pending=list(entries);seen=set();index=0
+    while index<len(pending):
+        entry=pending[index];index+=1
         if not isinstance(entry,dict) or set(entry)!={'package','name'} or not isinstance(entry['package'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','Go public entry')
+        key=(entry['package'],entry['name'])
+        if key in seen: continue
+        seen.add(key)
         selected=copy.deepcopy(manifest);selected['entryPackage']=entry['package'];selected['entry']=entry['name']
-        result=import_go_graph(selected,sources)
+        if manifest.get('runtimeInitialization',False): selected['runtimeRoot']=manifest.get('runtimeRoot',manifest['entryPackage'])
+        result=import_go_graph(selected,sources,_collection=True)
+        if runtime_steps is None: runtime_steps=result['initializers'];pending.extend({'package':s['module'],'name':s['name']} for s in runtime_steps)
+        elif runtime_steps!=result['initializers']: fail('CONFLICT','Go runtime initialization changed')
         if graph is not None and result['imports']!=graph: fail('CONFLICT','Go source graph changed')
         graph=result['imports'];package=entry['package']
         if state is not None and state!=result['state']: fail('CONFLICT','Go source initialization changed')
@@ -93,4 +124,5 @@ def import_go_graph_collection(manifest,sources,entries):
         module['exports'].append({'name':entry['name'],'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':selected,'symbols':result['symbols'],'program':result['program']})
     for module in modules.values(): module['exports'].sort(key=lambda x:x['name'])
     collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':state}
-    return {'collection':validate_collection(collection),'imports':graph,'status':'unverified'}
+    if runtime_steps: collection['initializers']=runtime_steps
+    return {'collection':validate_collection(collection,allow_initializers=True),'imports':graph,'status':'unverified'}

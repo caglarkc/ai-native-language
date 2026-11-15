@@ -53,11 +53,16 @@ func extractGraph() {
             state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial})
         }
     } } }
-    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl); ok && (gen.Tok==token.IMPORT || gen.Tok==token.VAR) { continue };fn,ok:=decl.(*ast.FuncDecl);if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name];if obj==nil || obj.Pkg()!=g.packages[packages[file]] { reject() };e.functions[obj]=packages[file]+"::"+fn.Name.Name } } }
+    initOrdinals:=map[*ast.FuncDecl]int{}
+    for _,fs:=range files { for _,file:=range fs { ordinal:=0;for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl); ok && (gen.Tok==token.IMPORT || gen.Tok==token.VAR) { continue };fn,ok:=decl.(*ast.FuncDecl);if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name];if obj==nil || obj.Pkg()!=g.packages[packages[file]] { reject() }; name:=fn.Name.Name
+        if name=="init" { ordinal++;initOrdinals[fn]=ordinal;name=fmt.Sprintf("@init:%s:%d",paths[file],ordinal) }
+        e.functions[obj]=packages[file]+"::"+name
+    } } }
     result:=[]map[string]any{}
-    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue };obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() };params:=[]map[string]any{};e.vars=map[types.Object]string{}
+    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue };obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);isInit:=fn.Name.Name=="init";if !ok || sig.Variadic() || (!isInit && sig.Results().Len()!=1) || (isInit && (sig.Results().Len()!=0 || sig.Params().Len()!=0)) || sig.Params().Len()>64 { reject() };params:=[]map[string]any{};e.vars=map[types.Object]string{}
         for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" { reject() };name:=fmt.Sprintf("p%d",i);e.vars[p]=name;params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
-        result=append(result,map[string]any{"name":packages[file]+"::"+fn.Name.Name,"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
+        body:=e.stmt(fn.Body,0);returns:="i32";if isInit { body=map[string]any{"kind":"sequence","items":[]map[string]any{body,{"kind":"return","value":map[string]any{"kind":"literal","type":"i32","value":"0"}}}} } else { returns=kind(sig.Results().At(0).Type()) }
+        result=append(result,map[string]any{"name":e.functions[obj],"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":returns,"body":body,"isInit":isInit,"initOrdinal":initOrdinals[fn]})
     } } }
     graph:=map[string][]string{};for path,imports:=range edges { graph[path]=[]string{};for imp:=range imports { graph[path]=append(graph[path],imp) } }
     out,err:=json.Marshal(map[string]any{"functions":result,"imports":graph,"globals":state});if err!=nil || len(out)>8388608 { reject() };os.Stdout.Write(out)

@@ -5,8 +5,8 @@ from .codec import fail
 from .schema_v02 import validate
 
 
-def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
-    entries=[n for n in nodes if n.get('public',True) and n['name']==entry_name]
+def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_internal=False):
+    entries=[n for n in nodes if (allow_internal or n.get('public',True)) and n['name']==entry_name]
     if len(entries)!=1: fail('UNRESOLVED_BINDING','scalar entry')
     issued=set()
     def ident():

@@ -144,7 +144,7 @@ class MultiProject:
                 if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=record['sha256']: fail('INTEGRITY_FAILURE','Java source artifact')
                 names.append(name)
             if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Java graph source set')
-        elif set(manifest)=={'format','entryPackage','entry','byteStrings','sources'}:
+        elif {'format','entryPackage','entry','byteStrings','sources'}<=set(manifest) and not set(manifest)-{'format','entryPackage','entry','byteStrings','sources','runtimeInitialization','runtimeRoot'}:
             from .import_go_graph_v02 import verify_go_graph_sources
             verify_go_graph_sources(manifest,sources)
         elif {'format','entryModule','entry','sources','signatures'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','signatures','runtimeInitialization','runtimeRoot'}:
