@@ -70,6 +70,30 @@ class MemoryProject:
                     result=copy.deepcopy(body['program'])
                     if not isinstance(result,dict) or result.get('programId')!=p['programId'] or result.get('revision')!=p['revision']: fail('INVALID_PROGRAM','program identity')
                     p=result;continue
+                if kind=='replaceClass':
+                    found=[cls for cls in p['classes'] if cls['id']==target]
+                    if len(found)!=1 or digest(found[0])!=edit['expectedHash']: fail('CONFLICT','class precondition')
+                    if not isinstance(body,dict) or set(body)!={'class'} or not isinstance(body['class'],dict) or body['class'].get('id')!=target: fail('INVALID_PROGRAM','class payload')
+                    p['classes'][p['classes'].index(found[0])]=copy.deepcopy(body['class']);continue
+                if kind in ('replaceBlockTerminator','insertBlockInstruction','replaceBlockInstruction','deleteBlockInstruction'):
+                    blocks=[block for region in regions(p['instructions']) for op in region if op.get('op') in ('cfg','cfgUnit') for block in op['blocks'] if block['id']==target]
+                    if len(blocks)!=1 or digest(blocks[0])!=edit['expectedHash']: fail('CONFLICT','block precondition')
+                    block=blocks[0]
+                    if kind=='replaceBlockTerminator':
+                        if not isinstance(body,dict) or set(body)!={'term'} or not isinstance(body['term'],dict): fail('INVALID_PROGRAM','terminator payload')
+                        block['term']=copy.deepcopy(body['term']);continue
+                    keys={'index'} if kind=='deleteBlockInstruction' else {'index','instruction'}
+                    if not isinstance(body,dict) or set(body)!=keys or type(body['index']) is not int: fail('INVALID_PROGRAM','block edit payload')
+                    index=body['index'];limit=len(block['body'])
+                    if not 0<=index<(limit+1 if kind=='insertBlockInstruction' else limit): fail('INVALID_PROGRAM','block instruction index')
+                    if kind=='deleteBlockInstruction': block['body'].pop(index);continue
+                    instruction=body['instruction']
+                    if not isinstance(instruction,dict): fail('INVALID_PROGRAM','block instruction payload')
+                    if kind=='replaceBlockInstruction':
+                        if instruction.get('id')!=block['body'][index].get('id'): fail('INVALID_PROGRAM','replacement identity')
+                        block['body'][index]=copy.deepcopy(instruction)
+                    else: block['body'].insert(index,copy.deepcopy(instruction))
+                    continue
                 if kind not in ('replaceInstruction','deleteInstruction','insertBeforeInstruction','insertAfterInstruction'): fail('UNSUPPORTED_FEATURE','0.2 edit kind')
                 if not isinstance(target,str) or not ID.fullmatch(target): fail('INVALID_FORMAT','instruction target')
                 found=[(region,index,node) for region in regions(p['instructions']) for index,node in enumerate(region) if node.get('id')==target]
