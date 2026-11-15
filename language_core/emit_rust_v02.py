@@ -24,9 +24,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable object input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','dynamic':'std::rc::Rc<Dynamic>','exception':'std::rc::Rc<PException>','unit':'()'}
@@ -322,8 +320,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    args=[v(op['id'])+': '+('&ObjectHandle' if op['type'].kind=='ref' else '&DictionaryHandle' if op['type'].kind=='dict' else '&ArrayHandle' if op['type'].kind=='array' else typename(op['type'])) for op in inputs]
-    values=', '.join(('Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array') else v(op['id']) for op in inputs)
+    args=[v(op['id'])+': '+(('Option<&' if op['type'].nullable else '&')+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('>' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array') else typename(op['type'])) for op in inputs]
+    values=', '.join((v(op['id'])+'.map(|h| h.value.clone())' if op['type'].nullable else 'Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array') else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project:&Project']
     if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
     bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
@@ -331,13 +329,13 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
-            heap_init+=' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || !['+', '.join(rust_string(cid) for cid in allowed)+'].contains(&'+arg+'.value.borrow().kind) { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'
+            heap_init+=(' if let Some('+arg+')='+arg+' {' if op['type'].nullable else '')+' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || !['+', '.join(rust_string(cid) for cid in allowed)+'].contains(&'+arg+'.value.borrow().kind) { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'+(' }' if op['type'].nullable else '')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);heap_init+=' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(dict_kind(op['type'].element))+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'
+            arg=v(op['id']);heap_init+=(' if let Some('+arg+')='+arg+' {' if op['type'].nullable else '')+' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(dict_kind(op['type'].element))+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'+(' }' if op['type'].nullable else '')
     for op in inputs:
         if op['type'].kind=='array':
-            arg=v(op['id']);heap_init+=' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(op['type'].element.kind)+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'
+            arg=v(op['id']);heap_init+=(' if let Some('+arg+')='+arg+' {' if op['type'].nullable else '')+' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(op['type'].element.kind)+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'+(' }' if op['type'].nullable else '')
     events=('heap.borrow().events[event_start..].to_vec()' if global_manifest is not None else 'heap.borrow().events.clone()')
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events='+events+'; Outcome { result, events } }')
     if has_exception:
