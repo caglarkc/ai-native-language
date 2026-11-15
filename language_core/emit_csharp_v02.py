@@ -22,9 +22,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable object input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','exception':'PException','unit':'void'}
@@ -310,7 +308,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
     args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else typename(op['type']))+' '+v(op['id']) for op in inputs]
-    values=', '.join(v(op['id'])+('.value' if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
+    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
@@ -329,13 +327,13 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join(arg+'.value.Kind != '+string_literal(cid) for cid in allowed)
-            lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || ('+condition+')) throw new System.ArgumentException("invalid object handle");')
+            lines.append('    if('+ (arg+'!=null && (' if op['type'].nullable else arg+'==null || (') +arg+'.owner!=_heap || '+arg+'.value==null || ('+condition+'))) throw new System.ArgumentException("invalid object handle");')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Kind!='+string_literal(dict_kind(op['type'].element))+') throw new System.ArgumentException("invalid dictionary handle");')
+            arg=v(op['id']);lines.append('    if('+ (arg+'!=null && (' if op['type'].nullable else arg+'==null || (') +arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Kind!='+string_literal(dict_kind(op['type'].element))+')) throw new System.ArgumentException("invalid dictionary handle");')
     for op in inputs:
         if op['type'].kind=='array':
-            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Owner!=_heap || '+arg+'.value.Kind!='+string_literal(op['type'].element.kind)+') throw new System.ArgumentException("invalid array handle");')
+            arg=v(op['id']);lines.append('    if('+ (arg+'!=null && (' if op['type'].nullable else arg+'==null || (') +arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Owner!=_heap || '+arg+'.value.Kind!='+string_literal(op['type'].element.kind)+')) throw new System.ArgumentException("invalid array handle");')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
     if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; ', '') for line in lines]
