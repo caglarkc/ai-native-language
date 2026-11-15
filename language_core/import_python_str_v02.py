@@ -42,8 +42,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     def annotation(node,*,allow_list=False):
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='dict':
             if not isinstance(node.slice,ast.Tuple) or len(node.slice.elts)!=2 or not isinstance(node.slice.elts[0],ast.Name) or node.slice.elts[0].id!='str': fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
-            kind=annotation(node.slice.elts[1],allow_list=True)
-            if kind not in ('bool','i32','bigint','f64','unicode') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
+            value_type=node.slice.elts[1]
+            if isinstance(value_type,ast.Name) and value_type.id=='object':
+                if 'object' in class_specs or 'object' in global_bindings or any(fn.name=='object' for fn in nodes): fail('UNRESOLVED_BINDING','Python object annotation shadowing')
+                kind='dynamic'
+            else: kind=annotation(value_type,allow_list=True)
+            if kind not in ('bool','i32','bigint','f64','unicode','dynamic') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
             return 'map:'+kind
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
             if isinstance(node.slice,ast.Name) and node.slice.id=='object':
