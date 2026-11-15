@@ -9,7 +9,7 @@ from .values_v02 import Type
 
 
 def emit_dart_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
     for module in collection['modules']:
@@ -71,5 +71,11 @@ def emit_dart_project(collection):
     api.extend(['class DictionaryEntry { final List<int> key; final Object? value; DictionaryEntry(this.key,this.value); }',
       'DictionaryHandle newDictionary(ProjectState state,String kind,List<DictionaryEntry> entries) { final refKinds=<String,Set<String>>{'+ref_tags+'}; if(!<String>{"bool","i32","i64","bigint","f64","unicode","dynamic"}.contains(kind) && !refKinds.containsKey(kind)) throw ArgumentError("invalid dictionary kind"); final checked=entries.map((e)=>DictionaryEntry(_objectFieldValue("unicode",e.key) as List<int>,_ownedProjectValue(state,kind,e.value))).toList(); final keys=<String>{}; var units=0; for(final e in checked) { if(keys.add(e.key.join(","))) units+=e.key.length; } final h=state.heap; if(h.sequence>=10000 || h.elements+keys.length>1000000 || h.keyUnits+units>1000000 || h.events.length+checked.length+1>100000) throw StateError("RESOURCE_LIMIT"); final d=h.dictNew(kind); for(final e in checked) { h.dictSet(d,e.key,e.value); } return DictionaryHandle._(h,d); }',
       'List<DictionaryEntry> dictionaryItems(ProjectState state,DictionaryHandle handle) { if(!identical(state.heap,handle._owner)) throw ArgumentError("invalid dictionary handle"); final h=state.heap,d=handle._value; final out=<DictionaryEntry>[]; for(var i=0;i<d.values.length;i++) { final key=h.dictKeyAt(d,i)!; final value=_ownedProjectValue(state,d.kind,h.dictGet(d,key)); out.add(DictionaryEntry(key,value is Obj ? ObjectHandle._(h,value) : value)); } return List.unmodifiable(out); }'])
-    init='\nProjectState newInitializedProject() => ProjectState({'+', '.join(values)+'});\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('  { final result='+call+'(p); if(result["kind"]!="return") { final value=result["value"]; if(value is PException) throw VMThrow.object(value); throw VMThrow(value as String); } }')
+    if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
+    constructor='ProjectState._' if startup else 'ProjectState'
+    init='\nProjectState newInitializedProject() { final p='+constructor+'({'+', '.join(values)+'});\n'+'\n'.join(startup)+'\n  return p; }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
