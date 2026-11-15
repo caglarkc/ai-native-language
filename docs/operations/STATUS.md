@@ -1601,3 +1601,5 @@ Lua table constructors now accept positional elements and computed scalar keys a
 Literal nil keys are now accepted for Lua table reads and rawget, producing nil when absent while still following the supported table-valued `__index` chain. Literal nil write keys remain rejected at import instead of modeling Lua's runtime error. Two P read smokes returned true for comparison with nil; dynamic nil/table keys and wider conformance remain open.
 
 Literal nil-key Lua writes now evaluate the value and produce `lua.Error` at the table write, including rawset and constructors; the supported table-valued `__newindex` chain is followed before the eventual invalid write. Three P smokes produced the error. Error text/stack, function-valued hooks, dynamic nil keys, exact native event/resource behavior and broader targets remain unverified.
+
+The Lua `ipairs` CFG profile also permits a single loop binding, receiving the index while the element remains internal; a basic P smoke returned index 2. Remaining generic iterator and Lua-version limitations are unchanged.

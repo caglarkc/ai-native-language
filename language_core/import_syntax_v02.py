@@ -1324,10 +1324,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     pieces=children(clause)
                     if len(pieces)!=2 or pieces[0]['type']!='variable_list' or pieces[1]['type']!='expression_list' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Lua generic for form')
                     names=children(pieces[0]);values=children(pieces[1])
-                    if len(names)!=2 or any(name['type']!='identifier' for name in names) or text(names[0])==text(names[1]) or len(values)!=1 or values[0]['type']!='function_call': fail('UNSUPPORTED_FEATURE','Lua ipairs bindings')
+                    if len(names) not in (1,2) or any(name['type']!='identifier' for name in names) or len(names)==2 and text(names[0])==text(names[1]) or len(values)!=1 or values[0]['type']!='function_call': fail('UNSUPPORTED_FEATURE','Lua ipairs bindings')
                     call=values[0];target=field(call,'name');args=children(field(call,'arguments'))
                     if target['type']!='identifier' or text(target)!='ipairs' or len(args)!=1: fail('UNSUPPORTED_FEATURE','Lua generic iterator')
-                    uid=ident();meta={'index':text(names[0]),'value':text(names[1]),'counter':'@ipairs_counter_'+uid,'table':'@ipairs_table_'+uid,'element':'@ipairs_element_'+uid,'source':args[0]}
+                    uid=ident();meta={'index':text(names[0]),'value':text(names[1]) if len(names)==2 else '@ipairs_value_'+uid,'counter':'@ipairs_counter_'+uid,'table':'@ipairs_table_'+uid,'element':'@ipairs_element_'+uid,'source':args[0]}
                     init={'kind':'local','source':{'synthetic':'ipairsInit','meta':meta}}
                     sync={'kind':'local','source':{'synthetic':'ipairsSync','meta':meta}}
                     update={'kind':'local','source':{'synthetic':'ipairsUpdate','meta':meta}}
