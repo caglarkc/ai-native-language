@@ -1,4 +1,5 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
@@ -33,8 +34,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
+        if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
@@ -148,6 +148,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                         out.append(level+'  _pc'+uid+' = '+str(index)+';');out.append(level+'  continue cfg'+uid+';');out.append(level+'}')
                     out.append(indent+'    else { rethrow; }');out.append(indent+'  }')
                 out.append(indent+'}')
+                if kind=='cfgUnit' and terminal([op]) and any(b['term']['kind']=='yieldUnit' and not terminal(b['body']) for b in op['blocks']): out.append(indent+'throw StateError("unreachable CFG exit");')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':

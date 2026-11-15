@@ -3,6 +3,7 @@
 Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
@@ -44,8 +45,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
-        if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
+        if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
@@ -197,6 +197,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                         emitted.append(level+'  _pc'+uid+' = '+str(index)+';');emitted.append(level+'  continue _cfg'+uid+';');emitted.append(level+'}')
                     emitted.append(indent+'    else { throw _jump'+uid+'; }');emitted.append(indent+'  }')
                 emitted.append(indent+'}')
+                if kind=='cfgUnit' and terminal([op]) and any(b['term']['kind']=='yieldUnit' and not terminal(b['body']) for b in op['blocks']): emitted.append(indent+'throw new IllegalStateException("unreachable CFG exit");')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':

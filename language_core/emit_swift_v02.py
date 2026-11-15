@@ -1,4 +1,5 @@
 """Experimental Swift lowering for P/0.2 functions and regions."""
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
@@ -35,8 +36,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         if not region: return False
         op=region[-1]
         if op['op']=='stateScope': return terminal(op['body'])
-        if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
+        if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try' and has_cfg_jump:
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or terminal(op['body']) and all(terminal(body) for body in handlers)
