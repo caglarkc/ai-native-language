@@ -2111,3 +2111,5 @@ Kotlin and C# source generators now include callable Symbol.iterator accessors a
 PHP and Lua source generators now include callable Symbol.iterator accessors and own-data definition. A setter example generated source in both; their unavailable runtimes leave compilation and execution unverified.
 
 R source generation now includes callable Symbol.iterator accessors and own-data definition. A setter example generated source; R is unavailable locally, so execution and descriptor conformance remain unverified.
+
+Rust source generation now includes callable Symbol.iterator accessors and own-data definition, with getter/setter callbacks dispatched outside the heap borrow. A setter example generated source for all 17 targets. Rust compilation and borrow-checking are unavailable; Kotlin/C#/PHP/Lua/R execution and AMD64 assembly execution remain unverified. This is a narrow symbol profile, not general JavaScript or full target support.
