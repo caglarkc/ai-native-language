@@ -89,9 +89,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
         boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
     def copy_object_data(target,source,region,*,define=False):
-        iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident()
+        iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'next':[]})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectHasOwn','id':present,'object':source,'key':key},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
     def nullish_literal(node,scope):
         return node.get('type')=='Literal' and node.get('raw')=='null' or node.get('type')=='Identifier' and node.get('name')=='undefined' and unshadowed_builtin('undefined',scope)
     def forward_accessor_field(prop):
