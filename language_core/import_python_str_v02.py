@@ -568,6 +568,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     region.append({'op':'return','value':value});break
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr in ('clear','reverse','extend') and not item.value.keywords:
                     call=item.value;name=call.func.attr;obj,kind=expr(call.func.value,region,scope)
+                    if kind.startswith('map:') and name=='clear' and not call.args:
+                        zero=ident();one=ident();length=ident();count=ident();final=ident();test=ident();key=ident();next_count=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'dictLength','id':length,'dict':obj},{'op':'loop','state':[{'id':count,'initial':length,'result':final}],'condition':[{'op':'lt','id':test,'left':zero,'right':count}],'test':test,'body':[{'op':'dictKeyAt','id':key,'dict':obj,'index':zero},{'op':'dictDelete','dict':obj,'key':key},{'op':'sub','id':next_count,'left':count,'right':one}],'next':[next_count]}]);continue
                     if not kind.startswith('list:') or len(call.args)!=(1 if name=='extend' else 0): fail('UNSUPPORTED_FEATURE','Python list mutation method')
                     other=None
                     if name=='extend':
@@ -679,7 +681,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if any(isinstance(n,ast.Name) and n.id in target_names and isinstance(n.ctx,ast.Load) for tail in items[position+1:] for n in ast.walk(tail)): fail('UNSUPPORTED_FEATURE','Python loop variable escape')
                     dictionary,kind=expr(source,region,scope)
                     if not kind.startswith(('map:','list:')) or kind.startswith('list:') and mode!='keys': fail('UNSUPPORTED_FEATURE','Python iteration operand')
-                    if kind.startswith('map:') and any(isinstance(n,ast.Delete) or isinstance(n,ast.Assign) and any(isinstance(target,ast.Subscript) for target in n.targets) or isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='append' for stmt in item.body for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during iteration')
+                    if kind.startswith('map:') and any(isinstance(n,(ast.Call,ast.Delete)) or isinstance(n,(ast.Assign,ast.AnnAssign,ast.AugAssign)) and any(isinstance(target,(ast.Subscript,ast.Attribute)) and isinstance(target.ctx,(ast.Store,ast.Del)) for target in ast.walk(n)) for stmt in item.body for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during iteration')
                     length=ident();zero=ident();one=ident();length_op={'op':'dictLength','id':length,'dict':dictionary} if kind.startswith('map:') else {'op':'load','id':length,'object':dictionary,'field':'length'}
                     if kind.startswith('map:'): region.append(length_op)
                     region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
