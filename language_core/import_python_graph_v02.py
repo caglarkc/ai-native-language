@@ -165,7 +165,15 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         pending=deque(tree.body);after_runtime_call=False
         while pending:
             node=pending.popleft()
-            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)) and not (_collection and isinstance(node,(ast.Assign,ast.If))): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
+            has_attribute=any(isinstance(child,ast.Attribute) for child in ast.walk(node)) if isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) else False
+            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,ast.AnnAssign) and has_attribute and _collection:
+                if not isinstance(node.target,ast.Name) or not isinstance(node.annotation,ast.Name) or node.value is None: fail('UNSUPPORTED_FEATURE','Python runtime global declaration')
+                name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.annotation.id)
+                if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python runtime global declaration')
+                zero={'unicode':'','bigint':0,'i32':0,'bool':False,'f64':0.0}[kind]
+                store_initializer(module,name,kind,ast.Constant(value=zero))
+                node=ast.Assign(targets=[copy.deepcopy(node.target)],value=node.value);after_runtime_call=True
+            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and has_attribute and not (_collection and isinstance(node,(ast.Assign,ast.If))): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
             if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.args and not node.value.keywords:
                 target=node.value.func;key=None
                 if isinstance(target,ast.Name): key=bindings[module].get(target.id,(module,target.id))
