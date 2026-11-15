@@ -6,6 +6,7 @@ from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_go_v02 import emit_go
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_go_project(collection):
@@ -52,5 +53,13 @@ def emit_go_project(collection):
         keys=', '.join(go_string(name) for name in fields);checks=', '.join('_dictionaryValue('+go_string(t.kind)+',fields['+go_string(name)+'])' for name,t in fields.items())
         api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
     api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; out[key]=value }; return out }'])
+    api.append('func _listKind(kind string) string {')
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64') or length!=Type('i32'): continue
+        api.append('  if kind=='+go_string(cid)+' { return '+go_string(data.element.kind)+' }')
+    api.extend(['  panic("unsupported list class")','}',
+      'func NewList(project *Project,kind string,items []any) *ObjectHandle { if project==nil || project.heap==nil { panic("invalid project") }; element:=_listKind(kind); h:=project.heap; checked:=make([]any,len(items)); for i,item:=range items { checked[i]=_dictionaryValue(element,item) }; if h.sequence+2>10000 || h.elements+len(items)>1000000 || len(h.events)+2+len(items)>100000 { panic("RESOURCE_LIMIT") }; data:=h.arrayNew(element,int32(len(items))); for i,item:=range checked { h.arrayStore(data,int32(i),item) }; return &ObjectHandle{owner:h,value:h.allocate(kind,[]string{"data","length"},[]any{data,int32(len(items))})} }',
+      'func ListItems(project *Project,handle *ObjectHandle) []any { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil { panic("invalid list handle") }; _listKind(handle.value.kind); data,ok:=handle.value.fields["data"].(*Arr); n,valid:=handle.value.fields["length"].(int32); if !ok || !valid || data==nil || int(n)!=len(data.values) { panic("invalid list contents") }; out:=make([]any,len(data.values)); for i:=range out { out[i]=project.heap.arrayLoad(data,int32(i)) }; return out }'])
     init='\nfunc NewInitializedProject() *Project { return NewProject(map[string]any{'+', '.join(values)+'}) }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
