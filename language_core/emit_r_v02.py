@@ -4,7 +4,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_r(program, *, effect_manifest=None, global_manifest=None):
+def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -301,8 +302,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    .object_class <- function(o) { if(is.null(o)) .throw("java.lang.NullPointerException"); o$kind }',
            '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; .heap$objects[[as.character(o$id)]] <- o; o$kind <- kind; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
-           '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
-           '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
+           '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); key <- as.character(o$id); if(!is.null(.heap$owned_roots[[key]]) && isTRUE(.heap$address_dead[[key]])) .throw("c.UndefinedBehavior"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
+           '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); key <- as.character(o$id); if(!is.null(.heap$owned_roots[[key]]) && isTRUE(.heap$address_dead[[key]])) .throw("c.UndefinedBehavior"); if(f %in% .heap$owned_edges[[key]] && !identical(get(f,envir=o$fields,inherits=FALSE),v)) stop("owned subobject cannot be rebound"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
            '    .dict_key <- function(k) paste0("k",paste(k,collapse=","))',
            '    .dict_new <- function(kind) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; d <- new.env(parent=emptyenv()); d$id <- .heap$sequence; d$kind <- kind; .heap$dictionaries[[as.character(d$id)]] <- d; d$values <- new.env(parent=emptyenv()); d$order <- character(0); d$n <- 0L; .log(list("dict_new",d$id)); d }',
            '    .dict_length <- function(d) { if(is.null(d)) .throw("java.lang.NullPointerException"); .log(list("dict_length",d$id)); gmp::as.bigz(d$n) }',
@@ -325,7 +326,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .address_load <- function(p) { x <- .addr_check(p); if(x$a$offset==x$n) .throw("c.UndefinedBehavior"); if(is.null(x$a$field)) .array_load(x$a$base,gmp::as.bigz(x$a$offset)) else .load(x$a$base,x$a$field) }',
            '    .address_store <- function(p,v) { x <- .addr_check(p); if(x$a$offset==x$n) .throw("c.UndefinedBehavior"); if(is.null(x$a$field)) .array_store(x$a$base,gmp::as.bigz(x$a$offset),v) else .store(x$a$base,x$a$field,v) }',
            '    .address_compare <- function(p,q,op) { if(op=="eq" && (is.null(p) || is.null(q))) return(is.null(p) && is.null(q)); a <- .addr_check(p)$a; b <- .addr_check(q)$a; if(!identical(a$base,b$base) || !identical(a$field,b$field)) .throw("c.UnsupportedPointerComparison"); if(op=="eq") a$offset==b$offset else if(op=="lt") a$offset<b$offset else gmp::as.bigz(a$offset-b$offset) }',
-           '    .address_invalidate <- function(base) { .addr_init(); if(!is.environment(base) || !(identical(.heap$arrays[[as.character(base$id)]],base) || identical(.heap$objects[[as.character(base$id)]],base))) stop("invalid address base"); .heap$address_dead[[as.character(base$id)]] <- TRUE; invisible(NULL) }',
+           '    .address_invalidate <- function(base) { .addr_init(); if(!is.environment(base) || !(identical(.heap$arrays[[as.character(base$id)]],base) || identical(.heap$objects[[as.character(base$id)]],base))) stop("invalid address base"); key <- as.character(base$id); owner <- .heap$owned_roots[[key]]; if(!is.null(owner)) { if(!identical(owner,key)) stop("cannot invalidate owned subobject"); for(id in .heap$owned_graphs[[key]]) .heap$address_dead[[id]] <- TRUE } else .heap$address_dead[[key]] <- TRUE; invisible(NULL) }',
            '    .address_resize <- function(base) { .addr_init(); key <- as.character(base$id); .heap$address_epoch[[key]] <- if(is.null(.heap$address_epoch[[key]])) 1L else .heap$address_epoch[[key]]+1L }',
            '    .array_append <- function(a,v) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(length(a$values)>=1000000L || .heap$elements>=1000000L) stop("RESOURCE_LIMIT"); .log(list("array_append",a$id,length(a$values))); a$values[length(a$values)+1L] <- list(v); .heap$elements <- .heap$elements+1L; .address_resize(a); invisible(NULL) }',
            '    .array_pop <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); n <- length(a$values); if(n==0L) .throw("java.lang.ArrayIndexOutOfBoundsException"); .log(list("array_pop",a$id,n-1L)); a$values[n] <- NULL; .heap$elements <- .heap$elements-1L; .address_resize(a) }',
@@ -340,6 +341,13 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(lower(fn['body'],scope,'        ' if has_completion else '      '));lines.append('      NULL')
         if has_completion: lines.append('      }, preturn=function(e) e$value)')
         lines.append('    }')
+    if _owned_aggregate:
+        layouts=[(cid,[name for name,t in fields.items() if t.kind=='ref']) for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values())]
+        keys=', '.join(text(cid) for cid,_ in layouts);values=', '.join('c('+', '.join(text(name) for name in fields)+')' if fields else 'character(0)' for _,fields in layouts)
+        roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
+        lines.append('    .addr_init(); if(is.null(.heap$owned_roots)) { .heap$owned_roots <- list(); .heap$owned_graphs <- list(); .heap$owned_edges <- list() }; .layouts <- setNames(list('+values+'),c('+keys+'))')
+        lines.append('    .claim_owned <- function(roots) { plans <- list(); owners <- list(); edges <- list(); for(root in roots) { if(is.null(root)) next; rid <- as.character(root$id); if(!is.null(plans[[rid]])) next; pending <- list(root); nodes <- character(0); while(length(pending)>0L) { o <- pending[[length(pending)]]; pending <- pending[-length(pending)]; if(!is.environment(o) || !identical(.heap$objects[[as.character(o$id)]],o)) stop("invalid owned object"); id <- as.character(o$id); if(isTRUE(.heap$address_dead[[id]])) .throw("c.UndefinedBehavior"); if(id %in% nodes) stop("aliased subobject"); owner <- .heap$owned_roots[[id]]; if(is.null(owner)) owner <- owners[[id]]; if(!is.null(owner) && !identical(owner,rid)) stop("subobject already owned"); nodes <- c(nodes,id); owners[[id]] <- rid; if(!(o$kind %in% names(.layouts))) stop("unsupported owned layout"); for(f in .layouts[[o$kind]]) { child <- get(f,envir=o$fields,inherits=FALSE); if(!is.environment(child) || !identical(.heap$objects[[as.character(child$id)]],child)) stop("invalid owned subobject"); edges[[id]] <- union(edges[[id]],f); pending[[length(pending)+1L]] <- child } }; old <- .heap$owned_graphs[[rid]]; if(!is.null(old) && !setequal(old,nodes)) stop("owned graph changed"); plans[[rid]] <- nodes }; for(id in names(owners)) .heap$owned_roots[[id]] <- owners[[id]]; for(id in names(plans)) .heap$owned_graphs[[id]] <- plans[[id]]; for(id in names(edges)) .heap$owned_edges[[id]] <- union(.heap$owned_edges[[id]],edges[[id]]) }')
+        lines.append('    .claim_owned(list('+', '.join(roots)+'))')
     lines.append('    .execute <- function() {')
     if has_completion: lines.append('      tryCatch({')
     lines.extend(lower(instructions,{},'        ' if has_completion else '      '));lines.append('      NULL')

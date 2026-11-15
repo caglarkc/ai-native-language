@@ -20,7 +20,9 @@ def emit_r_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest));names[module['name']+'::'+entry['name']]=public
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned));names[module['name']+'::'+entry['name']]=public
     values=[];keys=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];keys.append('rawToChar(as.raw(c('+', '.join(str(x) for x in name.encode('utf-8'))+')))')
@@ -55,10 +57,10 @@ def emit_r_project(collection):
     api.insert(2,'  referenceKind <- function(nominal) { tags <- setNames(c('+nominal_values+'),c('+nominal_keys+')); if(is.null(tags[[nominal]])) stop("unknown nominal"); tags[[nominal]] }')
     api.insert(2,'  dynamicObject <- function(state,handle,nominal) { tags <- setNames(c('+nominal_values+'),c('+nominal_keys+')); if(!is.list(handle) || !identical(handle$owner,state$heap) || !is.environment(handle$value) || !identical(state$heap$objects[[as.character(handle$value$id)]],handle$value) || is.null(tags[[nominal]])) stop("invalid object handle"); .owned_project_value(state,"dynamic",list(tag=tags[[nominal]],value=handle$value)) }')
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
-        keys=', '.join(r(name) for name in fields);checks='; '.join('out[['+r(name)+']] <- .project_value('+r(t.kind)+',fields[['+r(name)+']])' for name,t in fields.items())
+        if any(t.kind not in (*kinds,'ref') or t.nullable for t in fields.values()): continue
+        keys=', '.join(r(name) for name in fields);checks='; '.join('out[['+r(name)+']] <- '+('.owned_project_value(state,'+r(repr(Type('ref',t.nominal)))+',fields[['+r(name)+']])' if t.kind=='ref' else '.project_value('+r(t.kind)+',fields[['+r(name)+']])') for name,t in fields.items())
         api.append('    if(identical(kind,'+r(cid)+')) { if(length(fields)!='+str(len(fields))+'L || !setequal(names(fields),c('+keys+'))) stop("invalid fields"); out <- list(); '+(checks+'; ' if checks else '')+'return(.project_alloc(state$heap,kind,out)) }')
-    api.extend(['    stop("unsupported object class")','  }', '  objectFields <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$objects[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); as.list(handle$value$fields,all.names=TRUE) }', '  .list_kind <- function(kind) {'])
+    api.extend(['    stop("unsupported object class")','  }', '  objectFields <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$objects[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); key <- as.character(handle$value$id); if(!is.null(h$owned_roots[[key]]) && isTRUE(h$address_dead[[key]])) .address_throw("c.UndefinedBehavior"); out <- as.list(handle$value$fields,all.names=TRUE); lapply(out,function(v) if(is.environment(v) && !is.null(v$id) && identical(h$objects[[as.character(v$id)]],v)) list(owner=h,value=v) else v) }', '  .list_kind <- function(kind) {'])
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
@@ -79,7 +81,7 @@ def emit_r_project(collection):
       '  addressRead <- function(state,handle,kind) { x <- .address_record(state,handle,kind); if(x$a$offset==x$n) .address_throw("c.UndefinedBehavior"); h <- state$heap; a <- x$a; if(is.null(a$field)) { .project_log(h,list("array_load",a$base$id,a$offset)); value <- a$base$values[[a$offset+1L]] } else { .project_log(h,list("load",a$base$id,a$field)); value <- get(a$field,envir=a$base$fields,inherits=FALSE) }; .project_value(kind,value) }',
       '  addressWrite <- function(state,handle,kind,value) { x <- .address_record(state,handle,kind); if(x$a$offset==x$n) .address_throw("c.UndefinedBehavior"); h <- state$heap; a <- x$a; value <- .project_value(kind,value); if(is.null(a$field)) { .project_log(h,list("array_store",a$base$id,a$offset)); a$base$values[a$offset+1L] <- list(value) } else { .project_log(h,list("store",a$base$id,a$field)); assign(a$field,value,envir=a$base$fields) }; invisible(NULL) }',
       '  addressAdvance <- function(state,handle,kind,delta) { x <- .address_record(state,handle,kind); delta <- .project_value("i64",delta); if(delta < -x$a$offset || delta > x$n-x$a$offset) .address_throw("c.UndefinedBehavior"); .address_mint(state$heap,x$a$base,x$a$field,x$a$offset+as.integer(delta),kind) }',
-      '  invalidateAddress <- function(state,handle,kind) { x <- .address_record(state,handle,kind); state$heap$address_dead[[as.character(x$a$base$id)]] <- TRUE; invisible(NULL) }'])
+      '  invalidateAddress <- function(state,handle,kind) { x <- .address_record(state,handle,kind); h <- state$heap; key <- as.character(x$a$base$id); owner <- h$owned_roots[[key]]; if(!is.null(owner)) { if(!identical(owner,key)) stop("cannot invalidate owned subobject"); for(id in h$owned_graphs[[key]]) h$address_dead[[id]] <- TRUE } else h$address_dead[[key]] <- TRUE; invisible(NULL) }'])
     startup=[]
     for step in collection.get('initializers',[]):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
