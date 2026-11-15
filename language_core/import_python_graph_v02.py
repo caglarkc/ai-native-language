@@ -165,7 +165,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         pending=deque(tree.body);after_runtime_call=False
         while pending:
             node=pending.popleft()
-            if manifest.get('runtimeInitialization',False) and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
+            if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
             if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.args and not node.value.keywords:
                 target=node.value.func;key=None
                 if isinstance(target,ast.Name): key=bindings[module].get(target.id,(module,target.id))
