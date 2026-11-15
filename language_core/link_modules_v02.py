@@ -151,6 +151,9 @@ class LinkedProject:
                         if target=='ruby':
                             from .emit_ruby_v02 import emit_ruby
                             return emit_ruby(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='dart':
+                            from .emit_dart_v02 import emit_dart
+                            return emit_dart(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua

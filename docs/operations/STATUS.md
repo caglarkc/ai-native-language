@@ -412,3 +412,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java P/0.2 emitter açık global manifest ve Project ortak heap üretir; çoklu public koleksiyon tek Java sınıfına isim eşlemesiyle indirilir ve `newInitializedProject` başlangıç değerlerini kurar. Go iki package/iki public giriş→Java ortak state 0→1→1 JDK 17 temel smoke geçti. Global ref/array, Java sınıf kimlik eşlemesi, concurrency/rollback ve kapsamlı doğrulama açık.
 
 - Ruby açık global manifest ve ProjectState ile çoklu public koleksiyonu tek Ruby kaynağına indirir; public sınıf ad eşlemesi ve saklı başlangıç factory'si üretilir. İki Go package/iki public giriş→Ruby ortak state 0→1→1 temel smoke geçti. Global ref/array, heap/exception kimlik farkları, concurrency/rollback ve kapsamlı doğrulama açık.
+
+- Dart VM açık global manifestli çoklu public proje tek Dart kaynağı, ortak heap/state ve saklı başlangıç factory'si üretir. Go iki package/iki giriş→Dart 0→1→1 temel smoke geçti; ilk çoklu wrapper denemesi yanlış yöntemi yeniden adlandırdığı için derlenmedi, düzeltilip tekrarlandı. Global ref/array, Dart Web, concurrency/rollback ve kapsamlı doğrulama açık.
