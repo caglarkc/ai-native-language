@@ -172,6 +172,16 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'const','id':limit,'type':{'kind':t},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
             if t=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':index});index=narrowed
             return array,index,element,kind.startswith('cellarray:'),ref
+        def direct_array_dereference(node):
+            parts=node.get('inner',[])
+            if node.get('kind')!='UnaryOperator' or node.get('opcode')!='*' or len(parts)!=1: return None
+            source=parts[0]
+            while source.get('kind')=='ParenExpr' and len(source.get('inner',[]))==1: source=source['inner'][0]
+            operands=source.get('inner',[])
+            if source.get('kind')!='BinaryOperator' or source.get('opcode')!='+' or len(operands)!=2: return None
+            for position in (0,1):
+                if operands[position].get('kind')=='ImplicitCastExpr' and operands[position].get('castKind')=='ArrayToPointerDecay': return {'kind':'ArraySubscriptExpr','type':node.get('type',{}),'inner':[operands[position],operands[1-position]]}
+            return None
         def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
@@ -308,6 +318,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if mapping.get(typename)!=ptr: fail('UNSUPPORTED_FEATURE','C subobject pointer type')
                 return pointer_value(value,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
+                direct=direct_array_dereference(n)
+                if direct is not None:
+                    array,index,element,boxed,_=array_location(direct,region,depth);value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':index})
+                    if boxed: loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});value=loaded
+                    return value,element
                 value,t=expr(children[0],region,depth+1)
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
@@ -469,6 +484,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','*=','/=','%=','++','--'):
                 target=children[0] if children else {}
                 while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
+                target=direct_array_dereference(target) or target
                 ref=target.get('referencedDecl',{}).get('id')
                 sink=None
                 if target.get('kind')=='DeclRefExpr' and ref in local:
@@ -517,6 +533,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
                 target=children[0]
                 while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
+                target=direct_array_dereference(target) or target
                 ref=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')=='ArraySubscriptExpr':
                     array,index,element,boxed,_=array_location(target,region);value,t=expr(children[1],region)
