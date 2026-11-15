@@ -11,6 +11,14 @@ from .schema_v02 import validate
 
 _PURE={'input','function','const','bytes','bytesConcat','bytesLength','bytesToUnicode','i32ToI64','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge','globalLoad','globalStore','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
 
+
+# These nodes retain their local IDs and are validated again after linking.
+_PURE.update({'floorDiv','mod','i32ToBigint','bigintToIndex','unicodeAtBig',
+              'dynamicBox','dynamicIs','dynamicUnbox','dynamicRefIs','dynamicRefUnbox',
+              'dictNew','dictKeyAt','dictLength','dictGet','dictSet','dictDelete','dictContains',
+              'arrayAppend','arrayPop','loop','try','throw','throwValue','exceptionNew',
+              'exceptionMessage','exceptionIs','cfgJump','stateScope','stateGet','stateSet','virtualCall'})
+
 def _functions(program):
     return {x['id']:x for x in program['instructions'] if x['op']=='function'}
 
@@ -66,7 +74,7 @@ def link_collection(collection,bindings):
             stub=funcs[src][stub_id];target=funcs[dst][symbol]
         except (KeyError,TypeError): fail('UNRESOLVED_BINDING','link function')
         if src==dst or _signature(stub)!=_signature(target): fail('INCOMPATIBLE_BUNDLE','link function signature')
-        if not any(op['op'] in ('call','callUnit') and op['callee']==stub_id for op in _walk(entries[src]['program']['instructions'])): fail('UNRESOLVED_BINDING','stub has no calls')
+        if not any(op['op'] in ('call','callUnit') and op['callee']==stub_id or op['op']=='virtualCall' and stub_id in op['candidates'].values() for op in _walk(entries[src]['program']['instructions'])): fail('UNRESOLVED_BINDING','stub has no calls')
         if stub_id in replacements: fail('CONFLICT','duplicate link stub')
         replacements[stub_id]=symbol;records.append(copy.deepcopy(b))
     if any(v in replacements for v in replacements.values()): fail('UNSUPPORTED_FEATURE','link to another stub')
@@ -77,6 +85,7 @@ def link_collection(collection,bindings):
     for fn in all_functions:
         for op in _walk(fn):
             if op['op'] in ('call','callUnit') and op['callee'] in replacements: op['callee']=replacements[op['callee']]
+            if op['op']=='virtualCall': op['candidates']={nominal:replacements.get(callee,callee) for nominal,callee in op['candidates'].items()}
     linked=copy.deepcopy(collection)
     for module in linked['modules']:
         for entry in module['exports']:
@@ -84,6 +93,7 @@ def link_collection(collection,bindings):
             program=entry['program'];root=[op for op in program['instructions'] if op['op']!='function']
             for op in _walk(root):
                 if op['op'] in ('call','callUnit') and op['callee'] in replacements: op['callee']=replacements[op['callee']]
+                if op['op']=='virtualCall': op['candidates']={nominal:replacements.get(callee,callee) for nominal,callee in op['candidates'].items()}
             program['classes']=[copy.deepcopy(classes[k]) for k in sorted(classes)];program['instructions']=copy.deepcopy(all_functions)+root;program['revision']=_revision();validate(program)
     linked['revision']=_revision();validate_collection(linked)
     return {'collection':linked,'bindings':records,'status':'unverified'}

@@ -1483,3 +1483,5 @@ Lua i64 `//` and `%` now lower through a reusable floor division/remainder helpe
 R named-list fields can now carry the admitted scalar Unicode string values using the correct non-null P type descriptor; a small P smoke checked `is.null` on such a field. General R encodings and list ABI remain restricted.
 
 The explicit P linker now accepts the new i32-to-i64 and byte-to-Unicode pure operations, and byte-capability rejection recognizes the conversion. A small linked C#-profile P smoke preserved i32 minimum through a widened cross-module call. The linker still has a deliberately restricted operation set and cross-module semantic coverage remains incomplete.
+
+The explicit P linker now admits validated collection/dynamic, loop, exception, state and CFG-completion nodes and rewrites function IDs in virtual-call candidate tables as well as ordinary calls. A small linked Lua-profile program using a dynamic dictionary executed in P and returned 7. Virtual-call replacement, cleanup behavior, effects and target execution have not been separately verified; final linked programs are revalidated and unsupported remaining nodes still reject.
