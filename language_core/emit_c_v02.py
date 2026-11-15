@@ -43,7 +43,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='jsIteratorGuardThrow': has_iterator_guard=True
+            if item.get('op') in ('jsIteratorGuardThrow','jsIteratorGuard'): has_iterator_guard=True
             if item.get('op') in ('throwValue','effectCall') or item.get('op')=='throw' and item.get('type') in ('RESOURCE_LIMIT','INVALID_INPUT','UNSUPPORTED_FEATURE'): ambiguous_iterator_errors=True
             if item.get('op') in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'): accessor_functions[item['callee']]=item['mode']
             elif item.get('op')=='jsFunctionNew': user_functions[item['callee']]=item['arity']
@@ -65,7 +65,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
@@ -77,7 +77,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -162,6 +162,16 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal throw')
                 out.append(indent+'_ctx->error = '+c_string(op['type'])+'; _ctx->exception = NULL;');out.append(guard(indent));continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);final='_iteratorFinal'+uid;iterator=v(op['iterator']);pending='_iteratorError'+uid;payload='_iteratorPayload'+uid
+                out.append(indent+'{');out.append(indent+'  const char *'+pending+' = NULL; PException *'+payload+' = NULL;');out.append(indent+'  {');try_context.append(final);out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=final,return_label=final));try_context.pop();out.append(indent+'  }');out.append(indent+final+':;')
+                out.append(indent+'  if (_ctx->error) {');out.append(indent+'    '+pending+' = _ctx->error; '+payload+' = _ctx->exception;');out.append(indent+'    if (strcmp('+pending+', "RESOURCE_LIMIT")==0 || strcmp('+pending+', "INVALID_INPUT")==0 || strcmp('+pending+', "UNSUPPORTED_FEATURE")==0) { '+guard('')+' }');out.append(indent+'    _ctx->error = NULL; _ctx->exception = NULL;');out.append(indent+'    if (!_js_iterator_done(_ctx, '+iterator+')) _js_iterator_close(_ctx, '+iterator+');');out.append(indent+'    if (_ctx->error && (strcmp(_ctx->error, "RESOURCE_LIMIT")==0 || strcmp(_ctx->error, "INVALID_INPUT")==0 || strcmp(_ctx->error, "UNSUPPORTED_FEATURE")==0)) { '+guard('')+' }');out.append(indent+'    _ctx->error = '+pending+'; _ctx->exception = '+payload+';');out.append(indent+'  } else if (_completion'+(' || (_jump.target && strcmp(_jump.target, '+c_string(op['continueTarget'])+')!=0)' if has_jump else '')+') {');out.append(indent+'    if (!_js_iterator_done(_ctx, '+iterator+')) _js_iterator_close(_ctx, '+iterator+');');out.append(indent+'  }');out.append(guard(indent+'  '))
+                if has_jump: out.append(indent+'  if (_jump.target) {');out.extend(route_jump(indent+'    '));out.append(indent+'  }')
+                if return_label: out.append(indent+'  if (_completion) goto '+return_label+';')
+                elif top: out.append(indent+'  if (_completion) return _completion_value;')
+                elif returns.kind=='unit': out.append(indent+'  if (_completion) return;')
+                else: out.append(indent+'  if (_completion) return _completion_value.data.'+variant(returns)+';')
+                out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 sequence+=1;uid=str(sequence);catch='_iteratorCatch'+uid;end='_iteratorEnd'+uid
                 out.append(indent+'{');out.append(indent+'  const char *_iteratorError'+uid+' = NULL; PException *_iteratorPayload'+uid+' = NULL;');out.append(indent+'  {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch,return_label=return_label));out.append(indent+'  }');out.append(indent+'  goto '+end+';');out.append(indent+catch+':;');out.append(indent+'  _iteratorError'+uid+' = _ctx->error; _iteratorPayload'+uid+' = _ctx->exception;');out.append(indent+'  if (strcmp(_iteratorError'+uid+', "RESOURCE_LIMIT")==0 || strcmp(_iteratorError'+uid+', "INVALID_INPUT")==0 || strcmp(_iteratorError'+uid+', "UNSUPPORTED_FEATURE")==0) { '+guard('')+' }');out.append(indent+'  _ctx->error = NULL; _ctx->exception = NULL;');out.append(indent+'  if (!_js_iterator_done(_ctx, '+v(op['iterator'])+')) _js_iterator_close(_ctx, '+v(op['iterator'])+');');out.append(indent+'  if (_ctx->error && (strcmp(_ctx->error, "RESOURCE_LIMIT")==0 || strcmp(_ctx->error, "INVALID_INPUT")==0 || strcmp(_ctx->error, "UNSUPPORTED_FEATURE")==0)) { '+guard('')+' }');out.append(indent+'  _ctx->error = _iteratorError'+uid+'; _ctx->exception = _iteratorPayload'+uid+';');out.append(guard(indent+'  '));out.append(indent+end+':;');out.append(indent+'}');continue

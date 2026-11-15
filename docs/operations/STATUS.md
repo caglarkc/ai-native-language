@@ -2125,3 +2125,5 @@ Java and Go now lower the iterator completion guard across finally. The failing-
 Ruby and Dart now lower iterator completion guards across finally. The continue-then-break example returned true, and the failing close after a return/finally produced JavaScript TypeError in both runtimes. More completion combinations remain unverified.
 
 Swift now lowers iterator completion guards across finally. The continue-then-break example returned true and the failing-close-after-return example produced JavaScript TypeError. Other completion combinations and Swift closure reclamation remain unverified.
+
+C/C++ now lower iterator completion guards through function-frame completion and jump state. The continue-then-break and failing-close-after-return examples compiled and ran in both; AMD64 assembly was generated but not executed. C's existing explicit restrictions on ambiguous external/error payloads remain in force, and broader control-flow combinations are unverified.
