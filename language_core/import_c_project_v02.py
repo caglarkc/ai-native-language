@@ -11,7 +11,7 @@ from .codec import fail
 from .import_c_v02 import import_c
 
 
-def import_c_translation_units(sources,*,language,entry_source,entry_name,program_id=None,clang=None,timeout=20,project_handles=False):
+def import_c_translation_units(sources,*,language,entry_source,entry_name,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None):
     if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C bundle language')
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or entry_source not in sources: fail('INVALID_FORMAT','C source context')
     exe=clang or shutil.which('clang')
@@ -36,4 +36,4 @@ def import_c_translation_units(sources,*,language,entry_source,entry_name,progra
         parts.append(source)
     if entry_name is not None and entry_name not in entry_names: fail('UNRESOLVED_BINDING','C entry source')
     if entry_name is None and (len(parts)!=1 or len(entry_names)!=1): fail('UNSUPPORTED_FEATURE','choose C entry')
-    return import_c('\n'.join(parts),language=language,entry_name=entry_name,program_id=program_id,clang=exe,timeout=timeout,project_handles=project_handles)
+    return import_c('\n'.join(parts),language=language,entry_name=entry_name,program_id=program_id,clang=exe,timeout=timeout,project_handles=project_handles,nominal_namespace=nominal_namespace)

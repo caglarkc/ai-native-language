@@ -4,6 +4,7 @@ This is a closed-world scalar and bounded-record subset. Unsupported arithmetic
 and conversions are rejected; no 0.1 migration is activated by this importer.
 """
 import json
+import hashlib
 import re
 import secrets
 import shutil
@@ -13,9 +14,14 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False):
+def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None):
     if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C source language')
     if type(project_handles) is not bool: fail('INVALID_FORMAT','C project handle mode')
+    if nominal_namespace is not None:
+        if not project_handles or not isinstance(nominal_namespace,str) or not nominal_namespace: fail('INVALID_FORMAT','C nominal namespace')
+        try: namespace_size=len(nominal_namespace.encode('utf-8'))
+        except UnicodeError: fail('INVALID_FORMAT','C nominal namespace')
+        if namespace_size>4096: fail('INVALID_FORMAT','C nominal namespace')
     if not isinstance(source,str): fail('INVALID_FORMAT','C source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','C source Unicode')
@@ -39,6 +45,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
+    def nominal_id(category,name):
+        if nominal_namespace is None: return ident()
+        value=hashlib.sha256(('C-P02\0'+nominal_namespace+'\0'+category+'\0'+name).encode('utf-8')).hexdigest()[:32]
+        if value=='0'*32 or value in issued: fail('CONFLICT','C nominal identity')
+        issued.add(value);return value
     revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
     parameter_types={node['id']:[item.get('type',{}).get('qualType') for item in node.get('inner',[]) if item.get('kind')=='ParmVarDecl'] for node in tree.get('inner',[]) if node.get('kind')=='FunctionDecl' and 'id' in node}
     pending=[tree];addressed_fields=set()
@@ -66,7 +77,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if language=='cpp' and typ in ('int &','long &','bool &'):
                 scalar_references=True;cell_kinds.add({'int &':'i32','long &':'i64','bool &':'bool'}[typ])
         if scalar_references: cell_kinds.update(('i32','i64','bool'))
-        for kind in sorted(cell_kinds): cell_classes[kind]=ident()
+        for kind in sorted(cell_kinds): cell_classes[kind]=nominal_id('cell',kind)
         for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool'),('bool *','bool')):
             if kind in cell_classes: mapping[typename]='scalarptr:'+kind
         if language=='cpp':
@@ -95,7 +106,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             boxed=member['id'] in addressed_fields and mapping[typ] in ('bool','i32','i64')
             fields.append((field_name,mapping[typ],member['id'],boxed))
-        kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
+        kind='struct:'+name;structs[name]=(nominal_id('struct',name),fields);mapping['struct '+name]=kind
         mapping['struct '+name+' *']='ptr:'+name
         if language=='cpp':
             mapping[name]=kind
