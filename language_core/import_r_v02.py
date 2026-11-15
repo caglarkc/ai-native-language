@@ -311,7 +311,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 if warning_symbol is None: fail('UNSUPPORTED_FEATURE','R rm warning effect not configured')
                 if implicit and index==len(parts)-1 or 'rm' in scope or 'rm' in functions: fail('UNSUPPORTED_FEATURE','R rm result or masking')
                 args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
-                if len(args)!=3 or any(arg['type']!='argument' or len(children(arg))!=2 for arg in args) or [text(field(arg,'name')) for arg in args]!=['list','envir','inherits'] or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R rm arguments')
+                if len(args)!=3 or any(arg['type']!='argument' or len(children(arg))!=2 for arg in args) or [text(field(arg,'name')) for arg in args]!=['list','envir','inherits'] or field(args[2],'value')['type'] not in ('true','false'): fail('UNSUPPORTED_FEATURE','R rm arguments')
                 name_node=field(args[0],'value');name_nodes=[name_node]
                 if name_node['type']=='call' and field(name_node,'function')['type']=='identifier' and text(field(name_node,'function'))=='c':
                     if 'c' in scope or 'c' in functions: fail('UNSUPPORTED_FEATURE','R masked c')
@@ -326,7 +326,9 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 obj,obj_type=expression(field(args[1],'value'),region,scope)
                 if obj_type!='env': fail('UNSUPPORTED_FEATURE','R rm environment')
                 for name in names:
-                    key=ident();present=ident();warning_name=ident();ack=ident();region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[{'op':'bytes','id':warning_name,'units':[ord(ch) for ch in name]},{'op':'effectCall','id':ack,'symbol':warning_symbol,'args':[warning_name],'params':[{'kind':'bytes'}],'type':{'kind':'bool'}}]}])
+                    key=ident();warning_name=ident();ack=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]})
+                    target,present=environment_lookup(obj,key,field(args[2],'value')['type']=='true',region)
+                    region.append({'op':'if','condition':present,'then':[{'op':'dictDelete','dict':target,'key':key}],'else':[{'op':'bytes','id':warning_name,'units':[ord(ch) for ch in name]},{'op':'effectCall','id':ack,'symbol':warning_symbol,'args':[warning_name],'params':[{'kind':'bytes'}],'type':{'kind':'bool'}}]})
                 continue
             if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='assign':
                 if implicit and index==len(parts)-1 or 'assign' in scope or 'assign' in functions: fail('UNSUPPORTED_FEATURE','R assign result or masking')
