@@ -5,7 +5,12 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program):
+def emit_lua(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -32,7 +37,10 @@ def emit_lua(program):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
-            if k=='const':
+            if k=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];args=['_effect_value('+v(arg)+', "bytes")' if param.kind=='bytes' else v(arg) for arg,param in zip(op['args'],op['params'])];expr='_effect_value(_effects['+text(op['symbol'])+']('+', '.join(args)+'), '+text(t.kind)+')'
+            elif k=='const':
                 t=op['type'];x=op['value'];expr='nil' if x is None else 'true' if x is True else 'false' if x is False else 'math.mininteger' if x==-(1<<63) else str(x)
             elif k in ('text','unicode','bytes'): t=Type(k);expr='{'+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+'}'
             elif k=='not': t=Type('bool');expr='not '+v(op['value'])
@@ -138,7 +146,17 @@ def emit_lua(program):
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']
-    lines.append('  if select("#",...) ~= '+str(len(inputs))+' then error("invalid input arity") end')
+    if effect_manifest is not None:
+        lines.insert(0,'local _digest = require("openssl.digest")')
+        insert_at=next(i for i,x in enumerate(lines) if x=='local function run(...)')
+        lines.insert(insert_at,'local function _effect_value(x,kind) if kind=="bool" then if type(x)~="boolean" then error("invalid effect result") end; return x elseif kind=="bytes" then if type(x)~="table" or #x>1000000 then error("invalid effect result") end; local out={}; local count=0; for k,v in pairs(x) do if math.type(k)~="integer" or k<1 or k>#x or math.type(v)~="integer" or v<0 or v>255 then error("invalid effect result") end; out[k]=v; count=count+1 end; if count~=#x then error("invalid effect result") end; return out else if math.type(x)~="integer" or (kind=="i32" and (x < -2147483648 or x > 2147483647)) then error("invalid effect result") end; return x end end')
+    lines.append('  if select("#",...) ~= '+str(len(inputs)+(3 if effect_manifest is not None else 0))+' then error("invalid input arity") end')
+    if effect_manifest is not None:
+        lines.append('  local artifacts,adapters,permissions=args['+str(len(inputs)+1)+'],args['+str(len(inputs)+2)+'],args['+str(len(inputs)+3)+']; if type(artifacts)~="table" or type(adapters)~="table" or type(permissions)~="table" then error("invalid effect bindings") end; local ac,dc=0,0; for _ in pairs(artifacts) do ac=ac+1 end; for _ in pairs(adapters) do dc=dc+1 end; if ac~='+str(len(effect_manifest['effects']))+' or dc~='+str(len(effect_manifest['effects']))+' then error("invalid effect bindings") end; local _effects={}')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('  if permissions['+permission+']~=true or type(artifacts['+symbol+'])~="string" or type(adapters['+symbol+'])~="function" then error("invalid effect binding") end; local hash=_digest.new("sha256"):final(artifacts['+symbol+']); hash=(hash:gsub(".",function(c) return string.format("%02x",string.byte(c)) end)); if hash~='+digest+' then error("invalid effect binding") end; _effects['+symbol+']=adapters['+symbol+']')
+
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
         if t.kind=='bool': condition='type('+arg+') ~= "boolean"'
