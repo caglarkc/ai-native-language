@@ -701,3 +701,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin multi-entry Project için scalar alanlı ObjectHandle, `newObject`/`objectFields` ve heap/nominal girdi kontrolü kaynak üretimine eklendi; iki girişli örnekten kaynak üretildi. Bu ortamda Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; nullable/karmaşık alan, list/dict ABI ve kapsamlı doğrulama açık.
 
 - Kotlin shared Project `newList`/`listItems` scalar typed liste ABI'si kaynak üretimine eklendi; iki girişli append/okuma programı için kaynak üretildi. Yerel Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; dynamic/nested liste ve dict ABI, kapsamlı doğrulama eksik.
+
+- Kotlin shared Project için scalar/dynamic `DynamicHandle`, `DictionaryHandle`, `dynamicValue`, `newDictionary`/`dictionaryItems` ve heterojen liste kaynak üretimi eklendi; iki girişli dynamic dictionary örneği için kaynak üretildi. Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; dynamic referans, nested koleksiyon ve kapsamlı doğrulama açık.

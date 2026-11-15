@@ -50,13 +50,23 @@ def emit_kotlin_project(collection):
         keys=', '.join(kt(name) for name in fields);checks=', '.join('_objectValue('+kt(t.kind)+',fields['+kt(name)+'])' for name,t in fields.items())
         api.append('    if(kind=='+kt(cid)+') { require(fields.keys==setOf('+keys+')); return ObjectHandle(project.heap,project.heap.allocate(kind,listOf('+keys+'),listOf('+checks+'))) }')
     api.extend(['    error("unsupported object class")','  }','  fun objectFields(project:Project,handle:ObjectHandle):Map<String,Any?> { require(handle.owner === project.heap); return handle.value.fields.mapValues { (_,v) -> if(v is IntArray) v.clone() else v } }'])
+    kinds=('bool','i32','i64','bigint','f64','unicode')
+    tags='; '.join(kt(repr(Type(k)))+' -> '+kt(k) for k in kinds)
+    branch='"dynamic" -> { val d=when(value) { is DynamicHandle -> value.value; is Dynamic -> value; else -> error("invalid dynamic") }; val tagKind=when(d.tag) { '+tags+'; else -> error("invalid dynamic tag") }; return Dynamic(d.tag,_objectValue(tagKind,d.value)) }; '
+    api[0]=api[0].replace('when(kind) { ', 'when(kind) { '+branch)
+    kind_cases='; '.join(kt(k)+' -> '+kt(repr(Type(k))) for k in kinds)
+    api.append('  fun dynamicValue(kind:String,value:Any?):DynamicHandle { val tag=when(kind) { '+kind_cases+'; else -> error("invalid dynamic kind") }; return DynamicHandle(Dynamic(tag,_objectValue(kind,value))) }')
+    api.append('  fun dynamicContents(handle:DynamicHandle):Any? { val value=handle.value.value; return if(value is IntArray) value.clone() else value }')
     api.append('  private fun _listKind(kind:String):String {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
-        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
         api.append('    if(kind=='+kt(cid)+') return '+kt(data.element.kind))
     api.extend(['    error("unsupported list class")','  }',
       '  fun newList(project:Project,kind:String,items:List<Any?>):ObjectHandle { val element=_listKind(kind); val checked=items.map { _objectValue(element,it) }; val h=project.heap; require(h.sequence+2<=10000 && h.elements+checked.size<=1000000 && h.events.size+checked.size+2<=100000); val data=h.arrayNew(element,checked.size); checked.forEachIndexed { i,v -> h.arrayStore(data,i,v) }; return ObjectHandle(h,h.allocate(kind,listOf("data","length"),listOf(data,checked.size))) }',
-      '  fun listItems(project:Project,handle:ObjectHandle):List<Any?> { require(handle.owner === project.heap); _listKind(handle.value.kind); val data=handle.value.fields["data"] as? Arr ?: error("invalid list data"); val length=handle.value.fields["length"] as? Int ?: error("invalid list length"); require(length==data.values.size); return data.values.toList() }'])
+      '  fun listItems(project:Project,handle:ObjectHandle):List<Any?> { require(handle.owner === project.heap); _listKind(handle.value.kind); val data=handle.value.fields["data"] as? Arr ?: error("invalid list data"); val length=handle.value.fields["length"] as? Int ?: error("invalid list length"); require(length==data.values.size); return data.values.map { if(it is Dynamic) DynamicHandle(it) else it } }'])
+    api.extend(['  data class DictionaryEntry(val key:IntArray,val value:Any?)',
+      '  fun newDictionary(project:Project,kind:String,entries:List<DictionaryEntry>):DictionaryHandle { require(kind in setOf("bool","i32","i64","bigint","f64","unicode","dynamic")); val checked=entries.map { require(it.key.size<=1000000 && it.key.all { x -> x>=0 && x<=1114111 }); DictionaryEntry(it.key.clone(),_objectValue(kind,it.value)) }; val keys=checked.map { it.key.toList() }.toSet(); val h=project.heap; require(h.sequence+1<=10000 && h.elements+keys.size<=1000000 && h.keyUnits+keys.sumOf { it.size }<=1000000 && h.events.size+checked.size+1<=100000); val d=h.dictNew(kind); checked.forEach { h.dictSet(d,it.key,it.value) }; return DictionaryHandle(h,d) }',
+      '  fun dictionaryItems(project:Project,handle:DictionaryHandle):List<DictionaryEntry> { require(handle.owner === project.heap); return handle.value.values.map { (key,value) -> DictionaryEntry(key.toIntArray(),if(value is Dynamic) DynamicHandle(value) else _objectValue(handle.value.kind,value)) } }'])
     init='  fun newInitializedProject():Project = newProject(mapOf('+', '.join(values)+'))\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
