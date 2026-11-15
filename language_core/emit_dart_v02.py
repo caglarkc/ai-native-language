@@ -1,6 +1,6 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,12 +15,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','ref':'Obj?','array':'Arr?','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','ref':'Obj?','array':'Arr?','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -114,8 +113,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 for arg,param in zip(op['args'],op['params']): args.append('List<int>.unmodifiable('+v(arg)+'!)' if param.kind=='bytes' else v(arg))
                 expression='_effectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+') as '+typename(t)
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+                t=op['type'];typename(t);value=op['value'];expression='BigInt.parse('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt.from('+v(op['value'])+')'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
             elif kind=='bytesConcat': t=Type('bytes');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'!.length'
@@ -139,9 +140,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expression='_heap.load('+v(op['object'])+', '+text(op['field'])+') as '+typename(t)
             elif kind=='store': out.append(indent+'_heap.store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+');');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('identical('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('ref','array') else ('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right']);expression=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b if kind in ('eq','lt') else '_bigDiv('+a+', '+b+', '+text(kind)+')' if kind in ('floorDiv','mod') else '_big('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+')'
+                else: expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('identical('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('ref','array') else ('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
@@ -157,7 +160,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
-           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : null; final a=Arr(++sequence,List<Object?>.filled(n,value)); elements+=n; log(["array_new",a.id,n]); return a; }',
+           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : null; final a=Arr(++sequence,List<Object?>.filled(n,value)); elements+=n; log(["array_new",a.id,n]); return a; }',
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
@@ -172,6 +175,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'int _codePointLength(List<int>? s) { final x=_text(s); int i=0,n=0; while(i<x.length) { i+=_width(x,i); n++; } return n; }',
            'List<int> _codePointAt(List<int>? s,int index) { final x=_text(s); int i=0,n=0; while(i<x.length) { final w=_width(x,i); if(n==index) return List<int>.unmodifiable(x.sublist(i,i+w)); i+=w; n++; } throw VMThrow("java.lang.StringIndexOutOfBoundsException"); }',
            'List<int> _unicodeAt(List<int>? s,int i) { final x=s!; if(i<0) i+=x.length; if(i<0 || i>=x.length) throw VMThrow("python.IndexError"); return List<int>.unmodifiable([x[i]]); }',
+           'BigInt _big(BigInt x) { if(x.abs().toString().length>4096) throw StateError("RESOURCE_LIMIT"); return x; }',
+           'BigInt _bigDiv(BigInt a,BigInt b,String kind) { if(b==BigInt.zero) throw VMThrow("python.ZeroDivisionError"); var q=a~/b; var r=a.remainder(b); if(r!=BigInt.zero && a.sign!=b.sign) { q-=BigInt.one; r+=b; } return _big(kind=="floorDiv" ? q : r); }',
+           'List<int> _unicodeAtBig(List<int>? s,BigInt i) { if(i < BigInt.from(-2147483648) || i > BigInt.from(2147483647)) throw VMThrow("python.IndexError"); return _unicodeAt(s,i.toInt()); }',
            'int _wrap(int x,int bits) => x.toSigned(bits);',
            'int _div(int a,int b,int bits) { if(b==0) throw VMThrow("java.lang.ArithmeticException"); if(bits==64 && a==(-9223372036854775807-1) && b == -1) return a; return (a ~/ b).toSigned(bits); }']
     if effect_manifest is not None:
@@ -190,7 +196,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             lines.append('  if(name=='+name+') {')
             if nullable: lines.append('    if(value==null) return null;')
-            if kind=='bool': lines.append('    if(value is! bool) throw ArgumentError("invalid global"); return value;')
+            if kind=='bigint': lines.append('    if(value is! BigInt) throw ArgumentError("invalid global"); return _big(value);')
+            elif kind=='bool': lines.append('    if(value is! bool) throw ArgumentError("invalid global"); return value;')
             elif kind in ('i32','i64'): lines.append('    if(value is! int'+(' || value < -2147483648 || value > 2147483647' if kind=='i32' else '')+') throw ArgumentError("invalid global"); return value;')
             else:
                 upper='255' if kind=='bytes' else '65535' if kind=='text' else '1114111';lines.append('    if(value is! List<int> || value.length>1000000 || value.any((x)=>x<0 || x>'+upper+')) throw ArgumentError("invalid global"); return List<int>.unmodifiable(value);')
@@ -213,6 +220,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
+        if kind=='bigint': lines.append('  _big('+arg+');')
         if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('  if ('+arg+'==null) throw ArgumentError("invalid input");')
             upper='65535' if kind=='text' else '255' if kind=='bytes' else '1114111'
