@@ -610,3 +610,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - P class şemasına tek ebeveyn ve doğrulanmış devralınan alan düzeni, subtype uyumluluğu ve somut heap türüne göre kapsamı doğrulanan `virtualCall` eklendi. Python kaynak grafiğinde temel sınıf tipli iç işleve alt sınıf nesnesi geçirilip override çağrısının çalışma anındaki nesne türüne göre seçilmesi sağlandı; çok modüllü örnek P SharedProject ve üretilmiş Python'da 7 verdi. Diğer hedefler virtualCall'ı açık reddeder. Çoklu kalıtım, `super`, açık nesne public ABI'si ve kapsamlı testler yok.
 
 - Runtime nesne türüne göre P `virtualCall`, JavaScript/TypeScript kaynak yoluna bağlandı; temel tür parametresindeki alt sınıf override örneği Node'da 7 verdi. TypeScript derlemesi ve kapsamlı doğrulama yapılmadı; public nesne ABI'si ve genel Python polimorfizmi eksik.
+
+- Java üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer. Temel parametreye sırasıyla alt sınıf ve temel sınıf nesnesi geçiren JDK 17 örnekleri 7 ve 42 döndürdü. Public nesne ABI'si, çoklu kalıtım ve kapsamlı doğrulama yok.

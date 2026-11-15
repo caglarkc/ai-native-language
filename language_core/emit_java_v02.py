@@ -4,7 +4,7 @@ Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -21,7 +21,6 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
@@ -164,6 +163,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                 emitted.extend([indent+'    default: throw new IllegalStateException("invalid CFG program counter");',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typ=typename(t);counter+=1;uid=str(counter)
+                emitted.append(indent+'String _class'+uid+' = _heap.objectClass('+v(op['receiver'])+');');emitted.append(indent+typ+' '+v(op['id'])+';')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=', '.join([v(op['receiver'])]+[v(x) for x in op['args']]);emitted.append(indent+('if' if i==0 else 'else if')+' (_class'+uid+'.equals('+java_string(nominal)+')) { '+v(op['id'])+' = _f'+callee+'(_heap, '+args+'); }')
+                emitted.append(indent+'else { throw new IllegalStateException("invalid virtual target"); }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];typ=typename(t);expression=cast(t,'_globalRead(_heap, '+java_string(op['name'])+')')
@@ -266,7 +271,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static boolean _matches(PException thrown,String caught) { return thrown.type.equals(caught) || java.util.Arrays.asList(thrown.ancestors).contains(caught); }',
            '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
-           '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
+           '  private static final class Obj { final int id; final String type; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id,String type) { this.id=id; this.type=type; } }',
            '  private static final class Arr { final int id; Object[] values; int size; Arr(int id, int n, Object value) { this.id=id; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
            '  private static final class Dynamic { final String tag; final Object value; Dynamic(String tag,Object value) { this.tag=tag; this.value=value; } }',
            '  private static Object _dynamicUnbox(Dynamic x,String tag) { if(!x.tag.equals(tag)) throw new PThrow("python.TypeError"); return x.value; }',
@@ -277,7 +282,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
            '    java.util.Map<String,Object> globals=new java.util.HashMap<>();',
            '    void log(Object... event) { if (events.size()>=100000) throw new IllegalStateException("RESOURCE_LIMIT"); events.add(java.util.List.of(event)); }',
-           '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
+           '    String objectClass(Obj o) { java.util.Objects.requireNonNull(o); return o.type; }',
+           '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence,type); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
            '    void store(Obj obj, String field, Object value) { java.util.Objects.requireNonNull(obj); log("store",obj.id,field); obj.fields.put(field,value); }',
            '    java.util.List<Integer> dictKey(int[] k) { java.util.Objects.requireNonNull(k); java.util.List<Integer> out=new java.util.ArrayList<>(k.length); for(int x:k) out.add(x); return java.util.List.copyOf(out); }',
