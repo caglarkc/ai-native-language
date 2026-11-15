@@ -22,7 +22,9 @@ def emit_c_project(collection,*,cpp=False):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_c(program,cpp=cpp,global_manifest=manifest);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -60,11 +62,16 @@ def emit_c_project(collection,*,cpp=False):
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=[link+'Obj *newObject(Project *project,const char *kind,const Value *fields,size_t count) { if(!project || project->ctx.project!=project || !kind || (count && !fields)) return NULL;']
     for cid,fields in sorted(classes.items()):
-        tags={'bool':1,'i32':2,'i64':3,'f64':9}
-        if any(t.kind not in tags or t.nullable for t in fields.values()): continue
+        tags={'bool':1,'i32':2,'i64':3,'f64':9,'ref':6}
+        if any(t.kind not in tags or t.nullable and t.kind!='ref' for t in fields.values()): continue
         condition=' || '.join('fields['+str(i)+'].tag!='+str(tags[t.kind]) for i,t in enumerate(fields.values())) or 'false'
-        api.append('  if(strcmp(kind,"'+cid+'") == 0) { if(count!='+str(len(fields))+' || '+condition+' || project->ctx.sequence>=10000 || project->ctx.event_count>=100000) return NULL; return _allocate(&project->ctx,"'+cid+'",fields,count); }')
-    api.extend(['  return NULL;','}',link+'bool objectFields(Project *project,Obj *object,Value *output,size_t count) { if(!project || project->ctx.project!=project || (count && !output)) return false; Obj *owned=project->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned || count!=owned->size) return false; if(count) memcpy(output,owned->fields,count*sizeof(Value)); return true; }'])
+        refs=[]
+        for i,t in enumerate(fields.values()):
+            if t.kind!='ref': continue
+            allowed=[child for child in classes if t.nominal in class_mro[child]]; mismatch=' && '.join('strcmp(child->kind,"'+child+'")!=0' for child in allowed) or 'true'
+            refs.append('{ Obj *child=project->ctx.objects; while(child && child!=fields['+str(i)+'].data.o) child=child->next; if('+('fields['+str(i)+'].data.o && ' if t.nullable else '')+'(!child || child->address_dead || ('+mismatch+'))) return NULL; }')
+        api.append('  if(strcmp(kind,"'+cid+'") == 0) { if(count!='+str(len(fields))+' || '+condition+' || project->ctx.sequence>=10000 || project->ctx.event_count>=100000) return NULL; '+''.join(refs)+' return _allocate(&project->ctx,"'+cid+'",fields,count); }')
+    api.extend(['  return NULL;','}',link+'bool objectFields(Project *project,Obj *object,Value *output,size_t count) { if(!project || project->ctx.project!=project || (count && !output)) return false; Obj *owned=project->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned || (owned->owned_root && owned->address_dead) || count!=owned->size) return false; if(count) memcpy(output,owned->fields,count*sizeof(Value)); return true; }'])
     dynamic_kinds={'bool':1,'i32':2,'i64':3,'unicode':5,'f64':9}
     api.append(link+'Value newDynamic(Project *p,const char *kind,Value value) { if(!p || p->ctx.project!=p || !kind) return _zero(); Context *c=&p->ctx;')
     for kind,tag in dynamic_kinds.items():
