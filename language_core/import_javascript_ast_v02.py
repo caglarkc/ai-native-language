@@ -71,7 +71,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def descriptor(kind):
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
         if kind=='text': return {'kind':'text','nullable':False}
-        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':kind[5:]},'nullable':False}
+        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:]=='text' else kind[5:]},'nullable':False}
         if kind.startswith('array:'):
             _,element,_=kind.split(':');return {'kind':'array','element':{'kind':'dynamic' if element=='text' else element},'nullable':False}
         return {'kind':kind}
@@ -184,7 +184,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
             value,kind=scope[node['name']]
             if kind.startswith('cell:'):
-                index=ident();result=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':result,'array':value,'index':index}]);return result,kind[5:]
+                index=ident();result=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':result,'array':value,'index':index}]);return array_unbox(result,kind[5:],region),kind[5:]
             return value,kind
         if k=='Literal':
             x=node.get('value')
@@ -248,7 +248,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if target.get('type')=='Identifier' and target.get('name') in local and local[target['name']][1].startswith('cell:'):
                                     cell,cell_kind=local[target['name']];value,vt=expression(assignment['right'],body,local,depth+1)
                                     if vt!=cell_kind[5:]: fail('UNSUPPORTED_FEATURE','JavaScript captured variable type change')
-                                    zero=ident();body.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'returnUnit'}])
+                                    zero=ident();value=array_box(value,vt,body);body.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'returnUnit'}])
                                 else:
                                     if target.get('type')!='MemberExpression' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript callable setter body')
                                     base,bt=expression(target.get('object',{}),body,local,depth+1)
@@ -520,8 +520,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         value,t=expression(declaration['init'],region,scope);mutable[var]=item['kind']=='let'
                         if var in captured_mutables:
-                            if t not in ('bool','i32'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
-                            length=ident();zero=ident();cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
+                            if t not in ('bool','i32','text'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
+                            length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
                     expression(item['expression'],region,scope)
@@ -554,7 +554,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     value,t=expression(assignment['right'],region,scope)
                     if scope[var][1].startswith('cell:'):
                         if t!=scope[var][1][5:]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
-                        zero=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
+                        zero=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
                     if t!=scope[var][1]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                     scope[var]=(value,t)
                 elif k=='IfStatement':
