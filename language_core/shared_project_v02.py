@@ -121,6 +121,28 @@ class SharedProject:
         """Return a snapshot; nested references remain owned by the project."""
         _,values=self.heap._array(ref)
         return list(values)
+    def new_list(self,nominal,items):
+        """Construct the importer's typed list representation in this heap."""
+        from .values_v02 import Type, bounded_bigint
+        schema=self.heap._classes.get(nominal)
+        if not isinstance(schema,dict) or set(schema)!={'data','length'} or schema['length']!=Type('i32') or schema['data'].kind!='array' or schema['data'].nullable: fail('INVALID_FORMAT','list class layout')
+        if not isinstance(items,(list,tuple)): fail('INVALID_FORMAT','list entries')
+        element=schema['data'].element
+        for value in items:
+            self.heap._check(element,value)
+            if element.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+        if len(self.heap._objects)+len(self.heap._arrays)+len(self.heap._dicts)+2>self.heap._max_objects or self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+2+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','list input limit')
+        data=self.new_array({'kind':element.kind},items) if element.kind in ('bool','i32','i64','bigint','f64') else None
+        if data is None: fail('UNSUPPORTED_FEATURE','list element ABI')
+        return self.heap.allocate(nominal,{'data':data,'length':len(items)})
+    def list_items(self,ref):
+        """Return a snapshot of a project-owned typed list."""
+        from .values_v02 import Type
+        nominal,fields=self.heap._object(ref);schema=self.heap._classes[nominal]
+        if set(schema)!={'data','length'} or schema['length']!=Type('i32') or schema['data'].kind!='array' or schema['data'].nullable: fail('INVALID_FORMAT','list class layout')
+        values=self.array_items(fields['data'])
+        if type(fields['length']) is not int or fields['length']!=len(values): fail('INVALID_PROGRAM','list length mismatch')
+        return values
     def new_object(self,nominal,fields):
         """Create an object of a declared nominal class in the shared heap."""
         from .values_v02 import bounded_bigint
