@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_kotlin(program):
+def emit_kotlin(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -104,7 +109,12 @@ def emit_kotlin(program):
                 out.extend([indent+'    else -> error("invalid CFG program counter")',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];args=[]
+                for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'!!.clone()' if param.kind=='bytes' else v(arg))
+                expression='_effectValue(_heap.effects.getValue('+text(op['symbol'])+')(listOf('+', '.join(args)+')), '+text(t.kind)+') as '+typename(t)
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
             elif kind=='bytes': t=Type('bytes');expression='intArrayOf('+', '.join(str(x) for x in op['units'])+')'
@@ -146,6 +156,7 @@ def emit_kotlin(program):
            '  private class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  private class Arr(val id:Int, val values:Array<Any?>)',
            '  private class Heap {',
            '    var sequence=0; var elements=0; val events=mutableListOf<Any>()',
+           '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
@@ -168,12 +179,20 @@ def emit_kotlin(program):
            '  private fun _unicodeAt(s:IntArray?,i:Int):IntArray { val x=_unicode(s); var index=i.toLong(); if(index<0) index+=x.size; if(index<0 || index>=x.size) throw VMThrow("python.IndexError"); return intArrayOf(x[index.toInt()]) }',
            '  private fun _div32(a:Int,b:Int):Int { if (b==0) throw VMThrow("java.lang.ArithmeticException"); return a/b }',
            '  private fun _div64(a:Long,b:Long):Long { if (b==0L) throw VMThrow("java.lang.ArithmeticException"); return a/b }']
+    if effect_manifest is not None:
+        lines.append('  private fun _effectValue(x:Any,kind:String):Any { when(kind) { "bool" -> require(x is Boolean); "i32" -> require(x is Int); "i64" -> require(x is Long); "bytes" -> { require(x is IntArray && x.size<=1000000 && x.all { it>=0 && it<=255 }); return (x as IntArray).clone() }; else -> error("invalid effect type") }; return x }')
+        lines.append('  private fun _bindEffects(artifacts:Map<String,ByteArray>,adapters:Map<String,(List<Any>)->Any>,permissions:Set<String>):Map<String,(List<Any>)->Any> { require(artifacts.size=='+str(len(effect_manifest['effects']))+' && adapters.size=='+str(len(effect_manifest['effects']))+'); val result=mutableMapOf<String,(List<Any>)->Any>()')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('    require(permissions.contains('+permission+')); val hash'+str(len(lines))+'=java.security.MessageDigest.getInstance("SHA-256").digest(artifacts.getValue('+symbol+')).joinToString("") { "%02x".format(it.toInt() and 255) }; require(hash'+str(len(lines))+'=='+digest+'); result['+symbol+']=adapters.getValue('+symbol+')')
+        lines.extend(['    return result.toMap()', '  }'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(v(p['id'])+': '+typename(p['type']))
         lines.append('  private fun _f'+fn['id']+'(_heap: Heap'+''.join(', '+p for p in params)+'): '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private fun _execute(_heap: Heap'+''.join(', '+a for a in args)+'): Any? {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if effect_manifest is not None: args+=['effectArtifacts:Map<String,ByteArray>','effectAdapters:Map<String,(List<Any>)->Any>','effectPermissions:Set<String>']
     lines.append('  fun run('+', '.join(args)+'): Result {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
@@ -183,5 +202,7 @@ def emit_kotlin(program):
             if kind=='bytes': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 255 })')
             if kind=='unicode': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 1114111 })')
     inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
-    lines.extend(['    val heap=Heap()', '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.type, heap.events.toList()) }','  }','}'])
+    lines.append('    val heap=Heap()')
+    if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
+    lines.extend([ '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.type, heap.events.toList()) }','  }','}'])
     return '\n'.join(lines)+'\n'

@@ -132,6 +132,9 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='kotlin':
+                            from .emit_kotlin_v02 import emit_kotlin
+                            return emit_kotlin(e['program'],effect_manifest=effect_manifest)
                         if target=='csharp':
                             from .emit_csharp_v02 import emit_csharp
                             return emit_csharp(e['program'],effect_manifest=effect_manifest)

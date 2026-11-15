@@ -374,3 +374,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP effect kaynak üretimi açık manifest ile eklendi; izin/adapter/hash ve GMP/boolean/byte sonucu kontrol kodu üretilir. Yalnız kaynak üretimi smoke yapıldı; PHP/GMP runtime bulunmadığı için sözdizimi/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback ile artifact arasındaki kod bağı kanıtlanmaz.
 
 - C# effect kaynak üretimi açık manifestle eklendi; SHA-256/izin/adapter kontrolleri ve primitive/int[] byte sonucu sınırı üretilir. Yalnız kaynak üretimi smoke yapıldı; C# derleyicisi bulunmadığı için derleme/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
+
+- Kotlin effect kaynak üretimi açık manifestle eklendi; JVM SHA-256/izin/adapter kontrolleri ve primitive/IntArray byte sınırı üretilir. Yalnız kaynak üretimi smoke yapıldı; Kotlin derleyicisi yok, derleme/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
