@@ -35,6 +35,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='cfgUnit':
+            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     def contains_return(region):
         for op in region:
@@ -99,7 +101,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 continue
             if kind in ('cfg','cfgUnit'):
                 sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
-                if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Kotlin CFG without normal exit')
+                if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Kotlin CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
                         typ=typename(param['type']);out.append(indent+'var '+v(param['id'])+': '+typ+' = '+('false' if typ=='Boolean' else '0L' if typ=='Long' else '0' if typ=='Int' else 'null'))
