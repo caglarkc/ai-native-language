@@ -24,6 +24,13 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
     def text(value): return '['+', '.join(str(x) for x in value.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent,*,top=False):
         nonlocal sequence
@@ -109,6 +116,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                 if kind=='callUnit': out.append(indent+expr);continue
             elif kind=='return': out.append(indent+'return '+v(op['value']));continue
             elif kind=='returnUnit': out.append(indent+'return nil');continue
+            elif kind=='cfgJump': out.append(indent+'raise CfgJumpInternal.new('+text(op['target'])+', ['+', '.join(v(x) for x in op['args'])+'])');continue
             elif kind=='throw': out.append(indent+'raise VMThrow.new('+text(op['type'])+')');continue
             elif kind=='if':
                 out.append(indent+'if '+v(op['condition']));out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
@@ -131,15 +139,26 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                     for param in block['params']: out.append(indent+v(param['id'])+' = nil')
                 if kind=='cfg': out.append(indent+v(op['id'])+' = nil')
                 if entry['params']: out.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
-                out.extend([indent+'_pc'+uid+' = '+str(numbers[op['entry']]),indent+'loop do',indent+'  case _pc'+uid])
+                out.extend([indent+'_pc'+uid+' = '+str(numbers[op['entry']]),indent+'loop do'])
+                if has_cfg_jump: out.append(indent+'  begin')
+                case_indent=indent+('    ' if has_cfg_jump else '  ')
+                out.append(case_indent+'case _pc'+uid)
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'  when '+str(numbers[block['id']]));out.extend(lower(block['body'],local,indent+'    '));term=block['term'];level=indent+'    '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(case_indent+'when '+str(numbers[block['id']]));out.extend(lower(block['body'],local,case_indent+'  '));term=block['term'];level=case_indent+'  '
                     if term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'break'])
                     elif term['kind']=='yieldUnit': out.append(level+'break')
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
                         out.append(level+'if '+v(term['condition']));out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'else');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'end')
-                out.extend([indent+'  else',indent+'    raise "invalid CFG program counter"',indent+'  end',indent+'end'])
+                out.extend([case_indent+'else',case_indent+'  raise "invalid CFG program counter"',case_indent+'end'])
+                if has_cfg_jump:
+                    out.append(indent+'  rescue CfgJumpInternal => _jump'+uid)
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';out.append(level+('if' if index==0 else 'elsif')+' _jump'+uid+'.target == '+text(block['id']))
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = _jump'+uid+'.args['+str(i)+']')
+                        out.append(level+'  _pc'+uid+' = '+str(index))
+                    out.extend([indent+'    else',indent+'      raise',indent+'    end',indent+'  end'])
+                out.append(indent+'end')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             elif kind=='try':
@@ -158,7 +177,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             else: fail('UNSUPPORTED_FEATURE','Ruby 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr)
         return out
-    lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
+    lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Dict = Struct.new(:id, :values)',
            '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; end',

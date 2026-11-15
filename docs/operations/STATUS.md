@@ -1063,3 +1063,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP target source generation now routes CFG jumps through native finally with a private control exception and enclosing CFG dispatch. A Python-source break/finally program produced PHP source, but PHP runtime/compiler is unavailable here; execution, exception precedence and general PHP compatibility remain unverified.
 
 - Swift target emission now models CFG jumps and return completions through try/catch/finally using private control errors and pending-completion precedence. Local Swift runtime smokes covered break/cleanup→42, catch/break/cleanup→42, finally-return overriding break or throw→7, and a unit-return function. This is narrow evidence; richer exception payloads, shared ABI and full target behavior remain open.
+
+- Ruby target emission routes validated CFG jumps through `ensure` using a private control exception separate from VMThrow. Local Ruby smokes returned 42 after break/cleanup, 7 when cleanup returned, and 3 when a restricted try-body local update was carried across break. Wider exception and ABI behavior remains unverified.
