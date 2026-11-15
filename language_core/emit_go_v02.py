@@ -159,6 +159,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+').('+typename(t)+')'
             elif kind=='dictSet': lines.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='dictDelete': lines.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
@@ -201,6 +202,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _dictKey(k *Unicode) string { if k==nil { panic("INVALID_PROGRAM") }; b:=make([]byte,0,4*len(k.Points)); for _,x:=range k.Points { u:=uint32(x); b=append(b,byte(u>>24),byte(u>>16),byte(u>>8),byte(u)) }; return string(b) }',
            'func (h *Heap) dictNew() *Dict { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; d:=&Dict{id:h.sequence,values:map[string]any{}}; h.log("dict_new",d.id); return d }',
            'func (h *Heap) dictLength(d *Dict) int32 { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("dict_length",d.id); return int32(len(d.values)) }',
+           'func (h *Heap) dictContains(d *Dict,k *Unicode) bool { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; _,ok:=d.values[_dictKey(k)]; h.log("dict_contains",d.id,append([]int32{},k.Points...)); return ok }',
            'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return v }',
            'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points) } }',
            'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); h.elements--; h.keyUnits-=len(k.Points) }',

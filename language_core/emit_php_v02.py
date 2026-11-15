@@ -63,6 +63,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' === '+v(op['right'])
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='$_heap->dictNew()'
             elif k=='dictLength': t=Type('i32');expr='gmp_init($_heap->dictLength('+v(op['dict'])+'))'
+            elif k=='dictContains': t=Type('bool');expr='$_heap->dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictGet': t=scope[op['dict']].element;expr='$_heap->dictGet('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'$_heap->dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif k=='dictDelete': out.append(indent+'$_heap->dictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
@@ -144,6 +145,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
            '  function dictNew() { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $d=new PDict(++$this->sequence); $this->log(["dict_new",$d->id]); return $d; }',
            '  function dictLength($d) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["dict_length",$d->id]); return count($d->values); }',
+           '  function dictContains($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["dict_contains",$d->id,$k]); return array_key_exists(pack("N*",...$k),$d->values); }',
            '  function dictGet($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); if(!array_key_exists($key,$d->values)) throw new VMThrow("python.KeyError"); $this->log(["dict_get",$d->id,$k]); return $d->values[$key]; }',
            '  function dictSet($d,$k,$v) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); $fresh=!array_key_exists($key,$d->values); if($fresh && ($this->elements>=1000000 || $this->keyUnits+count($k)>1000000)) throw new RuntimeException("RESOURCE_LIMIT"); $this->log(["dict_set",$d->id,$k]); $d->values[$key]=$v; if($fresh) { $this->elements++; $this->keyUnits+=count($k); } }',
            '  function dictDelete($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); if(!array_key_exists($key,$d->values)) throw new VMThrow("python.KeyError"); $this->log(["dict_delete",$d->id,$k]); unset($d->values[$key]); $this->elements--; $this->keyUnits-=count($k); }',

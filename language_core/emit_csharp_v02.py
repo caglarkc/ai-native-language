@@ -164,6 +164,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.DictLength('+v(op['dict'])+')'
+            elif kind=='dictContains': t=Type('bool');expression='_heap.DictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expression=cast(t,'_heap.DictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': out.append(indent+'_heap.DictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='dictDelete': out.append(indent+'_heap.DictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
@@ -211,6 +212,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    private string DictKey(int[] k) { if(k==null) throw new System.InvalidOperationException("INVALID_PROGRAM"); char[] chars=new char[k.Length*2]; for(int i=0;i<k.Length;i++) { chars[2*i]=(char)(k[i]>>16); chars[2*i+1]=(char)k[i]; } return new string(chars); }',
            '    public Dict DictNew() { if(sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var d=new Dict { Id=++sequence }; Log("dict_new",d.Id); return d; }',
            '    public int DictLength(Dict d) { if(d==null) throw new PThrow("java.lang.NullPointerException"); Log("dict_length",d.Id); return d.Values.Count; }',
+           '    public bool DictContains(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); Log("dict_contains",d.Id,k.Clone()); return d.Values.ContainsKey(key); }',
            '    public object DictGet(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); if(!d.Values.ContainsKey(key)) throw new PThrow("python.KeyError"); Log("dict_get",d.Id,k.Clone()); return d.Values[key]; }',
            '    public void DictSet(Dict d,int[] k,object value) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); bool fresh=!d.Values.ContainsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.Length>1000000)) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("dict_set",d.Id,k.Clone()); d.Values[key]=value; if(fresh) { elements++; keyUnits+=k.Length; } }',
            '    public void DictDelete(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); if(!d.Values.ContainsKey(key)) throw new PThrow("python.KeyError"); Log("dict_delete",d.Id,k.Clone()); d.Values.Remove(key); elements--; keyUnits-=k.Length; }',

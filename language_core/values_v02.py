@@ -233,6 +233,10 @@ class Heap:
         return self._dicts[ref.object_id]
     def dict_length(self,ref):
         _,values=self._dict(ref);self._log(('dict_length',ref.object_id));return len(values)
+    def dict_contains(self,ref,key):
+        _,values=self._dict(ref)
+        if not isinstance(key,UnicodeText): fail('INVALID_PROGRAM','dictionary key')
+        self._log(('dict_contains',ref.object_id,key.points));return key.points in values
     def dict_get(self,ref,key):
         _,values=self._dict(ref)
         if not isinstance(key,UnicodeText): fail('INVALID_PROGRAM','dictionary key')

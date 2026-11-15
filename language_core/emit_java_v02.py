@@ -197,6 +197,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');typ='int';expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictContains': t=Type('bool');typ='boolean';expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;typ=typename(t);expression=cast(t,'_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': emitted.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='dictDelete': emitted.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
@@ -262,6 +263,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    java.util.List<Integer> dictKey(int[] k) { java.util.Objects.requireNonNull(k); java.util.List<Integer> out=new java.util.ArrayList<>(k.length); for(int x:k) out.add(x); return java.util.List.copyOf(out); }',
            '    Dict dictNew() { if(sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=new Dict(++sequence); log("dict_new",d.id); return d; }',
            '    int dictLength(Dict d) { java.util.Objects.requireNonNull(d); log("dict_length",d.id); return d.values.size(); }',
+           '    boolean dictContains(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); log("dict_contains",d.id,key); return d.values.containsKey(key); }',
            '    Object dictGet(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_get",d.id,key); return d.values.get(key); }',
            '    void dictSet(Dict d,int[] k,Object value) { java.util.Objects.requireNonNull(d); var key=dictKey(k); boolean fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw new IllegalStateException("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values.put(key,value); if(fresh) { elements++; keyUnits+=k.length; } }',
            '    void dictDelete(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=k.length; }',

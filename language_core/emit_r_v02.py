@@ -81,6 +81,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeEquals': t=Type('bool');expr='identical('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new()'
             elif k=='dictLength': t=Type('i32');expr='.dict_length('+v(op['dict'])+')'
+            elif k=='dictContains': t=Type('bool');expr='.dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictGet': t=scope[op['dict']].element;expr='.dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif k=='dictDelete': out.append(indent+'.dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
@@ -215,6 +216,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .dict_key <- function(k) paste0("k",paste(k,collapse=","))',
            '    .dict_new <- function() { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; d <- new.env(parent=emptyenv()); d$id <- .heap$sequence; d$values <- new.env(parent=emptyenv()); d$n <- 0L; .log(list("dict_new",d$id)); d }',
            '    .dict_length <- function(d) { if(is.null(d)) .throw("java.lang.NullPointerException"); .log(list("dict_length",d$id)); gmp::as.bigz(d$n) }',
+           '    .dict_contains <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); .log(list("dict_contains",d$id,k)); exists(.dict_key(k),envir=d$values,inherits=FALSE) }',
            '    .dict_get <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); if(!exists(key,envir=d$values,inherits=FALSE)) .throw("python.KeyError"); .log(list("dict_get",d$id,k)); get(key,envir=d$values,inherits=FALSE) }',
            '    .dict_set <- function(d,k,v) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); fresh <- !exists(key,envir=d$values,inherits=FALSE); if(fresh && (.heap$elements>=1000000L || .heap$key_units+length(k)>1000000L)) stop("RESOURCE_LIMIT"); .log(list("dict_set",d$id,k)); assign(key,v,envir=d$values); if(fresh) { d$n <- d$n+1L; .heap$elements <- .heap$elements+1L; .heap$key_units <- .heap$key_units+length(k) }; invisible(NULL) }',
            '    .dict_delete <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); if(!exists(key,envir=d$values,inherits=FALSE)) .throw("python.KeyError"); .log(list("dict_delete",d$id,k)); rm(list=key,envir=d$values); d$n <- d$n-1L; .heap$elements <- .heap$elements-1L; .heap$key_units <- .heap$key_units-length(k); invisible(NULL) }',

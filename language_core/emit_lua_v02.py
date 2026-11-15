@@ -87,6 +87,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeEquals': t=Type('bool');expr='_equal('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new()'
             elif k=='dictLength': t=Type('i32');expr='_heap:dict_length('+v(op['dict'])+')'
+            elif k=='dictContains': t=Type('bool');expr='_heap:dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictGet': t=scope[op['dict']].element;expr='_heap:dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'_heap:dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif k=='dictDelete': out.append(indent+'_heap:dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
@@ -173,6 +174,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
            '  function h:dict_new() if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,values={},present={},n=0}; self:log({"dict_new",d.id}); return d end',
            '  function h:dict_length(d) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_length",d.id}); return d.n end',
+           '  function h:dict_contains(d,k) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_contains",d.id,k}); return not not d.present[table.concat(k,",")] end',
            '  function h:dict_get(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_get",d.id,k}); return d.values[key] end',
            '  function h:dict_set(d,k,v) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); local fresh=not d.present[key]; if fresh and (self.elements>=1000000 or self.key_units+#k>1000000) then error("RESOURCE_LIMIT") end; self:log({"dict_set",d.id,k}); d.values[key]=v; d.present[key]=true; if fresh then d.n=d.n+1; self.elements=self.elements+1; self.key_units=self.key_units+#k end end',
            '  function h:dict_delete(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_delete",d.id,k}); d.values[key]=nil; d.present[key]=nil; d.n=d.n-1; self.elements=self.elements-1; self.key_units=self.key_units-#k end',

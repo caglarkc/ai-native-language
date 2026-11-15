@@ -181,14 +181,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','element'));element=op['element']
                 if not isinstance(element,Type): fail('INVALID_PROGRAM','dictionary element type')
                 check_nominal(element);new_id(op['id']);scope[op['id']]=Type('dict',element=element)
-            elif kind in ('dictLength','dictGet','dictSet','dictDelete'):
-                record(op,('op','id','dict') if kind=='dictLength' else ('op','id','dict','key') if kind=='dictGet' else ('op','dict','key','value') if kind=='dictSet' else ('op','dict','key'))
+            elif kind in ('dictLength','dictGet','dictSet','dictDelete','dictContains'):
+                record(op,('op','id','dict') if kind=='dictLength' else ('op','id','dict','key') if kind=='dictGet' else ('op','dict','key','value') if kind=='dictSet' else ('op','id','dict','key') if kind=='dictContains' else ('op','dict','key'))
                 dictionary=resolve(scope,op['dict'])
                 if dictionary.kind!='dict': fail('INVALID_PROGRAM','dictionary operand')
                 if kind!='dictLength' and resolve(scope,op['key'])!=Type('unicode'): fail('INVALID_PROGRAM','dictionary key type')
                 if kind=='dictSet':
                     if not compatible(resolve(scope,op['value']),dictionary.element): fail('INVALID_PROGRAM','dictionary value type')
-                elif kind in ('dictLength','dictGet'): new_id(op['id']);scope[op['id']]=Type('i32') if kind=='dictLength' else dictionary.element
+                elif kind in ('dictLength','dictGet','dictContains'): new_id(op['id']);scope[op['id']]=Type('i32') if kind=='dictLength' else Type('bool') if kind=='dictContains' else dictionary.element
             elif kind=='arrayAppend':
                 record(op,('op','array','value'));array=resolve(scope,op['array'])
                 if array.kind!='array' or not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array append type')
@@ -406,6 +406,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
                 elif kind=='dictNew': scope[op['id']]=heap.allocate_dict(op['element'])
                 elif kind=='dictLength': scope[op['id']]=heap.dict_length(scope[op['dict']])
+                elif kind=='dictContains': scope[op['id']]=heap.dict_contains(scope[op['dict']],scope[op['key']])
                 elif kind=='dictGet': scope[op['id']]=heap.dict_get(scope[op['dict']],scope[op['key']])
                 elif kind=='dictSet': heap.dict_set(scope[op['dict']],scope[op['key']],scope[op['value']])
                 elif kind=='dictDelete': heap.dict_delete(scope[op['dict']],scope[op['key']])

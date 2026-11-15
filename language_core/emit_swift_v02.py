@@ -157,6 +157,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='try _heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictContains': t=Type('bool');expression='try _heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_as_'+t.kind+'(try _heap.dictGet('+v(op['dict'])+', '+v(op['key'])+'))'
             elif kind=='dictSet': t=scope[op['value']];out.append(indent+'try _heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
             elif kind=='dictDelete': out.append(indent+'try _heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
@@ -205,6 +206,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
            '    func dictNew() throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence); log("dict_new",d.id); return d }',
            '    func dictLength(_ d:Dict?) throws -> Int32 { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; log("dict_length",d.id); return Int32(d.values.count) }',
+           '    func dictContains(_ d:Dict?,_ k:[Int32]?) throws -> Bool { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; log("dict_contains",d.id); return d.values[k!] != nil }',
            '    func dictGet(_ d:Dict?,_ k:[Int32]?) throws -> Value { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; guard let v=d.values[key] else { throw VMError.thrown("python.KeyError") }; log("dict_get",d.id); return v }',
            '    func dictSet(_ d:Dict?,_ k:[Int32]?,_ v:Value) throws { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; let fresh=d.values[key]==nil; if fresh && (elements>=1000000 || keyUnits+key.count>1000000) { fatalError("RESOURCE_LIMIT") }; log("dict_set",d.id); d.values[key]=v; if fresh { elements+=1; keyUnits+=key.count } }',
            '    func dictDelete(_ d:Dict?,_ k:[Int32]?) throws { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; let key=k!; if d.values[key]==nil { throw VMError.thrown("python.KeyError") }; log("dict_delete",d.id); d.values.removeValue(forKey:key); elements-=1; keyUnits-=key.count }',

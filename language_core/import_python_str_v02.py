@@ -209,6 +209,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             elif lt==rt=='bigint' and not isinstance(node.op,ast.Div): operation={ast.Add:'add',ast.Sub:'sub',ast.Mult:'mul',ast.FloorDiv:'floorDiv',ast.Mod:'mod'}[type(node.op)];result_type='bigint'
             else: fail('UNSUPPORTED_FEATURE','Python arithmetic')
             result=ident();region.append({'op':operation,'id':result,'left':left,'right':right});return result,result_type
+        if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.In,ast.NotIn)):
+            key,kt=expr(node.left,region,scope,depth+1);obj,kind=expr(node.comparators[0],region,scope,depth+1)
+            if kt!='unicode' or not kind.startswith('map:'): fail('UNSUPPORTED_FEATURE','Python dictionary membership')
+            result=ident();region.append({'op':'dictContains','id':result,'dict':obj,'key':key})
+            if isinstance(node.ops[0],ast.NotIn):
+                inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
+            return result,'bool'
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
