@@ -1525,3 +1525,5 @@ C# regular interpolated strings now support String-valued expressions, preservin
 PHP double-quoted interpolation now accepts known byte-string variables in `$name` and `{$name}` forms, preserving literal UTF-8 and binary variable bytes. P smokes distinguished braced syntax from a literal trailing brace; Node preserved NUL and 255. Dynamic variables, object/array interpolation, non-string coercions, notices and other target execution remain open.
 
 Rust nested Copy struct fields now resolve independently of declaration order by building a closed type dependency graph; recursive by-value cycles and nested non-Copy fields reject. A P smoke used a forward-declared nested field and a recursive-cycle rejection. Generic types, indirection, full type resolution and target execution remain open.
+
+C# conditional expressions now retain nullable String P descriptors across branches; a P smoke returned a string for true and null for false. Broader nullable reference analysis and target execution remain open.

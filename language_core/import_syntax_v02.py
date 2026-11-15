@@ -705,7 +705,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
                     {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
                     {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
-            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':yes_type},'entry':entry,'args':[],'blocks':blocks});return out,yes_type
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if kind=='binary_expression':
             left_node=field(node,'left');right_node=field(node,'right')
             operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
