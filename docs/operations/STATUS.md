@@ -941,3 +941,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin primitive mutable locals additionally support statement-position prefix/postfix increment and decrement, including bounded while bodies; Tree-sitter-to-P smoke returned 42. Expression-position increments and Kotlin compiler verification remain open.
 
 - Python conditional lowering distinguishes global stores from local SSA updates, allowing supported global assignments in loop branches without incorrectly requiring a local merge. A module-initializer loop with conditional global updates returned 42 in P. Multi-local loop joins and broader control-flow validation remain open.
+
+- JavaScript/TypeScript shared scalar lowering now distinguishes global stores from local SSA mutations in conditional loop bodies, allowing branches that update global state without inventing a local merge. A JavaScript source-graph loop smoke returned 42 in P. Updates other than supported assignment, multi-local joins and TypeScript execution validation remain open.
