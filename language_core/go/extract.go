@@ -45,6 +45,18 @@ func (e *extractor) sliceIndex(n *ast.IndexExpr,depth int) (map[string]any,int64
     v:=e.info.Types[n.Index].Value;if v==nil { reject() };index,ok:=constant.Int64Val(v);if !ok || index<0 || index>=int64(bound) { reject() }
     return e.expr(n.X,depth+1),index
 }
+func zeroValue(t types.Type) map[string]any {
+    k:=kind(t)
+    if strings.HasPrefix(k,"struct:") {
+        named:=t.(*types.Named);st:=named.Underlying().(*types.Struct);fields:=[]map[string]any{}
+        for i:=0;i<st.NumFields();i++ { f:=st.Field(i);fields=append(fields,map[string]any{"name":f.Name(),"type":kind(f.Type()),"value":zeroValue(f.Type())}) }
+        return map[string]any{"kind":"structNew","type":k,"fields":fields}
+    }
+    if k=="bool" { return map[string]any{"kind":"literal","type":k,"value":false} }
+    if k=="bytes" { return map[string]any{"kind":"literal","type":k,"value":[]int{}} }
+    if k=="i32" || k=="i64" { return map[string]any{"kind":"literal","type":k,"value":"0"} }
+    reject();return nil
+}
 func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     if depth>64 { reject() }
     if p,ok:=x.(*ast.ParenExpr); ok { return e.expr(p.X,depth+1) }
@@ -58,7 +70,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     switch n:=x.(type) {
     case *ast.CompositeLit:
         if strings.HasPrefix(t,"struct:") {
-            named,ok:=e.info.TypeOf(n).(*types.Named);if !ok { reject() };st,ok:=named.Underlying().(*types.Struct);if !ok || len(n.Elts)!=st.NumFields() { reject() }
+            named,ok:=e.info.TypeOf(n).(*types.Named);if !ok { reject() };st,ok:=named.Underlying().(*types.Struct);if !ok || len(n.Elts)>st.NumFields() { reject() }
             fields:=[]map[string]any{};seen:=map[string]bool{}
             for i,item:=range n.Elts {
                 field:=st.Field(i);valueExpr:=item
@@ -66,6 +78,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
                 if seen[field.Name()] { reject() };seen[field.Name()]=true;value:=e.expr(valueExpr,depth+1);ft:=kind(field.Type());if value["type"]!=ft { reject() }
                 fields=append(fields,map[string]any{"name":field.Name(),"type":ft,"value":value})
             }
+            for i:=0;i<st.NumFields();i++ { f:=st.Field(i);if !seen[f.Name()] { fields=append(fields,map[string]any{"name":f.Name(),"type":kind(f.Type()),"value":zeroValue(f.Type())}) } }
             return map[string]any{"kind":"structNew","type":t,"fields":fields}
         }
         if !strings.HasPrefix(t,"slice:") { reject() };values:=[]map[string]any{};element:=strings.TrimPrefix(t,"slice:")
@@ -143,9 +156,11 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":otherwise}
     case *ast.DeclStmt:
         decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
-        spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)!=1 || spec.Names[0].Name=="_" { reject() }
-        obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") { e.bounds[obj]=e.sliceBound(spec.Values[0]) };e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
-        return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":e.expr(spec.Values[0],0)}
+        spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)>1 || spec.Names[0].Name=="_" { reject() }
+        obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() }; k:=kind(obj.Type());var value map[string]any
+        if len(spec.Values)==0 { value=zeroValue(obj.Type()) } else { if strings.HasPrefix(k,"slice:") { e.bounds[obj]=e.sliceBound(spec.Values[0]) };value=e.expr(spec.Values[0],0) }
+        e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
+        return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":value}
     case *ast.AssignStmt:
         if len(n.Lhs)!=1 || len(n.Rhs)!=1 { reject() }
         if selector,ok:=n.Lhs[0].(*ast.SelectorExpr); ok {
