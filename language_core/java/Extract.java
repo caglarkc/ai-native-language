@@ -180,6 +180,15 @@ class Extract {
       if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
     }
+    if(extended && instanceOwner!=null && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree && call.getTypeArguments().isEmpty()) {
+      Element selected=trees.getElement(path);
+      if(selected instanceof ExecutableElement method && method.getEnclosingElement().equals(instanceOwner) && !method.getModifiers().contains(Modifier.STATIC)) {
+        if(call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("instance method arity");
+        StringJoiner args=new StringJoiner(",","[","]");args.add("{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"}");
+        for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
+        return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
+      }
+    }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty()) {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && nestedClasses.containsKey(method.getEnclosingElement().toString()) && !method.getModifiers().contains(Modifier.STATIC)) {
