@@ -1,6 +1,6 @@
 """Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,6 +17,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
+    reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key

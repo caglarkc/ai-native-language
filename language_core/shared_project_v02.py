@@ -81,6 +81,26 @@ class SharedProject:
                 from .values_v02 import bounded_bigint
                 bounded_bigint(initial_values[name],self._max_bigint_digits)
             self._values[name]=initial_values[name]
+    def new_dictionary(self,element,items):
+        """Create a typed Unicode-keyed dictionary owned by this project heap."""
+        from .values_v02 import UnicodeText, bounded_bigint
+        t=_type(element)
+        if not isinstance(items,dict): fail('INVALID_FORMAT','dictionary entries')
+        prepared=[]
+        for key,value in items.items():
+            if type(key) is not str: fail('INVALID_FORMAT','dictionary key')
+            self.heap._check(t,value)
+            if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+            prepared.append((UnicodeText.from_string(key),value))
+        if self.heap._array_elements+len(prepared)>1000000 or self.heap._dict_key_units+sum(len(k.points) for k,_ in prepared)>1000000 or len(self.heap._events)+1+len(prepared)>self.heap._max_events: fail('RESOURCE_LIMIT','dictionary input limit')
+        result=self.heap.allocate_dict(t)
+        for key,value in prepared: self.heap.dict_set(result,key,value)
+        return result
+    def dictionary_items(self,ref):
+        """Return ordered keys and values; nested references remain project-owned."""
+        from .values_v02 import UnicodeText
+        _,values=self.heap._dict(ref)
+        return [(UnicodeText(points).to_string(),value) for points,value in values.items()]
     def read(self,name,t):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self.heap._log(('global_load',name));return self._values[name]

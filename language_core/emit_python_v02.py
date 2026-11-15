@@ -1,6 +1,6 @@
 """Direct experimental P 0.2 region lowering to Python with explicit runtime."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 def emit_python(program, *, effect_manifest=None, global_manifest=None):
@@ -15,6 +15,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
+    reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key

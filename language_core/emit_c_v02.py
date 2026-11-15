@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -23,6 +23,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
+    reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','unit':'void'}

@@ -54,7 +54,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','dict'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -316,7 +316,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if arguments is None: arguments=[]
     if not isinstance(arguments,list) or len(arguments)!=len(input_types): fail('INVALID_PROGRAM','input arity')
     for t,value in zip(input_types,arguments):
-        if t.kind=='bool': valid=type(value) is bool
+        if t.kind=='dict':
+            if _shared_state is None: fail('UNSUPPORTED_FEATURE','dictionary input requires shared project')
+            _shared_state.heap._check(t,value);valid=True
+        elif t.kind=='bool': valid=type(value) is bool
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
         elif t.kind=='bytes': valid=type(value) is ByteString

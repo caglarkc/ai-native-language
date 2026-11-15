@@ -96,7 +96,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         a=fn.args
         if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         if any(arg.arg in exception_names or arg.arg in class_specs for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
-        names.add(fn.name);params=[('object:'+method_owners[fn.name]) if i==0 and fn.name in method_owners else annotation(x.annotation) for i,x in enumerate(a.args)];signatures[fn.name]=(ident(),params,annotation(fn.returns))
+        names.add(fn.name);params=[('object:'+method_owners[fn.name]) if i==0 and fn.name in method_owners else annotation(x.annotation,allow_list=True) for i,x in enumerate(a.args)];signatures[fn.name]=(ident(),params,annotation(fn.returns,allow_list=True))
     def list_index(obj,index,region):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -415,7 +415,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry=entries[0];fid,kinds,entry_return=signatures[entry.name]
-    if any(k.startswith('object:') for k in kinds) or entry_return.startswith('object:'): fail('UNSUPPORTED_FEATURE','Python public object ABI')
+    if any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

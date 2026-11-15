@@ -150,3 +150,12 @@ def reject_f64(program):
             if item.get('kind')=='f64' or item.get('op') in ('f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'): fail('UNSUPPORTED_FEATURE','binary64 unsupported by target')
             stack.extend(item.values())
         elif isinstance(item,list): stack.extend(item)
+
+
+def reject_dict_abi(instructions):
+    """Reject dictionary boundary values until target-owned handles exist."""
+    if any(op['op']=='input' and op['type'].kind=='dict' or op['op']=='function' and op['returns'].kind=='dict' for op in instructions):
+        fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned handles')
+    outputs={op['id'] for op in instructions if op.get('op')=='dictNew'}
+    if any(op.get('op')=='return' and op.get('value') in outputs for op in instructions):
+        fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned handles')
