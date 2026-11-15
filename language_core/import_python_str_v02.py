@@ -556,7 +556,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if integer_profile!='bigint' or not isinstance(item.target,ast.Name) or not isinstance(item.iter,ast.Call) or not isinstance(item.iter.func,ast.Name) or item.iter.func.id!='range' or len(item.iter.args)!=1 or item.iter.keywords or 'range' in scope or 'range' in global_bindings or 'range' in signatures or 'range' in class_specs: fail('UNSUPPORTED_FEATURE','Python CFG range loop')
                 token=ident();counter='__p_range_counter_'+token;limit='__p_range_limit_'+token
                 mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
-                if counter in mentioned or limit in mentioned or counter in global_bindings or limit in global_bindings or counter in signatures or limit in signatures: fail('CONFLICT','Python range temporary name')
+                if counter in mentioned or limit in mentioned or counter in global_bindings or limit in global_bindings or counter in signatures or limit in signatures or counter in class_specs or limit in class_specs: fail('CONFLICT','Python range temporary name')
                 def load(name): return ast.Name(id=name,ctx=ast.Load())
                 def store(name,value): return {'kind':'local','source':ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=value)}
                 initialize=[store(limit,item.iter.args[0]),store(counter,ast.Constant(value=0))]
