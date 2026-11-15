@@ -87,10 +87,31 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             args=[expr(a['expr'],region,scope,depth+1) for a in arguments]
             if [kind for _,kind in args]!=expected or returns!=t: fail('INVALID_PROGRAM','Swift call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[v for v,_ in args]});return out,t
+        if k=='ternary_expr':
+            condition,ct=expr(node['cond_expr'],region,scope,depth+1)
+            if ct!='bool': fail('INVALID_PROGRAM','Swift conditional type')
+            yes_body=[];yes_value,yes_type=expr(node['then_expr'],yes_body,scope,depth+1)
+            no_body=[];no_value,no_type=expr(node['else_expr'],no_body,scope,depth+1)
+            if yes_type!=no_type or yes_type!=t: fail('INVALID_PROGRAM','Swift conditional branches')
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
+                    {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':t},'entry':entry,'args':[],'blocks':blocks});return out,t
         if k=='binary_expr':
-            fn=node.get('fn',{});decl=fn.get('fn',{}).get('decl',{});op=_OPS.get(decl.get('decl_usr'))
-            if not op: fail('UNSUPPORTED_FEATURE','Swift trapping or unresolved operator')
+            fn=node.get('fn',{});decl=fn.get('fn',{}).get('decl',{});usr=decl.get('decl_usr');op=_OPS.get(usr)
             args=node.get('args',{}).get('args',[])
+            if usr in ('s:Sb2aaoiyS2b_SbyKXKtKFZ','s:Sb2oooiyS2b_SbyKXKtKFZ'):
+                if len(args)!=2 or t!='bool' or args[1].get('expr',{}).get('_kind')!='autoclosure_expr': fail('INVALID_PROGRAM','Swift logical form')
+                left,lt=expr(args[0]['expr'],region,scope,depth+1);rhs=[];right,rt=expr(args[1]['expr']['single_expr_body'],rhs,scope,depth+1)
+                if lt!='bool' or rt!='bool': fail('INVALID_PROGRAM','Swift logical type')
+                is_and=usr=='s:Sb2aaoiyS2b_SbyKXKtKFZ';short=ident();constant=[{'op':'const','id':short,'type':{'kind':'bool'},'value':not is_and}]
+                entry=ident();yes=ident();no=ident();out=ident()
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                        {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
+                        {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if not op: fail('UNSUPPORTED_FEATURE','Swift trapping or unresolved operator')
             if len(args)!=2: fail('INVALID_PROGRAM','Swift binary arguments')
             left,lt=expr(args[0]['expr'],region,scope,depth+1);right,rt=expr(args[1]['expr'],region,scope,depth+1)
             if lt!=rt or op in ('add','sub','mul','lt') and lt not in ('i32','i64') or t!=('bool' if op in ('eq','lt') else lt): fail('INVALID_PROGRAM','Swift binary types')
