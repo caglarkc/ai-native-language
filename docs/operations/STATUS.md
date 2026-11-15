@@ -929,3 +929,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - A supported Python module-level `while` can now be the first runtime initializer step without a preceding function call; it switches subsequent supported updates to runtime order. A 39-to-42 bigint smoke passed. Existing restrictions on loop statements, later declarations and broader initialization remain.
 
 - A Python module conditional that reads an imported global can start runtime initialization directly, after dependency initialization, when its branches use the supported global-assignment subset. A two-module dependency setup plus conditional smoke returned 42. Cross-module writes and general module execution remain unsupported.
+
+- A supported Python module assignment reading an imported global can similarly begin runtime initialization after its dependencies, preserving the dependency's runtime updates. Two-module setup and `x = dep.x + 2` produced 42 in P. Annotated declarations depending on runtime values, cross-module writes and general execution remain unsupported.
