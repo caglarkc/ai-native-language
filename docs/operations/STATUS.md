@@ -1743,3 +1743,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - Ruby P/0.2 emitter now generates native address operations for bounded scalar arrays and fields with owner checks, lifetime invalidation and resize generations. Public address input is explicitly rejected. Ruby source generation from a C pointer example was checked; Ruby execution and full conformance remain deferred.
 
 - Lua P/0.2 emitter now generates native bounded array/field address operations with provenance, lifetime and resize checks; the address input ABI remains rejected and Lua's existing local-count limit still applies. Python syntax and Lua source generation were checked; Lua execution and conformance remain deferred.
+
+- C# P/0.2 emitter now generates native scalar array/field address operations with owner, bounds, resize generation and explicit lifetime checks; project address input remains rejected. A C pointer program generated C# source successfully; C# compilation/execution and conformance are deferred.

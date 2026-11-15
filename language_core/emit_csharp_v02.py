@@ -22,11 +22,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C# address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','exception':'PException','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','address':'Addr','dynamic':'Dynamic','exception':'PException','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -193,7 +194,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 expression=cast(t,'_effectValue(_heap.Effects['+string_literal(op['symbol'])+'](new object[]{'+', '.join(args)+'}), '+string_literal(t.kind)+')')
             elif kind=='const':
                 t=op['type'];typename(t);value=op['value']
-                expression='System.Numerics.BigInteger.Parse('+string_literal(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
+                expression='System.Numerics.BigInteger.Parse('+string_literal(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
             elif kind=='f64': t=Type('f64');expression='new F64(0x'+op['bits']+'UL)'
             elif kind=='f64Neg': t=Type('f64');expression='new F64('+v(op['value'])+'.Bits ^ 0x8000000000000000UL)'
@@ -238,6 +239,13 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictGet': t=scope[op['dict']].element;expression=cast(t,'_heap.DictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': out.append(indent+'_heap.DictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='dictDelete': out.append(indent+'_heap.DictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
+            elif kind=='addressFromArray': t=Type('address',element=scope[op['array']].element);expression='_heap.AddressArray('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expression='_heap.AddressField('+v(op['object'])+', '+string_literal(op['field'])+')'
+            elif kind=='addressAdd': t=Type('address',element=scope[op['address']].element);expression='_heap.AddressAdd('+v(op['address'])+', '+v(op['delta'])+')'
+            elif kind=='addressLoad': t=scope[op['address']].element;expression=cast(t,'_heap.AddressLoad('+v(op['address'])+')')
+            elif kind=='addressStore': out.append(indent+'_heap.AddressStore('+v(op['address'])+', '+v(op['value'])+');');continue
+            elif kind in ('addressEq','addressLt','addressDiff'): t=Type('i64' if kind=='addressDiff' else 'bool');expression='_heap.Address'+{'addressEq':'Equal','addressLt':'Less','addressDiff':'Diff'}[kind]+'('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='addressInvalidate': out.append(indent+'_heap.AddressInvalidate('+v(op['base'])+');');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.ArrayNew('+string_literal(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.ArrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.ArrayLoad('+v(op['array'])+', '+v(op['index'])+')')
@@ -273,6 +281,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
            '  internal sealed class Obj { public int Id; public string Kind; public Heap Owner; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
+           '  internal sealed class Addr { public Heap Owner; public object Base; public string Field; public long Offset; public int Epoch; }',
            '  internal sealed class Arr { public int Id; public string Kind; public Heap Owner; public System.Collections.Generic.List<object> Values; }',
            '  internal sealed class Dynamic { public readonly string Tag; public readonly object Value; public Dynamic(string tag,object value) { Tag=tag; Value=value; } }',
            '  private static bool _dynamicRefIs(Dynamic x,string[] tags,string[] allowed) { return x!=null && System.Array.IndexOf(tags,x.Tag)>=0 && x.Value is Obj && System.Array.IndexOf(allowed,((Obj)x.Value).Kind)>=0; }',
@@ -281,12 +290,26 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  internal sealed class Dict { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); }',
            '  internal sealed class Heap {',
            '    private int sequence=0, elements=0, keyUnits=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
+           '    private int addressCount=0; private System.Collections.Generic.Dictionary<object,int> addressEpoch=new System.Collections.Generic.Dictionary<object,int>(); private System.Collections.Generic.HashSet<object> addressDead=new System.Collections.Generic.HashSet<object>();',
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
            '    public System.Collections.Generic.Dictionary<string,object> Globals = new System.Collections.Generic.Dictionary<string,object>();',
            '    public bool CanAllocateDict(int n,int units) { return n>=0 && units>=0 && (long)sequence+1<=10000 && (long)elements+n<=1000000 && (long)keyUnits+units<=1000000 && (long)Events.Count+n+1<=100000; }',
            '    public bool CanAllocateArray(int n) { return n>=0 && (long)sequence+1<=10000 && (long)elements+n<=1000000 && (long)Events.Count+n+1<=100000; }',
            '    public bool CanAllocateList(int n) { return n>=0 && (long)sequence+2<=10000 && (long)elements+n<=1000000 && (long)Events.Count+n+2<=100000; }',
            '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
+           '    private int Epoch(object b) { return addressEpoch.TryGetValue(b,out int e) ? e : 0; }',
+           '    private Addr AddressMint(object b,string f,long i) { if(addressDead.Contains(b)) throw new PThrow("c.UndefinedBehavior"); if(addressCount>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); addressCount++; return new Addr { Owner=this, Base=b, Field=f, Offset=i, Epoch=Epoch(b) }; }',
+           '    private long AddressCheck(Addr p) { if(p==null) throw new PThrow("c.UndefinedBehavior"); if(p.Owner!=this) throw new System.ArgumentException("foreign address"); if(addressDead.Contains(p.Base) || Epoch(p.Base)!=p.Epoch) throw new PThrow("c.UndefinedBehavior"); long n=p.Field==null ? ((Arr)p.Base).Values.Count : 1; if(p.Offset<0 || p.Offset>n) throw new PThrow("c.UndefinedBehavior"); return n; }',
+           '    public Addr AddressArray(Arr a,long i) { if(a==null) throw new PThrow("c.UndefinedBehavior"); if(a.Owner!=this) throw new System.ArgumentException("foreign array"); if(i<0 || i>a.Values.Count) throw new PThrow("c.UndefinedBehavior"); return AddressMint(a,null,i); }',
+           '    public Addr AddressField(Obj o,string f) { if(o==null) throw new PThrow("c.UndefinedBehavior"); if(o.Owner!=this || !o.Fields.ContainsKey(f)) throw new System.ArgumentException("invalid field"); return AddressMint(o,f,0); }',
+           '    public Addr AddressAdd(Addr p,long d) { long n=AddressCheck(p); if(d < -p.Offset || d > n-p.Offset) throw new PThrow("c.UndefinedBehavior"); return AddressMint(p.Base,p.Field,p.Offset+d); }',
+           '    public object AddressLoad(Addr p) { long n=AddressCheck(p); if(p.Offset==n) throw new PThrow("c.UndefinedBehavior"); return p.Field==null ? ArrayLoad((Arr)p.Base,(int)p.Offset) : Load((Obj)p.Base,p.Field); }',
+           '    public void AddressStore(Addr p,object value) { long n=AddressCheck(p); if(p.Offset==n) throw new PThrow("c.UndefinedBehavior"); if(p.Field==null) ArrayStore((Arr)p.Base,(int)p.Offset,value); else Store((Obj)p.Base,p.Field,value); }',
+           '    private void AddressPair(Addr a,Addr b) { AddressCheck(a); AddressCheck(b); if(!object.ReferenceEquals(a.Base,b.Base) || a.Field!=b.Field) throw new PThrow("c.UnsupportedPointerComparison"); }',
+           '    public bool AddressEqual(Addr a,Addr b) { if(a==null || b==null) return a==b; AddressPair(a,b); return a.Offset==b.Offset; }',
+           '    public bool AddressLess(Addr a,Addr b) { AddressPair(a,b); return a.Offset<b.Offset; }',
+           '    public long AddressDiff(Addr a,Addr b) { AddressPair(a,b); return a.Offset-b.Offset; }',
+           '    public void AddressInvalidate(object b) { if(b is Arr a && a.Owner==this || b is Obj o && o.Owner==this) addressDead.Add(b); else throw new System.ArgumentException("invalid address base"); }',
            '    public string ObjectClass(Obj o) { if(o==null) throw new PThrow("java.lang.NullPointerException"); return o.Kind; }',
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence, Kind=kind, Owner=this }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
@@ -303,8 +326,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Count) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
            '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Count; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
-           '    public void ArrayAppend(Arr a,object value) { if(a==null) throw new PThrow("java.lang.NullPointerException"); if(a.Values.Count>=1000000 || elements>=1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("array_append",a.Id,a.Values.Count); a.Values.Add(value); elements++; }',
-           '    public void ArrayPop(Arr a) { if(a==null) throw new PThrow("java.lang.NullPointerException"); int n=a.Values.Count; if(n==0) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); Log("array_pop",a.Id,n-1); a.Values.RemoveAt(n-1); elements--; }',
+           '    public void ArrayAppend(Arr a,object value) { if(a==null) throw new PThrow("java.lang.NullPointerException"); if(a.Values.Count>=1000000 || elements>=1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("array_append",a.Id,a.Values.Count); a.Values.Add(value); elements++; addressEpoch[a]=Epoch(a)+1; }',
+           '    public void ArrayPop(Arr a) { if(a==null) throw new PThrow("java.lang.NullPointerException"); int n=a.Values.Count; if(n==0) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); Log("array_pop",a.Id,n-1); a.Values.RemoveAt(n-1); elements--; addressEpoch[a]=Epoch(a)+1; }',
            '    public void ArrayStore(Arr a, int i, object value) { Check(a,i); Log("array_store",a.Id,i); a.Values[i]=value; }',
            '  }',
            '  private static string _text(string s) { if (s==null) throw new PThrow("java.lang.NullPointerException"); return s; }',
