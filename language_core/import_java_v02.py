@@ -299,6 +299,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if t!='bool': fail('INVALID_PROGRAM','Java loop condition')
             body=[]
             for item in node['assignments']:
+                if item.get('kind')=='action':
+                    body.extend(statement(item['statement'],inner,depth+1));continue
                 name=item['name']
                 if name not in inner: fail('UNRESOLVED_BINDING','Java loop local')
                 value,t=expression(item['expression'],body,inner)

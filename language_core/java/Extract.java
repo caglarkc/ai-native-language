@@ -311,6 +311,12 @@ class Extract {
         for(StatementTree line:body.getStatements()) {
           if(!(line instanceof ExpressionStatementTree es)) throw new IllegalArgumentException("loop assignment");
           TreePath esp=new TreePath(bp,es); Tree expr=es.getExpression(); TreePath ep=new TreePath(esp,expr);
+          // Heap/global writes and void calls remain in source order with local updates.
+          if(extended && (expr instanceof MethodInvocationTree || expr instanceof AssignmentTree a && (!(a.getVariable() instanceof IdentifierTree) || !visibleVariables.contains(trees.getElement(new TreePath(ep,a.getVariable())))))) {
+            String action=statement(esp,returnType,depth+1);
+            if(!(action.startsWith("{\"kind\":\"globalStore\"") || action.startsWith("{\"kind\":\"store\"") || action.startsWith("{\"kind\":\"arrayStore\"") || action.startsWith("{\"kind\":\"callUnit\""))) throw new IllegalArgumentException("loop effect");
+            assignments.add("{\"kind\":\"action\",\"statement\":"+action+"}"); continue;
+          }
           Tree targetTree; Tree valueTree=null; String operator=null;
           if(expr instanceof AssignmentTree a) { targetTree=a.getVariable(); valueTree=a.getExpression(); }
           else if(expr instanceof CompoundAssignmentTree a && Set.of(Tree.Kind.PLUS_ASSIGNMENT,Tree.Kind.MINUS_ASSIGNMENT,Tree.Kind.MULTIPLY_ASSIGNMENT).contains(expr.getKind())) {
