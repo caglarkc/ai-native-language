@@ -5,7 +5,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -17,12 +17,16 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Unit','jsobject':'JSObj','jsiterator':'JSIter','jsnull':'Any?','jsundefined':'Any?'}
     def typename(t):
@@ -224,12 +228,12 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', null)'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+text(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'val '+name+' = '+v(key));names.append(name)
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', { _receiver:JSObj, _args:List<Dynamic> -> _f'+op['callee']+'('+args+') }, '+str(len(names))+')'
+                t=Type('dynamic');expression='_heap.jsFunctionNew('+str(op['arity'])+', { _receiver:JSObj, _args:List<Dynamic> -> '+check+'_f'+op['callee']+'('+args+') }, '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expression='_heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', listOf('+', '.join(v(x) for x in op['args'])+'))'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expression='_heap.jsObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
@@ -239,7 +243,6 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineIteratorSymbol': out.append(indent+'_heap.jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+')');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='_heap.jsRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='_heap.jsIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='_heap.jsObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -249,22 +252,22 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'_heap.'+kind+'('+v(op['object'])+', '+v(op['key'])+'!!, '+v(op['value'])+')');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'_heap.jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+'!!, '+text(op['mode'])+', '+v(op['field'])+'!!)');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+text(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'val '+name+' = '+v(key));names.append(name)
                 args=', '.join(['_heap','_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                getter='{ _receiver:JSObj -> _f'+op['callee']+'('+args+') }' if op['mode']=='get' else 'null'
-                setter='{ _receiver:JSObj, _value:Dynamic -> _f'+op['callee']+'('+args+') }' if op['mode']=='set' else 'null'
+                getter='{ _receiver:JSObj -> '+check+'_f'+op['callee']+'('+args+') }' if op['mode']=='get' else 'null'
+                setter='{ _receiver:JSObj, _value:Dynamic -> '+check+'_f'+op['callee']+'('+args+') }' if op['mode']=='set' else 'null'
                 method='jsObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+'!!, ';out.append(indent+'_heap.'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', JSCallback('+getter+', '+setter+', '+str(len(names))+'))');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsObjectSetLiteralPrototype': out.append(indent+'_heap.jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                check='' if global_manifest is None else '_heap.requireCallbackGraph('+text(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'val '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_heap','_receiver']+names);next_fn='{ _receiver:JSObj -> _f'+op['nextFunction']+'('+args+') }';close_fn='null' if op['closeFunction'] is None else '{ _receiver:JSObj -> _f'+op['closeFunction']+'('+args+') }'
+                args=', '.join(['_heap','_receiver']+names);next_fn='{ _receiver:JSObj -> '+check+'_f'+op['nextFunction']+'('+args+') }';close_fn='null' if op['closeFunction'] is None else '{ _receiver:JSObj -> '+check+'_f'+op['closeFunction']+'('+args+') }'
                 t=Type('jsiterator');expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
@@ -335,8 +338,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val kind:String, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
+           '    var callbackGraph:String?=null; fun requireCallbackGraph(graph:String) { if(callbackGraph!=graph) error("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch") }',
            '    private var jsIteratorUnits=0; private var jsAccessorUnits=0; private var jsFunctionUnits=0; private var jsDefaultPrototype:JSObj?=null',
-           '    private fun jsKind(d:Dynamic):String { '+''.join('if(d.tag=='+text(repr(Type(kind)))+') { '+('val o=d.value as? JSObj ?: error("invalid object"); require(o.owner===this); ' if kind=='jsobject' else 'when(val f=d.value) { is JSBuiltin -> require(f.owner===this); is JSUserFunction -> require(f.owner===this); else -> error("invalid function") }; ' if kind=='jsfunction' else '')+'return '+text(kind)+' }; ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'error("unsupported JavaScript value") }',
+           '    fun jsKind(d:Dynamic):String { '+''.join('if(d.tag=='+text(repr(Type(kind)))+') { '+('val o=d.value as? JSObj ?: error("invalid object"); require(o.owner===this); ' if kind=='jsobject' else 'when(val f=d.value) { is JSBuiltin -> require(f.owner===this); is JSUserFunction -> require(f.owner===this); else -> error("invalid function") }; ' if kind=='jsfunction' else '')+'return '+text(kind)+' }; ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'error("unsupported JavaScript value") }',
            '    fun jsTruthy(d:Dynamic):Boolean = when(jsKind(d)) { "jsundefined", "jsnull" -> false; "jsobject", "jsfunction" -> true; "bool" -> d.value as Boolean; "i32" -> (d.value as Int)!=0; "f64" -> { val n=Double.fromBits((d.value as F64).bits); n!=0.0 && !n.isNaN() }; "bigint" -> (d.value as java.math.BigInteger).signum()!=0; "text" -> (d.value as String).isNotEmpty(); else -> error("invalid value") }',
            '    fun jsTypeof(d:Dynamic):String = when(jsKind(d)) { "jsundefined" -> "undefined"; "jsnull", "jsobject" -> "object"; "jsfunction" -> "function"; "bool" -> "boolean"; "i32", "f64" -> "number"; "bigint" -> "bigint"; "text" -> "string"; else -> error("invalid value") }',
            '    fun jsToPropertyKey(d:Dynamic):String = when(jsKind(d)) { "jsundefined" -> "undefined"; "jsnull" -> "null"; "bool", "i32", "bigint", "text" -> d.value.toString(); else -> error("unsupported property key conversion") }',
@@ -442,11 +446,18 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  class ArrayHandle internal constructor(internal val owner:Heap, internal val value:Arr)', '  class AddressHandle internal constructor(internal val owner:Heap, internal val value:Addr)', '  class DictionaryHandle internal constructor(internal val owner:Heap, internal val value:Dict)', '  class DynamicHandle internal constructor(internal val value:Dynamic)', '  class ObjectHandle internal constructor(internal val owner:Heap, internal val value:Obj)', '  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
+        lines.extend(['  class ArrayHandle internal constructor(internal val owner:Heap, internal val value:Arr)', '  class AddressHandle internal constructor(internal val owner:Heap, internal val value:Addr)', '  class DictionaryHandle internal constructor(internal val owner:Heap, internal val value:Dict)', '  class DynamicHandle internal constructor(internal val value:Dynamic)', '  class ObjectHandle internal constructor(internal val owner:Heap, internal val value:Obj)', '  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(heap:Heap,name:String,value:Any?):Any? { when(name) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
             if nullable: lines.append('      if(value==null) return null')
-            if kind=='f64': lines.append('      require(value is F64); return value')
+            if kind=='dynamic':
+                lines.append('      val d=if(value is DynamicHandle) value.value else value; require(d is Dynamic)')
+                lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsnull','jsundefined'))+')) { require(d.value==null); return d }')
+                lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction'))+')) { heap.jsKind(d); return d }')
+                for k,typ in [('bool','Boolean'),('i32','Int'),('i64','Long'),('f64','F64'),('bigint','java.math.BigInteger'),('text','String')]:
+                    lines.append('      if(d.tag=='+text(repr(Type(k)))+' && d.value is '+typ+') { '+('_big(d.value); ' if k=='bigint' else 'require(d.value.length<=1000000); ' if k=='text' else '')+'return d }')
+                lines.append('      error("unsupported dynamic global")')
+            elif kind=='f64': lines.append('      require(value is F64); return value')
             elif kind=='bigint': lines.append('      require(value is java.math.BigInteger); return _big(value)')
             elif kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
             elif kind=='text': lines.append('      require(value is String && value.length<=1000000); return value')
@@ -455,8 +466,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             lines.append('    }')
         lines.extend(['    else -> error("unknown global")','  } }', '  fun newProject(initial:Map<String,Any?>):Project { require(initial.size=='+str(len(global_manifest['globals']))+'); val h=Heap()'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('    require(initial.containsKey('+name+')); h.globals['+name+']=_globalCheck('+name+',initial['+name+'])')
-        lines.extend(['    return Project(h,'+text(contract)+')','  }', '  private fun _globalRead(h:Heap,name:String):Any? { require(h.globals.containsKey(name)); h.log("global_load",name); return _globalCheck(name,h.globals[name]) }', '  private fun _globalWrite(h:Heap,name:String,value:Any?) { val x=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=x }'])
+            name=text(declaration['name']);lines.append('    require(initial.containsKey('+name+')); h.globals['+name+']=_globalCheck(h,'+name+',initial['+name+'])')
+        lines.extend(['    return Project(h,'+text(contract)+')','  }', '  private fun _globalRead(h:Heap,name:String):Any? { require(h.globals.containsKey(name)); h.log("global_load",name); return _globalCheck(h,name,h.globals[name]) }', '  private fun _globalWrite(h:Heap,name:String,value:Any?) { val x=_globalCheck(h,name,value); h.log("global_store",name); h.globals[name]=x }'])
     if has_completion: lines.insert(1,'  private fun _resolveSlot(value: Any?): Any? = if (value is _StateRef) value.get() else value')
     if has_completion: lines.insert(1,'  private class _StateRef(val get: () -> Any?)')
     if has_completion: lines.insert(1,'  private class _CfgJump(val target: String, val args: List<Any?>) : RuntimeException()')
@@ -494,10 +505,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    require('+ (arg+' == null || ' if op['type'].nullable else '')+arg+'.owner === heap && heap.addressIs('+arg+'.value,'+text(op['type'].element.kind)+'))')
-    if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
+    if effect_manifest is not None: lines.append('    val previousEffects=heap.effects; heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
     if _owned_aggregate:
         roots=[v(op['id'])+'?.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    heap.claimOwned(listOf('+', '.join(roots)+'))')
-    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
+    if global_manifest is not None: lines.append('    val previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id))
+    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }', ('    finally { '+('heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'

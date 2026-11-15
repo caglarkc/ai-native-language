@@ -2,7 +2,7 @@
 import hashlib
 import copy
 import re
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -23,14 +23,14 @@ def emit_kotlin_project(collection):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_kotlin(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_kotlin(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','Kotlin emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','Kotlin runtime mismatch')
-            ids=set(re.findall(r'fun (_f[0-9a-f]{32})\(',tail))
-            if ids & function_ids: fail('CONFLICT','function identity collision')
-            function_ids.update(ids);tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('  fun run(', '  fun '+public+'(')
+            tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
+            tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('  fun run(', '  fun '+public+'(')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -40,6 +40,7 @@ def emit_kotlin_project(collection):
         elif kind=='unicode': expression='intArrayOf('+', '.join(str(x) for x in value.points)+')'
         elif kind=='f64': expression='F64(java.lang.Long.parseUnsignedLong("'+format(value.bits,'016x')+'",16))'
         elif kind=='bigint': expression='java.math.BigInteger("'+str(value)+'")'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic("'+repr(Type(value.type.kind))+'",null)'
         elif kind=='i32': expression='Int.MIN_VALUE' if value==-(1<<31) else str(value)
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','Kotlin project global initializer')
