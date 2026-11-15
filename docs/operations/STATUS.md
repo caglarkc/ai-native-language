@@ -1093,3 +1093,5 @@ Swift now emits lexical cleanup state cells and resolves deferred CFG arguments 
 Ruby now emits the same lexical state cells and delayed jump argument resolution. A local Ruby run of the Python bigint break/finally smoke returned 42; other completion shapes and broader validation remain deferred.
 
 PHP source generation now includes lexical cleanup cells and delayed jump argument resolution. Generation was checked on a Java int CFG; PHP is not installed locally, so syntax, execution, and completion semantics have not been verified.
+
+Kotlin and C# source generators now also emit cleanup state cells and deferred jump arguments. Source generation was checked on a Java int CFG, but neither compiler is locally available; syntax, execution and completion semantics are unverified. These remain experimental partial backends.

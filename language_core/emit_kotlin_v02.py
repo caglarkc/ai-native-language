@@ -35,6 +35,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         if op['op']=='try' and has_completion:
@@ -45,6 +46,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -59,7 +61,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_completion=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
         out=[]
@@ -72,9 +74,20 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value']) if kind=='return' else 'return null' if top else 'return'));continue
+            if kind=='stateScope':
+                out.append(indent+'kotlin.run {')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'  var _s'+slot['id']+': '+typename(slot['type'])+' = '+v(slot['initial']))
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+'val '+v(op['id'])+': '+typename(t)+' = _s'+op['slot']);continue
+            if kind=='stateSet':
+                out.append(indent+'_s'+op['slot']+' = '+v(op['value']));continue
             if kind=='cfgJump':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin nonterminal CFG jump')
-                out.append(indent+'throw _CfgJump('+text(op['target'])+', listOf('+', '.join(v(x) for x in op['args'])+'))');continue
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['_StateRef { _s'+refs[i]+' }' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'throw _CfgJump('+text(op['target'])+', listOf('+', '.join(args)+'))');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin nonterminal throw')
                 out.append(indent+'throw VMThrow('+v(op['value'])+'.type, '+v(op['value'])+')');continue
@@ -145,7 +158,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                     out.append(indent+'    when (_jump'+uid+'.target) {')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'      ';out.append(level+text(block['id'])+' -> {')
-                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_jump'+uid+'.args['+str(i)+']'))
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_resolveSlot(_jump'+uid+'.args['+str(i)+'])'))
                         out.append(level+'  _pc'+uid+' = '+str(index));out.append(level+'}')
                     out.extend([indent+'      else -> throw _jump'+uid,indent+'    }',indent+'  }'])
                 out.append(indent+'}')
@@ -308,6 +321,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    require(initial.containsKey('+name+')); h.globals['+name+']=_globalCheck('+name+',initial['+name+'])')
         lines.extend(['    return Project(h,'+text(contract)+')','  }', '  private fun _globalRead(h:Heap,name:String):Any? { require(h.globals.containsKey(name)); h.log("global_load",name); return _globalCheck(name,h.globals[name]) }', '  private fun _globalWrite(h:Heap,name:String,value:Any?) { val x=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=x }'])
+    if has_completion: lines.insert(1,'  private fun _resolveSlot(value: Any?): Any? = if (value is _StateRef) value.get() else value')
+    if has_completion: lines.insert(1,'  private class _StateRef(val get: () -> Any?)')
     if has_completion: lines.insert(1,'  private class _CfgJump(val target: String, val args: List<Any?>) : RuntimeException()')
     for fn in functions.values():
         scope={};params=[]

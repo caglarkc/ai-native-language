@@ -38,6 +38,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
@@ -50,6 +51,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             kind=op['op']
             if kind in ('return','returnUnit'): return True
+            if kind=='stateScope' and contains_return(op['body']): return True
             if kind=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if kind=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if kind in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -65,7 +67,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='try' and contains_return(item['finally']): has_return_signal=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False,in_finally=False):
         nonlocal sequence
         out=[]
@@ -80,9 +82,20 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 if in_finally: out.append(indent+'throw new _ReturnSignal('+(v(op['value']) if kind=='return' else 'null')+');')
                 else: out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'))
                 continue
+            if kind=='stateScope':
+                out.append(indent+'{')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'  '+typename(slot['type'])+' _s'+slot['id']+' = '+v(slot['initial'])+';')
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = _s'+op['slot']+';');continue
+            if kind=='stateSet':
+                out.append(indent+'_s'+op['slot']+' = '+v(op['value'])+';');continue
             if kind=='cfgJump':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal CFG jump')
-                out.append(indent+'throw new _CfgJump('+string_literal(op['target'])+', new object[]{'+', '.join(v(x) for x in op['args'])+'});');continue
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['new _StateRef(() => _s'+refs[i]+')' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'throw new _CfgJump('+string_literal(op['target'])+', new object[]{'+', '.join(args)+'});');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal throw')
                 out.append(indent+'throw new PThrow('+v(op['value'])+');');continue
@@ -155,7 +168,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                     out.append(indent+'  } catch (_CfgJump _jump'+uid+') {')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'    ';out.append(level+('if' if index==0 else 'else if')+' (_jump'+uid+'.Target == '+string_literal(block['id'])+') {')
-                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = ('+typename(param['type'])+')_jump'+uid+'.Args['+str(i)+'];')
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = ('+typename(param['type'])+')_ResolveSlot(_jump'+uid+'.Args['+str(i)+']);')
                         out.append(level+'  _pc'+uid+' = '+str(index)+';');out.append(level+'  continue;');out.append(level+'}')
                     out.append(indent+'    else { throw; }');out.append(indent+'  }')
                 out.extend([indent+'}',indent+'_end'+uid+':;'])
@@ -327,6 +340,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck('+name+',initial['+name+']);')
         lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
     if has_return_signal: lines.insert(1,'  private sealed class _ReturnSignal : System.Exception { public readonly object Value; public _ReturnSignal(object value) { Value=value; } }')
+    if has_cfg_jump: lines.insert(1,'  private static object _ResolveSlot(object value) { return value is _StateRef r ? r.Get() : value; }')
+    if has_cfg_jump: lines.insert(1,'  private sealed class _StateRef { public readonly System.Func<object> Get; public _StateRef(System.Func<object> get) { Get=get; } }')
     if has_cfg_jump: lines.insert(1,'  private sealed class _CfgJump : System.Exception { public readonly string Target; public readonly object[] Args; public _CfgJump(string target, object[] args) { Target=target; Args=args; } }')
     for fn in functions.values():
         scope={};params=[]
