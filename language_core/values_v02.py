@@ -237,6 +237,11 @@ class Heap:
         _,values=self._dict(ref)
         if not isinstance(key,UnicodeText): fail('INVALID_PROGRAM','dictionary key')
         self._log(('dict_contains',ref.object_id,key.points));return key.points in values
+    def dict_key_at(self,ref,index):
+        _,values=self._dict(ref)
+        if type(index) is not int: fail('INVALID_PROGRAM','dictionary index')
+        if not 0<=index<len(values): raise VMThrow('python.IndexError')
+        self._log(('dict_key_at',ref.object_id,index));return UnicodeText(next(k for i,k in enumerate(values) if i==index))
     def dict_get(self,ref,key):
         _,values=self._dict(ref)
         if not isinstance(key,UnicodeText): fail('INVALID_PROGRAM','dictionary key')

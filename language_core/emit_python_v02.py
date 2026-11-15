@@ -79,6 +79,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 scope[op['id']]=Type('dict',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_dict('+repr(op['element'])+')')
             elif kind=='dictLength':
                 scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _heap.dict_length('+v(op['dict'])+')')
+            elif kind=='dictKeyAt':
+                scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = _heap.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')')
             elif kind=='dictContains':
                 scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.dict_contains('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictGet':

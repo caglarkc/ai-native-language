@@ -137,6 +137,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+') as '+typename(t)
             elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
@@ -178,6 +179,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
            '  Dict dictNew() { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final d=Dict(++sequence); log(["dict_new",d.id]); return d; }',
            '  int dictLength(Dict? d) { if(d==null) throw VMThrow("java.lang.NullPointerException"); log(["dict_length",d.id]); return d.values.length; }',
+           '  List<int>? dictKeyAt(Dict? d,int i) { if(d==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=d.values.length) throw VMThrow("python.IndexError"); log(["dict_key_at",d.id,i]); final key=d.values.keys.elementAt(i); return key.isEmpty ? <int>[] : key.split(",").map(int.parse).toList(); }',
            '  bool dictContains(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); log(["dict_contains",d.id,List<int>.of(k!)]); return d.values.containsKey(k!.join(",")); }',
            '  Object? dictGet(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_get",d.id,List<int>.of(k)]); return d.values[key]; }',
            '  void dictSet(Dict? d,List<int>? k,Object? v) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","), fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw StateError("RESOURCE_LIMIT"); log(["dict_set",d.id,List<int>.of(k)]); d.values[key]=v; if(fresh) { elements++; keyUnits+=k.length; } }',

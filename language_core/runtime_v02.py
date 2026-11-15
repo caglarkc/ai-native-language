@@ -181,6 +181,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','element'));element=op['element']
                 if not isinstance(element,Type): fail('INVALID_PROGRAM','dictionary element type')
                 check_nominal(element);new_id(op['id']);scope[op['id']]=Type('dict',element=element)
+            elif kind=='dictKeyAt':
+                record(op,('op','id','dict','index'));dictionary=resolve(scope,op['dict'])
+                if dictionary.kind!='dict' or resolve(scope,op['index'])!=Type('i32'): fail('INVALID_PROGRAM','dictionary index type')
+                new_id(op['id']);scope[op['id']]=Type('unicode')
             elif kind in ('dictLength','dictGet','dictSet','dictDelete','dictContains'):
                 record(op,('op','id','dict') if kind=='dictLength' else ('op','id','dict','key') if kind=='dictGet' else ('op','dict','key','value') if kind=='dictSet' else ('op','id','dict','key') if kind=='dictContains' else ('op','dict','key'))
                 dictionary=resolve(scope,op['dict'])
@@ -406,6 +410,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
                 elif kind=='dictNew': scope[op['id']]=heap.allocate_dict(op['element'])
                 elif kind=='dictLength': scope[op['id']]=heap.dict_length(scope[op['dict']])
+                elif kind=='dictKeyAt': scope[op['id']]=heap.dict_key_at(scope[op['dict']],scope[op['index']])
                 elif kind=='dictContains': scope[op['id']]=heap.dict_contains(scope[op['dict']],scope[op['key']])
                 elif kind=='dictGet': scope[op['id']]=heap.dict_get(scope[op['dict']],scope[op['key']])
                 elif kind=='dictSet': heap.dict_set(scope[op['dict']],scope[op['key']],scope[op['value']])

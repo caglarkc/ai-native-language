@@ -71,6 +71,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' == '+v(op['right'])
             elif kind=='dictNew': t=Type('dict',element=op['element']);expr='@heap.dict_new'
             elif kind=='dictLength': t=Type('i32');expr='@heap.dict_length('+v(op['dict'])+')'
+            elif kind=='dictKeyAt': t=Type('unicode');expr='@heap.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expr='@heap.dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expr='@heap.dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictSet': out.append(indent+'@heap.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
@@ -145,6 +146,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
            '    def dict_new; raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; d=Dict.new(@sequence,{}); log("dict_new",d.id); d; end',
            '    def dict_length(d); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_length",d.id); d.values.length; end',
+           '    def dict_key_at(d,i); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.IndexError") if i<0 || i>=d.values.length; log("dict_key_at",d.id,i); d.values.keys[i].dup; end',
            '    def dict_contains(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_contains",d.id,k.dup); d.values.key?(k); end',
            '    def dict_get(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_get",d.id,k.dup); d.values.fetch(k); end',
            '    def dict_set(d,k,v); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; fresh=!d.values.key?(k); raise "RESOURCE_LIMIT" if fresh && (@elements>=1000000 || @key_units+k.length>1000000); log("dict_set",d.id,k.dup); d.values[k.dup.freeze]=v; if fresh; @elements+=1; @key_units+=k.length; end; end',

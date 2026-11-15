@@ -197,6 +197,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');typ='int';expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictKeyAt': t=Type('unicode');typ='int[]';expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');typ='boolean';expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;typ=typename(t);expression=cast(t,'_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': emitted.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
@@ -251,7 +252,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
            '  private static final class Arr { final int id; Object[] values; int size; Arr(int id, int n, Object value) { this.id=id; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
-           '  private static final class Dict { final int id; final java.util.Map<java.util.List<Integer>,Object> values=new java.util.HashMap<>(); Dict(int id) { this.id=id; } }',
+           '  private static final class Dict { final int id; final java.util.Map<java.util.List<Integer>,Object> values=new java.util.LinkedHashMap<>(); Dict(int id) { this.id=id; } }',
            '  private static final class Heap {',
            '    int sequence=0, elements=0, keyUnits=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
@@ -263,6 +264,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    java.util.List<Integer> dictKey(int[] k) { java.util.Objects.requireNonNull(k); java.util.List<Integer> out=new java.util.ArrayList<>(k.length); for(int x:k) out.add(x); return java.util.List.copyOf(out); }',
            '    Dict dictNew() { if(sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=new Dict(++sequence); log("dict_new",d.id); return d; }',
            '    int dictLength(Dict d) { java.util.Objects.requireNonNull(d); log("dict_length",d.id); return d.values.size(); }',
+           '    int[] dictKeyAt(Dict d,int i) { java.util.Objects.requireNonNull(d); if(i<0 || i>=d.values.size()) throw new PThrow("python.IndexError"); log("dict_key_at",d.id,i); var key=d.values.keySet().stream().skip(i).findFirst().orElseThrow(); int[] out=new int[key.size()]; for(int j=0;j<out.length;j++) out[j]=key.get(j); return out; }',
            '    boolean dictContains(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); log("dict_contains",d.id,key); return d.values.containsKey(key); }',
            '    Object dictGet(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_get",d.id,key); return d.values.get(key); }',
            '    void dictSet(Dict d,int[] k,Object value) { java.util.Objects.requireNonNull(d); var key=dictKey(k); boolean fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw new IllegalStateException("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values.put(key,value); if(fresh) { elements++; keyUnits+=k.length; } }',
