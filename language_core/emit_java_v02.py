@@ -1,6 +1,6 @@
 """Experimental Java 21 lowering for a primitive P/0.2 region subset.
 
-Python Unicode scalar strings and some abrupt completion regions are explicitly rejected. The
+Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
@@ -12,7 +12,7 @@ def emit_java(program):
     classes, instructions = materialize(program)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
@@ -141,10 +141,15 @@ def emit_java(program):
                 t=op['type']; typ=typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE', 'Java 0.2 constant')
                 value=op['value']
-                expression='null' if t.kind in ('text','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
+                expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text':
                 t=Type('text');typ='String'
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='unicode': t=Type('unicode');typ='int[]';expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
+            elif kind=='unicodeConcat': t=Type('unicode');typ='int[]';expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');typ='int';expression=v(op['text'])+'.length'
+            elif kind=='unicodeAt': t=Type('unicode');typ='int[]';expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');typ='boolean';expression='java.util.Arrays.equals('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='concat': t=Type('text');typ='String';expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');typ='int';expression=v(op['text'])+'.length()'
             elif kind=='charAt': t=Type('i32');typ='int';expression='(int) '+v(op['text'])+'.charAt('+v(op['index'])+')'
@@ -175,7 +180,7 @@ def emit_java(program):
                 operand=scope[op['left']];typename(operand)
                 if operand.kind=='unit': fail('UNSUPPORTED_FEATURE','Java 0.2 binary operand')
                 t=Type('bool') if kind in ('eq','lt') else operand;typ=typename(t)
-                expression=('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('java.util.Arrays.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 fn=functions[op['callee']];t=fn['returns'];typename(t)
                 expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
@@ -205,6 +210,8 @@ def emit_java(program):
            '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
            '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
            '  }',
+           '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
+           '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.length; if (index<0 || index>=s.length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static String _concat(String a, String b) { if ((long)a.length()+b.length()>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); return a+b; }',
            '  private static boolean _textEquals(String a, String b) { return a.equals(b); }',
            '  private static int _codePointLength(String s) { return s.codePointCount(0,s.length()); }',
@@ -216,7 +223,7 @@ def emit_java(program):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind=='unicode' else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
     lines.append('  public static Result run('+', '.join(args)+') {')
@@ -225,6 +232,10 @@ def emit_java(program):
             arg=v(op['id']); condition=(arg+' != null && ' if op['type'].nullable else '')+arg+'.length() > 1000000'
             if not op['type'].nullable: condition=arg+' == null || '+condition
             lines.append('    if ('+condition+') throw new IllegalArgumentException("invalid text input");')
+        elif op['type'].kind=='unicode':
+            arg=v(op['id']); check=arg+' != null' if op['type'].nullable else 'true'
+            if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid Unicode input");')
+            lines.append('    if ('+check+') { if ('+arg+'.length > 1000000) throw new IllegalArgumentException("invalid Unicode input"); for (int point : '+arg+') if (point < 0 || point > 1114111) throw new IllegalArgumentException("invalid Unicode input"); }')
     lines.extend(['    Heap _heap = new Heap();',
                   '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
