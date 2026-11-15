@@ -252,6 +252,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 if len(args)!=4 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=1 or len(children(args[2]))!=2 or len(children(args[3]))!=2 or text(field(args[2],'name'))!='envir' or text(field(args[3],'name'))!='inherits' or field(args[3],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R assign arguments')
                 key,key_type=expression(field(args[0],'value'),region,scope);value,kind=expression(field(args[1],'value'),region,scope);obj,obj_type=expression(field(args[2],'value'),region,scope)
                 if key_type!='unicode' or obj_type!='env': fail('UNSUPPORTED_FEATURE','R assign environment or name')
+                length=ident();zero=ident();empty=ident();region.extend([{'op':'unicodeLength','id':length,'text':key},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':length,'right':zero},{'op':'if','condition':empty,'then':[{'op':'throw','type':'r.Error'}],'else':[]}])
                 if kind!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
                 region.append({'op':'dictSet','dict':obj,'key':key,'value':value});continue
             if item['type']=='binary_operator' and item.get('operator')=='<-':

@@ -1487,3 +1487,5 @@ The explicit P linker now accepts the new i32-to-i64 and byte-to-Unicode pure op
 The explicit P linker now admits validated collection/dynamic, loop, exception, state and CFG-completion nodes and rewrites function IDs in virtual-call candidate tables as well as ordinary calls. A small linked Lua-profile program using a dynamic dictionary executed in P and returned 7. Virtual-call replacement, cleanup behavior, effects and target execution have not been separately verified; final linked programs are revalidated and unsupported remaining nodes still reject.
 
 A focused P linker smoke rebound a virtual-call candidate to another module and observed its new result (2). This does not establish cleanup, effects or target equivalence.
+
+R modeled `assign` now rejects an empty computed binding name before changing the environment; a small P smoke observed a throw. Exact R error payload/wording is still not represented.
