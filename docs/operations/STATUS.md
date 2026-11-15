@@ -671,3 +671,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby ortak ProjectFactory `new_list`/`list_items` ile sayısal typed liste handle'ı sağlar; iki giriş arasında append/okuma smoke 42/8 ve [42,8] verdi. Heterojen list/dict, kaynak sınırında rollback, hostile-host ve kapsamlı doğrulama hâlâ eksiktir; çoklu girişte Dynamic sabit uyarısı sürer.
 
 - Ruby multi-entry üretimi ortak global runtime tanımlarını tek kez üretir; önceki Dynamic sabiti yeniden tanımlama uyarısı temel örnekte giderildi. `ProjectFactory.dynamic` ile scalar etiketli heterojen liste iki girişte Unicode/bool smoke true/true verdi. Dynamic referanslar, public dictionary ABI ve kapsamlı doğrulama eksik.
+
+- Ruby ProjectFactory `new_dictionary`/`dictionary_items`, sahipli scalar veya dynamic etiketli sözlük girdilerini sunar; Unicode/bool dynamic değerleri iki public girişte Ruby smoke'ta true/true verdi. Sözlük return ABI'si açık reddedilir; nested referanslar, kaynak sınırında rollback, hostile-host ve kapsamlı doğrulama eksiktir.
