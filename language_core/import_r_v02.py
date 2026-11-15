@@ -168,6 +168,14 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             obj,t=expression(field(args[1],'value'),region,scope,depth+1)
             if t!='env' or key_type!='unicode': fail('UNSUPPORTED_FEATURE','R exists environment or name')
             out=ident();region.append({'op':'dictContains','id':out,'dict':obj,'key':key});return out,'bool'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='get':
+            if 'get' in scope or 'get' in functions: fail('UNSUPPORTED_FEATURE','R masked get')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R get arguments')
+            key,key_type=expression(field(args[0],'value'),region,scope,depth+1)
+            obj,t=expression(field(args[1],'value'),region,scope,depth+1)
+            if t!='env' or key_type!='unicode': fail('UNSUPPORTED_FEATURE','R get environment or name')
+            present=ident();missing=ident();out=ident();region.extend([{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'r.Error'}],'else':[]},{'op':'dictGet','id':out,'dict':obj,'key':key}]);return out,'dynamic'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='is.null':
             if 'is.null' in scope or 'is.null' in functions: fail('UNSUPPORTED_FEATURE','R masked is.null')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
