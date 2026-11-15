@@ -1,5 +1,6 @@
 """Experimental Rust multi-entry source with one shared project heap."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
@@ -12,12 +13,21 @@ from .values_v02 import Type
 def emit_rust_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_rust(entry['program'],global_manifest=manifest);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_rust(program,global_manifest=manifest);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Rust emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -90,6 +100,14 @@ def emit_rust_project(collection):
     api.extend(['pub fn array_handle(project:&Project,array:Rc<RefCell<Arr>>)->Result<ArrayHandle,String> { if !project.heap.borrow().arrays.iter().any(|x| Rc::ptr_eq(x,&array)) { return Err("INVALID_INPUT".into()) } Ok(ArrayHandle{owner:project.heap.clone(),value:array}) }',
       'pub fn new_array(project:&Project,kind:&str,items:Vec<Value>)->Result<ArrayHandle,String> { if !["bool","i32","i64","f64","dynamic"].contains(&kind) || items.iter().any(|v| !_owned_value(project,kind,v)) { return Err("INVALID_INPUT".into()) } { let h=project.heap.borrow(); if h.sequence+1>10000 || h.elements+items.len()>1000000 || h.events.len()+items.len()+1>100000 { return Err("RESOURCE_LIMIT".into()) } } let array=project.heap.borrow_mut().array_new(kind.to_string(),items.len() as i32).map_err(|_| "INVALID_INPUT".to_string())?; for (i,v) in items.into_iter().enumerate() { project.heap.borrow_mut().array_store(&array,i as i32,v).map_err(|_| "INVALID_INPUT".to_string())?; } Ok(ArrayHandle{owner:project.heap.clone(),value:array.ok_or("INVALID_INPUT")?}) }',
       'pub fn array_items(project:&Project,handle:&ArrayHandle)->Result<Vec<Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let values=handle.value.borrow().values.clone(); Ok(values) }'])
+    api.extend(['fn owned_address(project:&Project,handle:&AddressHandle,kind:&str)->Result<Rc<Addr>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) || !project.heap.borrow().address_is(&handle.value,kind) { return Err("INVALID_INPUT".into()) }; Ok(handle.value.clone()) }',
+      'pub fn address_handle(project:&Project,address:Rc<Addr>,kind:&str)->Result<AddressHandle,String> { if !project.heap.borrow().address_is(&address,kind) { return Err("INVALID_INPUT".into()) }; Ok(AddressHandle{owner:project.heap.clone(),value:address}) }',
+      'pub fn array_address(project:&Project,handle:&ArrayHandle,kind:&str,offset:i64)->Result<AddressHandle,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) || !["bool","i32","i64"].contains(&kind) || handle.value.borrow().kind!=kind { return Err("INVALID_INPUT".into()) }; let a=project.heap.borrow_mut().address_array(&Some(handle.value.clone()),offset)?.ok_or("INVALID_INPUT")?; Ok(AddressHandle{owner:project.heap.clone(),value:a}) }',
+      'pub fn field_address(project:&Project,handle:&ObjectHandle,field:&str)->Result<AddressHandle,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) }; let a=project.heap.borrow_mut().address_field(&Some(handle.value.clone()),field.to_string())?.ok_or("INVALID_INPUT")?; Ok(AddressHandle{owner:project.heap.clone(),value:a}) }',
+      'pub fn address_read(project:&Project,handle:&AddressHandle,kind:&str)->Result<Value,String> { let a=owned_address(project,handle,kind)?; let value=project.heap.borrow_mut().address_load(&Some(a))?; if !_owned_value(project,kind,&value) { return Err("INVALID_INPUT".into()) }; Ok(value) }',
+      'pub fn address_write(project:&Project,handle:&AddressHandle,kind:&str,value:Value)->Result<(),String> { let a=owned_address(project,handle,kind)?; if !_owned_value(project,kind,&value) { return Err("INVALID_INPUT".into()) }; project.heap.borrow_mut().address_store(&Some(a),value) }',
+      'pub fn address_advance(project:&Project,handle:&AddressHandle,kind:&str,delta:i64)->Result<AddressHandle,String> { let a=owned_address(project,handle,kind)?; let next=project.heap.borrow_mut().address_add(&Some(a),delta)?.ok_or("INVALID_INPUT")?; Ok(AddressHandle{owner:project.heap.clone(),value:next}) }',
+      'pub fn invalidate_address(project:&Project,handle:&AddressHandle,kind:&str)->Result<(),String> { let a=owned_address(project,handle,kind)?; let mut heap=project.heap.borrow_mut(); heap.address_check(&Some(a.clone()))?; match &a.base { AddrBase::Array(x)=>heap.address_invalidate_array(&Some(x.clone())), AddrBase::Field(x,_)=>heap.address_invalidate_object(&Some(x.clone())) } }'])
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]

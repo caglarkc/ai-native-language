@@ -1793,3 +1793,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - Go native-address arrays now initialize nullable elements as typed nil address pointers, avoiding an untyped-nil assertion when such an element is loaded. P smoke and Go source generation passed; execution of this case remains deferred.
 
 - C/C++ native-address lowering now assigns an internal tag for dictionaries of addresses, avoiding an emitter key error. Source syntax was checked; dictionary behavior and cross-target conformance remain unverified.
+
+- Rust single/multi-entry project source now generates heap-owned typed address handles, shared class contracts, array/known-field factories and host read/write/advance/invalidation. Generated source uses the existing Rc/RefCell heap and verifies handle membership and owner. A minimal project source was generated; no Rust compiler was available, so borrow-checker acceptance, host behavior and conformance remain unverified.
