@@ -8,12 +8,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_csharp(program, *, effect_manifest=None):
+def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -121,7 +127,13 @@ def emit_csharp(program, *, effect_manifest=None):
                 out.extend([indent+'    default: throw new System.InvalidOperationException("invalid CFG program counter");',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression=cast(t,'_globalRead(_heap, '+string_literal(op['name'])+')')
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'_globalWrite(_heap, '+string_literal(op['name'])+', '+v(op['value'])+');');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=[]
                 for arg,param in zip(op['args'],op['params']): args.append('(int[])'+v(arg)+'.Clone()' if param.kind=='bytes' else v(arg))
@@ -168,12 +180,13 @@ def emit_csharp(program, *, effect_manifest=None):
            '  private sealed class PThrow : System.Exception { public string Kind; public PThrow(string kind) { Kind=kind; } }',
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
-           '  private sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
-           '  private sealed class Arr { public int Id; public object[] Values; }',
-           '  private sealed class Heap {',
+           '  internal sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
+           '  internal sealed class Arr { public int Id; public object[] Values; }',
+           '  internal sealed class Heap {',
            '    private int sequence=0, elements=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
-           '    private void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
+           '    public System.Collections.Generic.Dictionary<string,object> Globals = new System.Collections.Generic.Dictionary<string,object>();',
+           '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
@@ -202,12 +215,29 @@ def emit_csharp(program, *, effect_manifest=None):
             symbol=string_literal(effect['symbol']);permission=string_literal(effect['permission']);digest=string_literal(effect['artifactSha256'])
             lines.append('    if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); result.Add('+symbol+',adapters['+symbol+']);')
         lines.extend(['    return result;', '  }'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
+        for declaration in global_manifest['globals']:
+            name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
+            if nullable: lines.append('      if (value==null) return null;')
+            if kind in ('bool','i32','i64'): lines.append('      if (!(value is '+{'bool':'bool','i32':'int','i64':'long'}[kind]+')) throw new System.ArgumentException("invalid global"); return value;')
+            elif kind=='text': lines.append('      var s=value as string; if(s==null || s.Length>1000000) throw new System.ArgumentException("invalid global"); return s;')
+            else:
+                upper=255 if kind=='bytes' else 1114111;lines.append('      var a=value as int[]; if(a==null || a.Length>1000000) throw new System.ArgumentException("invalid global"); foreach(int x in a) if(x<0 || x>'+str(upper)+') throw new System.ArgumentException("invalid global"); return (int[])a.Clone();')
+            lines.append('    }')
+        lines.extend(['    throw new System.ArgumentException("unknown global");', '  }', '  public static Project NewProject(System.Collections.Generic.Dictionary<string,object> initial) { if(initial==null || initial.Count!='+str(len(global_manifest['globals']))+') throw new System.ArgumentException("invalid globals"); var h=new Heap();'])
+        for declaration in global_manifest['globals']:
+            name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck('+name+',initial['+name+']);')
+        lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
         lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
     for op in inputs:
@@ -219,7 +249,9 @@ def emit_csharp(program, *, effect_manifest=None):
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>255) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
             if kind=='unicode':
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
-    lines.append('    var _heap = new Heap();')
+    if global_manifest is not None: lines.append('    if(project==null || project.contract!='+string_literal(contract)+') throw new System.ArgumentException("invalid project"); var _heap=project.heap; int eventStart=_heap.Events.Count;')
+    else: lines.append('    var _heap = new Heap();')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'

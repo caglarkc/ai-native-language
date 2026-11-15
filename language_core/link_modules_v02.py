@@ -166,6 +166,9 @@ class LinkedProject:
                         if target=='amd64-sysv':
                             from .emit_amd64_v02 import emit_amd64
                             return emit_amd64(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='csharp':
+                            from .emit_csharp_v02 import emit_csharp
+                            return emit_csharp(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
