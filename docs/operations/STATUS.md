@@ -1467,3 +1467,5 @@ Java int-to-long widening now also covers admitted constructor/super arguments, 
 Java i32-to-i64 widening also applies to supported CFG local/compound assignments and static global stores. Small JDK 17 → P smokes covered a loop assignment and shared-project static field using i32 minimum. General numeric narrowing, other primitive conversions and target execution remain open.
 
 C# bounded scalar/object source lowering now widens int to long in supported locals, assignments, constructors, internal calls/returns, comparisons and explicitly unchecked arithmetic. P smokes covered i32 minimum through a long call/local and constructor/field. Checked arithmetic, narrowing, broader C# overload/conversion binding and target execution remain unsupported or unverified.
+
+PHP quoted binary strings now decode the bounded non-interpolated single- and double-quoted escape forms, including byte octal/hex and Unicode scalar escapes. A small P smoke preserved NUL and 255, and checked that an unknown single-quoted escape stays literal. Interpolation, heredoc/nowdoc, out-of-range escapes and complete PHP version/runtime semantics remain unsupported or unverified.
