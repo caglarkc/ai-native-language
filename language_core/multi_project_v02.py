@@ -37,13 +37,16 @@ def validate_collection(collection):
         if not isinstance(exports,list) or not 1<=len(exports)<=1000: fail('RESOURCE_LIMIT','export count')
         public=[]
         for entry in exports:
-            if not isinstance(entry,dict) or set(entry) not in ({'name','sourceManifestHash','program'},{'name','sourceManifestHash','sourceManifest','program'}): fail('INVALID_FORMAT','export fields')
+            if not isinstance(entry,dict) or set(entry) not in ({'name','sourceManifestHash','program'},{'name','sourceManifestHash','sourceManifest','program'},{'name','sourceManifestHash','sourceManifest','symbols','program'}): fail('INVALID_FORMAT','export fields')
             public.append(_name(entry['name']))
             h=entry['sourceManifestHash']
             if not isinstance(h,str) or len(h)!=64 or any(c not in '0123456789abcdef' for c in h): fail('INVALID_FORMAT','source hash')
             if 'sourceManifest' in entry:
                 if not isinstance(entry['sourceManifest'],dict) or hashlib.sha256(canonical(entry['sourceManifest'])).hexdigest()!=h: fail('INTEGRITY_FAILURE','source manifest hash')
             validate(entry['program']);pid=entry['program']['programId']
+            if 'symbols' in entry:
+                symbols=entry['symbols'];functions={op['id'] for op in entry['program']['instructions'] if op['op']=='function'}
+                if not isinstance(symbols,dict) or any(not isinstance(name,str) or not isinstance(v,dict) or set(v)!={'id','public','source'} or v['id'] not in functions or type(v['public']) is not bool or not isinstance(v['source'],str) for name,v in symbols.items()): fail('INVALID_FORMAT','source symbols')
             if pid in ids: fail('CONFLICT','duplicate program identity')
             ids.add(pid)
         if public!=sorted(set(public)): fail('INVALID_FORMAT','export ordering')
@@ -63,9 +66,12 @@ def import_collection(specs,sources):
             if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list) or not isinstance(sources,dict): fail('INVALID_FORMAT','source manifest')
             try: selected={record['path']:sources[record['path']] for record in manifest['sources']}
             except (KeyError,TypeError): fail('UNRESOLVED_BINDING','source artifact missing')
-            result=import_project(manifest,selected)
+            symbols={}
+            result=import_project(manifest,selected,symbol_metadata=symbols)
             if result['semantic']!='0.2': fail('UNSUPPORTED_FEATURE','collection semantic')
-            exports.append({'name':_name(item['name']),'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':copy.deepcopy(manifest),'program':result['program']})
+            entry={'name':_name(item['name']),'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':copy.deepcopy(manifest),'program':result['program']}
+            if symbols: entry['symbols']=symbols
+            exports.append(entry)
         exports.sort(key=lambda x:x['name'])
         modules.append({'name':_name(spec['name']),'exports':exports,'dependencies':[],'effects':[]})
     modules.sort(key=lambda x:x['name'])

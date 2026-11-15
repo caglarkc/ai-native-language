@@ -11,7 +11,7 @@ from pathlib import Path
 from .codec import fail
 
 
-def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_strings=False,source_context=None,entry_source=None):
+def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_strings=False,source_context=None,entry_source=None,symbol_metadata=None):
     if type(byte_strings) is not bool: fail('INVALID_FORMAT','Go byte string profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','Go source')
     try: raw=source.encode('utf-8')
@@ -56,4 +56,4 @@ def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_s
     entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name) and (entry_source is None or n['source']==entry_source)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one exported Go entry')
     from .lower_scalar_v02 import lower_scalar
-    return lower_scalar(nodes,entry_name=entries[0]['name'],program_id=program_id)
+    return lower_scalar(nodes,entry_name=entries[0]['name'],program_id=program_id,symbol_metadata=symbol_metadata)

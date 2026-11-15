@@ -60,12 +60,15 @@ def link_collection(collection,bindings):
                 roots=[op['callee'] for op in entries[dst]['program']['instructions'] if op.get('op')=='call']
                 if len(roots)!=1: fail('UNRESOLVED_BINDING','ambiguous public entry wrapper')
                 symbol=roots[0]
-            stub=funcs[src][b['stub']];target=funcs[dst][symbol]
+            stub_id=b['stub']
+            if isinstance(stub_id,str) and stub_id.startswith('@name:'):
+                stub_id=entries[src]['symbols'][stub_id[6:]]['id']
+            stub=funcs[src][stub_id];target=funcs[dst][symbol]
         except (KeyError,TypeError): fail('UNRESOLVED_BINDING','link function')
         if src==dst or _signature(stub)!=_signature(target): fail('INCOMPATIBLE_BUNDLE','link function signature')
-        if not any(op['op'] in ('call','callUnit') and op['callee']==b['stub'] for op in _walk(entries[src]['program']['instructions'])): fail('UNRESOLVED_BINDING','stub has no calls')
-        if b['stub'] in replacements: fail('CONFLICT','duplicate link stub')
-        replacements[b['stub']]=symbol;records.append(copy.deepcopy(b))
+        if not any(op['op'] in ('call','callUnit') and op['callee']==stub_id for op in _walk(entries[src]['program']['instructions'])): fail('UNRESOLVED_BINDING','stub has no calls')
+        if stub_id in replacements: fail('CONFLICT','duplicate link stub')
+        replacements[stub_id]=symbol;records.append(copy.deepcopy(b))
     if any(v in replacements for v in replacements.values()): fail('UNSUPPORTED_FEATURE','link to another stub')
     all_functions=[]
     for key in sorted(funcs):
@@ -77,6 +80,7 @@ def link_collection(collection,bindings):
     linked=copy.deepcopy(collection)
     for module in linked['modules']:
         for entry in module['exports']:
+            if 'symbols' in entry: entry['symbols']={name:meta for name,meta in entry['symbols'].items() if meta['id'] not in replacements}
             program=entry['program'];root=[op for op in program['instructions'] if op['op']!='function']
             for op in _walk(root):
                 if op['op'] in ('call','callUnit') and op['callee'] in replacements: op['callee']=replacements[op['callee']]

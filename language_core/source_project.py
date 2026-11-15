@@ -104,7 +104,7 @@ def validate_manifest(manifest, sources):
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
 
-def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
+def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbol_metadata=None):
     manifest_hash=validate_manifest(manifest,sources)
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];record=next(r for r in manifest['sources'] if r['path']==manifest.get('entrySource',manifest['sources'][0]['path']))
     try: source=sources[record['path']].decode('utf-8')
@@ -119,7 +119,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','Go context is not UTF-8')
-        program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string',source_context=context if len(context)>1 else None,entry_source=record['path'] if len(context)>1 else None)
+        program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string',source_context=context if len(context)>1 else None,entry_source=record['path'] if len(context)>1 else None,symbol_metadata=symbol_metadata)
     elif (language,semantic,profile)==('typescript','0.2','typescript-i32'): program=import_typescript(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('javascript','0.2','javascript-i32'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
@@ -132,6 +132,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])
     elif semantic=='0.2' and language in ('c','cpp'): program=import_c02(source,clang=clang,program_id=program_id,language=language,entry_name=manifest['entry'])
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
+    if language=='go' and symbol_metadata is not None and len(manifest['sources'])==1:
+        for symbol in symbol_metadata.values(): symbol['source']=record['path']
     return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
 
 

@@ -5,7 +5,7 @@ from .codec import fail
 from .schema_v02 import validate
 
 
-def lower_scalar(nodes,*,entry_name,program_id=None):
+def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
     entries=[n for n in nodes if n.get('public',True) and n['name']==entry_name]
     if len(entries)!=1: fail('UNRESOLVED_BINDING','scalar entry')
     issued=set()
@@ -100,5 +100,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None):
         for p,t in zip(n['params'],kinds):
             value=ident();scope[p['name']]=(value,t);params.append({'id':value,'type':descriptor(t)})
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':statements(n['body'],scope,returns)})
+    if symbol_metadata is not None:
+        if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
+        symbol_metadata.update({n['name']:{'id':signatures[n['name']][0],'public':n.get('public',True),'source':n.get('source','')} for n in nodes})
     selected=entries[0];fid,kinds,returns=signatures[selected['name']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':selected['name'],'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
