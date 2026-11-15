@@ -2,6 +2,7 @@
 import com.sun.source.tree.*;
 import com.sun.source.util.*;
 import javax.lang.model.element.*;
+import javax.lang.model.util.Types;
 import javax.tools.*;
 import java.net.URI;
 import java.io.*;
@@ -10,6 +11,7 @@ import java.util.*;
 
 class Extract {
   static Trees trees;
+  static Types javaTypes;
   static boolean extended;
   static boolean multi;
   static boolean sharedFields;
@@ -113,11 +115,11 @@ class Extract {
     if(t instanceof LiteralTree) return true;
     if(t instanceof IdentifierTree) {
       Element element=trees.getElement(path);
-      return visibleVariables.contains(element) || instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner);
+      return visibleVariables.contains(element) || instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && javaTypes.isSubtype(instanceOwner.asType(),field.getEnclosingElement().asType());
     }
     if(t instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this")) {
       Element element=trees.getElement(path);
-      return instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner);
+      return instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && javaTypes.isSubtype(instanceOwner.asType(),field.getEnclosingElement().asType());
     }
     if(t instanceof ParenthesizedTree p) return constructorExpression(new TreePath(path,p.getExpression()),depth+1);
     if(t instanceof UnaryTree u && (u.getKind()==Tree.Kind.LOGICAL_COMPLEMENT || u.getKind()==Tree.Kind.UNARY_MINUS)) return constructorExpression(new TreePath(path,u.getExpression()),depth+1);
@@ -186,7 +188,7 @@ class Extract {
     }
     if(t instanceof IdentifierTree) {
       Element e=trees.getElement(path);
-      if(extended && instanceOwner!=null && e instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner))
+      if(extended && instanceOwner!=null && e instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && javaTypes.isSubtype(instanceOwner.asType(),field.getEnclosingElement().asType()))
         return "{\"kind\":\"load\",\"type\":"+q(ty)+",\"field\":"+q(field.getSimpleName().toString())+",\"object\":{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"}}";
       if(e==null || !visibleVariables.contains(e)) throw new IllegalArgumentException("identifier binding");
       return "{\"kind\":\"parameter\",\"type\":"+q(ty)+",\"name\":"+q(e.getSimpleName().toString())+"}";
@@ -319,7 +321,7 @@ class Extract {
     }
     if(extended && instanceOwner!=null && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof IdentifierTree) {
       TreePath ap=new TreePath(path,assignment);TreePath fp=new TreePath(ap,assignment.getVariable());TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
-      if(element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner)) {
+      if(element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && javaTypes.isSubtype(instanceOwner.asType(),field.getEnclosingElement().asType())) {
         if(!type(fp).equals(type(value))) throw new IllegalArgumentException("field assignment conversion");
         return "{\"kind\":\"store\",\"field\":"+q(field.getSimpleName().toString())+",\"object\":{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"},\"value\":"+expression(value,0)+"}";
       }
@@ -428,7 +430,7 @@ class Extract {
       }
       task.analyze();
       if(diagnostics.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) throw new IllegalArgumentException("javac errors");
-      trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp); owners.add(owner);
+      trees=Trees.instance(task); javaTypes=task.getTypes(); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp); owners.add(owner);
       List<CompilationUnitTree> helperUnits=new ArrayList<>();
       if(multi) for(CompilationUnitTree other:units) if(other!=unit) {
         if(!supportedImports(other) || other.getTypeDecls().size()!=1 || !(other.getTypeDecls().get(0) instanceof ClassTree helper) || helper.getKind()!=Tree.Kind.CLASS || !helper.getModifiers().getFlags().contains(Modifier.PUBLIC) || !helper.getImplementsClause().isEmpty() || !helper.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("helper class form");
@@ -485,9 +487,8 @@ class Extract {
       Set<String> hierarchy=new HashSet<>(inheritance.keySet());hierarchy.addAll(inheritance.values());
       for(String name:hierarchy) {
         ClassTree clsNode=nestedClasses.get(name);
-        if(constructors.containsKey(clsNode)) throw new IllegalArgumentException("Java inheritance constructor chain");
+        if(constructors.containsKey(clsNode) && !constructors.get(clsNode).getParameters().isEmpty()) throw new IllegalArgumentException("Java inheritance constructor parameters");
         for(Tree member:clsNode.getMembers()) {
-          if(member instanceof VariableTree field && !field.getModifiers().getFlags().contains(Modifier.STATIC) || member instanceof BlockTree block && !block.isStatic()) throw new IllegalArgumentException("Java inheritance field layout");
           if(member instanceof MethodTree method && !method.getName().contentEquals("<init>") && !method.getModifiers().getFlags().contains(Modifier.STATIC) && !method.getModifiers().getFlags().contains(Modifier.PUBLIC)) throw new IllegalArgumentException("Java inheritance method visibility");
         }
       }
@@ -517,7 +518,7 @@ class Extract {
               ExpressionTree field=assignment.getVariable();
               if(!(field instanceof IdentifierTree) && !(field instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this"))) throw new IllegalArgumentException("instance initializer receiver");
               TreePath ep=new TreePath(bp,es);TreePath ap=new TreePath(ep,assignment);TreePath fp=new TreePath(ap,field);TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
-              if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || variable.getModifiers().contains(Modifier.STATIC) || !variable.getEnclosingElement().equals(instanceOwner) || !type(fp).equals(type(value)) || !constructorExpression(value,0)) throw new IllegalArgumentException("instance initializer binding");
+              if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || variable.getModifiers().contains(Modifier.STATIC) || !javaTypes.isSubtype(instanceOwner.asType(),variable.getEnclosingElement().asType()) || !type(fp).equals(type(value)) || !constructorExpression(value,0)) throw new IllegalArgumentException("instance initializer binding");
               initializers.add("{\"field\":"+q(variable.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
             }
           }
@@ -530,12 +531,14 @@ class Extract {
             if(binding==null || binding.getKind()!=ElementKind.PARAMETER || !supportedType(binding.asType().toString()) || !param.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("constructor parameter");
             visibleVariables.add(binding); constructorParams.add("{\"name\":"+q(param.getName().toString())+",\"type\":"+q(binding.asType().toString())+"}");
           }
+          int constructorIndex=0;
           for(StatementTree line:constructorStatements.get(nested)) {
+            if(hierarchy.contains(entry.getKey()) && constructorIndex++==0 && line instanceof ExpressionStatementTree superLine && superLine.getExpression() instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree name && name.getName().contentEquals("super") && call.getArguments().isEmpty() && call.getTypeArguments().isEmpty()) continue;
             if(!(line instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree assignment)) throw new IllegalArgumentException("constructor statement");
             ExpressionTree field=assignment.getVariable();
             if(!(field instanceof IdentifierTree) && !(field instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this"))) throw new IllegalArgumentException("constructor field receiver");
             TreePath ep=new TreePath(bp,es);TreePath ap=new TreePath(ep,assignment);TreePath fp=new TreePath(ap,field);TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
-            if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !variable.getEnclosingElement().toString().equals(entry.getKey()) || !type(fp).equals(type(value)) || !constructorExpression(value,0)) throw new IllegalArgumentException("constructor field initializer");
+            if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || variable.getModifiers().contains(Modifier.STATIC) || !javaTypes.isSubtype(instanceOwner.asType(),variable.getEnclosingElement().asType()) || !type(fp).equals(type(value)) || !constructorExpression(value,0)) throw new IllegalArgumentException("constructor field initializer");
             initializers.add("{\"field\":"+q(variable.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
           }
         }

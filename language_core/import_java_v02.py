@@ -84,8 +84,22 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if child==parent: return True
             seen.add(child);child=class_parents.get(child)
         return False
+    records={item['name']:item for item in parsed.get('classes',[])}
+    def build_layout(name,active=None):
+        if name in class_fields: return
+        active=set() if active is None else active
+        if name in active or name not in records: fail('UNRESOLVED_BINDING','Java superclass layout')
+        active.add(name);item=records[name];parent=item.get('parent');fields={}
+        if parent:
+            build_layout(parent,active);fields.update(class_fields[parent])
+            class_initializers[name]=class_initializers[parent]+class_initializers[name]
+        for field in item['fields']:
+            if field['name'] in fields: fail('UNSUPPORTED_FEATURE','Java inherited field shadowing')
+            fields[field['name']]=mapping[field['type']]
+        active.remove(name);class_fields[name]=fields
+    for name in records: build_layout(name)
     for item in parsed.get('classes',[]):
-        fields={field['name']:mapping[field['type']] for field in item['fields']};class_fields[item['name']]=fields
+        fields=class_fields[item['name']]
         classes.append({'id':class_ids[item['name']],'name':item['name'],**({'parent':class_ids[item['parent']]} if item.get('parent') else {}),'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
     classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
