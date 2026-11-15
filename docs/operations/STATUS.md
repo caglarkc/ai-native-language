@@ -620,3 +620,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart VM ve Swift üreticileri P virtualCall için heap nesnesinin somut sınıf kimliğini kullanır; temel türde alt sınıf override örneği her ikisinde 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.
 
 - Kotlin ve C# üreticilerine somut heap sınıf kimliği üzerinden P virtualCall eklendi; Python override örneğinden kaynaklar üretildi. Derleyiciler yerel olarak bulunmadığından çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- PHP, Lua ve R üreticilerine heap nesnesinin sınıf kimliği üzerinden P virtualCall kaynak üretimi eklendi. Override örneğinden kaynaklar üretildi; bu ortamda ilgili çalışma ortamları bulunmadığından çalıştırma ve kapsamlı doğrulama yapılmadı.

@@ -1,6 +1,6 @@
 """Experimental R/GMP lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -42,6 +41,13 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' <- .in'+str(inputs.index(op)));continue
+            if k=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'.class'+uid+' <- .object_class('+v(op['receiver'])+')')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=', '.join(v(x) for x in [op['receiver']]+op['args']);arm=('if' if i==0 else 'else if')+' (identical(.class'+uid+', '+text(nominal)+')) { '+v(op['id'])+' <- .f'+callee+'('+args+') }'
+                    if i==0: out.append(indent+arm)
+                    else: out[-1]+=' '+arm
+                out[-1]+=' else stop("invalid virtual target")';scope[op['id']]=t;continue
             if k=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expr='.global_read('+text(op['name'])+')'
@@ -225,7 +231,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
     else: lines.append('    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$key_units <- 0L; .heap$events <- list()')
     lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
-           '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
+           '    .object_class <- function(o) { if(is.null(o)) .throw("java.lang.NullPointerException"); o$kind }',
+           '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$kind <- kind; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
            '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
            '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
            '    .dict_key <- function(k) paste0("k",paste(k,collapse=","))',

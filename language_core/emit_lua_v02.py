@@ -1,6 +1,6 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
@@ -20,7 +20,6 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -47,6 +46,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if k=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];sequence+=1;uid=str(sequence);out.append(indent+'local _class'+uid+' = _heap:object_class('+v(op['receiver'])+')');out.append(indent+'local '+v(op['id']))
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=', '.join(v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'elseif')+' _class'+uid+' == '+text(nominal)+' then '+v(op['id'])+' = _f'+callee+'('+args+')')
+                out.extend([indent+'else error("invalid virtual target")',indent+'end']);scope[op['id']]=t;continue
             if k=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expr='_state:read('+text(op['name'])+')'
@@ -185,7 +189,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _matches(t,c) if type(t)=="table" then if t.type==c then return true end; for _,x in ipairs(t.ancestors) do if x==c then return true end end; return false end; local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
            'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={}}',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
-           '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
+           '  function h:object_class(o) if not o then _throw("java.lang.NullPointerException") end; return o.kind end',
+           '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
            '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
            '  function h:dict_new() if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,values={},present={},keys={},order={},n=0}; self:log({"dict_new",d.id}); return d end',

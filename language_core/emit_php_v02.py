@@ -1,6 +1,6 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
@@ -33,6 +32,11 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];check(op['type']);out.append(indent+v(op['id'])+' = $_in'+str(inputs.index(op))+';');continue
+            if k=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];check(t);sequence+=1;uid=str(sequence);out.append(indent+'$_class'+uid+' = $_heap->objectClass('+v(op['receiver'])+');')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'elseif')+' ($_class'+uid+' === '+text(nominal)+') { '+v(op['id'])+' = _f'+callee+'($_heap'+args+'); }')
+                out.append(indent+'else { throw new RuntimeException("invalid virtual target"); }');scope[op['id']]=t;continue
             if k=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expr='_global_read($_heap, '+text(op['name'])+')'
@@ -150,12 +154,13 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'function _f64_neg($a) { $b=$a->bits(); $b[0]=chr(ord($b[0]) ^ 128); return new F64($b); }',
            'function _f64_op($a,$b,$k) { $x=$a->value(); $y=$b->value(); if($k==="f64Div" && $y==0.0) throw new VMThrow("python.ZeroDivisionError"); switch($k) { case "f64Add": $z=$x+$y; break; case "f64Sub": $z=$x-$y; break; case "f64Mul": $z=$x*$y; break; case "f64Div": $z=$x/$y; break; default: throw new RuntimeException("INVALID_PROGRAM"); } return new F64(pack("E",$z)); }',
            'function _f64_compare($a,$b,$k) { $x=$a->value(); $y=$b->value(); switch($k) { case "f64Eq": return $x==$y; case "f64Lt": return $x<$y; case "f64Le": return $x<=$y; case "f64Gt": return $x>$y; case "f64Ge": return $x>=$y; default: throw new RuntimeException("INVALID_PROGRAM"); } }','class PException { private string $type; private array $ancestors; private array $message; function __construct($type,$ancestors,$message) { $this->type=$type; $this->ancestors=$ancestors; $this->message=$message; } function type():string { return $this->type; } function ancestors():array { return $this->ancestors; } function message():array { return $this->message; } }', 'class VMThrow extends Exception { public string $kind; public ?PException $payload; function __construct($value) { $this->payload=$value instanceof PException ? $value : null; $this->kind=$this->payload===null ? $value : $this->payload->type(); parent::__construct($this->kind); } }', 'function _matches_exception($e,$caught) { return $e->type()===$caught || in_array($caught,$e->ancestors(),true); }', 'function _matches_throw($e,$caught) { return $e->payload===null ? _matches($e->kind,$caught) : _matches_exception($e->payload,$caught); }',
-           'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
+           'class Obj { public int $id; public string $kind; public array $fields; function __construct($id,$kind,$fields) { $this->id=$id; $this->kind=$kind; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
            'class PDict { public int $id; public array $values=[]; function __construct($id) { $this->id=$id; } }',
            'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[];',
            '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
-           '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
+           '  function objectClass($o) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); return $o->kind; }',
+           '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$kind,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
            '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
            '  function dictNew() { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $d=new PDict(++$this->sequence); $this->log(["dict_new",$d->id]); return $d; }',
