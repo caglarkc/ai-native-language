@@ -390,8 +390,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type') in ('VariableDeclaration','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
                         if candidate.get('type')=='AssignmentExpression':
                             target=candidate.get('left',{})
-                            if target.get('type')!='Identifier' or (target['name'] not in global_bindings and target['name'] not in locals_declared): fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
-                            if target['name'] in locals_declared: stateful=True
+                            if target.get('type')=='Identifier':
+                                if target['name'] not in global_bindings and target['name'] not in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
+                                if target['name'] in locals_declared: stateful=True
+                            elif target.get('type')!='MemberExpression': fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 handlers={'javascript.Error':cfg_record(handler['body'],depth+1,handled)} if handler is not None else {}
