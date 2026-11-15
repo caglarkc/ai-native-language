@@ -228,11 +228,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             # Keep the address's original array identity; ordinary object refs
             # cannot represent the valid one-past pointer.
             def unpack(node):
-                while node.get('kind') in ('ParenExpr','ImplicitCastExpr') and len(node.get('inner',[]))==1:
+                while node.get('kind') in ('ParenExpr','ImplicitCastExpr') and node.get('castKind')!='ArrayToPointerDecay' and len(node.get('inner',[]))==1:
                     node=node['inner'][0]
                 parts=node.get('inner',[])
-                if node.get('kind')!='UnaryOperator' or node.get('opcode')!='&' or len(parts)!=1 or parts[0].get('kind')!='ArraySubscriptExpr': return None
-                sub=parts[0];items=sub.get('inner',[])
+                if node.get('kind')=='UnaryOperator' and node.get('opcode')=='&' and len(parts)==1 and parts[0].get('kind')=='ArraySubscriptExpr':
+                    sub=parts[0];items=sub.get('inner',[])
+                elif node.get('kind')=='BinaryOperator' and node.get('opcode')=='+' and len(parts)==2:
+                    positions=[i for i in (0,1) if parts[i].get('castKind')=='ArrayToPointerDecay']
+                    if len(positions)!=1: return None
+                    position=positions[0];items=[parts[position],parts[1-position]];sub={'kind':'ArraySubscriptExpr','inner':items}
+                elif node.get('castKind')=='ArrayToPointerDecay':
+                    items=[node,{'kind':'IntegerLiteral','type':{'qualType':'int'},'value':'0'}];sub={'kind':'ArraySubscriptExpr','inner':items}
+                else: return None
                 if len(items)!=2: return None
                 base=items[0];base_items=base.get('inner',[])
                 if base.get('castKind')!='ArrayToPointerDecay' or len(base_items)!=1 or base_items[0].get('kind')!='DeclRefExpr': return None
@@ -242,7 +249,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 pending=[items[1]]
                 while pending:
                     item=pending.pop();pending.extend(item.get('inner',[]))
-                    if item.get('kind') not in ('IntegerLiteral','DeclRefExpr','ParenExpr','ImplicitCastExpr'): return None
+                    kind=item.get('kind')
+                    if kind=='BinaryOperator' and item.get('opcode') in ('+','-','*','/','%'): continue
+                    if kind=='UnaryOperator' and item.get('opcode') in ('+','-'): continue
+                    if kind not in ('IntegerLiteral','DeclRefExpr','ParenExpr','ImplicitCastExpr'): return None
                 return ref,sub
             a=unpack(left);b=unpack(right)
             if a is None or b is None: return None
