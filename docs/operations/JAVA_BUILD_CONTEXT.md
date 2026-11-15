@@ -20,6 +20,8 @@ Each source record has `path` and `sha256`; entries have `module`, `source`, and
   types are currently `i32`, `i64`, or `bool`; Java uses `int`, `long`, or
   `boolean`. `artifactSha256` hashes the separately supplied adapter artifact,
   not the JAR. Each external call must match a binding and javac attribution.
+  An `int` source argument can widen to a declared Java `long` parameter before
+  invoking the adapter; the adapter contract still names `i64`.
   For a Java `void` method, add `javaReturns: "void"` and set `returns` to
   `{"kind":"bool"}`. The trusted adapter must return a boolean acknowledgement;
   it is discarded by the Java program. A missing or mismatched declaration is

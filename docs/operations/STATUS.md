@@ -1497,3 +1497,5 @@ Lua integer numeric `for` now lowers to shared CFG with once-evaluated start/end
 Empty Lua numeric-for and while bodies are now represented as empty CFG sequences; two small P smokes returned normally. Other numeric-for limitations above remain.
 
 Rust non-Copy struct methods can now use supported control flow through borrowed `self` when that function does not declare or construct an owned non-Copy type; unrelated scalar control flow is also no longer rejected merely because such a struct exists. A P smoke mutated a borrowed field inside a loop and a function combining an owned non-Copy type with loop control was rejected. General ownership dataflow across branches/loops, partial moves and target execution remain open.
+
+Java resolved external effect calls now widen admitted int arguments to an explicitly bound long parameter before adapter dispatch. A JDK 17 pinned-JAR/SharedProject smoke verified the adapter received i32 minimum as the i64 value. Artifact hashes, permissions and exact declared adapter signatures remain required; other numeric conversions and target execution remain open.

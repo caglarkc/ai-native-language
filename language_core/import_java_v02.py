@@ -271,7 +271,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if not isinstance(binding,dict): fail('UNRESOLVED_BINDING','Java external binding')
             if 'javaReturns' in binding: fail('INCOMPATIBLE_BUNDLE','Java external return contract')
             args=[expression(arg,region,scope,depth+1) for arg in x['args']]
-            if [descriptor(t) for _,t in args]!=binding['params'] or descriptor(typ)!=binding['returns']: fail('INCOMPATIBLE_BUNDLE','Java external method signature')
+            expected=[param['kind'] for param in binding['params']]
+            if len(args)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(args,expected)) or descriptor(typ)!=binding['returns']: fail('INCOMPATIBLE_BUNDLE','Java external method signature')
+            args=[(coerce(value,actual,wanted,region),wanted) for (value,actual),wanted in zip(args,expected)]
             result=ident();region.append({'op':'effectCall','id':result,'symbol':binding['symbol'],'args':[value for value,_ in args],'params':binding['params'],'type':binding['returns']});return result,typ
         if kind=='call':
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
@@ -321,8 +323,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if call['kind']=='externalCall':
                 binding=_external_bindings.get(call['signature'])
                 if not isinstance(binding,dict) or binding.get('javaReturns')!='void' or binding['returns']!={'kind':'bool'}: fail('INCOMPATIBLE_BUNDLE','Java void effect contract')
-                operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
-                if [descriptor(t) for _,t in operands]!=binding['params']: fail('INCOMPATIBLE_BUNDLE','Java void effect signature')
+                operands=[expression(arg,region,scope,depth+1) for arg in call['args']];expected=[param['kind'] for param in binding['params']]
+                if len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)): fail('INCOMPATIBLE_BUNDLE','Java void effect signature')
+                operands=[(coerce(value,actual,wanted,region),wanted) for (value,actual),wanted in zip(operands,expected)]
                 region.append({'op':'effectCall','id':ident(),'symbol':binding['symbol'],'args':[value for value,_ in operands],'params':binding['params'],'type':binding['returns']})
                 return region
             callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
