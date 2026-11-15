@@ -221,10 +221,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name')!='push': fail('UNSUPPORTED_FEATURE','JavaScript array method')
-            array,kind=expression(callee['object'],region,scope,depth+1)
-            if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array push receiver')
+            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
+            if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
+            if method=='pop':
+                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array pop arguments')
+                pending=[fn['body']];pops=0
+                while pending:
+                    item=pending.pop()
+                    if isinstance(item,dict):
+                        if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','ForInStatement','DoWhileStatement') or item.get('type')=='MemberExpression' and item.get('computed'): fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
+                        target=item.get('callee',{}) if item.get('type')=='CallExpression' else {}
+                        if target.get('type')=='MemberExpression' and not target.get('computed') and target.get('property',{}).get('name')=='pop': pops+=1
+                        pending.extend(item.values())
+                    elif isinstance(item,list): pending.extend(item)
+                if pops!=1: fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
+                length=ident();one=ident();index=ident();value=ident();element=kind.split(':')[1]
+                region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':index,'left':length,'right':one},{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayPop','array':array}]);return array_unbox(value,element,region),element
             if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript array push arguments')
             values=[expression(arg,region,scope,depth+1) for arg in arguments]
             if any(t!=kind.split(':')[1] for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
