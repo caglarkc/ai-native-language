@@ -1,4 +1,4 @@
-"""Experimental Dart lowering for primitive P/0.2 functions and regions."""
+"""Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
 from .schema_v02 import materialize
 from .values_v02 import Type
@@ -6,18 +6,20 @@ from .values_v02 import Type
 
 def emit_dart(program):
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','Dart 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','ref':'Obj?','array':'Arr?','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def text(value):
+        raw=value.encode('utf-16-le','surrogatepass')
+        return 'String.fromCharCodes(['+', '.join(str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'])'
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -31,6 +33,19 @@ def emit_dart(program):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal throw')
+                out.append(indent+'throw VMThrow('+text(op['type'])+');');continue
+            if kind=='try':
+                out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if handlers:
+                    sequence+=1;uid=str(sequence);out.append(indent+'on VMThrow catch (_error'+uid+') {')
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(_error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    ',top=top));out.append(indent+'  }')
+                    out.append(indent+'  else { rethrow; }');out.append(indent+'}')
+                out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 unreachable continuation')
                 out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
@@ -53,9 +68,9 @@ def emit_dart(program):
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Dart CFG without normal exit')
                 for block in op['blocks']:
                     for p in block['params']:
-                        typ=typename(p['type']);out.append(indent+typ+' '+v(p['id'])+' = '+('false' if typ=='bool' else '0')+';')
+                        typ=typename(p['type']);out.append(indent+typ+' '+v(p['id'])+' = '+('false' if typ=='bool' else '0' if typ=='int' else 'null')+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);out.append(indent+typ+' '+v(op['id'])+' = '+('false' if typ=='bool' else '0')+';')
+                    typ=typename(op['type']);out.append(indent+typ+' '+v(op['id'])+' = '+('false' if typ=='bool' else '0' if typ=='int' else 'null')+';')
                 def edge(target,args,level):
                     params=blocks[target]['params'];lines=[]
                     for i,(p,arg) in enumerate(zip(params,args)): lines.append(level+'final _edge'+uid+'_'+str(i)+' = '+v(arg)+';')
@@ -76,11 +91,31 @@ def emit_dart(program):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression=('true' if value else 'false') if t.kind=='bool' else str(value)
+                t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+            elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
+            elif kind=='unicode': t=Type('unicode');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['points'])+'])'
+            elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').length'
+            elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');expression='_equal(_text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif kind=='unicodeConcat': t=Type('unicode');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'!.length'
+            elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
+            elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+') as '+typename(t)
+            elif kind=='arrayStore': out.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);fields=', '.join(text(k)+': '+v(x) for k,x in op['fields'].items());expression='_heap.allocate('+text(op['class'])+', <String,Object?>{'+fields+'})'
+            elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expression='_heap.load('+v(op['object'])+', '+text(op['field'])+') as '+typename(t)
+            elif kind=='store': out.append(indent+'_heap.store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+');');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode') else ('identical('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('ref','array') else ('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
@@ -89,13 +124,45 @@ def emit_dart(program):
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Dart 0.2 explicit terminal return required')
         return out
     lines=['class VMThrow implements Exception { final String type; VMThrow(this.type); }',
+           'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
+           'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
+           'class Heap { int sequence=0, elements=0; final events=<Object>[];',
+           '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
+           '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
+           '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
+           '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
+           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : null; final a=Arr(++sequence,List<Object?>.filled(n,value)); elements+=n; log(["array_new",a.id,n]); return a; }',
+           '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
+           '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
+           '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
+           '  void arrayStore(Arr? a,int i,Object? v) { final x=check(a,i); log(["array_store",x.id,i]); x.values[i]=v; }',
+           '}',
+           'bool _matches(String value,String caught) { String? t=value; while(t!=null) { if(t==caught) return true; switch(t) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": t="java.lang.Exception"; break; case "java.lang.Exception": t="java.lang.Throwable"; break; default: t=null; } } return false; }',
+           'List<int> _text(List<int>? s) { if(s==null) throw VMThrow("java.lang.NullPointerException"); return s; }',
+           'bool _equal(List<int>? a,List<int>? b) { if(a==null || b==null) return a==b; if(a.length!=b.length) return false; for(int i=0;i<a.length;i++) { if(a[i]!=b[i]) return false; } return true; }',
+           'List<int> _concat(List<int>? a,List<int>? b) { final x=a!, y=b!; if(x.length+y.length>1000000) throw StateError("RESOURCE_LIMIT"); return List<int>.unmodifiable([...x,...y]); }',
+           'int _charAt(List<int>? s,int i) { final x=_text(s); if(i<0 || i>=x.length) throw VMThrow("java.lang.StringIndexOutOfBoundsException"); return x[i]; }',
+           'int _width(List<int> s,int i) => s[i]>=0xd800 && s[i]<=0xdbff && i+1<s.length && s[i+1]>=0xdc00 && s[i+1]<=0xdfff ? 2 : 1;',
+           'int _codePointLength(List<int>? s) { final x=_text(s); int i=0,n=0; while(i<x.length) { i+=_width(x,i); n++; } return n; }',
+           'List<int> _codePointAt(List<int>? s,int index) { final x=_text(s); int i=0,n=0; while(i<x.length) { final w=_width(x,i); if(n==index) return List<int>.unmodifiable(x.sublist(i,i+w)); i+=w; n++; } throw VMThrow("java.lang.StringIndexOutOfBoundsException"); }',
+           'List<int> _unicodeAt(List<int>? s,int i) { final x=s!; if(i<0) i+=x.length; if(i<0 || i>=x.length) throw VMThrow("python.IndexError"); return List<int>.unmodifiable([x[i]]); }',
            'int _wrap(int x,int bits) => x.toSigned(bits);',
            'int _div(int a,int b,int bits) { if(b==0) throw VMThrow("java.lang.ArithmeticException"); if(bits==64 && a==(-9223372036854775807-1) && b == -1) return a; return (a ~/ b).toSigned(bits); }']
+    lines.append('class Program { late Heap _heap;')
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(typename(p['type'])+' '+v(p['id']))
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
-    lines.extend(['Map<String,Object?> run('+', '.join(args)+') {', '  try { return {"kind":"return", "value":_execute('+values+'), "events":<Object>[]}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":<Object>[]}; }', '}'])
+    lines.append('Map<String,Object?> run('+', '.join(args)+') {')
+    for op in inputs:
+        kind=op['type'].kind;arg=v(op['id'])
+        if kind in ('text','unicode'):
+            if not op['type'].nullable: lines.append('  if ('+arg+'==null) throw ArgumentError("invalid input");')
+            upper='65535' if kind=='text' else '1114111'
+            lines.append('  if ('+arg+'!=null && ('+arg+'.length>1000000 || '+arg+'.any((x) => x<0 || x>'+upper+'))) throw ArgumentError("invalid input");')
+            lines.append('  if ('+arg+'!=null) '+arg+'=List<int>.unmodifiable('+arg+');')
+    lines.extend(['  _heap=Heap();', '  try { final value=_execute('+values+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     return '\n'.join(lines)+'\n'

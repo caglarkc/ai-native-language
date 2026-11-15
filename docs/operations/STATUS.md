@@ -258,3 +258,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby P/0.2 primitive/text/Unicode, fonksiyon/CFG, nesne/dizi ve exception/ensure kaynak yolu, runtime hash profili eklendi. Unicode negatif indeks smoke geçti; ilk handler/heap denemesi _heap adlandırma hatasıyla başarısız oldu, düzeltildi ve tekrar değer/olay sayısı smoke geçti. İz detayları ve sıralı kimlik eşlemesi, Program instance eşzamanlılığı ve runtime ortam bütünlüğü açık.
 
 - Dart VM P/0.2 primitive fonksiyon/call, if/loop/CFG ve aritmetik kaynak yolu/bağlı hedef profili eklendi; yerel VM i32 taşma temel smoke geçti. Text/Unicode, heap ve exception region henüz ret; Dart Web/JS, SDK/runtime bütünü ve kapsamlı testler açık.
+
+- Dart VM P/0.2 UTF-16/Python Unicode, nesne/dizi ve throw/handler/finally kaynak üretimi eklendi. Unicode negatif indeks ve handler/heap temel smoke geçti; heap yalnız değer/olay sayısı karşılaştırıldı, sıralı kimlik/iz ayrıntısı açık. Bazı yalnız try ile biten dönüş biçimleri ret, Dart Web ve kapsamlı testler açık.
