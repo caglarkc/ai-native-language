@@ -1751,3 +1751,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - Dart P/0.2 emitter generates native scalar array/field address operations with owner, bounds, resize generation and lifetime checks. Address inputs remain rejected. A C pointer example generated Dart source; Dart compilation/execution and conformance remain deferred.
 
 - PHP P/0.2 emitter generates native scalar array/field address operations with heap ownership, bounded GMP index arithmetic, resize generations and lifetime checks; address inputs remain rejected. C pointer source generation was checked, but PHP runtime/GMP execution and conformance remain deferred.
+
+- Swift P/0.2 source emitter now generates native scalar array/field address operations, explicit base invalidation, owned provenance and resize generations. Native address inputs remain rejected. A C pointer program generated Swift source; compilation/execution and conformance are deferred.
