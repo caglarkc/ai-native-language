@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_swift_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -77,5 +77,10 @@ def emit_swift_project(collection):
     api.extend(['public func arrayHandle(_ state:ProjectState,_ array:Arr) throws -> ArrayHandle { guard state.heap.arrays[ObjectIdentifier(array)] === array else { throw VMError.thrown("INVALID_INPUT") }; return ArrayHandle(state.heap,array) }',
       'public func newArray(_ state:ProjectState,_ kind:String,_ items:[Value]) throws -> ArrayHandle { guard ["bool","i32","i64","f64","dynamic"].contains(kind) else { throw VMError.thrown("INVALID_INPUT") }; let checked=try items.map { try _ownedProjectValue(state,kind,$0) }; let h=state.heap; guard h.sequence+1<=10000 && h.elements+checked.count<=1000000 && h.events.count+checked.count+1<=100000 else { throw VMError.thrown("RESOURCE_LIMIT") }; guard let a=try h.arrayNew(kind,Int32(checked.count)) else { throw VMError.thrown("INVALID_INPUT") }; for (i,v) in checked.enumerated() { try h.arrayStore(a,Int32(i),v) }; return ArrayHandle(h,a) }',
       'public func arrayItems(_ state:ProjectState,_ handle:ArrayHandle) throws -> [Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; return handle.value.values }'])
-    init='\npublic func newInitializedProject() throws -> ProjectState { return try ProjectState(['+(', '.join(values) if values else ':')+']) }\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('  _ = try '+call+'(p).result.get()')
+    if startup: prefix=prefix.replace('public init(_ initial:[String:Value])', 'fileprivate init(_ initial:[String:Value])',1)
+    init='\npublic func newInitializedProject() throws -> ProjectState {\n  let p=try ProjectState(['+(', '.join(values) if values else ':')+'])\n'+'\n'.join(startup)+'\n  return p\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
