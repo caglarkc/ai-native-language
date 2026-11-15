@@ -1967,3 +1967,5 @@ Rust generation includes the partial default prototype model; only source genera
 Kotlin and C# source generation includes the partial default prototype model. Only source generation was checked because these compilers are unavailable here; builtin function values, symbols and general property descriptors remain unsupported.
 
 PHP and Lua source generation includes the partial default prototype model. Only generation was checked; neither runtime is available. Builtin function values, symbols, general descriptors and full default-literal coverage remain unsupported.
+
+R source generation includes the partial default prototype model; the R runtime is unavailable, so execution remains unverified. Builtin function values, symbols and full property descriptors remain unsupported.
