@@ -275,6 +275,17 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and not node.keywords:
             obj,kind=expr(node.func.value,region,scope,depth+1)
+            if kind.startswith('map:') and node.func.attr in ('get','setdefault'):
+                if len(node.args)!=2: fail('UNSUPPORTED_FEATURE','Python dictionary default arguments')
+                key,kt=expr(node.args[0],region,scope,depth+1);default,dt=expr(node.args[1],region,scope,depth+1);element=kind[4:]
+                if kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary key type')
+                if element=='dynamic' and dt!='dynamic':
+                    boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':default});default=boxed;dt='dynamic'
+                if not compatible_type(dt,element): fail('UNSUPPORTED_FEATURE','Python dictionary default type')
+                if dt!=element: default=coerce_reference(default,dt,element,region)
+                exists=ident();entry=ident();yes=ident();no=ident();present=ident();result=ident();missing_body=[]
+                if node.func.attr=='setdefault': missing_body.append({'op':'dictSet','dict':obj,'key':key,'value':default})
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':present,'dict':obj,'key':key}],'term':{'kind':'yield','value':present}},{'id':no,'params':[],'body':missing_body,'term':{'kind':'yield','value':default}}];blocks.sort(key=lambda x:x['id']);region.extend([{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'cfg','id':result,'type':descriptor(element),'entry':entry,'args':[],'blocks':blocks}]);return result,element
             if kind.startswith('list:') and node.func.attr=='pop':
                 if len(node.args)>1: fail('UNSUPPORTED_FEATURE','Python list pop arguments')
                 requested=None;requested_type=None
@@ -566,6 +577,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='update' and len(item.value.args)==1 and not item.value.keywords:
+                    obj,kind=expr(item.value.func.value,region,scope);other,other_kind=expr(item.value.args[0],region,scope)
+                    if not kind.startswith('map:') or other_kind!=kind: fail('UNSUPPORTED_FEATURE','Python dictionary update type')
+                    length=ident();zero=ident();one=ident();index=ident();final=ident();test=ident();key=ident();value=ident();next_index=ident();region.extend([{'op':'dictLength','id':length,'dict':other},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'dictKeyAt','id':key,'dict':other,'index':index},{'op':'dictGet','id':value,'dict':other,'key':key},{'op':'dictSet','dict':obj,'key':key,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='insert' and len(item.value.args)==2 and not item.value.keywords:
                     call=item.value;obj,kind=expr(call.func.value,region,scope);position,pt=expr(call.args[0],region,scope);value,vt=expr(call.args[1],region,scope)
                     if not kind.startswith('list:') or pt not in ('bool','i32','bigint'): fail('UNSUPPORTED_FEATURE','Python list insert')
