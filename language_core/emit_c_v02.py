@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -23,7 +23,6 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -152,6 +151,12 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             checked=False
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence)
+                out.append(indent+'const char *_class'+uid+' = _object_class(_ctx, '+v(op['receiver'])+');');out.append(guard(indent));out.append(indent+typename(t)+' '+v(op['id'])+';')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'else if')+' (strcmp(_class'+uid+', '+c_string(nominal)+')==0) { '+v(op['id'])+' = _f'+callee+'(_ctx'+args+'); }')
+                out.append(indent+'else { abort(); }');out.append(guard(indent));scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_globalRead(_ctx, '+c_string(op['name'])+').data.'+variant(t);checked=True
@@ -245,7 +250,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'struct PException { const char *type; size_t count; const char **ancestors; const Text *message; };',
            'struct Dynamic { const char *tag; Value value; };',
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
-           'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
+           'struct Obj { size_t id; size_t size; const char *kind; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
            'typedef struct { const char *error; PException *exception; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
@@ -258,7 +263,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            ('extern "C" ' if cpp else '')+'void result_release(Result *r) { Allocation *a=r->allocations; while (a) { Allocation *next=a->next; free(a); a=next; } r->allocations=NULL; r->events=NULL; r->event_count=0; r->value=_zero(); }',
            'static bool _matches(const char *t,const char *caught) { while(t) { if(strcmp(t,caught)==0) return true; if(strcmp(t,"java.lang.ArithmeticException")==0 || strcmp(t,"java.lang.NullPointerException")==0 || strcmp(t,"java.lang.NegativeArraySizeException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.ArrayIndexOutOfBoundsException")==0 || strcmp(t,"java.lang.StringIndexOutOfBoundsException")==0) t="java.lang.IndexOutOfBoundsException"; else if(strcmp(t,"java.lang.IndexOutOfBoundsException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.RuntimeException")==0) t="java.lang.Exception"; else if(strcmp(t,"java.lang.Exception")==0) t="java.lang.Throwable"; else t=NULL; } return false; }',
            'static void _log(Context *c,const char *kind,size_t id,const char *detail,int64_t index) { if(c->event_count>=100000) abort(); if(c->event_count==c->event_capacity) { size_t n=c->event_capacity ? c->event_capacity*2 : 64; Event *e=(Event*)_alloc(c,n*sizeof(Event)); if(c->event_count) memcpy(e,c->events,c->event_count*sizeof(Event)); c->events=e; c->event_capacity=n; } Event e={kind,id,detail,index}; c->events[c->event_count++]=e; }',
-           'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
+           'static const char *_object_class(Context *c,Obj *o) { if(!o) { c->error="java.lang.NullPointerException"; return NULL; } return o->kind; }',
+           'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->kind=kind; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
            'static Value _load(Context *c,Obj *o,size_t i,const char *field) { if(!o) { c->error="java.lang.NullPointerException"; return _zero(); } if(i>=o->size) abort(); _log(c,"load",o->id,field,0); return o->fields[i]; }',
            'static void _store(Context *c,Obj *o,size_t i,const char *field,Value v) { if(!o) { c->error="java.lang.NullPointerException"; return; } if(i>=o->size) abort(); _log(c,"store",o->id,field,0); o->fields[i]=v; }',
            'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); Dynamic *initialDynamic=(tag==11 && n>0) ? _dynamic_box(c,'+c_string(repr(Type('bool')))+',_value_b(false)) : NULL; for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==11) a->values[i].data.y=initialDynamic; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',

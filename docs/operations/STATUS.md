@@ -622,3 +622,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin ve C# üreticilerine somut heap sınıf kimliği üzerinden P virtualCall eklendi; Python override örneğinden kaynaklar üretildi. Derleyiciler yerel olarak bulunmadığından çalıştırma ve kapsamlı doğrulama yapılmadı.
 
 - PHP, Lua ve R üreticilerine heap nesnesinin sınıf kimliği üzerinden P virtualCall kaynak üretimi eklendi. Override örneğinden kaynaklar üretildi; bu ortamda ilgili çalışma ortamları bulunmadığından çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- C/C++ üreticileri heap nesnesinin sınıf kimliğiyle P virtualCall seçer; temel parametrede alt sınıf override örneği C11/C++17'de 7 döndürdü. AMD64 assembly üretildi fakat çalıştırılmadı; public nesne ABI'si ve kapsamlı doğrulama yok.
