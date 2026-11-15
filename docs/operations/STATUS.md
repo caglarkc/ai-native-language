@@ -1909,3 +1909,5 @@ Swift generation supports the restricted forwarding descriptors and data definit
 Kotlin and C# generation now includes restricted forwarding accessors and data definitions. Source generation was checked; Kotlin and C# compilers were unavailable, so emitted programs have not been compiled or run. Full descriptors, default prototypes and remaining targets are open.
 
 PHP and Lua source generators include the restricted forwarding descriptors and own data definitions, with resource accounting and receiver preservation. Source generation succeeded; neither runtime is installed here, so execution is unverified. Lua's prior bigint restriction remains.
+
+Rust and R source generation includes restricted forwarding descriptors and own data definitions. Source generation succeeded; neither compiler/runtime is installed here and resulting code has not been executed. This does not implement general callable descriptors or default prototypes.
