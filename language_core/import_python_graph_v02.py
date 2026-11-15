@@ -155,7 +155,9 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         elif kind=='bool' and type(value) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
         key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
-    runtime_steps=[]
+    runtime_steps=[];generated_initializers={module:[] for module in trees}
+    def source_mentions(name):
+        return any(isinstance(node,ast.Name) and node.id==name or isinstance(node,ast.Attribute) and node.attr==name for tree in trees.values() for node in ast.walk(tree))
     if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','Python runtime initializer requires reachable graph')
     for module in order:
         tree=trees[module];imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
@@ -170,6 +172,13 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 fn=functions[(module,name)]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
+            if after_runtime_call and isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name):
+                name=node.targets[0].id
+                if name not in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python runtime initializer requires declared global')
+                internal='__p_init_statement_'+hashlib.sha256((module+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
+                if (module,internal) in functions or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
+                fn=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=[ast.Global(names=[name]),copy.deepcopy(node),ast.Return(value=ast.Constant(value=0))],decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
+                generated_initializers[module].append(fn);functions[(module,internal)]=fn;runtime_steps.append({'module':module,'name':internal});continue
             if after_runtime_call and not isinstance(node,ast.Pass): fail('UNSUPPORTED_FEATURE','Python statements after runtime initializer call')
             if isinstance(node,ast.If):
                 def safe_branch(items,depth=0):
@@ -223,13 +232,14 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
     for module,items in bindings.items():
         for target in items.values():
             if target not in functions and target not in classes: fail('UNRESOLVED_BINDING','Python imported symbol')
+    for module,nodes in generated_initializers.items(): trees[module].body.extend(nodes)
     synthetic_initializers=set()
     for step in runtime_steps:
         module,name=step['module'],step['name']
         if name.startswith('_'):
             internal='__p_init_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest()
             key=(module,internal)
-            if (key in functions and key not in synthetic_initializers) or key in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module]: fail('CONFLICT','Python initializer name')
+            if (key in functions and key not in synthetic_initializers) or key in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
             functions[key]=functions[(module,name)];synthetic_initializers.add(key);step['name']=internal
     visiting=set();done=set()
     def visit(module):
