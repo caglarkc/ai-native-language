@@ -290,7 +290,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='_dynamic_ref_unbox(_ctx, '+source+', ('+condition+'))';checked=True
             elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'unicode':5,'ref':6,'bigint':8,'f64':9,'dynamic':11}[op['element'].kind])+', '+(c_string(op['element'].nominal) if op['element'].kind=='ref' else 'NULL')+')';checked=True
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'unicode':5,'ref':6,'bigint':8,'f64':9,'dynamic':11,'address':13}[op['element'].kind])+', '+(c_string(op['element'].nominal) if op['element'].kind=='ref' else 'NULL')+')';checked=True
             elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
             elif kind=='dictKeyAt': t=Type('unicode');expression='_dict_key_at(_ctx, '+v(op['dict'])+', '+v(op['index'])+')';checked=True
             elif kind=='dictContains': t=Type('bool');expression='_dict_contains(_ctx, '+v(op['dict'])+', '+v(op['key'])+')';checked=True
