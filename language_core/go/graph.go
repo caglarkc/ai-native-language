@@ -44,7 +44,7 @@ func extractGraph() {
         gen,ok:=decl.(*ast.GenDecl);if !ok || gen.Tok==token.IMPORT { continue };if gen.Tok==token.TYPE { for _,spec:=range gen.Specs { ts,ok:=spec.(*ast.TypeSpec);if !ok || ts.TypeParams!=nil || ts.Assign.IsValid() { reject() };if _,ok:=ts.Type.(*ast.StructType);!ok { reject() };kind(info.Defs[ts.Name].Type()) };continue };if gen.Tok!=token.VAR { reject() }
         for _,item:=range gen.Specs {
             spec,ok:=item.(*ast.ValueSpec);if !ok || len(spec.Names)!=1 || spec.Names[0].Name=="_" || len(spec.Values)>1 { reject() }
-            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") || strings.HasPrefix(k,"struct:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
+            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
             var initial any
             if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {
                 v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }
@@ -59,8 +59,8 @@ func extractGraph() {
         e.functions[obj]=packages[file]+"::"+name
     } } }
     result:=[]map[string]any{}
-    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue };obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);isInit:=fn.Name.Name=="init";if !ok || sig.Variadic() || (!isInit && sig.Results().Len()!=1) || (isInit && (sig.Results().Len()!=0 || sig.Params().Len()!=0)) || sig.Params().Len()>64 { reject() };params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{};if !isInit && (strings.HasPrefix(kind(sig.Results().At(0).Type()),"slice:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"struct:")) { reject() }
-        for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" || (strings.HasPrefix(kind(p.Type()),"slice:") || strings.HasPrefix(kind(p.Type()),"struct:")) { reject() };name:=fmt.Sprintf("p%d",i);e.vars[p]=name;params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
+    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue };obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);isInit:=fn.Name.Name=="init";if !ok || sig.Variadic() || (!isInit && sig.Results().Len()!=1) || (isInit && (sig.Results().Len()!=0 || sig.Params().Len()!=0)) || sig.Params().Len()>64 { reject() };params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{};if !isInit && (strings.HasPrefix(kind(sig.Results().At(0).Type()),"slice:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"struct:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"ptr:")) { reject() }
+        for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" || (strings.HasPrefix(kind(p.Type()),"slice:") || strings.HasPrefix(kind(p.Type()),"struct:") || strings.HasPrefix(kind(p.Type()),"ptr:")) { reject() };name:=fmt.Sprintf("p%d",i);e.vars[p]=name;params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
         body:=e.stmt(fn.Body,0);returns:="i32";if isInit { body=map[string]any{"kind":"sequence","items":[]map[string]any{body,{"kind":"return","value":map[string]any{"kind":"literal","type":"i32","value":"0"}}}} } else { returns=kind(sig.Results().At(0).Type()) }
         result=append(result,map[string]any{"name":e.functions[obj],"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":returns,"body":body,"isInit":isInit,"initOrdinal":initOrdinals[fn]})
     } } }
