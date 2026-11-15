@@ -2,7 +2,7 @@
 import hashlib
 import copy
 import re
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -23,14 +23,14 @@ def emit_php_project(collection):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','PHP runtime mismatch')
-            ids=set(re.findall(r'function (_f[0-9a-f]{32})\(',tail))
-            if ids & function_ids: fail('CONFLICT','function identity collision')
-            function_ids.update(ids);tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('function run(', 'function '+public+'(')
+            tail=re.sub(r'\b_f([0-9a-f]{32})\b',lambda m:'_f'+m.group(1)+'_'+suffix,tail)
+            tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('function run(', 'function '+public+'(')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -39,6 +39,7 @@ def emit_php_project(collection):
         elif kind=='bytes': expression='['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
         elif kind=='f64': expression="new F64(hex2bin('"+format(value.bits,'016x')+"'))"
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='new Dynamic("'+repr(Type(value.type.kind))+'",null)'
         elif kind in ('i32','i64','bigint'): expression="gmp_init('"+str(value)+"',10)"
         else: fail('UNSUPPORTED_FEATURE','PHP project global initializer')
         values.append(key+' => '+expression)

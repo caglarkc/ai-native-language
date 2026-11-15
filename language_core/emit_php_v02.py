@@ -4,7 +4,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -16,12 +16,16 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
     functions={x['id']:x for x in instructions if x['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
@@ -92,9 +96,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='dynamicBox': t=Type('dynamic');expr='new Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif k in ('jsUndefined','jsNull'): t=Type('dynamic');expr='new Dynamic('+text(repr(Type('jsundefined' if k=='jsUndefined' else 'jsnull')))+', null)'
             elif k=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                callback_check='' if global_manifest is None else '$_heap->requireCallbackGraph('+text(graph_id)+'); '
                 captures=[v(x) for x in op['captures']];used=list(dict.fromkeys(['$_heap']+captures));args=', '.join(['$_heap','$_receiver']+['$_args['+str(i)+']' for i in range(op['arity'])]+captures)
-                callback='function($_receiver,$_args) use ('+', '.join(used)+') { return _f'+op['callee']+'('+args+'); }'
+                callback='function($_receiver,$_args) use ('+', '.join(used)+') { '+callback_check+'return _f'+op['callee']+'('+args+'); }'
                 t=Type('dynamic');expr='$_heap->jsFunctionNew('+str(op['arity'])+', '+callback+', '+str(len(captures))+')'
             elif k in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expr='$_heap->'+('jsCallBuiltin' if k=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])'
             elif k=='jsObjectGetPrototype': t=Type('dynamic');expr='$_heap->jsObjectGetPrototype('+v(op['object'])+')'
@@ -105,7 +109,6 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='jsObjectDefineIteratorSymbol': out.append(indent+'$_heap->jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+');');continue
             elif k=='jsRequireObject': t=Type('jsobject');expr='$_heap->jsRequireObject('+v(op['value'])+')'
             elif k=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expr='$_heap->jsIteratorFromObject('+v(op['object'])+')'
             elif k=='jsObjectDefaultPrototype': t=Type('jsobject');expr='$_heap->jsObjectDefaultPrototype()'
             elif k in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -115,18 +118,18 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'$_heap->'+k+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif k=='jsObjectDefineForwardAccessor': out.append(indent+'$_heap->jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+', '+text(op['mode'])+', '+v(op['field'])+');');continue
             elif k in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                callback_check='' if global_manifest is None else '$_heap->requireCallbackGraph('+text(graph_id)+'); '
                 args=['$_receiver']+(['$_value'] if op['mode']=='set' else [])
                 call=['$_heap']+args+[v(x) for x in op['captures']]
                 used=list(dict.fromkeys(['$_heap']+[v(x) for x in op['captures']]))
-                callback='function('+', '.join(args)+') use ('+', '.join(used)+') { return _f'+op['callee']+'('+', '.join(call)+'); }'
+                callback='function('+', '.join(args)+') use ('+', '.join(used)+') { '+callback_check+'return _f'+op['callee']+'('+', '.join(call)+'); }'
                 method='jsObjectDefineCallableIteratorAccessor' if k=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if k=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'$_heap->'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', new JSCallback('+callback+', '+str(len(op['captures']))+'));');continue
             elif k=='jsObjectSetPrototype': out.append(indent+'$_heap->jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif k=='jsObjectSetLiteralPrototype': out.append(indent+'$_heap->jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif k=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                callback_check='' if global_manifest is None else '$_heap->requireCallbackGraph('+text(graph_id)+'); '
                 captures=[v(x) for x in op['captures']];used=list(dict.fromkeys(['$_heap']+captures));args=', '.join(['$_heap','$_receiver']+captures)
-                callback=lambda fid: 'function($_receiver) use ('+', '.join(used)+') { return _f'+fid+'('+args+'); }'
+                callback=lambda fid: 'function($_receiver) use ('+', '.join(used)+') { '+callback_check+'return _f'+fid+'('+args+'); }'
                 close='null' if op['closeFunction'] is None else callback(op['closeFunction']);t=Type('jsiterator');expr='$_heap->jsUserIteratorNew('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', '+str(len(captures))+')'
             elif k=='jsObjectKeys': t=Type('jsiterator');expr='$_heap->jsObjectKeys('+v(op['object'])+')'
             elif k in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if k=='jsIteratorNext' else 'bool');expr='$_heap->'+('jsIteratorNext' if k=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
@@ -262,6 +265,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            'class Arr { public int $id; public string $kind; public array $values; function __construct($id,$kind,$values) { $this->id=$id; $this->kind=$kind; $this->values=$values; } }',
            'class PDict { public int $id; public string $kind; public array $values=[]; function __construct($id,$kind) { $this->id=$id; $this->kind=$kind; } }',
            'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[]; public array $objects=[]; public array $dictionaries=[]; public array $arrays=[]; private array $addresses=[],$addressEpoch=[],$addressDead=[];',
+           '  public ?string $callbackGraph=null; function requireCallbackGraph($graph) { if($this->callbackGraph!==$graph) throw new RuntimeException("UNSUPPORTED_FEATURE: shared callback graph mismatch"); }',
            '  private int $jsIteratorUnits=0,$jsAccessorUnits=0,$jsFunctionUnits=0; private $jsDefaultPrototype=null; private array $jsObjects=[],$jsIterators=[];',
            '  function jsKind($d) { if(!($d instanceof Dynamic)) throw new InvalidArgumentException(); '+''.join('if($d->tag()==='+text(repr(Type(kind)))+') { '+('if(!($d->value() instanceof JSObj) || $d->value()->owner!==$this || ($this->jsObjects[spl_object_id($d->value())]??null)!==$d->value()) throw new InvalidArgumentException(); ' if kind=='jsobject' else 'if(!(($d->value() instanceof JSBuiltin) || ($d->value() instanceof JSUserFunction)) || $d->value()->owner!==$this) throw new InvalidArgumentException(); ' if kind=='jsfunction' else '')+'return '+text(kind)+'; } ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'throw new InvalidArgumentException("unsupported JavaScript value"); }',
            '  function jsTruthy($d) { $k=$this->jsKind($d); $x=$d->value(); if($k==="jsundefined" || $k==="jsnull") return false; if($k==="jsobject" || $k==="jsfunction") return true; if($k==="bool") return $x; if($k==="text") return count($x)>0; if($k==="f64") { $n=$x->value(); return $n!=0.0 && !is_nan($n); } return gmp_cmp($x,0)!==0; }',
@@ -361,11 +365,19 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['class ArrayHandle { public Heap $owner; public Arr $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class AddressHandle { public Heap $owner; public object $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class ObjectHandle { public Heap $owner; public Obj $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class DictionaryHandle { public Heap $owner; public PDict $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class Project { public Heap $heap; public string $contract; }', 'function _global_check($name,$value) {'])
+        lines.extend(['class ArrayHandle { public Heap $owner; public Arr $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class AddressHandle { public Heap $owner; public object $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class ObjectHandle { public Heap $owner; public Obj $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class DictionaryHandle { public Heap $owner; public PDict $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class Project { public Heap $heap; public string $contract; }', 'function _global_check($heap,$name,$value) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  if($name==='+name+') {')
             if nullable: lines.append('    if($value===null) return null;')
-            if kind=='f64': lines.append('    if(!($value instanceof F64)) throw new InvalidArgumentException("invalid global"); return $value;')
+            if kind=='dynamic':
+                lines.append('    if(!($value instanceof Dynamic)) throw new InvalidArgumentException("invalid dynamic global"); $tag=$value->tag(); $v=$value->value();')
+                lines.append('    if($tag==='+text(repr(Type('jsnull')))+' || $tag==='+text(repr(Type('jsundefined')))+') { if($v!==null) throw new InvalidArgumentException(); return new Dynamic($tag,null); }')
+                lines.append('    if($tag==='+text(repr(Type('jsobject')))+' || $tag==='+text(repr(Type('jsfunction')))+') { $heap->jsKind($value); return new Dynamic($tag,$v); }')
+                lines.append('    if($tag==='+text(repr(Type('bool')))+' && is_bool($v) || $tag==='+text(repr(Type('f64')))+' && $v instanceof F64) return new Dynamic($tag,$v);')
+                for k,bits in [('i32',32),('i64',64)]:
+                    lines.append('    if($tag==='+text(repr(Type(k)))+' && $v instanceof GMP && gmp_cmp($v,gmp_neg(gmp_pow(2,'+str(bits-1)+')))>=0 && gmp_cmp($v,gmp_pow(2,'+str(bits-1)+'))<0) return new Dynamic($tag,$v);')
+                lines.append('    throw new InvalidArgumentException("unsupported dynamic global");')
+            elif kind=='f64': lines.append('    if(!($value instanceof F64)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind=='bigint': lines.append('    return _big($value);')
             elif kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind in ('i32','i64'):
@@ -375,8 +387,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             lines.append('  }')
         lines.extend(['  throw new InvalidArgumentException("unknown global");','}', 'function newProject($initial) { if(!is_array($initial) || count($initial)!='+str(len(global_manifest['globals']))+') throw new InvalidArgumentException("invalid globals"); $h=new Heap();'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check('+name+',$initial['+name+']);')
-        lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
+            name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check($h,'+name+',$initial['+name+']);')
+        lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($h,$name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
     if has_state or has_cfg_jump: lines.insert(2,'class _StateCell { public $value; function __construct($value) { $this->value=$value; } }')
     if has_cfg_jump: lines.insert(2,'class _CfgJump extends Exception { public string $target; public array $args; function __construct($target,$args) { $this->target=$target; $this->args=$args; } }')
     for fn in functions.values():
@@ -418,10 +430,11 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     for i,op in enumerate(inputs):
         if op['type'].kind=='address':
             arg=args[i];lines.append(('  if('+arg+'!==null) { ' if op['type'].nullable else '  ')+ 'if(!('+arg+' instanceof AddressHandle) || '+arg+'->owner!==$_heap || !$_heap->addressIs('+arg+'->value,'+text(op['type'].element.kind)+')) throw new InvalidArgumentException("invalid address handle"); '+arg+'='+arg+'->value;'+(' }' if op['type'].nullable else ''))
-    if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
+    if effect_manifest is not None: lines.append('  $previousEffects=$_heap->effects; $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
     if _owned_aggregate:
         roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  $_heap->claimOwned(['+', '.join(roots)+']);')
-    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : ($value instanceof Arr ? new ArrayHandle($_heap,$value) : ($_heap->addressKnown($value) ? new AddressHandle($_heap,$value) : $value))); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }','}'])
+    if global_manifest is not None: lines.append('  $previousGraph=$_heap->callbackGraph; $_heap->callbackGraph='+text(graph_id)+';')
+    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : ($value instanceof Arr ? new ArrayHandle($_heap,$value) : ($_heap->addressKnown($value) ? new AddressHandle($_heap,$value) : $value))); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }', ('  finally { '+('$_heap->callbackGraph=$previousGraph; ' if global_manifest is not None else '')+('$_heap->effects=$previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'}'])
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'
