@@ -679,3 +679,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart ortak ProjectState `newList`/`listItems` scalar typed liste handle sunar; iki girişin append/okuma örneği Dart smoke'ta 42/8/[42,8] verdi. Dynamic/iç içe liste, sözlük ABI, hostile-host ve kapsamlı doğrulama eksiktir.
 
 - Dart shared ProjectState `dynamicValue` ile scalar etiketli heterojen listeler iki public girişte Unicode/bool smoke true/true verdi. Dynamic referanslar, dictionary public ABI ve kapsamlı doğrulama eksiktir.
+
+- Dart shared ProjectState için scalar/dynamic DictionaryHandle, `newDictionary`/`dictionaryItems` ve public input/return dönüşümü eklendi. Unicode/bool dynamic sözlük iki public girişte Dart smoke true/true verdi. Nullable/nested dictionary değerleri, dynamic referans, hostile-host ve kapsamlı doğrulama açık.
