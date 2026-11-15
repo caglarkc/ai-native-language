@@ -1,7 +1,8 @@
 """Bounded Rust same-module include! graph, parsed before scalar lowering.
 
 No compiler name/type binding or Cargo features are claimed. The root and all
-included files contain only ordinary scalar functions and literal include!s.
+included files contain a closed set of functions, supported struct/impl items,
+and literal include!s.
 """
 import json
 import posixpath
@@ -31,30 +32,37 @@ def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id
         if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','Rust parser or grammar')
         try: trees[path]=json.loads(result.stdout);raws[path]=raw
         except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','Rust AST')
-    active=set();visited=set();pieces=[];entry_names=[]
+    active=set();visited=set();pieces=[];entry_names=[];function_count=0
     def visit(path,depth=0):
+        nonlocal function_count
         if depth>64: fail('RESOURCE_LIMIT','Rust include depth')
         if path in active: fail('UNSUPPORTED_FEATURE','Rust include cycle')
         if path in visited: fail('UNSUPPORTED_FEATURE','Rust repeated include')
         if path not in trees: fail('UNRESOLVED_BINDING','Rust included source')
-        active.add(path);visited.add(path);raw=raws[path]
+        active.add(path);visited.add(path);raw=raws[path];pending_attribute=False
         for item in trees[path]['children']:
             node=item['node'];piece=raw[node['start']:node['end']].decode('utf-8')
+            if pending_attribute and node['type']!='struct_item': fail('UNSUPPORTED_FEATURE','Rust attribute across include')
+            pending_attribute=node['type']=='attribute_item'
             if node['type']=='function_item':
+                function_count+=1
                 fields=[x['node'] for x in node['children'] if x['field']=='name']
                 if len(fields)!=1: fail('INVALID_FORMAT','Rust function name')
                 if path==entry_source: entry_names.append(raw[fields[0]['start']:fields[0]['end']].decode('utf-8'))
+                pieces.append(piece);continue
+            if node['type'] in ('attribute_item','struct_item','impl_item'):
                 pieces.append(piece);continue
             match=re.fullmatch(r'include!\s*\(\s*"([A-Za-z0-9_./-]+)"\s*\)\s*;',piece)
             if node['type']!='expression_statement' or not match: fail('UNSUPPORTED_FEATURE','Rust source item')
             target=posixpath.normpath(posixpath.join(posixpath.dirname(path),match.group(1)))
             if target.startswith('../') or target.startswith('/'): fail('INVALID_FORMAT','Rust include path')
             visit(target,depth+1)
+        if pending_attribute: fail('UNSUPPORTED_FEATURE','Rust attribute at include boundary')
         active.remove(path)
     visit(root_source)
     if visited!=set(sources): fail('UNRESOLVED_BINDING','unused Rust source')
     if entry_name is not None and entry_name not in entry_names: fail('UNRESOLVED_BINDING','Rust entry source')
-    if entry_name is None and len(pieces)!=1: fail('UNSUPPORTED_FEATURE','choose Rust entry')
+    if entry_name is None and function_count!=1: fail('UNSUPPORTED_FEATURE','choose Rust entry')
     return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=entry_name,program_id=program_id,timeout=timeout)
 
 
