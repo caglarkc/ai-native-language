@@ -17,7 +17,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','R address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -121,6 +122,13 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dictGet': t=scope[op['dict']].element;expr='.dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif k=='dictDelete': out.append(indent+'.dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
+            elif k=='addressFromArray': t=Type('address',element=scope[op['array']].element);expr='.address_array('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expr='.address_field('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='addressAdd': t=Type('address',element=scope[op['address']].element);expr='.address_add('+v(op['address'])+', '+v(op['delta'])+')'
+            elif k=='addressLoad': t=scope[op['address']].element;expr='.address_load('+v(op['address'])+')'
+            elif k=='addressStore': out.append(indent+'.address_store('+v(op['address'])+', '+v(op['value'])+')');continue
+            elif k in ('addressEq','addressLt','addressDiff'): t=Type('i64' if k=='addressDiff' else 'bool');expr='.address_compare('+v(op['left'])+', '+v(op['right'])+', '+text({'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[k])+')'
+            elif k=='addressInvalidate': out.append(indent+'.address_invalidate('+v(op['base'])+')');continue
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='gmp::as.bigz(.array_length('+v(op['array'])+'))'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='.array_load('+v(op['array'])+', '+v(op['index'])+')'
@@ -305,8 +313,19 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .array_length <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); .log(list("array_length",a$id)); length(a$values) }',
            '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
            '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',
-           '    .array_append <- function(a,v) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(length(a$values)>=1000000L || .heap$elements>=1000000L) stop("RESOURCE_LIMIT"); .log(list("array_append",a$id,length(a$values))); a$values[length(a$values)+1L] <- list(v); .heap$elements <- .heap$elements+1L; invisible(NULL) }',
-           '    .array_pop <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); n <- length(a$values); if(n==0L) .throw("java.lang.ArrayIndexOutOfBoundsException"); .log(list("array_pop",a$id,n-1L)); a$values[n] <- NULL; .heap$elements <- .heap$elements-1L }',
+           '    .addr_init <- function() { if(is.null(.heap$address_records)) { .heap$address_records <- list(); .heap$address_epoch <- list(); .heap$address_dead <- list() } }',
+           '    .addr_mint <- function(base,field,offset) { .addr_init(); key <- as.character(base$id); if(isTRUE(.heap$address_dead[[key]])) .throw("c.UndefinedBehavior"); if(length(.heap$address_records)>=10000L) stop("RESOURCE_LIMIT"); p <- new.env(parent=emptyenv()); p$id <- length(.heap$address_records)+1L; .heap$address_records[[p$id]] <- list(handle=p,base=base,field=field,offset=offset,epoch=if(is.null(.heap$address_epoch[[key]])) 0L else .heap$address_epoch[[key]]); p }',
+           '    .addr_check <- function(p) { .addr_init(); if(is.null(p)) .throw("c.UndefinedBehavior"); if(!is.environment(p) || is.null(p$id) || p$id<1L || p$id>length(.heap$address_records)) stop("invalid address"); a <- .heap$address_records[[p$id]]; if(!identical(a$handle,p)) stop("invalid address"); key <- as.character(a$base$id); epoch <- if(is.null(.heap$address_epoch[[key]])) 0L else .heap$address_epoch[[key]]; if(isTRUE(.heap$address_dead[[key]]) || epoch!=a$epoch) .throw("c.UndefinedBehavior"); n <- if(is.null(a$field)) length(a$base$values) else 1L; if(a$offset<0 || a$offset>n) .throw("c.UndefinedBehavior"); list(a=a,n=n) }',
+           '    .address_array <- function(a,i) { if(is.null(a)) .throw("c.UndefinedBehavior"); if(!is.environment(a) || !identical(.heap$arrays[[as.character(a$id)]],a)) stop("foreign array"); if(i<0 || i>length(a$values)) .throw("c.UndefinedBehavior"); .addr_mint(a,NULL,as.integer(i)) }',
+           '    .address_field <- function(o,f) { if(is.null(o)) .throw("c.UndefinedBehavior"); if(!is.environment(o) || !identical(.heap$objects[[as.character(o$id)]],o) || !exists(f,envir=o$fields,inherits=FALSE)) stop("invalid field"); .addr_mint(o,f,0L) }',
+           '    .address_add <- function(p,d) { x <- .addr_check(p); if(d < -x$a$offset || d > x$n-x$a$offset) .throw("c.UndefinedBehavior"); .addr_mint(x$a$base,x$a$field,x$a$offset+as.integer(d)) }',
+           '    .address_load <- function(p) { x <- .addr_check(p); if(x$a$offset==x$n) .throw("c.UndefinedBehavior"); if(is.null(x$a$field)) .array_load(x$a$base,gmp::as.bigz(x$a$offset)) else .load(x$a$base,x$a$field) }',
+           '    .address_store <- function(p,v) { x <- .addr_check(p); if(x$a$offset==x$n) .throw("c.UndefinedBehavior"); if(is.null(x$a$field)) .array_store(x$a$base,gmp::as.bigz(x$a$offset),v) else .store(x$a$base,x$a$field,v) }',
+           '    .address_compare <- function(p,q,op) { if(op=="eq" && (is.null(p) || is.null(q))) return(is.null(p) && is.null(q)); a <- .addr_check(p)$a; b <- .addr_check(q)$a; if(!identical(a$base,b$base) || !identical(a$field,b$field)) .throw("c.UnsupportedPointerComparison"); if(op=="eq") a$offset==b$offset else if(op=="lt") a$offset<b$offset else gmp::as.bigz(a$offset-b$offset) }',
+           '    .address_invalidate <- function(base) { .addr_init(); if(!is.environment(base) || !(identical(.heap$arrays[[as.character(base$id)]],base) || identical(.heap$objects[[as.character(base$id)]],base))) stop("invalid address base"); .heap$address_dead[[as.character(base$id)]] <- TRUE; invisible(NULL) }',
+           '    .address_resize <- function(base) { .addr_init(); key <- as.character(base$id); .heap$address_epoch[[key]] <- if(is.null(.heap$address_epoch[[key]])) 1L else .heap$address_epoch[[key]]+1L }',
+           '    .array_append <- function(a,v) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(length(a$values)>=1000000L || .heap$elements>=1000000L) stop("RESOURCE_LIMIT"); .log(list("array_append",a$id,length(a$values))); a$values[length(a$values)+1L] <- list(v); .heap$elements <- .heap$elements+1L; .address_resize(a); invisible(NULL) }',
+           '    .array_pop <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); n <- length(a$values); if(n==0L) .throw("java.lang.ArrayIndexOutOfBoundsException"); .log(list("array_pop",a$id,n-1L)); a$values[n] <- NULL; .heap$elements <- .heap$elements-1L; .address_resize(a) }',
            '    .array_store <- function(a,i,v) { j <- .check(a,i); .log(list("array_store",a$id,j-1L)); a$values[j] <- list(v); invisible(NULL) }'])
     if global_manifest is not None:
         lines.append('    .global_read <- function(name) { if(!exists(name,envir=.project$globals,inherits=FALSE)) stop("unknown global"); .log(list("global_load",name)); get(name,envir=.project$globals,inherits=FALSE) }')
