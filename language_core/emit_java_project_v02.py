@@ -1,5 +1,6 @@
 """Experimental single-class Java multi-entry emitter with one project heap."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
@@ -12,6 +13,16 @@ from .values_v02 import Type
 def emit_java_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    # All entries share one nominal universe.  Materialize the union in each
+    # emitted program so runtime helpers and address-field contracts agree.
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
     from .java_build_v02 import effect_manifest_from_build
     for module in collection['modules']:
@@ -35,7 +46,8 @@ def emit_java_project(collection):
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_java(entry['program'],global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_java(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None)
             match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','Java emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
