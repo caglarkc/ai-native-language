@@ -166,6 +166,7 @@ class Extract {
     if(depth>64) throw new IllegalArgumentException("expression depth");
     Tree t=path.getLeaf(); String ty=type(path);
     if(t instanceof ParenthesizedTree p) return expression(new TreePath(path,p.getExpression()),depth+1);
+    if(extended && t instanceof TypeCastTree cast && ty.equals("int")) { TreePath operand=new TreePath(path,cast.getExpression()); if(type(operand).equals("int")) return expression(operand,depth+1); if(type(operand).equals("long")) return "{\"kind\":\"narrow\",\"type\":\"int\",\"value\":"+expression(operand,depth+1)+"}"; throw new IllegalArgumentException("numeric cast"); }
     if(t instanceof LiteralTree l) {
       Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && v instanceof String))) throw new IllegalArgumentException("literal");
       return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";

@@ -526,9 +526,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
         if language in ('rust','csharp') and kind in ('type_cast_expression','cast_expression'):
             target=check_type(field(node,'type'));value,t=expression(field(node,'value'),region,scope,depth+1)
-            if target!='i64' or t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source numeric cast')
-            if t=='i32': out=ident();region.append({'op':'i32ToI64','id':out,'value':value});value=out
-            return value,'i64'
+            if target=='i64' and t in ('i32','i64'):
+                if t=='i32': out=ident();region.append({'op':'i32ToI64','id':out,'value':value});value=out
+                return value,'i64'
+            if target=='i32' and t=='i32': return value,'i32'
+            if language=='rust' and target=='i32' and t=='i64': out=ident();region.append({'op':'i64ToI32','id':out,'value':value});return out,'i32'
+            fail('UNSUPPORTED_FEATURE','source numeric cast')
         if kind in ('parenthesized_expression',):
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source parentheses')
@@ -569,6 +572,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     inner=children(part)
                     if len(inner)!=1: fail('UNSUPPORTED_FEATURE','C# parentheses')
                     return unchecked_expr(inner[0],level+1)
+                if part['type']=='cast_expression' and text(field(part,'type'))=='int':
+                    value,t=unchecked_expr(field(part,'value'),level+1)
+                    if t=='i32': return value,t
+                    if t=='i64': out=ident();region.append({'op':'i64ToI32','id':out,'value':value});return out,'i32'
+                    fail('UNSUPPORTED_FEATURE','C# unchecked numeric cast')
                 if part['type']=='binary_expression':
                     left_node=field(part,'left');right_node=field(part,'right');operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
                     if operator in ('+','-','*'):
@@ -740,6 +748,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if method=='toLong' and not arguments and receiver[1] in ('i32','i64'):
                             if receiver[1]=='i64': return receiver
                             out=ident();region.append({'op':'i32ToI64','id':out,'value':receiver[0]});return out,'i64'
+                        if method=='toInt' and not arguments and receiver[1] in ('i32','i64'):
+                            if receiver[1]=='i32': return receiver
+                            out=ident();region.append({'op':'i64ToI32','id':out,'value':receiver[0]});return out,'i32'
                         if not receiver[1].startswith('class:'): fail('INVALID_PROGRAM','Kotlin method receiver')
                         key=receiver[1][6:]+'.'+method
                         if key not in functions: fail('UNRESOLVED_BINDING','Kotlin method')

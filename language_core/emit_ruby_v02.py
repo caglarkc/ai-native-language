@@ -70,6 +70,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr='_float_op('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expr='('+v(op['value'])+' < -2147483648 || '+v(op['value'])+' > 2147483647 ? (raise VMThrow.new("python.IndexError")) : '+v(op['value'])+')'
+            elif kind=='i64ToI32': t=Type('i32');expr='_wrap('+v(op['value'])+', 32)'
             elif kind=='i32ToI64': t=Type('i64');expr=v(op['value'])
             elif kind=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
             elif kind=='unicodeAtBig': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'

@@ -1503,3 +1503,5 @@ Java resolved external effect calls now widen admitted int arguments to an expli
 The restricted Java static initializer evaluator also accepts int-to-long assignment within its existing pure same-class initializer profile. A JDK 17/SharedProject smoke initialized a long field from an int field and returned -1. General Java class-loading order and side-effectful initializers remain unsupported.
 
 Rust `as i64`, C# `(long)` and Kotlin `Int.toLong()`/`Long.toLong()` now use the shared widening operation for admitted signed inputs. Three P smokes preserved i32 minimum. Other casts, unsigned values, narrowing and target execution remain open.
+
+P now provides i64-to-i32 two’s-complement narrowing, with lowering across registered targets and linker support. Rust `as i32`, Kotlin `toInt()`, Java `(int)` and C# `unchecked((int)...)` use it in their admitted profiles; a P smoke covered i64 minimum and 32-bit boundaries, and Node returned -1 for 4294967295. All 17 targets emitted the small program, but only P and Node were executed. Checked C# narrowing, other conversions and target-specific equivalence remain open.

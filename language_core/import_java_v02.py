@@ -219,6 +219,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             obj,obj_type=expression(x['object'],region,scope,depth+1)
             if not obj_type.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
             result=ident();region.append({'op':'load','id':result,'object':obj,'field':x['field']});return result,typ
+        if kind=='narrow':
+            value,t=expression(x['value'],region,scope,depth+1)
+            if t!='i64' or typ!='i32': fail('INVALID_PROGRAM','Java numeric cast')
+            result=ident();region.append({'op':'i64ToI32','id':result,'value':value});return result,'i32'
         if kind=='not':
             value,t=expression(x['value'],region,scope,depth+1)
             if t!='bool': fail('INVALID_PROGRAM','boolean operand')

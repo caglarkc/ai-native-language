@@ -176,6 +176,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
+            elif kind=='i64ToI32': t=Type('i32');expression=v(op['value'])+'.toSigned(32)'
             elif kind=='i32ToI64': t=Type('i64');expression=v(op['value'])
             elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt.from('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
