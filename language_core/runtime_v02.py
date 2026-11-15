@@ -285,6 +285,21 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','function','receiver','args'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['receiver'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript builtin call')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind in ('jsObjectGetIteratorSymbol','jsObjectHasOwnIteratorSymbol','jsObjectDeleteIteratorSymbol'):
+                record(op,('op','id','object'))
+                if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript symbol receiver')
+                new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGetIteratorSymbol' else 'bool')
+            elif kind=='jsObjectSetIteratorSymbol':
+                record(op,('op','object','value'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol assignment')
+            elif kind=='jsRequireObject':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object coercion')
+                new_id(op['id']);scope[op['id']]=Type('jsobject')
+            elif kind=='jsIteratorFromObject':
+                record(op,('op','id','object'))
+                if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript iterator receiver')
+                new_id(op['id']);scope[op['id']]=Type('jsiterator')
             elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
                 record(op,('op','id','object','key'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript object operand')
@@ -653,6 +668,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind in ('jsCallBuiltin','jsCall'):
                     call=heap.js_call_builtin if kind=='jsCallBuiltin' else heap.js_call
                     scope[op['id']]=call(scope[op['function']],scope[op['receiver']],[scope[x] for x in op['args']])
+                elif kind=='jsObjectGetIteratorSymbol': scope[op['id']]=heap.js_object_get_iterator_symbol(scope[op['object']])
+                elif kind=='jsObjectHasOwnIteratorSymbol': scope[op['id']]=heap.js_object_has_own_iterator_symbol(scope[op['object']])
+                elif kind=='jsObjectDeleteIteratorSymbol': scope[op['id']]=heap.js_object_delete_iterator_symbol(scope[op['object']])
+                elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
+                elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])
+                elif kind=='jsIteratorFromObject':
+                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                    scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
                 elif kind=='jsObjectDefaultPrototype': scope[op['id']]=heap.js_object_default_prototype()
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])

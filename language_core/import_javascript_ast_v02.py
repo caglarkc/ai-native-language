@@ -68,7 +68,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
         signatures[name]=(ident(),args,returns)
     object_shapes={};object_fields={}
+    pending_symbols=[tree];has_iterator_symbol=False
+    while pending_symbols:
+        candidate=pending_symbols.pop()
+        if isinstance(candidate,dict):
+            if candidate.get('type')=='MemberExpression' and candidate.get('object',{}).get('name')=='Symbol' and candidate.get('property',{}).get('name')=='iterator': has_iterator_symbol=True
+            pending_symbols.extend(candidate.values())
+        elif isinstance(candidate,list): pending_symbols.extend(candidate)
     def descriptor(kind):
+        if kind=='jsuseriterator': return {'kind':'jsiterator'}
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
         if kind=='text': return {'kind':'text','nullable':False}
         if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:]=='text' else kind[5:]},'nullable':False}
@@ -89,10 +97,31 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='text': return value
         if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
         boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
+    def iterator_symbol(node,scope):
+        return node.get('type')=='MemberExpression' and not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and node.get('property',{}).get('name')=='iterator' and unshadowed_builtin('Symbol',scope)
+    def safe_user_iterator_body(node):
+        def expression_safe(x):
+            if not isinstance(x,dict): return False
+            kind=x.get('type')
+            if kind in ('Literal','Identifier'): return True
+            if kind=='UnaryExpression' and x.get('operator')=='!': return expression_safe(x.get('argument'))
+            if kind in ('BinaryExpression','LogicalExpression') and x.get('operator') in ('===','!==','&&','||'): return expression_safe(x.get('left')) and expression_safe(x.get('right'))
+            return False
+        kind=node.get('type')
+        if kind=='BlockStatement': return all(safe_user_iterator_body(x) for x in node.get('body',[]))
+        if kind=='EmptyStatement': return True
+        if kind=='IfStatement': return expression_safe(node.get('test')) and safe_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or safe_user_iterator_body(node['alternate']))
+        if kind=='ExpressionStatement':
+            e=node.get('expression',{});return e.get('type')=='AssignmentExpression' and e.get('operator')=='=' and e.get('left',{}).get('type')=='Identifier' and expression_safe(e.get('right'))
+        return False
     def copy_object_data(target,source,region,*,define=False):
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
+        symbol_snapshot=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':symbol_snapshot,'object':source}) if has_iterator_symbol else None
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
         region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectHasOwn','id':present,'object':source,'key':key},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
+        if has_iterator_symbol:
+            present_symbol=ident();symbol_value=ident()
+            region.append({'op':'if','condition':symbol_snapshot,'then':[{'op':'jsObjectHasOwnIteratorSymbol','id':present_symbol,'object':source},{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetIteratorSymbol','id':symbol_value,'object':source},{'op':'jsObjectSetIteratorSymbol','object':target,'value':symbol_value}],'else':[]}],'else':[]})
     def copy_text_data(target,source,region,*,define=False):
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
@@ -220,7 +249,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
             null_prototype=bool(len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null')
-            default_prototype=bool(len(prototype)==1 and not null_prototype) or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') or p.get('method') for p in properties))
+            default_prototype=bool(len(prototype)==1 and not null_prototype) or not prototype and (not properties or returns=='dynamic' or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') or p.get('method') for p in properties))
             if null_prototype or default_prototype:
                 obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') or prop.get('method') for prop in properties)
                 if default_prototype:
@@ -244,7 +273,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         continue
                     if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
-                    if prop.get('computed'):
+                    symbol=prop.get('computed') and iterator_symbol(key_node,scope)
+                    if symbol and prop['kind'] in ('get','set'): fail('UNSUPPORTED_FEATURE','JavaScript symbol accessor descriptor')
+                    if symbol: key=None
+                    elif prop.get('computed'):
                         key,kt=expression(key_node,region,scope,depth+1)
                         key=property_key_value(key,kt,region)
                     else:
@@ -282,7 +314,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if not method_terminates(body):
                             undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                         definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
-                        function=ident();region.extend([{'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]},{'op':'jsObjectDefineData','object':obj,'key':key,'value':function}])
+                        function=ident();region.append({'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]});region.append({'op':'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineData','object':obj,'key':key,'value':function})
                     elif prop['kind'] in ('get','set'):
                         try: field=forward_accessor_field(prop)
                         except CoreError as error:
@@ -321,7 +353,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
                     else:
                         value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
-                        region.append({'op':'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
+                        region.append({'op':'jsObjectSetIteratorSymbol','object':obj,'value':value} if symbol else {'op':'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
                 return obj,'jsobject'
             fields={};field_types={}
             for prop in properties:
@@ -363,7 +395,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind.startswith('object:'):
                 obj,name,t=object_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
             if kind=='jsobject':
-                key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsObjectGet','id':result,'object':value,'key':key});return result,'dynamic'
+                result=ident()
+                if node.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':result,'object':value})
+                else:
+                    key=js_property_key(node,region,scope,depth);region.append({'op':'jsObjectGet','id':result,'object':value,'key':key})
+                return result,'dynamic'
             array,element,index=array_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return array_unbox(result,element,region),element
         if k=='UnaryExpression':
             if node['operator']=='typeof':
@@ -464,7 +500,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
             base,kind=expression(callee['object'],region,scope,depth+1)
             if kind=='jsobject':
-                key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsObjectGet','id':function,'object':base,'key':key});receiver=dynamic_value(base,kind,region)
+                function=ident()
+                if callee.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':function,'object':base})
+                else:
+                    key=js_property_key(callee,region,scope,depth+1);region.append({'op':'jsObjectGet','id':function,'object':base,'key':key})
+                receiver=dynamic_value(base,kind,region)
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript builtin call arguments')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
@@ -641,8 +681,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         base_value=expression(target.get('object',{}),region,scope)
                         if base_value[1]=='jsobject':
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
-                            key=js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
-                            region.append({'op':'jsObjectSet','object':base_value[0],'key':key,'value':value});continue
+                            symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key=None if symbol else js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':'jsObjectSet','object':base_value[0],'key':key,'value':value});continue
                         if base_value[1].startswith('object:'):
                             obj,name,field_type=object_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
@@ -819,7 +859,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 if any(x in names or x in global_bindings or x in signatures for x in (source,counter,cache)): fail('CONFLICT','JavaScript for-of temporary name')
-                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache}
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body'])}
                 value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
                 loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post}
@@ -858,7 +898,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             def cfg_condition(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='forOfCondition':
                     array,kind=local[node['array']];index,index_kind=local[node['counter']]
-                    if kind=='jsiterator':
+                    if kind in ('jsiterator','jsuseriterator'):
                         value=ident();done=ident();test=ident();region.extend([{'op':'jsIteratorNext','id':value,'iterator':array},{'op':'jsIteratorDone','id':done,'iterator':array},{'op':'not','id':test,'value':done}]);local[node['cache']]=(value,'dynamic');return test,'bool'
                     if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
                     length=ident();test=ident();region.extend([{'op':'codePointLength','id':length,'text':array} if kind=='text' else {'op':'arrayLength','id':length,'array':array},{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
@@ -875,12 +915,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys receiver')
                         array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
                     else: array,kind=expression(source,region,local,depth)
-                    if kind not in ('text','jsiterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
-                    element='text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
+                    if kind=='jsobject':
+                        if not item['userIteratorSafe']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
+                        method=ident();receiver=dynamic_value(array,kind,region);result=ident();obj=ident();iterator=ident();cached=ident()
+                        region.extend([{'op':'jsObjectGetIteratorSymbol','id':method,'object':array},{'op':'jsCall','id':result,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':obj,'value':result},{'op':'jsIteratorFromObject','id':iterator,'object':obj},{'op':'jsUndefined','id':cached}]);array=iterator;kind='jsuseriterator';local[item['cache']]=(cached,'dynamic')
+                    if kind not in ('text','jsiterator','jsuseriterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
+                    element='dynamic' if kind=='jsuseriterator' else 'text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
                     region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'jsUndefined','id':initial} if element=='dynamic' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
                 if synthetic=='forOfValue':
                     array,kind=local[item['array']];index,index_kind=local[item['counter']]
+                    if kind=='jsuseriterator': local[item['binding']]=(local[item['cache']][0],'dynamic');return region
                     if kind=='jsiterator':
                         value=ident();region.append({'op':'dynamicUnbox','id':value,'value':local[item['cache']][0],'type':descriptor('text')});local[item['binding']]=(value,'text');return region
                     if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
