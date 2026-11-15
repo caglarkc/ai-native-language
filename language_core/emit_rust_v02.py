@@ -25,7 +25,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -228,7 +228,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
            '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Dynamic(Rc<Dynamic>), Exception(Rc<PException>), Unit }',
-           '#[derive(Debug)] pub struct Obj { id:usize, kind:String, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
+           '#[derive(Debug)] pub struct Obj { id:usize, kind:String, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, kind:String, values:Vec<Value> }',
            '#[derive(Debug,Clone)] pub struct PException { kind:String, ancestors:Vec<String>, message:Vec<i32> } impl PException { pub fn type_name(&self)->&str { &self.kind } pub fn ancestors(&self)->&[String] { &self.ancestors } pub fn message(&self)->&[i32] { &self.message } }',
            '#[derive(Debug)] pub struct Dynamic { tag:String, value:Value }',
            'fn _dynamic_ref_is(x:&Rc<Dynamic>,tags:&[String],allowed:&[String])->bool { if !tags.contains(&x.tag) { return false } match &x.value { Value::Ref(Some(o))=>allowed.contains(&o.borrow().kind), _=>false } }',
@@ -236,7 +236,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
            'fn _dynamic_unbox(x:&Rc<Dynamic>,tag:String)->Result<Value,String> { if x.tag!=tag { return Err("python.TypeError".into()) } Ok(x.value.clone()) }',
            '#[derive(Debug)] pub struct Dict { id:usize, kind:String, values:std::collections::HashMap<Vec<i32>,Value>, order:Vec<Vec<i32>> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
-           '#[derive(Default)] struct Heap { objects:Vec<Rc<RefCell<Obj>>>, dictionaries:Vec<Rc<RefCell<Dict>>>, sequence:usize, elements:usize, key_units:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>, globals:std::collections::HashMap<String,Value> }',
+           '#[derive(Default)] struct Heap { objects:Vec<Rc<RefCell<Obj>>>, dictionaries:Vec<Rc<RefCell<Dict>>>, arrays:Vec<Rc<RefCell<Arr>>>, sequence:usize, elements:usize, key_units:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>, globals:std::collections::HashMap<String,Value> }',
            'impl Heap {',
            ' fn log(&mut self,parts:Vec<String>) { if self.events.len()>=100000 { panic!("RESOURCE_LIMIT") } self.events.push(parts) }',
            ' fn object_class(&self,o:&Option<Rc<RefCell<Obj>>>)->Result<String,String> { let o=o.as_ref().ok_or("java.lang.NullPointerException")?; let kind=o.borrow().kind.clone(); Ok(kind) }',
@@ -250,7 +250,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
            ' fn dict_get(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>)->Result<Value,String> { let d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; let v=d.values.get(k.as_ref()).cloned().ok_or("python.KeyError")?; self.log(vec!["dict_get".into(),d.id.to_string()]); Ok(v) }',
            ' fn dict_set(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>,v:Value)->Result<(),String> { let mut d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow_mut(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; let fresh=!d.values.contains_key(k.as_ref()); if fresh && (self.elements>=1000000 || self.key_units+k.len()>1000000) { panic!("RESOURCE_LIMIT") } self.log(vec!["dict_set".into(),d.id.to_string()]); d.values.insert(k.as_ref().clone(),v); if fresh { self.elements+=1; self.key_units+=k.len(); d.order.push(k.as_ref().clone()) } Ok(()) }',
            ' fn dict_delete(&mut self,d:&Option<Rc<RefCell<Dict>>>,k:&Option<Rc<Vec<i32>>>)->Result<(),String> { let mut d=d.as_ref().ok_or("java.lang.NullPointerException")?.borrow_mut(); let k=k.as_ref().ok_or("INVALID_PROGRAM")?; if !d.values.contains_key(k.as_ref()) { return Err("python.KeyError".into()) } self.log(vec!["dict_delete".into(),d.id.to_string()]); d.values.remove(k.as_ref()); d.order.retain(|x| x!=k.as_ref()); self.elements-=1; self.key_units-=k.len(); Ok(()) }',
-           ' fn array_new(&mut self,kind:String,n:i32)->Result<Option<Rc<RefCell<Arr>>>,String> { if n<0 { return Err("java.lang.NegativeArraySizeException".into()) } let n=n as usize; if n>1000000 || self.elements+n>1000000 || self.sequence>=10000 { panic!("RESOURCE_LIMIT") } let value=match kind.as_str() { "bool"=>Value::Bool(false), "i32"=>Value::I32(0), "i64"=>Value::I64(0), "f64"=>Value::F64(0), "text"=>Value::Text(None), "unicode"=>Value::Unicode(None), "ref"=>Value::Ref(None), "array"=>Value::Array(None), "dict"=>Value::Dict(None), "dynamic"=>Value::Dynamic(Rc::new(Dynamic{tag:'+rust_string(repr(Type('bool')))+',value:Value::Bool(false)})), _=>panic!("INVALID_PROGRAM") }; self.sequence+=1; self.elements+=n; let id=self.sequence; let a=Rc::new(RefCell::new(Arr{id,values:vec![value;n]})); self.log(vec!["array_new".into(),id.to_string(),n.to_string()]); Ok(Some(a)) }',
+           ' fn array_new(&mut self,kind:String,n:i32)->Result<Option<Rc<RefCell<Arr>>>,String> { if n<0 { return Err("java.lang.NegativeArraySizeException".into()) } let n=n as usize; if n>1000000 || self.elements+n>1000000 || self.sequence>=10000 { panic!("RESOURCE_LIMIT") } let value=match kind.as_str() { "bool"=>Value::Bool(false), "i32"=>Value::I32(0), "i64"=>Value::I64(0), "f64"=>Value::F64(0), "text"=>Value::Text(None), "unicode"=>Value::Unicode(None), "ref"=>Value::Ref(None), "array"=>Value::Array(None), "dict"=>Value::Dict(None), "dynamic"=>Value::Dynamic(Rc::new(Dynamic{tag:'+rust_string(repr(Type('bool')))+',value:Value::Bool(false)})), _=>panic!("INVALID_PROGRAM") }; self.sequence+=1; self.elements+=n; let id=self.sequence; let a=Rc::new(RefCell::new(Arr{id,kind,values:vec![value;n]})); self.arrays.push(a.clone()); self.log(vec!["array_new".into(),id.to_string(),n.to_string()]); Ok(Some(a)) }',
            ' fn array_length(&mut self,a:&Option<Rc<RefCell<Arr>>>)->Result<i32,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); self.log(vec!["array_length".into(),a.id.to_string()]); Ok(a.values.len() as i32) }',
            ' fn array_load(&mut self,a:&Option<Rc<RefCell<Arr>>>,i:i32)->Result<Value,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); if i<0 || i as usize>=a.values.len() { return Err("java.lang.ArrayIndexOutOfBoundsException".into()) } self.log(vec!["array_load".into(),a.id.to_string(),i.to_string()]); Ok(a.values[i as usize].clone()) }',
            ' fn array_append(&mut self,a:&Option<Rc<RefCell<Arr>>>,value:Value)->Result<(),String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let mut a=a.borrow_mut(); if a.values.len()>=1000000 || self.elements>=1000000 { panic!("RESOURCE_LIMIT") } self.log(vec!["array_append".into(),a.id.to_string(),a.values.len().to_string()]); a.values.push(value); self.elements+=1; Ok(()) }',
@@ -290,7 +290,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['pub struct DictionaryHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Dict>> }', 'pub struct ObjectHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Obj>> }', 'pub struct Project { heap:Rc<RefCell<Heap>>, contract:String }', 'fn _global_check(name:&str,value:&Value)->bool { match (name,value) {'])
+        lines.extend(['pub struct ArrayHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Arr>> }', 'pub struct DictionaryHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Dict>> }', 'pub struct ObjectHandle { owner:Rc<RefCell<Heap>>, value:Rc<RefCell<Obj>> }', 'pub struct Project { heap:Rc<RefCell<Heap>>, contract:String }', 'fn _global_check(name:&str,value:&Value)->bool { match (name,value) {'])
         for declaration in global_manifest['globals']:
             raw=declaration['name'].encode('utf-8');name='String::from_utf8(vec!['+', '.join(str(x) for x in raw)+']).unwrap()';t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             if kind=='bigint': check='matches!(value,Value::Bigint(x) if x.to_string().trim_start_matches(\"-\").len()<=4096)'
@@ -322,8 +322,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    args=[v(op['id'])+': '+('&ObjectHandle' if op['type'].kind=='ref' else '&DictionaryHandle' if op['type'].kind=='dict' else typename(op['type'])) for op in inputs]
-    values=', '.join(('Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict') else v(op['id']) for op in inputs)
+    args=[v(op['id'])+': '+('&ObjectHandle' if op['type'].kind=='ref' else '&DictionaryHandle' if op['type'].kind=='dict' else '&ArrayHandle' if op['type'].kind=='array' else typename(op['type'])) for op in inputs]
+    values=', '.join(('Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array') else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project:&Project']
     if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
     bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
@@ -335,6 +335,9 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);heap_init+=' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(dict_kind(op['type'].element))+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'
+    for op in inputs:
+        if op['type'].kind=='array':
+            arg=v(op['id']);heap_init+=' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || '+arg+'.value.borrow().kind != '+rust_string(op['type'].element.kind)+' { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'
     events=('heap.borrow().events[event_start..].to_vec()' if global_manifest is not None else 'heap.borrow().events.clone()')
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events='+events+'; Outcome { result, events } }')
     if has_exception:
