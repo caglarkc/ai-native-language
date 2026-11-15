@@ -37,18 +37,24 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};names=set()
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={}
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
         if node.get('kind')!='FunctionDecl': fail('UNSUPPORTED_FEATURE','C top-level declaration')
         name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
-        if not isinstance(name,str) or name in names or len(bodies)!=1 or len(children)!=len(params)+1 or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
-        names.add(name);result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
+        if not isinstance(name,str) or len(bodies)>1 or len(children)!=len(params)+len(bodies) or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
+        result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
         if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
         try: kinds=[mapping[x['type']['qualType']] for x in params]
         except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
         if len(params)>64: fail('RESOURCE_LIMIT','C parameter count')
-        fid=ident();signatures[node['id']]=(fid,kinds,mapping[result_type]);definitions.append((node,params,bodies[0]))
+        decls.append((node,name,kinds,mapping[result_type]))
+        if bodies:
+            if name in by_name: fail('UNSUPPORTED_FEATURE','C duplicate definition or overload')
+            fid=ident();by_name[name]=(fid,kinds,mapping[result_type]);definitions.append((node,params,bodies[0]))
+    for node,name,kinds,returns in decls:
+        if name not in by_name or by_name[name][1:]!=(kinds,returns): fail('UNRESOLVED_BINDING','C external function declaration')
+        signatures[node['id']]=by_name[name]
     if not definitions or len(definitions)>1000: fail('RESOURCE_LIMIT','C function count')
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
