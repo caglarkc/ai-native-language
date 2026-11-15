@@ -21,7 +21,6 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     ref_inputs=[op['type'] for op in instructions if op['op']=='input' and op['type'].kind=='ref']
     if ref_inputs:
         for t in ref_inputs:
-            if t.nullable: fail('UNSUPPORTED_FEATURE','JavaScript nullable object input ABI')
             for cid,fields in classes.items():
                 if t.nominal in classes.mro[cid] and any(field.kind not in ('bool','i32','i64','bigint','f64','unicode','text','bytes') and not (field.kind=='array' and not field.nullable and field.element.kind in ('bool','i32','i64','bigint','f64','dynamic') and not field.element.nullable) for field in fields.values()): fail('UNSUPPORTED_FEATURE','JavaScript object input field ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -189,15 +188,18 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
         if kind=='array':
-            if item['type'].nullable or item['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or item['type'].element.nullable: fail('UNSUPPORTED_FEATURE','JavaScript array input type')
-            lines.append('  if (!_state || !_state._storage || !_state._storage.heap.arrayIs('+name+', '+q(item['type'].element.kind)+')) throw new TypeError("invalid array handle");')
-            lines.append('  _state._storage.heap.arrayValidate('+name+');');continue
+            if item['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or item['type'].element.nullable: fail('UNSUPPORTED_FEATURE','JavaScript array input type')
+            condition='!_state || !_state._storage || '+(name+' !== null && ' if item['type'].nullable else '')+'!_state._storage.heap.arrayIs('+name+', '+q(item['type'].element.kind)+')'
+            lines.append('  if ('+condition+') throw new TypeError("invalid array handle");')
+            lines.append('  '+('if ('+name+' !== null) ' if item['type'].nullable else '')+'_state._storage.heap.arrayValidate('+name+');');continue
         if kind=='ref':
             allowed=[cid for cid in classes if item['type'].nominal in classes.mro[cid]]
-            lines.append('  if (!_state || !_state._storage || !_state._storage.heap.objectIs('+name+', '+q(allowed)+')) throw new TypeError("invalid object handle");')
-            lines.append('  _state._storage.heap.objectValidate('+name+', '+q({c['id']:c['fields'] for c in program['classes'] if c['id'] in allowed})+');');continue
+            condition='!_state || !_state._storage || '+(name+' !== null && ' if item['type'].nullable else '')+'!_state._storage.heap.objectIs('+name+', '+q(allowed)+')'
+            lines.append('  if ('+condition+') throw new TypeError("invalid object handle");')
+            lines.append('  '+('if ('+name+' !== null) ' if item['type'].nullable else '')+'_state._storage.heap.objectValidate('+name+', '+q({c['id']:c['fields'] for c in program['classes'] if c['id'] in allowed})+');');continue
         if kind=='dict':
-            lines.append('  if (!_state || !_state._storage || !_state._storage.heap.dictIs('+name+', '+q(dict_kind(item['type'].element))+')) throw new TypeError("invalid dictionary handle");');continue
+            condition='!_state || !_state._storage || '+(name+' !== null && ' if item['type'].nullable else '')+'!_state._storage.heap.dictIs('+name+', '+q(dict_kind(item['type'].element))+')'
+            lines.append('  if ('+condition+') throw new TypeError("invalid dictionary handle");');continue
         if kind=='f64':
             lines.append('  '+name+' = _f64Value('+name+');');continue
         if kind=='bigint':
