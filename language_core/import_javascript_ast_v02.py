@@ -562,7 +562,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding escape or shadowing')
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                token=ident();source='__p_forof_source_'+token;counter='__p_forof_counter_'+token
+                token=ident();source='__p_forof_source_'+token;counter='__p_forof_counter_'+token;cache='__p_forof_cache_'+token
                 names={p['name'] for p in fn['params']};pending=[fn['body']]
                 while pending:
                     candidate=pending.pop()
@@ -570,11 +570,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='Identifier': names.add(candidate.get('name'))
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                if source in names or counter in names or source in global_bindings or counter in global_bindings or source in signatures or counter in signatures: fail('CONFLICT','JavaScript for-of temporary name')
-                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter}
-                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter}
+                if any(x in names or x in global_bindings or x in signatures for x in (source,counter,cache)): fail('CONFLICT','JavaScript for-of temporary name')
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache}
+                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
-                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post}
+                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post}
                 return {'kind':'sequence','items':[init,loop]}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
@@ -610,19 +610,31 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             def cfg_condition(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='forOfCondition':
                     array,kind=local[node['array']];index,index_kind=local[node['counter']]
+                    if kind=='jsiterator':
+                        value=ident();done=ident();test=ident();region.extend([{'op':'jsIteratorNext','id':value,'iterator':array},{'op':'jsIteratorDone','id':done,'iterator':array},{'op':'not','id':test,'value':done}]);local[node['cache']]=(value,'dynamic');return test,'bool'
                     if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
                     length=ident();test=ident();region.extend([{'op':'codePointLength','id':length,'text':array} if kind=='text' else {'op':'arrayLength','id':length,'array':array},{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
                 value,t=expression(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='forOfInit':
-                    array,kind=expression(item['source'],region,local,depth)
-                    if kind!='text' and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
-                    element='text' if kind=='text' else kind.split(':')[1];zero=ident();initial=ident()
+                    source=item['source'];callee=source.get('callee',{}) if isinstance(source,dict) else {};target=callee.get('object',{});prop=callee.get('property',{})
+                    keys_call=source.get('type')=='CallExpression' and not source.get('optional') and callee.get('type')=='MemberExpression' and not callee.get('computed') and not callee.get('optional') and target.get('type')=='Identifier' and target.get('name')=='Object' and prop.get('type')=='Identifier' and prop.get('name')=='keys' and unshadowed_builtin('Object',local)
+                    if keys_call:
+                        arguments=source.get('arguments',[])
+                        if len(arguments)!=1 or arguments[0].get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys arguments')
+                        obj,ot=expression(arguments[0],region,local,depth+1)
+                        if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys receiver')
+                        array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
+                    else: array,kind=expression(source,region,local,depth)
+                    if kind not in ('text','jsiterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
+                    element='text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
                     region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
                 if synthetic=='forOfValue':
                     array,kind=local[item['array']];index,index_kind=local[item['counter']]
+                    if kind=='jsiterator':
+                        value=ident();region.append({'op':'dynamicUnbox','id':value,'value':local[item['cache']][0],'type':descriptor('text')});local[item['binding']]=(value,'text');return region
                     if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
                     element='text' if kind=='text' else kind.split(':')[1];value=ident()
                     if kind=='text': region.append({'op':'codePointAt','id':value,'text':array,'index':index})
