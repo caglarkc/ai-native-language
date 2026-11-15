@@ -7,7 +7,7 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, delete_range
+from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, delete_range, replace_range
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
@@ -664,7 +664,21 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if not kind.startswith('object:') or field not in class_specs[kind[7:]]['fields'] or class_specs[kind[7:]]['fields'][field][1]!=t: fail('UNSUPPORTED_FEATURE','Python object field assignment')
                     region.append({'op':'store','object':obj,'field':field,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Subscript):
-                    value,t=expr(item.value,region,scope);array,kind=expr(item.targets[0].value,region,scope);key=item.targets[0].slice
+                    empty=isinstance(item.value,ast.List) and not item.value.elts
+                    if empty: value=None;t=None
+                    else: value,t=expr(item.value,region,scope)
+                    array,kind=expr(item.targets[0].value,region,scope);key=item.targets[0].slice
+                    if isinstance(key,ast.Slice):
+                        if not kind.startswith('list:') or not empty and t!=kind: fail('UNSUPPORTED_FEATURE','Python slice assignment type')
+                        data,length,start,end=slice_range(key,array,region,scope,depth);zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
+                        element=kind[5:];stored='dynamic' if element=='unicode' else element
+                        if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python slice assignment element')
+                        if empty:
+                            snapshot=ident();count=zero;region.append({'op':'arrayNew','id':snapshot,'element':descriptor(stored),'length':zero})
+                        else:
+                            source=ident();source_length=ident();region.extend([{'op':'load','id':source,'object':value,'field':'data'},{'op':'load','id':source_length,'object':value,'field':'length'}]);snapshot,count=copy_range(region,ident,source,descriptor(stored),zero,source_length)
+                        size=replace_range(region,ident,data,length,start,end,snapshot,count);region.append({'op':'store','object':array,'field':'length','value':size});continue
+                    if empty: fail('UNSUPPORTED_FEATURE','Python empty list assignment')
                     if kind.startswith('map:'):
                         index,it=expr(key,region,scope)
                         if kind=='map:dynamic' and t!='dynamic':

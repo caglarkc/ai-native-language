@@ -87,3 +87,36 @@ def delete_range(region, ident, array, length, start, end):
         {'op': 'sub', 'id': new_length, 'left': length, 'right': removed},
     ])
     return new_length
+
+
+def replace_range(region, ident, array, length, start, end, snapshot, count):
+    """Replace a contiguous range with a previously snapshotted array."""
+    base = delete_range(region, ident, array, length, start, end)
+    zero, one, index, final, test, value, next_index = (ident() for _ in range(7))
+    region.extend([
+        {'op': 'const', 'id': zero, 'type': {'kind': 'i32'}, 'value': '0'},
+        {'op': 'const', 'id': one, 'type': {'kind': 'i32'}, 'value': '1'},
+        {'op': 'loop', 'state': [{'id': index, 'initial': zero, 'result': final}],
+         'condition': [{'op': 'lt', 'id': test, 'left': index, 'right': count}], 'test': test,
+         'body': [{'op': 'arrayLoad', 'id': value, 'array': snapshot, 'index': index},
+                  {'op': 'arrayAppend', 'array': array, 'value': value},
+                  {'op': 'add', 'id': next_index, 'left': index, 'right': one}], 'next': [next_index]},
+    ])
+    cursor, cursor_final, shifting, previous, physical, old = (ident() for _ in range(6))
+    region.append({'op': 'loop', 'state': [{'id': cursor, 'initial': base, 'result': cursor_final}],
+                   'condition': [{'op': 'lt', 'id': shifting, 'left': start, 'right': cursor}], 'test': shifting,
+                   'body': [{'op': 'sub', 'id': previous, 'left': cursor, 'right': one},
+                            {'op': 'add', 'id': physical, 'left': previous, 'right': count},
+                            {'op': 'arrayLoad', 'id': old, 'array': array, 'index': previous},
+                            {'op': 'arrayStore', 'array': array, 'index': physical, 'value': old}], 'next': [previous]})
+    index, final, test, physical, value, next_index, size = (ident() for _ in range(7))
+    region.extend([
+        {'op': 'loop', 'state': [{'id': index, 'initial': zero, 'result': final}],
+         'condition': [{'op': 'lt', 'id': test, 'left': index, 'right': count}], 'test': test,
+         'body': [{'op': 'add', 'id': physical, 'left': start, 'right': index},
+                  {'op': 'arrayLoad', 'id': value, 'array': snapshot, 'index': index},
+                  {'op': 'arrayStore', 'array': array, 'index': physical, 'value': value},
+                  {'op': 'add', 'id': next_index, 'left': index, 'right': one}], 'next': [next_index]},
+        {'op': 'add', 'id': size, 'left': base, 'right': count},
+    ])
+    return size
