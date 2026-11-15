@@ -120,7 +120,7 @@ class Type:
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
             if self.element.kind=='bytes': fail('UNSUPPORTED_FEATURE','byte string array defaults')
-            if self.element.kind in ('ref','text','unicode','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
+            if self.element.kind in ('ref','text','unicode','array','dict') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.kind=='dict':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','dictionary element type')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
@@ -229,7 +229,7 @@ class Heap:
         return Ref(self._heap_id,identifier)
     def _dict(self,ref):
         if ref is None: raise VMThrow('java.lang.NullPointerException')
-        if not isinstance(ref,Ref) or ref.heap_id!=self._heap_id or ref.object_id not in self._dicts: fail('INVALID_PROGRAM','invalid dictionary reference')
+        if not isinstance(ref,Ref) or ref.heap_id!=self._heap_id or not isinstance(ref.object_id,str) or ref.object_id not in self._dicts: fail('INVALID_PROGRAM','invalid dictionary reference')
         return self._dicts[ref.object_id]
     def dict_length(self,ref):
         _,values=self._dict(ref);self._log(('dict_length',ref.object_id));return len(values)

@@ -19,7 +19,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -135,6 +135,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'!.length'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
+            elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+') as '+typename(t)
+            elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
+            elif kind=='dictDelete': out.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+') as '+typename(t)
@@ -164,11 +169,17 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'class VMThrow implements Exception { final String type; VMThrow(this.type); }',
            'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
-           'class Heap { int sequence=0, elements=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
+           'class Dict { final int id; final Map<String,Object?> values={}; Dict(this.id); }',
+           'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
+           '  Dict dictNew() { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final d=Dict(++sequence); log(["dict_new",d.id]); return d; }',
+           '  int dictLength(Dict? d) { if(d==null) throw VMThrow("java.lang.NullPointerException"); log(["dict_length",d.id]); return d.values.length; }',
+           '  Object? dictGet(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_get",d.id,List<int>.of(k)]); return d.values[key]; }',
+           '  void dictSet(Dict? d,List<int>? k,Object? v) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","), fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw StateError("RESOURCE_LIMIT"); log(["dict_set",d.id,List<int>.of(k)]); d.values[key]=v; if(fresh) { elements++; keyUnits+=k.length; } }',
+           '  void dictDelete(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_delete",d.id,List<int>.of(k)]); d.values.remove(key); elements--; keyUnits-=k.length; }',
            '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : null; final a=Arr(++sequence,List<Object?>.filled(n,value,growable:true)); elements+=n; log(["array_new",a.id,n]); return a; }',
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
