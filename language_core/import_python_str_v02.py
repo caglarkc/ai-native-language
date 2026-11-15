@@ -184,6 +184,19 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         invalid=ident();region.append({'op':'not','id':invalid,'value':valid})
         region.append({'op':'if','condition':invalid,'then':index_error(message),'else':[]})
         return array,normalized
+    def truthy(value,kind,region):
+        if kind=='bool': return value
+        if kind=='unicode':
+            length=ident();region.append({'op':'unicodeLength','id':length,'text':value});value=length;kind='i32'
+        elif kind.startswith('list:'):
+            length=ident();region.append({'op':'load','id':length,'object':value,'field':'length'});value=length;kind='i32'
+        elif kind.startswith('map:'):
+            length=ident();region.append({'op':'dictLength','id':length,'dict':value});value=length;kind='i32'
+        if kind in ('i32','bigint'):
+            zero=ident();equal=ident();result=ident();region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'eq','id':equal,'left':value,'right':zero},{'op':'not','id':result,'value':equal}]);return result
+        if kind=='f64':
+            zero=ident();equal=ident();result=ident();region.extend([{'op':'f64','id':zero,'bits':'0000000000000000'},{'op':'f64Eq','id':equal,'left':value,'right':zero},{'op':'not','id':result,'value':equal}]);return result
+        fail('UNSUPPORTED_FEATURE','Python truthiness')
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
@@ -249,7 +262,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Not):
             value,t=expr(node.operand,region,scope,depth+1)
-            if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+            value=truthy(value,t,region)
             result=ident();region.append({'op':'not','id':result,'value':value});return result,'bool'
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and isinstance(node.func.value,ast.Call) and isinstance(node.func.value.func,ast.Name) and node.func.value.func.id=='super':
             if node.keywords or node.func.value.args or node.func.value.keywords or fn.name not in method_owners: fail('UNSUPPORTED_FEATURE','Python super form')
@@ -400,16 +413,16 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             def logical(values,destination,level):
                 if level>64: fail('RESOURCE_LIMIT','boolean depth')
                 left,t=expr(values[0],destination,scope,level+1)
-                if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
-                if len(values)==1: return left,'bool'
-                right_region=[];right,_=logical(values[1:],right_region,level+1);is_and=isinstance(node.op,ast.And)
-                entry=ident();yes=ident();no=ident();result=ident();literal=ident();constant={'op':'const','id':literal,'type':{'kind':'bool'},'value':not is_and}
-                ybody=right_region if is_and else [constant];yvalue=right if is_and else literal;nbody=[constant] if is_and else right_region;nvalue=literal if is_and else right
-                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':ybody,'term':{'kind':'yield','value':yvalue}},{'id':no,'params':[],'body':nbody,'term':{'kind':'yield','value':nvalue}}];blocks.sort(key=lambda b:b['id']);destination.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
+                if len(values)==1: return left,t
+                condition=truthy(left,t,destination);right_region=[];right,rt=logical(values[1:],right_region,level+1);is_and=isinstance(node.op,ast.And)
+                if t!=rt: fail('UNSUPPORTED_FEATURE','Python logical operand types')
+                entry=ident();yes=ident();no=ident();result=ident()
+                ybody=right_region if is_and else [];yvalue=right if is_and else left;nbody=[] if is_and else right_region;nvalue=left if is_and else right
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':ybody,'term':{'kind':'yield','value':yvalue}},{'id':no,'params':[],'body':nbody,'term':{'kind':'yield','value':nvalue}}];blocks.sort(key=lambda b:b['id']);destination.append({'op':'cfg','id':result,'type':descriptor(t),'entry':entry,'args':[],'blocks':blocks});return result,t
             return logical(node.values,region,depth+1)
         if isinstance(node,ast.IfExp):
             condition,ct=expr(node.test,region,scope,depth+1)
-            if ct!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+            condition=truthy(condition,ct,region)
             yesbody=[];nobody=[];yes,yt=expr(node.body,yesbody,scope,depth+1);no,nt=expr(node.orelse,nobody,scope,depth+1)
             if yt!=nt: fail('UNSUPPORTED_FEATURE','conditional result type')
             entry=ident();yb=ident();nb=ident();result=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yb,'trueArgs':[],'falseTarget':nb,'falseArgs':[]}},{'id':yb,'params':[],'body':yesbody,'term':{'kind':'yield','value':yes}},{'id':nb,'params':[],'body':nobody,'term':{'kind':'yield','value':no}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':descriptor(yt),'entry':entry,'args':[],'blocks':blocks});return result,yt
@@ -573,13 +586,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         elif not guard.orelse and len(guard.body)==1 and isinstance(guard.body[0],ast.Continue):
                             body_items=[ast.If(test=guard.test,body=[],orelse=body_items[1:])]
                     test,t=expr(test_node,condition,inner)
-                    if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    test=truthy(test,t,condition)
                     body_scope=dict(inner);body=statements(body_items,body_scope,depth+1,loop=True)
                     region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
                     for name,item_state in zip(names,state): scope[name]=(item_state['result'],scope[name][1])
                 elif isinstance(item,ast.If):
                     condition,t=expr(item.test,region,scope)
-                    if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    condition=truthy(condition,t,region)
                     if isinstance(item.test,ast.Call) and isinstance(item.test.func,ast.Name) and item.test.func.id=='isinstance' and len(item.test.args)==2 and isinstance(item.test.args[0],ast.Name) and isinstance(item.test.args[1],ast.Name) and item.test.args[0].id in scope and scope[item.test.args[0].id][1]=='dynamic' and item.test.args[1].id!='int':
                         name=item.test.args[0].id;target={'str':'unicode','bool':'bool',**({'float':'f64'} if float_profile else {})}.get(item.test.args[1].id)
                         if item.test.args[1].id in class_specs: target='object:'+item.test.args[1].id
@@ -677,7 +690,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     obj,kind=local[node['list']];index,index_kind=local[node['counter']]
                     if not (kind.startswith('list:') or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
                     length=ident();test=ident();length_op={'op':'unicodeLength','id':length,'text':obj} if kind=='unicode' else {'op':'load','id':length,'object':obj,'field':'length'};region.extend([length_op,{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
-                return expr(node,region,local)
+                value,t=expr(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='listInit':
