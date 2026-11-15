@@ -109,7 +109,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 assignment=decl['expression'];target=assignment.get('left',{})
                 if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
                 module_steps[path].append(copy.deepcopy(assignment));continue
-            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k in ('IfStatement','WhileStatement'):
+            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k in ('IfStatement','WhileStatement','ForStatement'):
                 def supported_step(statement,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer control depth')
                     kind=statement.get('type')
@@ -119,6 +119,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                         supported_step(statement['consequent'],depth+1)
                         if statement.get('alternate') is not None: supported_step(statement['alternate'],depth+1)
                     elif kind=='WhileStatement': supported_step(statement['body'],depth+1)
+                    elif kind=='ForStatement':
+                        if statement.get('test') is None: fail('UNSUPPORTED_FEATURE','JavaScript initializer for condition')
+                        for part in (statement.get('init'),statement.get('update')):
+                            if part is not None: supported_step({'type':'ExpressionStatement','expression':part},depth+1)
+                        supported_step(statement['body'],depth+1)
                     elif kind=='ExpressionStatement':
                         assignment=statement.get('expression',{});target=assignment.get('left',{})
                         if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
@@ -182,7 +187,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     runtime_steps=[];synthetic_exports=set()
     for path in order:
         for call in module_steps[path]:
-            if call.get('type') in ('AssignmentExpression','IfStatement','WhileStatement'):
+            if call.get('type') in ('AssignmentExpression','IfStatement','WhileStatement','ForStatement'):
                 internal='__p_init_assignment_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
                 if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
                 statement={'type':'ExpressionStatement','expression':call} if call['type']=='AssignmentExpression' else call

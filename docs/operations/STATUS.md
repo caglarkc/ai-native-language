@@ -955,3 +955,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript/TypeScript runtime initialization supports bounded `if` and `while` statements after initializer calls when their bodies only update declared mutable module globals through supported assignments. A JavaScript setup/loop/branch P smoke returned 42. Break/continue, declarations in these statements, arbitrary effects and TypeScript execution remain outside the verified profile.
 
 - A supported JavaScript/TypeScript module `if` or `while` can now begin runtime initialization without an earlier call; subsequent supported updates remain ordered. A JavaScript 39-to-42 loop P smoke passed. Other module statements after runtime execution begins remain restricted, and TypeScript execution was not checked.
+
+- JavaScript/TypeScript module runtime steps also accept the existing bounded `for` form when initializer, update and body write only declared mutable module globals. A JavaScript module-level loop P smoke returned 42. Loop-local bindings, break/continue, general effects and TypeScript execution remain open.
