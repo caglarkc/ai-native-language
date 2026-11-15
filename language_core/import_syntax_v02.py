@@ -1074,6 +1074,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if not kind.startswith('class:') or prefix=='&mut ' and value not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust borrow receiver')
                     borrowed.add(name_ref);parts.append((value,('borrow_mut:' if prefix=='&mut ' else 'borrow:')+kind[6:]));continue
                 value,t=expression(arg,region,scope,depth+1)
+                if language=='rust' and t.startswith('borrow_mut:'):
+                    if arg['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust forwarded mutable borrow')
+                    borrowed.add(text(arg))
                 if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
                 parts.append((value,t))
             if len(parts)!=len(expected): fail('INVALID_PROGRAM','source call signature')
