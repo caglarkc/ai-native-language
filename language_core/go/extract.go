@@ -194,7 +194,10 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.BlockStmt:
         return e.sequence(n.List,depth+1)
     case *ast.ExprStmt:
-        call,ok:=n.X.(*ast.CallExpr);if !ok { reject() };return map[string]any{"kind":"effect","value":e.sliceCopy(call,depth+1)}
+        call,ok:=n.X.(*ast.CallExpr);if !ok { reject() };name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
+        if builtin.Name()=="copy" { return map[string]any{"kind":"effect","value":e.sliceCopy(call,depth+1)} }
+        if builtin.Name()=="clear" && !call.Ellipsis.IsValid() && len(call.Args)==1 { if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };slice:=e.expr(call.Args[0],depth+1);if !strings.HasPrefix(slice["type"].(string),"slice:") { reject() };length,_:=e.sliceLimits(call.Args[0]);return map[string]any{"kind":"effect","value":map[string]any{"kind":"sliceClear","type":"i32","array":slice,"count":length}} }
+        reject()
     case *ast.ReturnStmt:
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
     case *ast.IfStmt:

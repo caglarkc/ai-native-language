@@ -133,6 +133,16 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 size=ident();zero=ident();one=ident();index=ident();final=ident();test=ident();base=ident();physical=ident();item=ident();next_index=ident()
                 region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':str(count)},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':size}],'test':test,'body':[{'op':'arrayLoad','id':item,'array':snapshot,'index':index},{'op':'add','id':base,'left':length,'right':index},{'op':'add','id':physical,'left':offset,'right':base},{'op':'arrayStore','array':data,'index':physical,'value':item},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
             count_id=ident();new_length=ident();result=ident();region.extend([{'op':'const','id':count_id,'type':{'kind':'i32'},'value':str(count)},{'op':'add','id':new_length,'left':length,'right':count_id},{'op':'alloc','id':result,'class':descriptor(t)['nominal'],'fields':{'data':data,'offset':offset,'length':new_length,'capacity':cap}}]);return result,t
+        if k=='sliceClear':
+            header,kind=expression(node['array'],region,scope,depth+1);count=node['count']
+            if not kind.startswith('slice:') or type(count) is not int or not 0<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice clear')
+            element=kind[6:];data=ident();offset=ident();zero=ident();one=ident();limit=ident();cleared=ident();index=ident();final=ident();test=ident();physical=ident();next_index=ident()
+            region.extend([{'op':'load','id':data,'object':header,'field':'data'},{'op':'load','id':offset,'object':header,'field':'offset'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':str(count)}])
+            if element=='bytes':
+                empty=ident();region.extend([{'op':'bytes','id':empty,'units':[]},{'op':'dynamicBox','id':cleared,'value':empty}])
+            elif element in ('i32','i64','bool'): region.append({'op':'const','id':cleared,'type':{'kind':element},'value':False if element=='bool' else '0'})
+            else: fail('UNSUPPORTED_FEATURE','Scalar slice clear element')
+            region.append({'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':limit}],'test':test,'body':[{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':cleared},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]});return zero,'i32'
         if k=='sliceCopy':
             destination,dt=expression(node['destination'],region,scope,depth+1);source,st=expression(node['source'],region,scope,depth+1);count=node['count']
             if dt!=st or not dt.startswith('slice:') or type(count) is not int or not 0<=count<=1000000: fail('INVALID_PROGRAM','Scalar slice copy')
