@@ -1629,3 +1629,5 @@ Lua's bounded CFG can now iterate values with `for unused_key,value in pairs(tab
 Lua's unmasked `rawequal` now compares represented nil/scalar/table values, including table identity, without metamethod dispatch. P alias and distinct-table smokes returned true and false. General Lua equality types, `__eq` and broader target equivalence remain open.
 
 The bounded R environment profile now supports `env[["name"]]` reads and assignments for a nonempty unescaped literal name, preserving missing-as-NULL and existing NULL bindings. P/Node smokes returned 7 after assignment and true for a missing binding's `is.null`. Computed/empty names in this syntax, active bindings, native R condition details and general target equivalence remain open; `assign`/`get` remain the existing computed-name path.
+
+R environment `[[` access now also accepts computed names provably nonempty within the existing `paste0`/boolean `as.character` subset. A P smoke assigned and read `paste0("x", as.character(b))` as 7. General computed/empty names, native R conditions and wider target verification remain open.

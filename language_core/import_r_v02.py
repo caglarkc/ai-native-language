@@ -106,7 +106,15 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         target=field(node,'function');args=[x for x in children(field(node,'arguments')) if x['type']!='comma']
         if target['type']!='identifier' or text(target) not in scope or scope[text(target)][1]!='env' or len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=1: fail('UNSUPPORTED_FEATURE','R environment subscript')
         key_node=field(args[0],'value')
-        if key_node['type']!='string' or len(text(key_node))<=2: fail('UNSUPPORTED_FEATURE','R environment subscript name')
+        def nonempty(item,depth=0):
+            if depth>32: fail('RESOURCE_LIMIT','R subscript expression depth')
+            if item['type']=='string': return len(text(item))>2
+            if item['type']=='call' and field(item,'function')['type']=='identifier':
+                name=text(field(item,'function'));parts=[x for x in children(field(item,'arguments')) if x['type']!='comma']
+                if name=='as.character' and len(parts)==1 and parts[0]['type']=='argument': return True
+                if name=='paste0' and parts and all(x['type']=='argument' and len(children(x))==1 for x in parts): return any(nonempty(field(x,'value'),depth+1) for x in parts)
+            return False
+        if not nonempty(key_node): fail('UNSUPPORTED_FEATURE','R environment subscript name')
         key,t=expression(key_node,region,scope)
         if t!='unicode': fail('UNSUPPORTED_FEATURE','R environment subscript name')
         return scope[text(target)][0],key
