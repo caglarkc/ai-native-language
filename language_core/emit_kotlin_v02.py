@@ -4,12 +4,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_kotlin(program, *, effect_manifest=None):
+def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -109,7 +115,13 @@ def emit_kotlin(program, *, effect_manifest=None):
                 out.extend([indent+'    else -> error("invalid CFG program counter")',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression='_globalRead(_heap, '+text(op['name'])+') as '+typename(t)
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'_globalWrite(_heap, '+text(op['name'])+', '+v(op['value'])+')');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=[]
                 for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'!!.clone()' if param.kind=='bytes' else v(arg))
@@ -153,10 +165,11 @@ def emit_kotlin(program, *, effect_manifest=None):
         return out
     lines=['object Program {','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  private class VMThrow(val type: String): RuntimeException()',
-           '  private class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  private class Arr(val id:Int, val values:Array<Any?>)',
-           '  private class Heap {',
+           '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:Array<Any?>)',
+           '  internal class Heap {',
            '    var sequence=0; var elements=0; val events=mutableListOf<Any>()',
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
+           '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
@@ -186,12 +199,29 @@ def emit_kotlin(program, *, effect_manifest=None):
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('    require(permissions.contains('+permission+')); val hash'+str(len(lines))+'=java.security.MessageDigest.getInstance("SHA-256").digest(artifacts.getValue('+symbol+')).joinToString("") { "%02x".format(it.toInt() and 255) }; require(hash'+str(len(lines))+'=='+digest+'); result['+symbol+']=adapters.getValue('+symbol+')')
         lines.extend(['    return result.toMap()', '  }'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
+            if nullable: lines.append('      if(value==null) return null')
+            if kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
+            elif kind=='text': lines.append('      require(value is String && value.length<=1000000); return value')
+            else:
+                upper=255 if kind=='bytes' else 1114111;lines.append('      require(value is IntArray && value.size<=1000000 && value.all { it>=0 && it<='+str(upper)+' }); return value.clone()')
+            lines.append('    }')
+        lines.extend(['    else -> error("unknown global")','  } }', '  fun newProject(initial:Map<String,Any?>):Project { require(initial.size=='+str(len(global_manifest['globals']))+'); val h=Heap()'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);lines.append('    require(initial.containsKey('+name+')); h.globals['+name+']=_globalCheck('+name+',initial['+name+'])')
+        lines.extend(['    return Project(h,'+text(contract)+')','  }', '  private fun _globalRead(h:Heap,name:String):Any? { require(h.globals.containsKey(name)); h.log("global_load",name); return _globalCheck(name,h.globals[name]) }', '  private fun _globalWrite(h:Heap,name:String,value:Any?) { val x=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=x }'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(v(p['id'])+': '+typename(p['type']))
         lines.append('  private fun _f'+fn['id']+'(_heap: Heap'+''.join(', '+p for p in params)+'): '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private fun _execute(_heap: Heap'+''.join(', '+a for a in args)+'): Any? {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if global_manifest is not None: args+=['project:Project']
     if effect_manifest is not None: args+=['effectArtifacts:Map<String,ByteArray>','effectAdapters:Map<String,(List<Any>)->Any>','effectPermissions:Set<String>']
     lines.append('  fun run('+', '.join(args)+'): Result {')
     for op in inputs:
@@ -202,7 +232,9 @@ def emit_kotlin(program, *, effect_manifest=None):
             if kind=='bytes': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 255 })')
             if kind=='unicode': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 1114111 })')
     inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
-    lines.append('    val heap=Heap()')
+    if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; val eventStart=heap.events.size')
+    else: lines.append('    val heap=Heap()')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
     lines.extend([ '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.type, heap.events.toList()) }','  }','}'])
+    if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'

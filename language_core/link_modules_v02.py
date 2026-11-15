@@ -169,6 +169,9 @@ class LinkedProject:
                         if target=='csharp':
                             from .emit_csharp_v02 import emit_csharp
                             return emit_csharp(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='kotlin':
+                            from .emit_kotlin_v02 import emit_kotlin
+                            return emit_kotlin(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
