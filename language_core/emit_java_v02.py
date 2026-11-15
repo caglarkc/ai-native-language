@@ -21,7 +21,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
     names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'unit':'void'}
@@ -196,7 +196,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='codePointLength': t=Type('i32');typ='int';expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');typ='String';expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
-            elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew()'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew('+java_string(op['element'].kind+('?' if op['element'].nullable else ''))+')'
             elif kind=='dictLength': t=Type('i32');typ='int';expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');typ='int[]';expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');typ='boolean';expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -253,7 +253,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
            '  private static final class Arr { final int id; Object[] values; int size; Arr(int id, int n, Object value) { this.id=id; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
-           '  private static final class Dict { final int id; final java.util.Map<java.util.List<Integer>,Object> values=new java.util.LinkedHashMap<>(); Dict(int id) { this.id=id; } }',
+           '  private static final class Dict { final int id; final String kind; final java.util.Map<java.util.List<Integer>,Object> values=new java.util.LinkedHashMap<>(); Dict(int id,String kind) { this.id=id; this.kind=kind; } }',
+           '  private static Object _dictionaryValue(String kind,Object value) { if(kind.equals("bool")) { if(!(value instanceof Boolean)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("i32")) { if(!(value instanceof Integer)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("i64")) { if(!(value instanceof Long)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("bigint")) { if(!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid dictionary value"); return _big(b); } else if(kind.equals("f64")) { if(!(value instanceof F64)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("unicode") || kind.equals("unicode?")) { if(value==null && kind.equals("unicode?")) return null; if(!(value instanceof int[] a) || a.length>1000000) throw new IllegalArgumentException("invalid dictionary value"); for(int x:a) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary value"); return a.clone(); } return value; }',
            '  private static final class Heap {',
            '    int sequence=0, elements=0, keyUnits=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
@@ -263,12 +264,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
            '    void store(Obj obj, String field, Object value) { java.util.Objects.requireNonNull(obj); log("store",obj.id,field); obj.fields.put(field,value); }',
            '    java.util.List<Integer> dictKey(int[] k) { java.util.Objects.requireNonNull(k); java.util.List<Integer> out=new java.util.ArrayList<>(k.length); for(int x:k) out.add(x); return java.util.List.copyOf(out); }',
-           '    Dict dictNew() { if(sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=new Dict(++sequence); log("dict_new",d.id); return d; }',
+           '    Dict dictNew(String kind) { if(sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=new Dict(++sequence,kind); log("dict_new",d.id); return d; }',
            '    int dictLength(Dict d) { java.util.Objects.requireNonNull(d); log("dict_length",d.id); return d.values.size(); }',
            '    int[] dictKeyAt(Dict d,int i) { java.util.Objects.requireNonNull(d); if(i<0 || i>=d.values.size()) throw new PThrow("python.IndexError"); log("dict_key_at",d.id,i); var key=d.values.keySet().stream().skip(i).findFirst().orElseThrow(); int[] out=new int[key.size()]; for(int j=0;j<out.length;j++) out[j]=key.get(j); return out; }',
            '    boolean dictContains(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); log("dict_contains",d.id,key); return d.values.containsKey(key); }',
-           '    Object dictGet(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_get",d.id,key); return d.values.get(key); }',
-           '    void dictSet(Dict d,int[] k,Object value) { java.util.Objects.requireNonNull(d); var key=dictKey(k); boolean fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw new IllegalStateException("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values.put(key,value); if(fresh) { elements++; keyUnits+=k.length; } }',
+           '    Object dictGet(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_get",d.id,key); Object value=d.values.get(key); return (d.kind.equals("unicode") || d.kind.equals("unicode?")) && value!=null ? ((int[])value).clone() : value; }',
+           '    void dictSet(Dict d,int[] k,Object value) { java.util.Objects.requireNonNull(d); var key=dictKey(k); boolean fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw new IllegalStateException("RESOURCE_LIMIT"); value=_dictionaryValue(d.kind,value); log("dict_set",d.id,key); d.values.put(key,value); if(fresh) { elements++; keyUnits+=k.length; } }',
            '    void dictDelete(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=k.length; }',
            '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; case "f64" -> new F64(0L); default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
            '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.size; }',
@@ -303,6 +304,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
         lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
+          '  public record DictionaryEntry(int[] key,Object value) {}',
+          '  public static final class DictionaryHandle { private final Heap heap; private final Dict value; private DictionaryHandle(Heap heap,Dict value) { this.heap=heap; this.value=value; } }',
+          '  public static DictionaryHandle newDictionary(Project p,String kind,java.util.List<DictionaryEntry> entries) { if(p==null || entries==null || !java.util.Set.of("bool","i32","i64","bigint","f64","unicode").contains(kind)) throw new IllegalArgumentException("invalid dictionary contract"); Heap h=p.heap; if((long)h.events.size()+1+entries.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); java.util.List<DictionaryEntry> checked=new java.util.ArrayList<>(); java.util.Set<java.util.List<Integer>> keys=new java.util.HashSet<>(); long units=0, keyWork=0; for(DictionaryEntry e:entries) { if(e==null || e.key()==null || e.key().length>1000000) throw new IllegalArgumentException("invalid dictionary key"); for(int x:e.key()) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary key"); keyWork+=e.key().length; if(keyWork>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] k=e.key().clone(); Object v=_dictionaryValue(kind,e.value()); if(keys.add(h.dictKey(k))) units+=k.length; checked.add(new DictionaryEntry(k,v)); } if(h.sequence>=10000 || (long)h.elements+keys.size()>1000000 || (long)h.keyUnits+units>1000000 || (long)h.events.size()+1+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=h.dictNew(kind); for(DictionaryEntry e:checked) h.dictSet(d,e.key(),e.value()); return new DictionaryHandle(h,d); }',
+          '  public static java.util.List<DictionaryEntry> dictionaryItems(Project p,DictionaryHandle handle) { if(p==null || handle==null || handle.heap!=p.heap) throw new IllegalArgumentException("invalid dictionary handle"); Heap h=p.heap; Dict d=handle.value; java.util.List<DictionaryEntry> out=new java.util.ArrayList<>(); for(int i=0;i<d.values.size();i++) { int[] k=h.dictKeyAt(d,i); out.add(new DictionaryEntry(k,h.dictGet(d,k))); } return java.util.List.copyOf(out); }',
           '  private static Object _globalCheck(String name,Object value) {'])
         for declaration in global_manifest['globals']:
             name=java_string(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
@@ -330,13 +335,15 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind=='dict' else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    args=[('DictionaryHandle ' if op['type'].kind=='dict' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
     for op in inputs:
+        if op['type'].kind=='dict': continue
         if op['type'].kind=='f64':
             arg=v(op['id']);lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid float input");')
         elif op['type'].kind=='bigint':
@@ -353,9 +360,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if ('+check+') { if ('+arg+'.length > 1000000) throw new IllegalArgumentException("invalid Unicode input"); for (int point : '+arg+') if (point < 0 || point > 1114111) throw new IllegalArgumentException("invalid Unicode input"); }')
     if global_manifest is not None: lines.append('    if (project==null || !project.contract.equals('+java_string(contract)+')) throw new IllegalArgumentException("invalid project state"); Heap _heap=project.heap; int eventStart=_heap.events.size();')
     else: lines.append('    Heap _heap = new Heap();')
+    for op in inputs:
+        if op['type'].kind=='dict':
+            arg=v(op['id']);lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')) throw new IllegalArgumentException("invalid dictionary handle");')
     if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([
-                  '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
+                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     if global_manifest is not None:
