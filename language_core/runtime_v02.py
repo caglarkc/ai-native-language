@@ -279,9 +279,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','object','key'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript object operand')
                 new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool')
-            elif kind=='jsObjectSet':
+            elif kind in ('jsObjectSet','jsObjectDefineData'):
                 record(op,('op','object','key','value'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object assignment')
+            elif kind=='jsObjectDefineForwardAccessor':
+                record(op,('op','object','key','mode','field'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['field'])!=Type('text') or op['mode'] not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
             elif kind=='jsObjectSetPrototype':
                 record(op,('op','object','prototype'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['prototype'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object prototype')
@@ -610,6 +613,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])
                 elif kind in ('jsObjectHas','jsObjectHasOwn'): scope[op['id']]=heap.js_object_has(scope[op['object']],scope[op['key']],own=kind=='jsObjectHasOwn')
                 elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])
+                elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
+                elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
                 elif kind=='jsObjectKeys': scope[op['id']]=heap.js_keys_iterator(scope[op['object']])

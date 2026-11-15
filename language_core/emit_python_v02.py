@@ -114,6 +114,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'js_object_get','jsObjectHas':'js_object_has','jsObjectHasOwn':'js_object_has','jsObjectDelete':'js_object_delete'}[kind]
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', own=True' if kind=='jsObjectHasOwn' else '')+')')
             elif kind=='jsObjectSet': lines.append(prefix+'_heap.js_object_set('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='jsObjectDefineData': lines.append(prefix+'_heap.js_object_define_data('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='jsObjectDefineForwardAccessor': lines.append(prefix+'_heap.js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+v(op['field'])+')')
             elif kind=='jsObjectSetPrototype': lines.append(prefix+'_heap.js_object_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
             elif kind=='jsObjectKeys': scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_keys_iterator('+v(op['object'])+')')
             elif kind in ('jsIteratorNext','jsIteratorDone'):

@@ -88,12 +88,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='text': return value
         if kind=='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object property key conversion')
         boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
-    def copy_object_data(target,source,region):
+    def copy_object_data(target,source,region,*,define=False):
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident()
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectSet','object':target,'key':key,'value':field}],'next':[]})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'next':[]})
     def nullish_literal(node,scope):
         return node.get('type')=='Literal' and node.get('raw')=='null' or node.get('type')=='Identifier' and node.get('name')=='undefined' and unshadowed_builtin('undefined',scope)
+    def forward_accessor_field(prop):
+        fn=prop.get('value',{});mode=prop.get('kind');params=fn.get('params',[]);body=fn.get('body',{}).get('body',[])
+        if fn.get('type')!='FunctionExpression' or fn.get('async') or fn.get('generator') or len(body)!=1: fail('UNSUPPORTED_FEATURE','JavaScript accessor body')
+        if mode=='get':
+            if params or body[0].get('type')!='ReturnStatement': fail('UNSUPPORTED_FEATURE','JavaScript getter body')
+            target=body[0].get('argument',{})
+        else:
+            if len(params)!=1 or params[0].get('type')!='Identifier' or body[0].get('type')!='ExpressionStatement': fail('UNSUPPORTED_FEATURE','JavaScript setter body')
+            assignment=body[0].get('expression',{})
+            if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or assignment.get('right',{}).get('type')!='Identifier' or assignment['right'].get('name')!=params[0]['name']: fail('UNSUPPORTED_FEATURE','JavaScript setter body')
+            target=assignment.get('left',{})
+        if target.get('type')!='MemberExpression' or target.get('optional') or target.get('object',{}).get('type')!='ThisExpression': fail('UNSUPPORTED_FEATURE','JavaScript accessor receiver')
+        member=target.get('property',{})
+        field=member.get('name') if not target.get('computed') and member.get('type')=='Identifier' else member.get('value') if target.get('computed') and member.get('type')=='Literal' and isinstance(member.get('value'),str) else None
+        if not isinstance(field,str): fail('UNSUPPORTED_FEATURE','JavaScript accessor forwarding field')
+        return field
     def js_property_key(node,region,scope,depth):
         prop=node.get('property',{})
         if node.get('computed'):
@@ -183,16 +199,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
             if prototype and len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null':
-                obj=ident();region.append({'op':'jsObjectNew','id':obj})
+                obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') for prop in properties)
                 for prop in properties:
                     if prop is prototype[0]: continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
                         if vt=='dynamic' and nullish_literal(source,scope): continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
-                        copy_object_data(obj,value,region)
+                        copy_object_data(obj,value,region,define=accessors)
                         continue
-                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
+                    if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set') or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
                     if prop.get('computed'):
                         key,kt=expression(key_node,region,scope,depth+1)
@@ -202,8 +218,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if type(name) is int and 0<=name<1<<31: name=str(name)
                         if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object property key coercion')
                         raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
-                    value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
-                    region.append({'op':'jsObjectSet','object':obj,'key':key,'value':value})
+                    if prop['kind'] in ('get','set'):
+                        field=forward_accessor_field(prop);raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
+                        region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
+                    else:
+                        value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
+                        region.append({'op':'jsObjectDefineData' if accessors else 'jsObjectSet','object':obj,'key':key,'value':value})
                 return obj,'jsobject'
             fields={};field_types={}
             for prop in properties:

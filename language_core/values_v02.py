@@ -151,6 +151,12 @@ class DynamicValue:
         if not isinstance(self.type,Type) or self.type.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic value tag')
 
 @dataclass(frozen=True)
+class JSForwardAccessor:
+    """Accessor whose body forwards through a property on its actual receiver."""
+    getter: Optional[Text] = None
+    setter: Optional[Text] = None
+
+@dataclass(frozen=True)
 class Ref:
     heap_id: str
     object_id: str
@@ -166,7 +172,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_iterators={}; self._js_iterator_key_units=0; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -320,12 +326,17 @@ class Heap:
             if cursor==ref: raise VMThrow('javascript.TypeError')
             cursor=self._js_object(cursor)['prototype']
         self._log(('js_prototype_set',ref.object_id));obj['prototype']=parent
-    def js_object_get(self,ref,key,*,own=False):
+    def js_object_get(self,ref,key,*,own=False,_depth=0):
+        if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor);value=obj['properties'].get(key.units)
-            if value is not None: self._log(('js_property_get',ref.object_id,key.units));return value
+            if value is not None:
+                self._log(('js_property_get',ref.object_id,key.units))
+                if isinstance(value,JSForwardAccessor):
+                    return DynamicValue(Type('jsundefined'),None) if value.getter is None else self.js_object_get(ref,value.getter,_depth=_depth+1)
+                return value
             cursor=None if own else obj['prototype']
         self._log(('js_property_get',ref.object_id,key.units));return DynamicValue(Type('jsundefined'),None)
     def js_object_has(self,ref,key,*,own=False):
@@ -336,16 +347,46 @@ class Heap:
             if key.units in obj['properties']: found=True;break
             cursor=None if own else obj['prototype']
         self._log(('js_property_has',ref.object_id,key.units,own));return found
-    def js_object_set(self,ref,key,value):
+    def js_object_set(self,ref,key,value,*,_depth=0):
+        if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._check(Type('dynamic'),value);fresh=key.units not in obj['properties']
+        obj=self._js_object(ref);self._check(Type('dynamic'),value);cursor=ref
+        while cursor is not None:
+            candidate=self._js_object(cursor);descriptor=candidate['properties'].get(key.units)
+            if isinstance(descriptor,JSForwardAccessor):
+                self._log(('js_property_set',ref.object_id,key.units))
+                if descriptor.setter is not None: self.js_object_set(ref,descriptor.setter,value,_depth=_depth+1)
+                return
+            if descriptor is not None: break
+            cursor=candidate['prototype']
+        fresh=key.units not in obj['properties']
         if fresh and (len(obj['properties'])>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_set',ref.object_id,key.units));obj['properties'][key.units]=value
         if fresh: self._dict_key_units+=len(key.units)
+    def js_object_define_forward_accessor(self,ref,key,mode,field):
+        if not isinstance(key,Text) or not isinstance(field,Text) or mode not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
+        obj=self._js_object(ref);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and (len(obj['properties'])>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
+        getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
+        previous=(len(getter.units) if getter else 0)+(len(setter.units) if setter else 0)
+        descriptor=JSForwardAccessor(field if mode=='get' else getter,field if mode=='set' else setter)
+        size=(len(descriptor.getter.units) if descriptor.getter else 0)+(len(descriptor.setter.units) if descriptor.setter else 0)
+        if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
+        self._log(('js_accessor_define',ref.object_id,key.units,mode));obj['properties'][key.units]=descriptor;self._js_accessor_units+=size-previous
+        if fresh: self._dict_key_units+=len(key.units)
+    def js_object_define_data(self,ref,key,value):
+        if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
+        obj=self._js_object(ref);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and (len(obj['properties'])>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
+        self._log(('js_property_define',ref.object_id,key.units));obj['properties'][key.units]=value
+        if fresh: self._dict_key_units+=len(key.units)
+        elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=(len(old.getter.units) if old.getter else 0)+(len(old.setter.units) if old.setter else 0)
     def js_object_delete(self,ref,key):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref);self._log(('js_property_delete',ref.object_id,key.units))
-        if key.units in obj['properties']: del obj['properties'][key.units];self._dict_key_units-=len(key.units)
+        if key.units in obj['properties']:
+            old=obj['properties'].pop(key.units);self._dict_key_units-=len(key.units)
+            if isinstance(old,JSForwardAccessor): self._js_accessor_units-=(len(old.getter.units) if old.getter else 0)+(len(old.setter.units) if old.setter else 0)
         return True
     def js_keys_iterator(self,ref):
         keys=list(self._js_object(ref)['properties'])
