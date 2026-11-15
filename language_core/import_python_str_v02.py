@@ -31,7 +31,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident()
-    def annotation(node):
+    def annotation(node,*,allow_list=False):
+        if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
+            kind=annotation(node.slice)
+            if kind not in ('bool','i32','bigint','f64'): fail('UNSUPPORTED_FEATURE','Python list annotation')
+            list_specs.setdefault(kind,ident());return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
@@ -302,8 +306,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     name=item.target.id
                     if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
                     if loop and name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
-                    value,t=expr(item.value,region,scope)
-                    if annotation(item.annotation)!=t: fail('INVALID_PROGRAM','local annotation mismatch')
+                    expected=annotation(item.annotation,allow_list=True)
+                    if expected.startswith('list:') and isinstance(item.value,ast.List) and not item.value.elts:
+                        kind=expected[5:];length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':descriptor(kind),'length':length},{'op':'alloc','id':value,'class':list_specs[kind],'fields':{'data':array,'length':length}}]);t=expected
+                    else: value,t=expr(item.value,region,scope)
+                    if expected!=t: fail('INVALID_PROGRAM','local annotation mismatch')
                     if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
                     scope[name]=(value,t)
                 elif isinstance(item,ast.While):
