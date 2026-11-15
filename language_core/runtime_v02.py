@@ -558,6 +558,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
     else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
+    callback_depth=[0]
+    def shared_callback(fid):
+        origin_functions=functions;origin_classes=classes;origin_parents=parents
+        def callback(*args):
+            dispatch=heap._js_shared_dispatch
+            if dispatch is None: fail('UNSUPPORTED_FEATURE','inactive shared JavaScript callback')
+            return dispatch(origin_functions,origin_classes,origin_parents,fid,args)
+        return callback
     class _StateCell:
         def __init__(self,value): self.value=value
     class _StateRef:
@@ -670,7 +678,6 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsFunctionNew':
-                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):
                         def callback(*args):
@@ -681,7 +688,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
                             return outcome.value
                         return callback
-                    scope[op['id']]=heap.js_function_new(op['arity'],make_function(fn,depth),tuple(scope[x] for x in op['captures']))
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_function(fn,depth)
+                    scope[op['id']]=heap.js_function_new(op['arity'],callback,tuple(scope[x] for x in op['captures']))
                 elif kind in ('jsCallBuiltin','jsCall'):
                     call=heap.js_call_builtin if kind=='jsCallBuiltin' else heap.js_call
                     scope[op['id']]=call(scope[op['function']],scope[op['receiver']],[scope[x] for x in op['args']])
@@ -694,7 +702,6 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])
                 elif kind=='jsIteratorFromObject':
-                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
                 elif kind=='jsObjectDefaultPrototype': scope[op['id']]=heap.js_object_default_prototype()
@@ -704,7 +711,6 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
                 elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                     fn=functions[op['callee']]
                     def make_accessor(fn,call_depth):
                         def callback(*args):
@@ -715,13 +721,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             if outcome.kind!='return': fail('INVALID_PROGRAM','accessor did not return')
                             return outcome.value
                         return callback
-                    if kind=='jsObjectDefineCallableIteratorAccessor': heap.js_object_define_callable_iterator_accessor(scope[op['object']],op['mode'],make_accessor(fn,depth),tuple(scope[x] for x in op['captures']))
-                    else: heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],make_accessor(fn,depth),tuple(scope[x] for x in op['captures']))
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_accessor(fn,depth)
+                    if kind=='jsObjectDefineCallableIteratorAccessor': heap.js_object_define_callable_iterator_accessor(scope[op['object']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
+                    else: heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
                 elif kind=='jsObjectSetLiteralPrototype': heap.js_object_set_literal_prototype(scope[op['object']],scope[op['prototype']])
                 elif kind=='jsIteratorNewUser':
-                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                     def make_iterator(fn,call_depth):
                         def callback(*args):
                             local={'__types__':value_types}
@@ -731,7 +737,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             if outcome.kind!='return': fail('INVALID_PROGRAM','iterator function did not return')
                             return outcome.value
                         return callback
-                    next_fn=make_iterator(functions[op['nextFunction']],depth);close_fn=make_iterator(functions[op['closeFunction']],depth) if op['closeFunction'] is not None else None
+                    if _shared_state is not None:
+                        next_fn=shared_callback(op['nextFunction']);close_fn=shared_callback(op['closeFunction']) if op['closeFunction'] is not None else None
+                    else:
+                        next_fn=make_iterator(functions[op['nextFunction']],depth);close_fn=make_iterator(functions[op['closeFunction']],depth) if op['closeFunction'] is not None else None
                     scope[op['id']]=heap.js_user_iterator_new(scope[op['receiver']],next_fn,close_fn,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectKeys': scope[op['id']]=heap.js_keys_iterator(scope[op['object']])
                 elif kind=='jsIteratorNext': scope[op['id']]=heap.js_iterator_next(scope[op['iterator']])
@@ -846,7 +855,23 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if pending.kind!='normal': return pending
             except VMThrow as error: return Completion.throwing(error.exception_value or error.type_name)
         return Completion.normal()
+    def dispatch_shared(origin_functions,origin_classes,origin_parents,fid,args):
+        if origin_functions!=functions or origin_classes!=classes or origin_parents!=parents or fid not in functions: fail('UNSUPPORTED_FEATURE','shared JavaScript callback function graph mismatch')
+        fn=functions[fid]
+        if len(args)!=len(fn['params']): fail('INVALID_PROGRAM','shared JavaScript callback arguments')
+        callback_depth[0]+=1
+        try:
+            if callback_depth[0]>128: fail('RESOURCE_LIMIT','shared callback depth')
+            local={'__types__':value_types}
+            for param,arg in zip(fn['params'],args): local[param['id']]=arg
+            outcome=execute(fn['body'],local,callback_depth[0])
+            if outcome.kind=='throw': raise VMThrow(outcome.value)
+            if outcome.kind!='return': fail('INVALID_PROGRAM','shared JavaScript callback did not return')
+            return outcome.value
+        finally: callback_depth[0]-=1
+    previous_active=heap._js_callable_active;previous_dispatch=heap._js_shared_dispatch
     heap._js_callable_active=True
+    if _shared_state is not None: heap._js_shared_dispatch=dispatch_shared
     try: result=execute(instructions,{'__types__':value_types})
-    finally: heap._js_callable_active=False
+    finally: heap._js_callable_active=previous_active;heap._js_shared_dispatch=previous_dispatch
     return (result,heap.events(),heap) if return_heap else (result,heap.events())
