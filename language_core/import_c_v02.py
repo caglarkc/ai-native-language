@@ -139,8 +139,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             ref=inner[0].get('referencedDecl',{}).get('id')
             if ref not in current[0] or not current[0][ref][1].startswith('array:'): fail('UNSUPPORTED_FEATURE','C array binding')
             array,kind=current[0][ref];_,element,length=kind.split(':');index,t=expr(parts[1],region,depth+1)
-            if t!='i32': fail('UNSUPPORTED_FEATURE','C array index type')
-            zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
+            if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C array index type')
+            zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'const','id':limit,'type':{'kind':t},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
+            if t=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':index});index=narrowed
             return array,index,element
         def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
