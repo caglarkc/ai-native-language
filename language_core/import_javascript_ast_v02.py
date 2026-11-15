@@ -217,7 +217,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
                         if vt=='dynamic' and nullish_literal(source,scope): continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
-                        copy_object_data(obj,value,region,define=accessors)
+                        copy_object_data(obj,value,region,define=accessors or default_prototype)
                         continue
                     if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set') or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
@@ -267,7 +267,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
                     else:
                         value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
-                        region.append({'op':'jsObjectDefineData' if accessors else 'jsObjectSet','object':obj,'key':key,'value':value})
+                        region.append({'op':'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
                 return obj,'jsobject'
             fields={};field_types={}
             for prop in properties:
