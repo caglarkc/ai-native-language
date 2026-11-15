@@ -1,6 +1,6 @@
 """Experimental R/GMP lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,8 +15,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -62,6 +61,10 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
                 elif k in ('add','sub','mul') and operand.kind=='bigint': expr='.big('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+')'
                 elif k in ('add','sub','mul'): expr='.wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+', '+operand.kind[1:]+'L)'
                 else: expr='as.logical('+a+' '+{'eq':'==','lt':'<'}[k]+' '+b+')'
+            elif k=='f64': t=Type('f64');expr='as.raw(c('+', '.join(str(x)+'L' for x in bytes.fromhex(op['bits']))+'))'
+            elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
+            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
             elif k=='unicodeAtBig': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -137,6 +140,10 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['local({', '  if (!requireNamespace("gmp", quietly=TRUE)) stop("gmp package required")',
            '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
+           '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',
+           '  .f64_neg <- function(a) { a[[1L]] <- as.raw(bitwXor(as.integer(a[[1L]]),128L)); a }',
+           '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,stop("INVALID_PROGRAM")); writeBin(z,raw(),size=8L,endian="big") }',
+           '  .f64_compare <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(is.na(x) || is.na(y)) return(FALSE); switch(k,f64Eq=x==y,f64Lt=x<y,f64Le=x<=y,f64Gt=x>y,f64Ge=x>=y,stop("INVALID_PROGRAM")) }',
            '  .big <- function(x) { if(!inherits(x,"bigz") || length(x)!=1L || nchar(as.character(abs(x)),type="bytes")>4096L) stop("RESOURCE_LIMIT"); x }',
            '  .big_div <- function(a,b,kind) { if(b==0) .throw("python.ZeroDivisionError"); q <- abs(a) %/% abs(b); r <- abs(a) %% abs(b); if((a<0)!=(b<0)) { q <- -q; if(r!=0) q <- q-1 }; .big(if(kind=="floorDiv") q else a-b*q) }',
            '  .wrap <- function(x,bits) { m <- gmp::as.bigz(2)^bits; h <- gmp::as.bigz(2)^(bits-1L); ((x+h) %% m)-h }',
@@ -159,7 +166,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if(identical(name,'+name+')) {')
             if nullable: lines.append('      if(is.null(value)) return(NULL)')
-            if kind=='bigint': condition='!inherits(value,"bigz") || length(value)!=1L || nchar(as.character(abs(value)),type="bytes")>4096L'
+            if kind=='f64': condition='!is.raw(value) || length(value)!=8L'
+            elif kind=='bigint': condition='!inherits(value,"bigz") || length(value)!=1L || nchar(as.character(abs(value)),type="bytes")>4096L'
             elif kind=='bool': condition='!is.logical(value) || length(value)!=1L || is.na(value)'
             elif kind in ('i32','i64'):
                 bits=32 if kind=='i32' else 64;condition='!inherits(value,"bigz") || length(value)!=1L || value < -(gmp::as.bigz(2)^'+str(bits-1)+'L) || value >= gmp::as.bigz(2)^'+str(bits-1)+'L'
@@ -181,7 +189,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if(!('+permission+' %in% .effect_permissions) || !is.raw(.effect_artifacts[['+symbol+']]) || as.character(openssl::sha256(.effect_artifacts[['+symbol+']]))!='+digest+' || !is.function(.effect_adapters[['+symbol+']])) stop("invalid effect binding"); .effects[['+symbol+']] <- .effect_adapters[['+symbol+']]')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
-        if t.kind=='bigint': condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || nchar(as.character(abs('+arg+')),type="bytes")>4096L'
+        if t.kind=='f64': condition='!is.raw('+arg+') || length('+arg+')!=8L'
+        elif t.kind=='bigint': condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || nchar(as.character(abs('+arg+')),type="bytes")>4096L'
         elif t.kind=='bool': condition='!is.logical('+arg+') || length('+arg+')!=1L || is.na('+arg+')'
         elif t.kind in ('i32','i64'):
             bits=int(t.kind[1:]);condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || '+arg+' < gmp::as.bigz("'+str(-(1<<(bits-1)))+'") || '+arg+' >= gmp::as.bigz("'+str(1<<(bits-1))+'")'
@@ -197,7 +206,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
            '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
            '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
-           '    .array_new <- function(kind,n) { if(n<0) .throw("java.lang.NegativeArraySizeException"); if(n>1000000 || .heap$elements+as.integer(n)>1000000 || .heap$sequence>=10000L) stop("RESOURCE_LIMIT"); n <- as.integer(n); value <- if(kind=="bool") FALSE else if(kind=="i32" || kind=="i64" || kind=="bigint") gmp::as.bigz(0) else NULL; .heap$sequence <- .heap$sequence+1L; .heap$elements <- .heap$elements+n; a <- new.env(parent=emptyenv()); a$id <- .heap$sequence; a$values <- rep(list(value),n); .log(list("array_new",a$id,n)); a }',
+           '    .array_new <- function(kind,n) { if(n<0) .throw("java.lang.NegativeArraySizeException"); if(n>1000000 || .heap$elements+as.integer(n)>1000000 || .heap$sequence>=10000L) stop("RESOURCE_LIMIT"); n <- as.integer(n); value <- if(kind=="bool") FALSE else if(kind=="f64") raw(8L) else if(kind=="i32" || kind=="i64" || kind=="bigint") gmp::as.bigz(0) else NULL; .heap$sequence <- .heap$sequence+1L; .heap$elements <- .heap$elements+n; a <- new.env(parent=emptyenv()); a$id <- .heap$sequence; a$values <- rep(list(value),n); .log(list("array_new",a$id,n)); a }',
            '    .array_length <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); .log(list("array_length",a$id)); length(a$values) }',
            '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
            '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',
