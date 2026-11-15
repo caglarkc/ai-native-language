@@ -5,7 +5,7 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -17,7 +17,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     pending=[program];has_js=False
@@ -35,6 +35,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+        if effect_manifest is not None: fail('UNSUPPORTED_FEATURE','Lua shared effect callback context')
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
@@ -124,12 +129,12 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='dynamicBox': t=Type('dynamic');expr='{tag='+text(repr(scope[op['value']]))+',value='+v(op['value'])+'}'
             elif k in ('jsUndefined','jsNull'): t=Type('dynamic');expr='{tag='+text(repr(Type('jsundefined' if k=='jsUndefined' else 'jsnull')))+'}'
             elif k=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                check='' if global_manifest is None else 'if _heap.callback_graph~='+text(graph_id)+' then error("UNSUPPORTED_FEATURE: shared callback graph mismatch") end; '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                 args=', '.join(['_receiver']+['_args['+str(i+1)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expr='_heap:js_function_new('+str(op['arity'])+', function(_receiver,_args) return _f'+op['callee']+'('+args+') end, '+str(len(names))+')'
+                t=Type('dynamic');expr='_heap:js_function_new('+str(op['arity'])+', function(_receiver,_args) '+check+'return _f'+op['callee']+'('+args+') end, '+str(len(names))+')'
             elif k in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expr='_heap:'+('js_call_builtin' if k=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', {'+', '.join(v(x) for x in op['args'])+'})'
             elif k=='jsObjectGetPrototype': t=Type('dynamic');expr='_heap:js_object_get_prototype('+v(op['object'])+')'
             elif k=='jsObjectNew': t=Type('jsobject');expr='_heap:js_object_new()'
@@ -139,7 +144,6 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k=='jsObjectDefineIteratorSymbol': out.append(indent+'_heap:js_object_define_iterator_symbol('+v(op['object'])+', '+v(op['value'])+')');continue
             elif k=='jsRequireObject': t=Type('jsobject');expr='_heap:js_require_object('+v(op['value'])+')'
             elif k=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expr='_heap:js_iterator_from_object('+v(op['object'])+')'
             elif k=='jsObjectDefaultPrototype': t=Type('jsobject');expr='_heap:js_object_default_prototype()'
             elif k in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -149,21 +153,21 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             elif k in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'_heap:'+('js_object_set' if k=='jsObjectSet' else 'js_object_define_data')+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif k=='jsObjectDefineForwardAccessor': out.append(indent+'_heap:js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+text(op['mode'])+', '+v(op['field'])+')');continue
             elif k in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                check='' if global_manifest is None else 'if _heap.callback_graph~='+text(graph_id)+' then error("UNSUPPORTED_FEATURE: shared callback graph mismatch") end; '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                 args=['_receiver']+(['_value'] if op['mode']=='set' else []);call=args+names
-                callback='function('+', '.join(args)+') return _f'+op['callee']+'('+', '.join(call)+') end'
+                callback='function('+', '.join(args)+') '+check+'return _f'+op['callee']+'('+', '.join(call)+') end'
                 method='js_object_define_callable_iterator_accessor' if k=='jsObjectDefineCallableIteratorAccessor' else 'js_object_define_callable_accessor';key='' if k=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'_heap:'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', '+callback+', '+str(len(names))+')');continue
             elif k=='jsObjectSetPrototype': out.append(indent+'_heap:js_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif k=='jsObjectSetLiteralPrototype': out.append(indent+'_heap:js_set_literal_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif k=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                check='' if global_manifest is None else 'if _heap.callback_graph~='+text(graph_id)+' then error("UNSUPPORTED_FEATURE: shared callback graph mismatch") end; '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_receiver']+names);callback=lambda fid:'function(_receiver) return _f'+fid+'('+args+') end';close='nil' if op['closeFunction'] is None else callback(op['closeFunction']);t=Type('jsiterator');expr='_heap:js_user_iterator_new('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', '+str(len(names))+')'
+                args=', '.join(['_receiver']+names);callback=lambda fid:'function(_receiver) '+check+'return _f'+fid+'('+args+') end';close='nil' if op['closeFunction'] is None else callback(op['closeFunction']);t=Type('jsiterator');expr='_heap:js_user_iterator_new('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', '+str(len(names))+')'
             elif k=='jsObjectKeys': t=Type('jsiterator');expr='_heap:js_object_keys('+v(op['object'])+')'
             elif k in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if k=='jsIteratorNext' else 'bool');expr='_heap:'+('js_iterator_next' if k=='jsIteratorNext' else 'js_iterator_done')+'('+v(op['iterator'])+')'
             elif k=='jsIteratorClose': out.append(indent+'_heap:js_iterator_close('+v(op['iterator'])+')');continue
@@ -392,11 +396,15 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
         insert_at=next(i for i,x in enumerate(lines) if x=='local function run(...)')
-        helper=['local function _global_check(name,value)']
+        helper=['local function _global_check(heap,name,value)']
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);helper.append('  if name=='+name+' then')
             if nullable: helper.append('    if value==nil then return nil end')
-            if kind=='f64': helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end; return value')
+            if kind=='dynamic':
+                helper.append('    if type(value)~="table" then error("invalid dynamic global") end; local tag=value.tag; if tag=='+text(repr(Type('jsnull')))+' or tag=='+text(repr(Type('jsundefined')))+' then if value.value~=nil then error("invalid nullish global") end; return {tag=tag} end')
+                helper.append('    if tag=='+text(repr(Type('jsobject')))+' or tag=='+text(repr(Type('jsfunction')))+' then heap:js_kind(value); return {tag=tag,value=value.value} end')
+                helper.append('    if tag=='+text(repr(Type('bool')))+' and type(value.value)=="boolean" or tag=='+text(repr(Type('i32')))+' and math.type(value.value)=="integer" and value.value>=-2147483648 and value.value<=2147483647 or tag=='+text(repr(Type('i64')))+' and math.type(value.value)=="integer" or tag=='+text(repr(Type('f64')))+' and type(value.value)=="string" and #value.value==8 then return {tag=tag,value=value.value} end; error("unsupported dynamic global")')
+            elif kind=='f64': helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end; return value')
             elif kind=='bigint': helper.append('    return _big_parse(value)')
             elif kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
             elif kind in ('i32','i64'): helper.append('    if math.type(value)~="integer"'+(' or value < -2147483648 or value > 2147483647' if kind=='i32' else '')+' then error("invalid global") end; return value')
@@ -405,8 +413,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             helper.append('  end')
         helper.extend(['  error("unknown global")','end', 'local function newProject(initial) if type(initial)~="table" then error("invalid globals") end; local n=0; for _ in pairs(initial) do n=n+1 end; if n~='+str(len(global_manifest['globals']))+' then error("invalid globals") end; local state={heap=_new_heap(),contract='+text(contract)+',globals={}}'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; state.globals['+name+']=_global_check('+name+',initial['+name+'])')
-        helper.extend(['  function state:read(name) if self.globals[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(name,self.globals[name]) end', '  function state:write(name,value) value=_global_check(name,value); self.heap:log({"global_store",name}); self.globals[name]=value end', '  return state','end'])
+            name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; state.globals['+name+']=_global_check(state.heap,'+name+',initial['+name+'])')
+        helper.extend(['  function state:read(name) if self.globals[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(self.heap,name,self.globals[name]) end', '  function state:write(name,value) value=_global_check(self.heap,name,value); self.heap:log({"global_store",name}); self.globals[name]=value end', '  return state','end'])
         lines[insert_at:insert_at]=helper
     if effect_manifest is not None:
         lines.insert(0,'local _digest = require("openssl.digest")')
@@ -457,7 +465,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         else: lines.append('    return nil')
         lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
+    if global_manifest is not None: lines.append('  local previousGraph=_heap.callback_graph; _heap.callback_graph='+text(graph_id))
     lines.append('  local ok,value=pcall(_execute)')
+    if global_manifest is not None: lines.append('  _heap.callback_graph=previousGraph')
     if has_cfg_jump: lines.append('  if not ok and type(value)=="table" and value.tag==_returnTag then ok=true; value=value.value end')
     lines.extend([ ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] or _heap:address_known(value) then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
     if global_manifest is not None:

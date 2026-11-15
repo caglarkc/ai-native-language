@@ -1,7 +1,7 @@
 """Experimental Lua multi-entry source using one shared project heap."""
 import hashlib
 import copy
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -22,7 +22,8 @@ def emit_lua_project(collection):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -31,6 +32,7 @@ def emit_lua_project(collection):
         elif kind=='unicode': expression='{'+', '.join(str(x) for x in value.points)+'}'
         elif kind=='f64': expression='string.char('+', '.join(str(x) for x in value.bits.to_bytes(8,'big'))+')'
         elif kind=='bigint': expression='"'+str(value)+'"'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='{tag="'+repr(Type(value.type.kind))+'"}'
         elif kind in ('i32','i64'): expression='math.mininteger' if value==-(1<<63) else str(value)
         else: fail('UNSUPPORTED_FEATURE','Lua project global initializer')
         values.append('['+key+']='+expression)
