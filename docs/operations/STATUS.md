@@ -801,3 +801,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP shared Project scalar/dynamic ArrayHandle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. PHP/GMP yok; sözdizimi/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
 
 - Lua shared Project scalar/dynamic sahipli array handle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. Lua yok; sözdizimi/çalıştırma, bigint/ref/nested array ve kapsamlı doğrulama açık.
+
+- R/GMP shared Project scalar/dynamic sahipli array handle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. R/GMP yok; sözdizimi/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
