@@ -172,12 +172,23 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 fn=functions[(module,name)]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
-            if after_runtime_call and isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name):
-                name=node.targets[0].id
-                if name not in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python runtime initializer requires declared global')
+            if after_runtime_call and isinstance(node,(ast.Assign,ast.If)):
+                names=set()
+                def runtime_assignments(item,depth=0):
+                    if depth>64: fail('RESOURCE_LIMIT','Python runtime initializer branch depth')
+                    if isinstance(item,ast.Pass): return
+                    if isinstance(item,ast.If):
+                        for child in item.body+item.orelse: runtime_assignments(child,depth+1)
+                        return
+                    if not isinstance(item,ast.Assign) or len(item.targets)!=1 or not isinstance(item.targets[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python runtime initializer statement')
+                    name=item.targets[0].id
+                    if name not in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python runtime initializer requires declared global')
+                    names.add(name)
+                runtime_assignments(node)
                 internal='__p_init_statement_'+hashlib.sha256((module+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
                 if (module,internal) in functions or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
-                fn=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=[ast.Global(names=[name]),copy.deepcopy(node),ast.Return(value=ast.Constant(value=0))],decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
+                body=([ast.Global(names=sorted(names))] if names else [])+[copy.deepcopy(node),ast.Return(value=ast.Constant(value=0))]
+                fn=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=body,decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
                 generated_initializers[module].append(fn);functions[(module,internal)]=fn;runtime_steps.append({'module':module,'name':internal});continue
             if after_runtime_call and not isinstance(node,ast.Pass): fail('UNSUPPORTED_FEATURE','Python statements after runtime initializer call')
             if isinstance(node,ast.If):
