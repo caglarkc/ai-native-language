@@ -10,7 +10,7 @@ from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Ty
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
-def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None, effect_handlers=None):
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None, effect_handlers=None, _shared_state=None):
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
@@ -83,6 +83,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 else:
                     if fn['returns']==Type('unit'): fail('INVALID_PROGRAM','unit value')
                     new_id(op['id']);scope[op['id']]=fn['returns']
+            elif kind in ('globalLoad','globalStore'):
+                record(op,('op','id','name','type') if kind=='globalLoad' else ('op','name','type','value'))
+                if not isinstance(op['name'],str) or not op['name'] or len(op['name'].encode('utf-8'))>4096 or not isinstance(op['type'],Type) or op['type'].kind=='unit': fail('INVALID_PROGRAM','global operation')
+                check_nominal(op['type'])
+                if kind=='globalLoad': new_id(op['id']);scope[op['id']]=op['type']
+                elif not compatible(resolve(scope,op['value']),op['type']): fail('INVALID_PROGRAM','global store type')
             elif kind=='effectCall':
                 record(op,('op','id','symbol','args','params','type'))
                 if not isinstance(op['symbol'],str) or not op['symbol'] or len(op['symbol'].encode('utf-8'))>4096 or not isinstance(op['args'],list) or len(op['args'])>64: fail('INVALID_PROGRAM','effect call')
@@ -272,8 +278,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
-    heap=Heap(max_objects=max_objects)
-    for name,fields in classes.items(): heap.define_class(name,fields)
+    if _shared_state is None:
+        heap=Heap(max_objects=max_objects)
+        for name,fields in classes.items(): heap.define_class(name,fields)
+    else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
     def execute(region,scope,depth=0):
         nonlocal remaining,input_index
@@ -291,6 +299,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if outcome.kind=='throw': return outcome
                     if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
                     if kind=='call': scope[op['id']]=outcome.value
+                elif kind=='globalLoad':
+                    if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
+                    scope[op['id']]=_shared_state.read(op['name'],op['type'])
+                elif kind=='globalStore':
+                    if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
+                    _shared_state.write(op['name'],op['type'],scope[op['value']])
                 elif kind=='effectCall':
                     if effect_handlers is None or op['id'] not in effect_handlers: fail('UNSUPPORTED_FEATURE','effect not authorized')
                     value=effect_handlers[op['id']](*[scope[x] for x in op['args']]);heap._check(op['type'],value);scope[op['id']]=value
