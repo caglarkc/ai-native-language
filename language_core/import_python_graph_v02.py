@@ -37,13 +37,17 @@ def import_python_graph(manifest,sources,*,program_id=None):
         except (SyntaxError,UnicodeError,ValueError,RecursionError): fail('INVALID_FORMAT','Python graph syntax')
         trees[module]=tree;paths[module]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Python source set')
-    functions={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
+    functions={};classes={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
     for module,tree in trees.items():
         imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         for node in tree.body:
             if isinstance(node,ast.FunctionDef):
                 if node.name in local: fail('CONFLICT','duplicate Python function')
                 local.add(node.name);functions[(module,node.name)]=node
+            elif isinstance(node,ast.ClassDef):
+                if node.name in {'len','str','int','bool','float','IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError'}: fail('UNSUPPORTED_FEATURE','Python builtin class shadowing')
+                if node.name in local: fail('CONFLICT','duplicate Python class')
+                local.add(node.name);classes[(module,node.name)]=node
             elif isinstance(node,ast.AnnAssign) and isinstance(node.target,ast.Name) and isinstance(node.annotation,ast.Name) and node.value is not None:
                 name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.annotation.id)
                 if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
@@ -77,7 +81,7 @@ def import_python_graph(manifest,sources,*,program_id=None):
         if local & (set(bindings[module])|set(module_aliases[module])|all_globals) or all_globals & (set(bindings[module])|set(module_aliases[module])): fail('CONFLICT','Python module binding shadow')
     for module,items in bindings.items():
         for target in items.values():
-            if target not in functions: fail('UNRESOLVED_BINDING','Python imported function')
+            if target not in functions and target not in classes: fail('UNRESOLVED_BINDING','Python imported symbol')
     visiting=set();done=set()
     def visit(module):
         if module in visiting: fail('UNSUPPORTED_FEATURE','Python cyclic import')
@@ -87,12 +91,15 @@ def import_python_graph(manifest,sources,*,program_id=None):
         visiting.remove(module);done.add(module)
     for module in trees: visit(module)
     encoded={key:'p_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in functions}
-    if len(set(encoded.values()))!=len(encoded): fail('CONFLICT','Python symbol collision')
+    class_encoded={key:'c_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in classes}
+    if len(set(encoded.values()) | set(class_encoded.values()))!=len(encoded)+len(class_encoded): fail('CONFLICT','Python symbol collision')
     entry=(manifest['entryModule'],manifest['entry'])
     if entry not in functions or entry[1].startswith('_'): fail('UNRESOLVED_BINDING','Python public entry')
     global_encoded={(module,name):'g_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest() for module,items in globals_by_module.items() for name in items}
     global_bindings={global_encoded[(module,name)]:binding for module,items in globals_by_module.items() for name,binding in items.items()}
     rewritten=[]
+    for key,original in sorted(classes.items()):
+        cls=copy.deepcopy(original);cls.name=class_encoded[key];rewritten.append(cls)
     for (module,name),original in sorted(functions.items()):
         fn=copy.deepcopy(original);local={a.arg for a in fn.args.args};declared=set()
         for node in ast.walk(fn):
@@ -117,13 +124,13 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 node=self.generic_visit(node)
                 if isinstance(node.func,ast.Name) and node.func.id not in local:
                     key=bindings[module].get(node.func.id,(module,node.func.id))
-                    if key in encoded: node.func=ast.copy_location(ast.Name(id=encoded[key],ctx=ast.Load()),node.func)
+                    if key in encoded or key in class_encoded: node.func=ast.copy_location(ast.Name(id=encoded.get(key,class_encoded.get(key)),ctx=ast.Load()),node.func)
                 elif isinstance(node.func,ast.Attribute) and isinstance(node.func.value,ast.Name):
                     alias=node.func.value.id
                     if alias in module_aliases[module] and alias not in local:
                         key=(module_aliases[module][alias],node.func.attr)
-                        if key not in encoded: fail('UNRESOLVED_BINDING','Python module function')
-                        node.func=ast.copy_location(ast.Name(id=encoded[key],ctx=ast.Load()),node.func)
+                        if key not in encoded and key not in class_encoded: fail('UNRESOLVED_BINDING','Python module symbol')
+                        node.func=ast.copy_location(ast.Name(id=encoded.get(key,class_encoded.get(key)),ctx=ast.Load()),node.func)
                 return node
         fn.name=encoded[(module,name)];rewritten.append(Rewrite().visit(fn))
     combined=ast.fix_missing_locations(ast.Module(body=rewritten,type_ignores=[]));metadata={}

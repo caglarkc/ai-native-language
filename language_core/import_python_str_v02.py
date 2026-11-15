@@ -14,7 +14,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         tree=ast.parse(source,mode='exec');compile(tree,'<source>','exec')
     except (SyntaxError,UnicodeError,ValueError,RecursionError): fail('INVALID_FORMAT','Python source')
     nodes=[n for n in tree.body if not (isinstance(n,ast.ImportFrom) and n.level==0 and n.module=='__future__' and [(x.name,x.asname) for x in n.names]==[('annotations',None)])]
-    if not nodes or any(not isinstance(n,ast.FunctionDef) for n in nodes): fail('UNSUPPORTED_FEATURE','Python functions required')
+    if not nodes or any(not isinstance(n,(ast.FunctionDef,ast.ClassDef)) for n in nodes): fail('UNSUPPORTED_FEATURE','Python functions and simple classes required')
+    class_nodes=[n for n in nodes if isinstance(n,ast.ClassDef)];nodes=[n for n in nodes if isinstance(n,ast.FunctionDef)]
     if len(nodes)>1000: fail('RESOURCE_LIMIT','function count')
     entries=[n for n in nodes if (entry_name is None and not n.name.startswith('_')) or n.name==entry_name]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one public entry')
@@ -34,16 +35,30 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
+    class_specs={}
     def descriptor(kind):
+        if kind.startswith('object:'): return {'kind':'ref','nominal':class_specs[kind[7:]]['id'],'nullable':False}
         if kind.startswith('list:'): return {'kind':'array','element':descriptor(kind[5:]),'nullable':False}
         return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
+    for cls in class_nodes:
+        if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.bases or cls.keywords or cls.decorator_list or len(cls.body)!=1 or not isinstance(cls.body[0],ast.FunctionDef): fail('UNSUPPORTED_FEATURE','Python class form')
+        init=cls.body[0];args=init.args
+        if init.name!='__init__' or init.decorator_list or init.returns is not None or args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults or args.kw_defaults or not args.args or args.args[0].arg!='self' or args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python constructor form')
+        params=args.args[1:];param_types={x.arg:annotation(x.annotation) for x in params}
+        if len(param_types)!=len(params) or 'self' in param_types: fail('INVALID_PROGRAM','Python constructor parameters')
+        fields={}
+        for stmt in init.body:
+            if not isinstance(stmt,ast.Assign) or len(stmt.targets)!=1 or not isinstance(stmt.targets[0],ast.Attribute) or not isinstance(stmt.targets[0].value,ast.Name) or stmt.targets[0].value.id!='self' or not isinstance(stmt.value,ast.Name) or stmt.value.id not in param_types or stmt.targets[0].attr.startswith('__') or stmt.targets[0].attr in fields: fail('UNSUPPORTED_FEATURE','Python constructor field')
+            fields[stmt.targets[0].attr]=(stmt.value.id,param_types[stmt.value.id])
+        if not fields: fail('UNSUPPORTED_FEATURE','Python constructor fields')
+        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields}
     exception_names={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError'}
-    if exception_names.intersection(global_bindings): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
+    if (exception_names | set(class_specs)).intersection(global_bindings) or exception_names.intersection(class_specs): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
-        if fn.name in names or fn.name in exception_names or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
-        if any(arg.arg in exception_names for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
+        if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
+        if any(arg.arg in exception_names or arg.arg in class_specs for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
         names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
     def list_index(array,index,region):
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -63,6 +78,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
         if isinstance(node,ast.Name) and node.id in global_bindings:
             binding=global_bindings[node.id];result=ident();region.append({'op':'globalLoad','id':result,'name':binding['name'],'type':descriptor(binding['kind'])});return result,binding['kind']
+        if isinstance(node,ast.Attribute):
+            obj,kind=expr(node.value,region,scope,depth+1)
+            if not kind.startswith('object:') or node.attr not in class_specs[kind[7:]]['fields']: fail('UNSUPPORTED_FEATURE','Python object field')
+            field=class_specs[kind[7:]]['fields'][node.attr];result=ident();region.append({'op':'load','id':result,'object':obj,'field':node.attr});return result,field[1]
         if isinstance(node,ast.List):
             if not node.elts or len(node.elts)>1000000: fail('UNSUPPORTED_FEATURE','Python list literal size')
             values=[expr(x,region,scope,depth+1) for x in node.elts];kind=values[0][1]
@@ -96,6 +115,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
             name=node.func.id
             if name in scope: fail('UNRESOLVED_BINDING','local shadows call target')
+            if name in class_specs:
+                spec=class_specs[name];args=[expr(x,region,scope,depth+1) for x in node.args]
+                if [t for _,t in args]!=[t for _,t in spec['params']]: fail('INVALID_PROGRAM','Python constructor signature')
+                values=dict(zip([n for n,_ in spec['params']],[v for v,_ in args]));result=ident();region.append({'op':'alloc','id':result,'class':spec['id'],'fields':{field:values[param] for field,(param,_) in sorted(spec['fields'].items())}});return result,'object:'+name
             if name=='len' and len(node.args)==1:
                 value,kind=expr(node.args[0],region,scope,depth+1)
                 if kind!='unicode' and not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','len operand')
@@ -171,7 +194,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         # Python treats an assignment anywhere in a function as a local binding.
         # Reject shadowing up front even when the assignment occurs in a branch.
         for item in ast.walk(fn):
-            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|exception_names|{'len','str','int','bool','float'}):
+            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|exception_names|set(class_specs)|{'len','str','int','bool','float'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
         expansion=[0]
         def statements(items,scope,depth=0,*,branch=False,loop=False):
@@ -196,6 +219,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Attribute):
+                    value,t=expr(item.value,region,scope);obj,kind=expr(item.targets[0].value,region,scope);field=item.targets[0].attr
+                    if not kind.startswith('object:') or field not in class_specs[kind[7:]]['fields'] or class_specs[kind[7:]]['fields'][field][1]!=t: fail('UNSUPPORTED_FEATURE','Python object field assignment')
+                    region.append({'op':'store','object':obj,'field':field,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Subscript):
                     value,t=expr(item.value,region,scope);array,kind=expr(item.targets[0].value,region,scope);index,it=expr(item.targets[0].slice,region,scope)
                     if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
@@ -266,4 +293,5 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
+    classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.sort(key=lambda x:x['id'])
+    return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
