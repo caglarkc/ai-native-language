@@ -367,6 +367,16 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     key=pending.pop()
                     if key in seen: continue
                     seen.add(key);block=blocks[key]
+                    # An abrupt jump may be nested inside try/finally or another
+                    # CFG and can override a return. Include every possible
+                    # jump to this graph before considering normal completion.
+                    scan=[block['body']]
+                    while scan:
+                        node=scan.pop()
+                        if isinstance(node,dict):
+                            if node.get('op')=='cfgJump' and node.get('target') in blocks: pending.append(node['target'])
+                            scan.extend(node.values())
+                        elif isinstance(node,list): scan.extend(node)
                     if terminates(block['body']): continue
                     term=block['term'];kind=term['kind']
                     if kind=='yieldUnit': completes=True;break
