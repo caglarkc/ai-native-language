@@ -41,7 +41,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
@@ -53,7 +53,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         for op in region:
             kind=op['op']
             if kind in ('return','returnUnit'): return True
-            if kind=='stateScope' and contains_return(op['body']): return True
+            if kind in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if kind=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if kind=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if kind in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -104,6 +104,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal throw')
                 out.append(indent+'throw new PThrow('+string_literal(op['type'])+');');continue
+            if kind=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'} catch (PThrow _iteratorError'+uid+') {');out.append(indent+'  try { _heap.JSIteratorClose('+v(op['iterator'])+'); } catch (PThrow) {}');out.append(indent+'  throw;');out.append(indent+'}');continue
             if kind=='try':
                 if terminal([op]) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {')

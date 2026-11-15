@@ -2075,3 +2075,5 @@ Ruby and Dart now generate the iterator throw guard. The small source example re
 Swift now emits the iterator throw guard; a small body-call failure and failing close example reported JavaScript TypeError. Distinct-error precedence and broader Swift closure lifetime remain unverified.
 
 C/C++ now emit the iterator throw guard, and the small body-call failure/failing-close example compiled and ran in both. Because this runtime shares string codes between engine errors and throws, guarded programs with arbitrary exception values, effect calls or colliding reserved throw names are explicitly rejected; AMD64 inherits the same restriction. Distinct-error precedence and assembly execution are unverified.
+
+Kotlin and C# source generation now includes the iterator throw guard. Generation succeeded for a small failing body and failing close; compilers remain unavailable, so emitted compilation and precedence are unverified.

@@ -38,7 +38,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try' and has_completion:
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -48,7 +48,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k=='stateScope' and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -96,6 +96,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+')');continue
+            if kind=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'} catch (_iteratorError'+uid+': VMThrow) {');out.append(indent+'  try { _heap.jsIteratorClose('+v(op['iterator'])+') } catch (_closeError'+uid+': VMThrow) {}');out.append(indent+'  throw _iteratorError'+uid);out.append(indent+'}');continue
             if kind=='try':
                 if contains_return([op]) and not has_completion: fail('UNSUPPORTED_FEATURE','Kotlin return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
