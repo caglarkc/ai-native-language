@@ -578,3 +578,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Heterojen P değerinde Python `isinstance(value, int)`, bool dahil Python alt tür ilişkisini kontrol eder; P ve Node örneklerinde bool/int/string için true/true/false görüldü. Bool'u int'e dönüştürmeden kimliği korunur; int daraltmasıyla genel aritmetik veya nesne davranışı henüz desteklenmez.
 
 - Tagged dynamic değerler Dart VM ve Swift üretimine yayıldı; heterojen liste/append/`isinstance(str)` örneği ikisinde `world` döndürdü. Genel dinamik nesne davranışı ve kapsamlı testler henüz yok.
+
+- Tagged dynamic değerler Kotlin ve C# kaynak üretiminde temsil edilir; heterojen liste örneği için kaynak üretildi. Yerel derleyiciler bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.

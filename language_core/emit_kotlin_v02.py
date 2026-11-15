@@ -20,7 +20,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -150,6 +150,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+')')
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
@@ -186,6 +189,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  private class VMThrow(val type: String): RuntimeException()',
            '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
+           '  internal class Dynamic(val tag:String,val value:Any?)',
+           '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
            '    var sequence=0; var elements=0; var keyUnits=0; val events=mutableListOf<Any>()',
@@ -202,7 +207,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun dictGet(d:Dict?,k:IntArray?):Any? { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_get",d.id,key); return d.values[key] }',
            '    fun dictSet(d:Dict?,k:IntArray?,v:Any?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); val fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+key.size>1000000)) error("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values[key]=v; if(fresh) { elements++; keyUnits+=key.size } }',
            '    fun dictDelete(d:Dict?,k:IntArray?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=key.size }',
-           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); else -> null }; val a=Arr(++sequence,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
+           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); "dynamic" -> Dynamic('+text(repr(Type('bool')))+',false); else -> null }; val a=Arr(++sequence,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',

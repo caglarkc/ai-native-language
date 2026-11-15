@@ -24,7 +24,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -163,6 +163,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.Length'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dynamicBox': t=Type('dynamic');expression='new Dynamic('+string_literal(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.Tag == '+string_literal(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+string_literal(repr(t))+')')
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.DictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.DictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
@@ -202,6 +205,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
            '  internal sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
            '  internal sealed class Arr { public int Id; public System.Collections.Generic.List<object> Values; }',
+           '  internal sealed class Dynamic { public readonly string Tag; public readonly object Value; public Dynamic(string tag,object value) { Tag=tag; Value=value; } }',
+           '  private static object _dynamicUnbox(Dynamic x,string tag) { if(x.Tag!=tag) throw new PThrow("python.TypeError"); return x.Value; }',
            '  internal sealed class Dict { public int Id; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); }',
            '  internal sealed class Heap {',
            '    private int sequence=0, elements=0, keyUnits=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
@@ -219,7 +224,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public object DictGet(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); if(!d.Values.ContainsKey(key)) throw new PThrow("python.KeyError"); Log("dict_get",d.Id,k.Clone()); return d.Values[key]; }',
            '    public void DictSet(Dict d,int[] k,object value) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); bool fresh=!d.Values.ContainsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.Length>1000000)) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("dict_set",d.Id,k.Clone()); d.Values[key]=value; if(fresh) { elements++; keyUnits+=k.Length; d.Order.Add(key); } }',
            '    public void DictDelete(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); if(!d.Values.ContainsKey(key)) throw new PThrow("python.KeyError"); Log("dict_delete",d.Id,k.Clone()); d.Values.Remove(key); d.Order.Remove(key); elements--; keyUnits-=k.Length; }',
-           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : kind=="f64" ? (object)new F64(0UL) : null; var a=new Arr { Id=++sequence, Values=new System.Collections.Generic.List<object>(n) }; for (int i=0;i<n;i++) a.Values.Add(value); elements+=n; Log("array_new",a.Id,n); return a; }',
+           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : kind=="f64" ? (object)new F64(0UL) : kind=="dynamic" ? (object)new Dynamic('+string_literal(repr(Type('bool')))+',false) : null; var a=new Arr { Id=++sequence, Values=new System.Collections.Generic.List<object>(n) }; for (int i=0;i<n;i++) a.Values.Add(value); elements+=n; Log("array_new",a.Id,n); return a; }',
            '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Count) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
            '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Count; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
