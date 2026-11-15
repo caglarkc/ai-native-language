@@ -124,6 +124,13 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             name=list_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'list:'+name
         if k=='null':
             null=ident();out=ident();region.extend([{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':out,'value':null}]);return out,'dynamic'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='identical':
+            if 'identical' in scope or 'identical' in functions: fail('UNSUPPORTED_FEATURE','R masked identical')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=2 or any(arg['type']!='argument' or len(children(arg))!=1 for arg in args): fail('UNSUPPORTED_FEATURE','R identical arguments')
+            left,lt=expression(field(args[0],'value'),region,scope,depth+1);right,rt=expression(field(args[1],'value'),region,scope,depth+1)
+            if lt!='env' or rt!='env': fail('UNSUPPORTED_FEATURE','R identical value type')
+            out=ident();region.append({'op':'eq','id':out,'left':left,'right':right});return out,'bool'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='exists':
             if 'exists' in scope or 'exists' in functions: fail('UNSUPPORTED_FEATURE','R masked exists')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
