@@ -278,6 +278,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
+    def lua_truth(value,kind,region):
+        if kind=='bool': return value
+        if kind!='dynamic':
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':True});return out
+        is_bool=ident();is_nil=ident();unboxed=ident();truth=ident();entry=ident();yes=ident();no=ident();out=ident()
+        region.append({'op':'dynamicIs','id':is_bool,'value':value,'type':{'kind':'bool'}})
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_bool,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dynamicUnbox','id':unboxed,'value':value,'type':{'kind':'bool'}}],'term':{'kind':'yield','value':unboxed}},{'id':no,'params':[],'body':[{'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}},{'op':'not','id':truth,'value':is_nil}],'term':{'kind':'yield','value':truth}}]
+        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out
     def lua_index(node):
         target=field(node,'table');member=field(node,'field')
         if node['type']=='dot_index_expression':
@@ -435,7 +443,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':default},'value':str(-int(literal))});return out,default
             if prefix in ('!','not'):
                 value_id,t=expression(parts[0],region,scope,depth+1)
-                if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
+                if language=='lua': value_id=lua_truth(value_id,t,region)
+                elif t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
                 out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
             fail('UNSUPPORTED_FEATURE','source unary operator')
         if language=='csharp' and kind=='checked_expression':
@@ -914,12 +923,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return {'kind':keyword}
             if kind=='return_statement': return {'kind':'return','source':item}
             if language=='php' and kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression': return {'kind':'local','source':parts[0]}
-            if language=='lua' and kind=='assignment_statement': return {'kind':'local','source':item}
+            if language=='lua' and kind in ('assignment_statement','variable_declaration'): return {'kind':'local','source':item}
             fail('UNSUPPORTED_FEATURE','source CFG statement')
         record=convert(node)
         def leaf(item,local,depth):
             source=item['source']
             if item['kind']=='return': return return_region(source,local,returns,depth)
+            if language=='lua':
+                wrapper={'type':'block','children':[{'field':None,'node':source}]}
+                return lua_table_block(wrapper,local,returns)
             if language=='php':
                 left=field(source,'left');right=field(source,'right')
                 if left['type']!='variable_name' or raw[left['end']:right['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','PHP local assignment')
@@ -934,7 +946,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             region=[];value,t=expression(right,region,local,depth+1)
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
-        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
+        def condition(node,region,local):
+            value,kind=expression(node,region,local)
+            return (lua_truth(value,kind,region),'bool') if language=='lua' else (value,kind)
+        return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     def csharp_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False):
             if depth>64: fail('RESOURCE_LIMIT','C# CFG depth')
@@ -1100,8 +1115,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
-        elif language=='lua' and body['type']=='block' and any(item['type']=='variable_declaration' for item in parts):
-            lowered=lua_table_block(body,scope,returns)
+        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement') for item in parts):
+            pending=[body];has_control=False
+            while pending:
+                item=pending.pop()
+                if item['type'] in ('while_statement','if_statement'): has_control=True;break
+                pending.extend(children(item))
+            lowered=dynamic_cfg(body,scope,returns) if has_control else lua_table_block(body,scope,returns)
         elif language=='php' and class_specs and body['type']=='compound_statement' and len(parts)>1 and all(x['type'] in ('expression_statement','return_statement') for x in parts):
             lowered=php_object_block(body,scope,returns)
         elif language in ('php','lua') and body['type'] in ('compound_statement','block'):
