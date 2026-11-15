@@ -464,3 +464,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust `num-bigint` kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. İlk üretim denemesinde Python generator string hatası düzeltildi; yalnız kaynak üretimi smoke, rustc ve pinlenmiş num-bigint hedef bağı yok. Derleme/çalışma ve kapsamlı oracle doğrulanmadı.
 
 - Swift için harici `BigInt` modülü gerektiren bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; BigInt modülü repo içinde pinli/bağlı değil, derleme/çalışma ve kapsamlı oracle doğrulanmadı.
+
+- Lua `lua-bint` (32768-bit çalışma alanı) bigint kaynak üretimi, 4096 ondalık basamak giriş/sonuç sınırı, Python floor/modulo ve shared global üretimi eklendi. Çarpma öncesi iki 4096 basamaklı operandın tam çarpımı 32768 bit alana sığar; kütüphane sabit genişlikli ve henüz hedefe pinlenmiş/bağlanmış değil. Yalnız kaynak üretimi smoke, Lua/lua-bint runtime yok; API, derleme/çalışma ve kapsamlı oracle doğrulanmadı.

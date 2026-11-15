@@ -1,6 +1,6 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
@@ -16,8 +16,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
+    import json
+    has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -54,16 +55,20 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=['_effect_value('+v(arg)+', "bytes")' if param.kind=='bytes' else v(arg) for arg,param in zip(op['args'],op['params'])];expr='_effect_value(_effects['+text(op['symbol'])+']('+', '.join(args)+'), '+text(t.kind)+')'
             elif k=='const':
-                t=op['type'];x=op['value'];expr='nil' if x is None else 'true' if x is True else 'false' if x is False else 'math.mininteger' if x==-(1<<63) else str(x)
+                t=op['type'];x=op['value'];expr='_big_parse('+text(str(x))+')' if t.kind=='bigint' else 'nil' if x is None else 'true' if x is True else 'false' if x is False else 'math.mininteger' if x==-(1<<63) else str(x)
             elif k in ('text','unicode','bytes'): t=Type(k);expr='{'+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+'}'
             elif k=='not': t=Type('bool');expr='not '+v(op['value'])
-            elif k in ('add','sub','mul','div','eq','lt'):
+            elif k in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
                 if k=='eq' and operand.kind in ('text','unicode','bytes'): expr='_equal('+a+', '+b+')'
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
+                elif k in ('floorDiv','mod'): expr='_big_div('+a+', '+b+', '+text(k)+')'
+                elif operand.kind=='bigint' and k in ('add','sub','mul'): expr='_big_check('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+')'
                 else:
                     expr='('+a+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[k]+' '+b+')'
                     if k in ('add','sub','mul') and operand.kind=='i32': expr='_wrap32('+expr+')'
+            elif k=='i32ToBigint': t=Type('bigint');expr='_bint.frominteger('+v(op['value'])+')'
+            elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at_big('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='length': t=Type('i32');expr='#_text('+v(op['text'])+')'
             elif k=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
@@ -159,6 +164,14 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']
+    if has_bigint:
+        lines.insert(0,'local _bint=require("bint")(32768)')
+        at=next(i for i,x in enumerate(lines) if x.startswith('local function _new_heap()'))
+        lines[at:at]=['local function _big_check(x) if not _bint.isbint(x) then error("invalid bigint") end; local s=tostring(x); if s:sub(1,1)=="-" then s=s:sub(2) end; if #s>4096 then error("RESOURCE_LIMIT") end; return x end',
+          'local function _big_parse(x) if _bint.isbint(x) then return _bint.tobint(_big_check(x),true) end; if type(x)~="string" or not x:match("^%-?%d+$") or x=="-0" then error("invalid bigint") end; local d=x:sub(1,1)=="-" and x:sub(2) or x; if #d>4096 or (#d>1 and d:sub(1,1)=="0") then error("invalid bigint") end; return _big_check(_bint(x)) end',
+          'local function _big_div(a,b,kind) if _bint.iszero(b) then _throw("python.ZeroDivisionError") end; if kind=="floorDiv" then return _big_check(a//b) else return _big_check(a%b) end end',
+          'local function _unicode_at_big(s,i) if i<_bint(-2147483648) or i>_bint(2147483647) then _throw("python.IndexError") end; return _unicode_at(s,_bint.tointeger(i)) end']
+        lines=[line.replace('elseif kind=="i32" or kind=="i64" then value=0 end;', 'elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
@@ -167,7 +180,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);helper.append('  if name=='+name+' then')
             if nullable: helper.append('    if value==nil then return nil end')
-            if kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
+            if kind=='bigint': helper.append('    return _big_parse(value)')
+            elif kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
             elif kind in ('i32','i64'): helper.append('    if math.type(value)~="integer"'+(' or value < -2147483648 or value > 2147483647' if kind=='i32' else '')+' then error("invalid global") end; return value')
             else:
                 upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;helper.append('    if type(value)~="table" or #value>1000000 then error("invalid global") end; local out={}; local count=0; for k,v in pairs(value) do if math.type(k)~="integer" or k<1 or k>#value or math.type(v)~="integer" or v<0 or v>'+str(upper)+' then error("invalid global") end; out[k]=v; count=count+1 end; if count~=#value then error("invalid global") end; return out')
@@ -192,6 +206,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; local eventStart=#_heap.events')
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
+        if t.kind=='bigint':
+            lines.append('  '+arg+' = _big_parse('+arg+')');continue
         if t.kind=='bool': condition='type('+arg+') ~= "boolean"'
         elif t.kind in ('i32','i64'):
             condition='math.type('+arg+') ~= "integer"'

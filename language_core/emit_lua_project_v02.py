@@ -21,6 +21,7 @@ def emit_lua_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='{'+', '.join(str(x) for x in value.units)+'}'
         elif kind=='unicode': expression='{'+', '.join(str(x) for x in value.points)+'}'
+        elif kind=='bigint': expression='"'+str(value)+'"'
         elif kind in ('i32','i64'): expression='math.mininteger' if value==-(1<<63) else str(value)
         else: fail('UNSUPPORTED_FEATURE','Lua project global initializer')
         values.append('['+key+']='+expression)
