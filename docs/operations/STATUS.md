@@ -659,3 +659,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java çoklu girişli ortak Project, sayısal typed Python listeleri için `newList`/`listItems` sağlar; ilk girişin append ettiği öğe ikinci girişten ve hosttan JDK 17 smoke'ta 42/8/[42, 8] olarak görüldü. Heterojen dynamic listeler, iç içe referanslar, bağımsız array handle ve kapsamlı doğrulama hâlâ eksiktir.
 
 - Java shared Project için `dynamic(kind,value)` ve opaque DynamicHandle ile scalar etiketli heterojen list/dict ABI'si eklendi. Unicode/bool içeren liste ve sözlük, iki public girişte JDK 17 smoke'larında true/true döndürdü; host görünümünde Unicode kopyalanır. Dynamic nesne/referanslar, genel Python object semantiği ve kapsamlı doğrulama hâlâ eksiktir.
+
+- Go ortak Project/heap için scalar alanlı nominal `ObjectHandle`, `NewObject` ve `ObjectFields` eklendi; iki girişte alan yazma/okuma ve host okuması Go smoke'ta 42/42/42 verdi. bool/i32/i64/Unicode alanları kabul edilir; bigint/f64 ve karmaşık alanlar, nullable nesne, liste/dynamic public ABI ve kapsamlı doğrulama hâlâ eksiktir.

@@ -24,7 +24,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Go nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','dynamic':'Dynamic','exception':'*PException','unit':''}
@@ -284,7 +286,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         allowed=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
         allow_expr=' && '.join('kind!='+go_string(x) for x in allowed)
         lines.extend(['type Project struct { heap *Heap; contract string }',
-          'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
+          'type ObjectHandle struct { owner *Heap; value *Obj }', 'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
           'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:_dictionaryValue(kind,e.Value)}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
           'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); out=append(out,DictionaryEntry{Key:k.Points,Value:h.dictGet(handle.value,k)}) }; return out }',
           'func _globalCheck(name string,value any) any { switch name {'])
@@ -310,8 +312,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
-    args=[v(op['id'])+' '+('*DictionaryHandle' if op['type'].kind=='dict' else typename(op['type'])) for op in inputs]
-    values=', '.join(v(op['id'])+'.value' if op['type'].kind=='dict' else v(op['id']) for op in inputs)
+    args=[v(op['id'])+' '+('*DictionaryHandle' if op['type'].kind=='dict' else '*ObjectHandle' if op['type'].kind=='ref' else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+'.value' if op['type'].kind in ('dict','ref') else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project *Project']
     if effect_manifest is not None: args+=['effectArtifacts map[string][]byte','effectAdapters map[string]func([]any)any','effectPermissions map[string]bool']
     lines.append('func Run('+', '.join(args)+') (result Result) {')
@@ -333,8 +335,11 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)+' { panic("invalid dictionary handle") }')
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join(arg+'.value.kind!='+go_string(cid) for cid in allowed)
+            lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value==nil || ('+condition+') { panic("invalid object handle") }')
     if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { value=&DictionaryHandle{owner:_heap,value:d} }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
+    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { value=&DictionaryHandle{owner:_heap,value:d} }; if o,ok:=value.(*Obj); ok { value=&ObjectHandle{owner:_heap,value:o} }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'

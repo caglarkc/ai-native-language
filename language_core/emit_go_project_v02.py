@@ -5,6 +5,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_go_v02 import emit_go
+from .schema_v02 import materialize
 
 
 def emit_go_project(collection):
@@ -40,5 +41,16 @@ def emit_go_project(collection):
         elif kind=='i64': expression='int64(-9223372036854775807-1)' if value==-(1<<63) else 'int64('+str(value)+')'
         else: fail('UNSUPPORTED_FEATURE','Go project global initializer')
         values.append(key+': '+expression)
+    def go_string(value): return 'string([]byte{'+', '.join(str(x) for x in value.encode('utf-8'))+'})'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=['func NewObject(project *Project,kind string,fields map[string]any) *ObjectHandle {', '  if project==nil || project.heap==nil || fields==nil { panic("invalid object contract") }']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in ('bool','i32','i64','unicode') or t.nullable for t in fields.values()): continue
+        keys=', '.join(go_string(name) for name in fields);checks=', '.join('_dictionaryValue('+go_string(t.kind)+',fields['+go_string(name)+'])' for name,t in fields.items())
+        api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
+    api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; out[key]=value }; return out }'])
     init='\nfunc NewInitializedProject() *Project { return NewProject(map[string]any{'+', '.join(values)+'}) }\n'
-    return {'source':prefix+'\n'.join(parts)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
