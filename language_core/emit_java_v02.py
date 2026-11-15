@@ -23,7 +23,6 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     classes, instructions = materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Java nullable object input ABI')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
     names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'dynamic':'Dynamic', 'exception':'PException', 'unit':'void'}
@@ -378,7 +377,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('dict','ref','array') else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else ('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.value)') if op['type'].kind=='ref' and op['type'].nullable else v(op['id'])+'.value' if op['type'].kind in ('dict','ref','array') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
     args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else 'ArrayHandle ' if op['type'].kind=='array' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
@@ -408,7 +407,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             arg=v(op['id']);lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(dict_kind(op['type'].element))+')) throw new IllegalArgumentException("invalid dictionary handle");')
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
-            lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !java.util.Set.of('+', '.join(java_string(cid) for cid in allowed)+').contains('+arg+'.value.type)) throw new IllegalArgumentException("invalid object handle");')
+            condition=arg+'.heap!=_heap || !java.util.Set.of('+', '.join(java_string(cid) for cid in allowed)+').contains('+arg+'.value.type)'
+            lines.append('    if ('+(arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new IllegalArgumentException("invalid object handle");')
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.heap!=_heap || '+arg+'.value.owner!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')) throw new IllegalArgumentException("invalid array handle");')

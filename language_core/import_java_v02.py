@@ -1,5 +1,6 @@
 """Javac-bound P 0.2 importer for a single explicit primitive-parameter entry."""
 import json
+import hashlib
 import re
 import secrets
 import struct
@@ -10,8 +11,9 @@ from .codec import fail
 from .schema_v02 import validate
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False):
-    if type(stateful) is not bool: fail('INVALID_FORMAT','Java stateful option')
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False,project_handles=False,nominal_namespace=None):
+    if type(stateful) is not bool or type(project_handles) is not bool: fail('INVALID_FORMAT','Java stateful option')
+    if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Java nominal namespace')
     if source_level not in (17,21): fail('UNSUPPORTED_FEATURE','Java source level')
     if graph_metadata is not None and (not isinstance(graph_metadata,dict) or graph_metadata): fail('INVALID_FORMAT','Java graph metadata output')
     if not isinstance(source,str): fail('INVALID_FORMAT','Java source')
@@ -59,7 +61,12 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident(); mapping={'int':'i32','long':'i64','boolean':'bool','java.lang.String':'text','void':'unit'}
-    class_ids={item['name']:ident() for item in parsed.get('classes',[])}
+    def class_id(name):
+        if nominal_namespace is None: return ident()
+        value=hashlib.sha256((nominal_namespace+'\0class\0'+name).encode('utf-8')).hexdigest()[:32]
+        if value=='0'*32 or value in issued: fail('CONFLICT','Java nominal identity collision')
+        issued.add(value);return value
+    class_ids={item['name']:class_id(item['name']) for item in parsed.get('classes',[])}
     mapping.update({name:'ref:'+cid for name,cid in class_ids.items()})
     base_types=list(mapping.items())
     for raw,kind in base_types:
@@ -244,7 +251,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if graph_metadata is not None:
         graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'globals':parsed.get('globals',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
     entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
-    if any(t not in ('bool','i32','i64','text') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
+    if any(t not in ('bool','i32','i64','text') and not (project_handles and t.startswith(('ref:','array:'))) for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]
     if entry_return=='unit': entry=[{'op':'callUnit','callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'returnUnit'}]
     else:

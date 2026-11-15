@@ -8,7 +8,8 @@ from .multi_project_v02 import validate_collection,_revision
 
 
 def import_java_graph_collection(manifest,sources,entries,*,java=None):
-    if not isinstance(manifest,dict) or set(manifest)!={'format','sourceLevel','sources'} or manifest['format']!='0.1' or manifest['sourceLevel'] not in (17,21): fail('INVALID_FORMAT','Java graph manifest')
+    if not isinstance(manifest,dict) or set(manifest) not in ({'format','sourceLevel','sources'},{'format','sourceLevel','sources','projectHandles'}) or manifest['format']!='0.1' or manifest['sourceLevel'] not in (17,21): fail('INVALID_FORMAT','Java graph manifest')
+    if type(manifest.get('projectHandles',False)) is not bool: fail('INVALID_FORMAT','Java project handles')
     records=manifest['sources']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Java graph sources')
     names=[];context={};paths={};total=0
@@ -29,7 +30,7 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None):
         if not isinstance(entry,dict) or set(entry)!={'module','source','signature'} or not all(isinstance(entry[k],str) and entry[k] for k in entry): fail('INVALID_FORMAT','Java public entry')
         base=PurePosixPath(entry['source']).name
         if paths.get(base)!=entry['source']: fail('UNRESOLVED_BINDING','Java entry source')
-        metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata,stateful=True)
+        metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata,stateful=True,project_handles=manifest.get('projectHandles',False),nominal_namespace=hashlib.sha256(canonical({'sourceLevel':manifest['sourceLevel'],'sources':records})).hexdigest())
         current={x['class']:paths.get(x['file']) for x in metadata['classSources']}
         if current.get(entry['module'])!=entry['source'] or len(current)!=len(context) or any(v is None for v in current.values()): fail('UNRESOLVED_BINDING','Java class source')
         candidates=[name for name,item in metadata['symbols'].items() if item['public'] and name.startswith(entry['module']+'.') and (name==entry['signature'] or name.endswith('.'+entry['signature']))]

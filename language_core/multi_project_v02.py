@@ -124,7 +124,7 @@ class MultiProject:
         entry=self._entry(module,name)
         if 'sourceManifest' not in entry: fail('UNRESOLVED_BINDING','source manifest unavailable')
         manifest=entry['sourceManifest']
-        if set(manifest)=={'format','sourceLevel','sources','entryModule','entrySource','entry'}:
+        if set(manifest) in ({'format','sourceLevel','sources','entryModule','entrySource','entry'},{'format','sourceLevel','sources','entryModule','entrySource','entry','projectHandles'}):
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','Java graph source set')
             names=[]
