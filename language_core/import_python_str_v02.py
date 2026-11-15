@@ -267,8 +267,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 value,kind=expr(node.args[0],region,scope,depth+1);target={'str':'unicode','bool':'bool','int':integer_profile,**({'float':'f64'} if float_profile else {})}.get(node.args[1].id)
                 if kind=='exception' and node.args[1].id in exception_names:
                     result=ident();region.append({'op':'exceptionIs','id':result,'value':value,'name':'python.'+node.args[1].id});return result,'bool'
+                if node.args[1].id in class_specs: target='object:'+node.args[1].id
                 if kind!='dynamic' or target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
-                result=ident();region.append({'op':'dynamicIs','id':result,'value':value,'type':descriptor(target)})
+                result=ident();region.append({'op':'dynamicRefIs' if target.startswith('object:') else 'dynamicIs','id':result,'value':value,'type':descriptor(target)})
                 if node.args[1].id=='int':
                     bool_test=ident();region.append({'op':'dynamicIs','id':bool_test,'value':value,'type':descriptor('bool')})
                     entry=ident();yes=ident();no=ident();merged=ident();truth=ident()
@@ -504,8 +505,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
                     if isinstance(item.test,ast.Call) and isinstance(item.test.func,ast.Name) and item.test.func.id=='isinstance' and len(item.test.args)==2 and isinstance(item.test.args[0],ast.Name) and isinstance(item.test.args[1],ast.Name) and item.test.args[0].id in scope and scope[item.test.args[0].id][1]=='dynamic' and item.test.args[1].id!='int':
                         name=item.test.args[0].id;target={'str':'unicode','bool':'bool',**({'float':'f64'} if float_profile else {})}.get(item.test.args[1].id)
+                        if item.test.args[1].id in class_specs: target='object:'+item.test.args[1].id
                         if target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
-                        narrowed=ident();yes_scope=dict(scope);yes_scope[name]=(narrowed,target);yes=[{'op':'dynamicUnbox','id':narrowed,'value':scope[name][0],'type':descriptor(target)}]+statements(item.body,yes_scope,depth+1,branch=True,loop=loop)
+                        narrowed=ident();yes_scope=dict(scope);yes_scope[name]=(narrowed,target);yes=[{'op':'dynamicRefUnbox' if target.startswith('object:') else 'dynamicUnbox','id':narrowed,'value':scope[name][0],'type':descriptor(target)}]+statements(item.body,yes_scope,depth+1,branch=True,loop=loop)
                         region.append({'op':'if','condition':condition,'then':yes,'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)});continue
                     assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) for node in ast.walk(item))
                     if assigned and loop:

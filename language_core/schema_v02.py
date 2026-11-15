@@ -112,7 +112,7 @@ def materialize(program):
                 if not isinstance(params,list): fail('INVALID_PROGRAM','effect parameters')
                 out['params']=[_type(t) for t in params]
             elif node.get('op') in ('arrayNew','dictNew'): out['element']=_type(node.get('element'))
-            elif node.get('op') in ('dynamicIs','dynamicUnbox'): out['type']=_type(node.get('type'))
+            elif node.get('op') in ('dynamicIs','dynamicUnbox','dynamicRefIs','dynamicRefUnbox'): out['type']=_type(node.get('type'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
                 if t.kind in ('i32','i64','bigint'):
@@ -182,8 +182,16 @@ def reject_f64(program):
         elif isinstance(item,list): stack.extend(item)
 
 
-def reject_dict_abi(instructions, *, allow_scalar_handles=False, allow_object_handles=False, allow_dynamic_handles=False, allow_nested_handles=False):
+def reject_dict_abi(instructions, *, allow_scalar_handles=False, allow_object_handles=False, allow_dynamic_handles=False, allow_nested_handles=False, allow_dynamic_ref=False):
     """Reject boundary values until target-owned handles exist."""
+    if not allow_dynamic_ref:
+        pending=[instructions]
+        while pending:
+            node=pending.pop()
+            if isinstance(node,dict):
+                if node.get('op') in ('dynamicRefIs','dynamicRefUnbox'): fail('UNSUPPORTED_FEATURE','dynamic reference lowering unavailable')
+                pending.extend(node.values())
+            elif isinstance(node,list): pending.extend(node)
     if not allow_object_handles and any(op['op']=='input' and op['type'].kind in ('ref','array') for op in instructions): fail('UNSUPPORTED_FEATURE','object and array inputs require target-owned handles')
     types=[op['type'] for op in instructions if op['op']=='input' and op['type'].kind=='dict']+[op['returns'] for op in instructions if op['op']=='function' and op['returns'].kind=='dict']
     if types and (not allow_scalar_handles or any(not allow_nested_handles and (t.element.kind not in (('bool','i32','i64','bigint','f64','unicode','dynamic') if allow_dynamic_handles else ('bool','i32','i64','bigint','f64','unicode')) or t.element.nullable) for t in types)):

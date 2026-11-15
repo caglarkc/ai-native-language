@@ -217,10 +217,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
-            elif kind in ('dynamicIs','dynamicUnbox'):
+            elif kind in ('dynamicIs','dynamicUnbox','dynamicRefIs','dynamicRefUnbox'):
                 record(op,('op','id','value','type'));t=op['type']
                 if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(t,Type) or t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic operation type')
-                check_nominal(t);new_id(op['id']);scope[op['id']]=Type('bool') if kind=='dynamicIs' else t
+                if kind in ('dynamicRefIs','dynamicRefUnbox') and (t.kind!='ref' or t.nullable): fail('INVALID_PROGRAM','dynamic reference type')
+                check_nominal(t);new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('dynamicIs','dynamicRefIs') else t
             elif kind=='dictNew':
                 record(op,('op','id','element'));element=op['element']
                 if not isinstance(element,Type): fail('INVALID_PROGRAM','dictionary element type')
@@ -470,6 +471,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='exceptionIs': scope[op['id']]=exception_matches(scope[op['value']],op['name'])
                 elif kind=='throwValue': return Completion.throwing(scope[op['value']])
                 elif kind=='dynamicBox': scope[op['id']]=DynamicValue(value_types[op['value']],scope[op['value']])
+                elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                    value=scope[op['value']];matches=value.type.kind=='ref' and value.value is not None and heap.is_subclass(heap.object_class(value.value),op['type'].nominal)
+                    if kind=='dynamicRefIs': scope[op['id']]=matches
+                    elif matches: scope[op['id']]=value.value
+                    else: raise VMThrow('python.TypeError')
                 elif kind=='dynamicIs': scope[op['id']]=scope[op['value']].type==op['type']
                 elif kind=='dynamicUnbox':
                     value=scope[op['value']]

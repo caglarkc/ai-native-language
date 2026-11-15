@@ -15,7 +15,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_nested_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_nested_handles=global_manifest is not None,allow_dynamic_ref=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind in ('ref','array') for op in instructions): fail('UNSUPPORTED_FEATURE','object and array inputs require project-owned handles')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
@@ -87,6 +87,11 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='throwValue': lines.append(prefix+'raise VMThrow('+v(op['value'])+')')
             elif kind=='dynamicBox':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue('+repr(scope[op['value']])+', '+v(op['value'])+')')
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                source=v(op['value']);condition=source+'.type.kind == "ref" and '+source+'.value is not None and _heap.is_subclass(_heap.object_class('+source+'.value), '+repr(op['type'].nominal)+')'
+                if kind=='dynamicRefIs': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = '+condition)
+                else:
+                    scope[op['id']]=op['type'];lines.append(prefix+'if not ('+condition+'): raise VMThrow("python.TypeError")');lines.append(prefix+v(op['id'])+' = '+source+'.value')
             elif kind=='dynamicIs':
                 scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = '+v(op['value'])+'.type == '+repr(op['type']))
             elif kind=='dynamicUnbox':
