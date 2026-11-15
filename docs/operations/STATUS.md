@@ -967,3 +967,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust bounded block lowering rejects statements after an explicit return instead of silently skipping them; Rust source compilation is not available to prove unreachable code resolves and type-checks.
 
 - Go scalar loops now accept an unlabeled `if condition { break }` as the first body statement, including a conditionless `for`; it is lowered into a short-circuit loop guard so original condition, guard, body and post order is retained. A `for { if x == 42 { break }; x++ }` P smoke returned 42. Break elsewhere, labeled control, continue and broad verification remain open.
+
+- Go loops also accept a first-statement unlabeled `if condition { continue }` for supported conditional loops, preserving execution of the `for` post statement on the continue path. The P smoke skipped the first iteration and returned 42; source loop-branch join restrictions still apply. Other continue forms, labels and full validation remain open.
