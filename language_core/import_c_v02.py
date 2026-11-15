@@ -39,9 +39,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
-    pending=[tree]
+    pending=[tree];addressed_fields=set()
     while pending:
         item=pending.pop();pending.extend(item.get('inner',[]))
+        parts=item.get('inner',[])
+        if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
         typ=item.get('type',{}).get('qualType','');match=re.fullmatch(r'(int|long|_Bool|bool)\[(\d+)\]',typ)
         if match:
             length=int(match.group(2))
@@ -66,7 +68,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith('struct:') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
-            fields.append((field_name,mapping[typ],member['id']))
+            boxed=member['id'] in addressed_fields and mapping[typ] in ('bool','i32','i64')
+            fields.append((field_name,mapping[typ],member['id'],boxed))
         kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
         mapping['struct '+name+' *']='ptr:'+name
         if language=='cpp':
@@ -142,6 +145,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 t=current[0][ref][1]
                 return t.startswith('ptr:') or t.startswith('struct:') and ref in frame_locals
             return False
+        def field_location(node,region,depth=0):
+            parts=node.get('inner',[])
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
+            obj,t=expr(parts[0],region,depth+1)
+            fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if node.get('isArrow') else 'struct:') else []
+            if node.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
+            matches=[item for item in fields if item[2]==node.get('referencedMemberDecl') and item[0]==node.get('name')]
+            if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
+            return obj,matches[0]
         def array_location(node,region,depth=0):
             parts=node.get('inner',[])
             if len(parts)!=2: fail('UNSUPPORTED_FEATURE','C array subscript')
@@ -163,15 +175,24 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def copy_struct(value,kind,region):
             if not kind.startswith('struct:'): return value
             nominal,fields=structs[kind[7:]];values={}
-            for name,field_type,_ in fields:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values[name]=copy_struct(loaded,field_type,region)
+            for name,field_type,_,boxed in fields:
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name})
+                if boxed:
+                    scalar=ident();cell=ident();region.extend([{'op':'load','id':scalar,'object':loaded,'field':'value'},{'op':'alloc','id':cell,'class':cell_classes[field_type],'fields':{'value':scalar}}]);loaded=cell
+                else: loaded=copy_struct(loaded,field_type,region)
+                values[name]=loaded
             out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out
         def assign_struct(target,value,kind,region):
             fields=structs[kind[7:]][1];values=[]
-            for name,field_type,_ in fields:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,field_type,loaded))
-            for name,field_type,loaded in values:
-                if field_type.startswith('struct:'):
+            for name,field_type,_,boxed in fields:
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name})
+                if boxed:
+                    scalar=ident();region.append({'op':'load','id':scalar,'object':loaded,'field':'value'});loaded=scalar
+                values.append((name,field_type,loaded,boxed))
+            for name,field_type,loaded,boxed in values:
+                if boxed:
+                    cell=ident();region.extend([{'op':'load','id':cell,'object':target,'field':name},{'op':'store','object':cell,'field':'value','value':loaded}])
+                elif field_type.startswith('struct:'):
                     nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
                 else: region.append({'op':'store','object':target,'field':name,'value':loaded})
         def checked_signed(left,right,kind,operator,region):
@@ -243,9 +264,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value,t=current[0][ref];ptr='ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
                 if not frame_addressable(children[0]): fail('UNSUPPORTED_FEATURE','C subobject pointer lifetime')
-                value,t=expr(children[0],region,depth+1)
-                if not t.startswith('struct:') or mapping.get(typename)!='ptr:'+t[7:]: fail('UNSUPPORTED_FEATURE','C subobject pointer')
-                ptr='ptr:'+t[7:];return pointer_value(value,ptr,region),ptr
+                obj,member=field_location(children[0],region,depth);field_name,t,_,boxed=member
+                if boxed:
+                    value=ident();region.append({'op':'load','id':value,'object':obj,'field':field_name});ptr='scalarptr:'+t
+                elif t.startswith('struct:'):
+                    value=ident();region.append({'op':'load','id':value,'object':obj,'field':field_name});ptr='ptr:'+t[7:]
+                else: fail('UNSUPPORTED_FEATURE','C subobject pointer')
+                if mapping.get(typename)!=ptr: fail('UNSUPPORTED_FEATURE','C subobject pointer type')
+                return pointer_value(value,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
@@ -264,10 +290,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 source_range=n.get('range',{});start=source_range.get('begin',{}).get('offset');end=source_range.get('end',{}).get('offset')
                 if not isinstance(start,int) or not isinstance(end,int) or re.search(rb'\.[A-Za-z_]|\[',raw[start:end+1]): fail('UNSUPPORTED_FEATURE','C designated struct initializer')
                 values={}
-                for child,(field_name,field_type,_) in zip(children,fields):
+                for child,(field_name,field_type,_,boxed) in zip(children,fields):
                     value,t=expr(child,region,depth+1)
                     if t!=field_type: fail('UNSUPPORTED_FEATURE','C struct initializer conversion')
-                    values[field_name]=copy_struct(value,t,region)
+                    if boxed:
+                        cell=ident();region.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':value}});value=cell
+                    else: value=copy_struct(value,t,region)
+                    values[field_name]=value
                 out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out,struct_kind
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('array:'):
                 array_kind=mapping[typename];_,element,length=array_kind.split(':')
@@ -284,12 +313,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':out,'index':index,'value':value}])
                 return out,array_kind
             if kind=='MemberExpr' and len(children)==1:
-                obj,t=expr(children[0],region,depth+1)
-                fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if n.get('isArrow') else 'struct:') else []
-                if n.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
-                matches=[item for item in fields if item[2]==n.get('referencedMemberDecl') and item[0]==n.get('name')]
-                if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
-                out=ident();region.append({'op':'load','id':out,'object':obj,'field':matches[0][0]});return out,matches[0][1]
+                obj,member=field_location(n,region,depth);out=ident();region.append({'op':'load','id':out,'object':obj,'field':member[0]})
+                if member[3]: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
+                return out,member[1]
             if kind=='UnaryOperator' and n.get('opcode')=='!' and len(children)==1:
                 operand,t=expr(children[0],region,depth+1,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C logical negation operand')
@@ -427,12 +453,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if not pt.startswith('scalarptr:'): fail('UNSUPPORTED_FEATURE','C arithmetic pointer target')
                     guard_pointer(obj,pt,region);t=pt[10:];sink=(obj,'value')
                 elif target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
-                    obj,pt=expr(target['inner'][0],region)
-                    fields=structs[pt.split(':',1)[1]][1] if pt.startswith('ptr:' if target.get('isArrow') else 'struct:') else []
-                    if target.get('isArrow') and pt.startswith('ptr:'): guard_pointer(obj,pt,region)
-                    matches=[item for item in fields if item[2]==target.get('referencedMemberDecl') and item[0]==target.get('name')]
-                    if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C arithmetic field target')
-                    t=matches[0][1];sink=(obj,matches[0][0])
+                    obj,member=field_location(target,region);t=member[1]
+                    if member[3]:
+                        cell=ident();region.append({'op':'load','id':cell,'object':obj,'field':member[0]});sink=(cell,'value')
+                    else: sink=(obj,member[0])
                 elif target.get('kind')=='ArraySubscriptExpr':
                     array,index,t=array_location(target,region);sink=(array,index,'array')
                 else: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
@@ -470,15 +494,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if t!=element: fail('UNSUPPORTED_FEATURE','C array assignment conversion')
                     region.append({'op':'arrayStore','array':array,'index':index,'value':value});return region
                 if target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
-                    obj,t=expr(target['inner'][0],region);fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if target.get('isArrow') else 'struct:') else []
-                    if target.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
-                    matches=[item for item in fields if item[2]==target.get('referencedMemberDecl') and item[0]==target.get('name')]
-                    if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct assignment target')
+                    obj,member=field_location(target,region)
                     value,value_type=expr(children[1],region)
-                    if value_type!=matches[0][1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
-                    if value_type.startswith('struct:'):
-                        nested=ident();region.append({'op':'load','id':nested,'object':obj,'field':matches[0][0]});assign_struct(nested,value,value_type,region)
-                    else: region.append({'op':'store','object':obj,'field':matches[0][0],'value':value})
+                    if value_type!=member[1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
+                    if member[3]:
+                        cell=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':member[0]},{'op':'store','object':cell,'field':'value','value':value}])
+                    elif value_type.startswith('struct:'):
+                        nested=ident();region.append({'op':'load','id':nested,'object':obj,'field':member[0]});assign_struct(nested,value,value_type,region)
+                    else: region.append({'op':'store','object':obj,'field':member[0],'value':value})
                     return region
                 if target.get('kind')=='UnaryOperator' and target.get('opcode')=='*':
                     target_children=target.get('inner',[])
@@ -508,7 +531,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 else statement(body)
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
-    classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in fields]} for name,(nominal,fields) in structs.items()]
+    classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor('cell:'+kind if boxed else kind)} for field,kind,_,boxed in fields]} for name,(nominal,fields) in structs.items()]
     for kind,nominal in cell_classes.items():
         name='__C_cell_'+kind
         while name in structs: name='_'+name
