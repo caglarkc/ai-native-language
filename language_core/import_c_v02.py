@@ -65,7 +65,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         fields=[]
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
-            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
+            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith('struct:') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             fields.append((field_name,mapping[typ],member['id']))
         kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
         if language=='c': mapping['struct '+name+' *']='ptr:'+name
@@ -152,13 +152,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def copy_struct(value,kind,region):
             if not kind.startswith('struct:'): return value
             nominal,fields=structs[kind[7:]];values={}
-            for name,_,_ in fields:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values[name]=loaded
+            for name,field_type,_ in fields:
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values[name]=copy_struct(loaded,field_type,region)
             out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out
         def assign_struct(target,value,kind,region):
             fields=structs[kind[7:]][1];values=[]
-            for name,_,_ in fields:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,loaded))
+            for name,field_type,_ in fields:
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,copy_struct(loaded,field_type,region)))
             for name,loaded in values: region.append({'op':'store','object':target,'field':name,'value':loaded})
         def checked_signed(left,right,kind,operator,region):
             zero=ident();value=ident();left_neg=ident();right_neg=ident();value_neg=ident();same_inputs=ident();same_result=ident();different_result=ident()
@@ -246,7 +246,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 for child,(field_name,field_type,_) in zip(children,fields):
                     value,t=expr(child,region,depth+1)
                     if t!=field_type: fail('UNSUPPORTED_FEATURE','C struct initializer conversion')
-                    values[field_name]=value
+                    values[field_name]=copy_struct(value,t,region)
                 out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out,struct_kind
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('array:'):
                 array_kind=mapping[typename];_,element,length=array_kind.split(':')
@@ -455,7 +455,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct assignment target')
                     value,value_type=expr(children[1],region)
                     if value_type!=matches[0][1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
-                    region.append({'op':'store','object':obj,'field':matches[0][0],'value':value});return region
+                    region.append({'op':'store','object':obj,'field':matches[0][0],'value':copy_struct(value,value_type,region)});return region
                 if target.get('kind')=='UnaryOperator' and target.get('opcode')=='*':
                     target_children=target.get('inner',[])
                     if len(target_children)!=1: fail('UNSUPPORTED_FEATURE','C pointer assignment')
