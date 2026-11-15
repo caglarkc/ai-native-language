@@ -30,7 +30,7 @@ def _allow_index_error_payloads(instructions):
 
 def emit_python_str(program):
     _,instructions=materialize(program);_allow_index_error_payloads(instructions);name=program.get('entryName')
-    if not isinstance(name,str) or not name.isidentifier() or keyword.iskeyword(name) or name in ('_execute','_wrap','_div','_fop','_big_div','bounded_bigint','_text','UnicodeText','Text','Float64','Heap','Type','VMThrow','Completion','exception_matches','len','type','int','bool','str','isinstance','ValueError','RuntimeError','IndexError','TypeError','ZeroDivisionError'): fail('UNSUPPORTED_FEATURE','Python entry name')
+    if not isinstance(name,str) or not name.isidentifier() or keyword.iskeyword(name) or name in ('_execute','_wrap','_div','_fop','_big_div','bounded_bigint','_text','UnicodeText','Text','Float64','Heap','Type','VMThrow','Completion','ExceptionValue','exception_matches','len','type','int','bool','str','isinstance','ValueError','RuntimeError','IndexError','TypeError','ZeroDivisionError'): fail('UNSUPPORTED_FEATURE','Python entry name')
     inputs=[op for op in instructions if op['op']=='input']
     if any(op['type'].kind not in ('unicode','i32','bigint','f64','bool') or op['type'].nullable for op in inputs): fail('UNSUPPORTED_FEATURE','Python string adapter inputs')
     internal='__p_'+program['programId']
