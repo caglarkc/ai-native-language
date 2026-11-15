@@ -18,14 +18,21 @@ def emit_go_project(collection):
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state'])
-    prefix=None;parts=[];names={};function_ids=set()
+    prefix=None;parts=[];names={};function_ids=set();shared_js=False
+    pending=[collection['modules']]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if isinstance(node.get('op'),str) and node['op'].startswith('js'): shared_js=True
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
             public='Run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_go(program,global_manifest=manifest)
+            source=emit_go(program,global_manifest=manifest,_shared_js=shared_js)
             match=re.search(r'\nfunc (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Go emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]

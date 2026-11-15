@@ -9,7 +9,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_go(program, *, effect_manifest=None, global_manifest=None):
+def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=False):
+    if type(_shared_js) is not bool: fail('INVALID_FORMAT','Go shared JavaScript runtime')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -22,15 +23,23 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
+    pending=[program];has_js=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    has_js |= _shared_js;has_f64 |= has_js;has_bigint |= has_js
     classes, instructions = materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Go address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','address':'*Addr','dynamic':'Dynamic','exception':'*PException','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','address':'*Addr','dynamic':'Dynamic','exception':'*PException','unit':'','jsobject':'*JSObj','jsiterator':'*JSIter','jsundefined':'any','jsnull':'any'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -231,6 +240,17 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression='&Unicode{Points:append([]int32{}, '+v(op['value'])+'.message...)}'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+go_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(scope[op['value']]))+',value:'+v(op['value'])+'}'
+            elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+',value:nil}'
+            elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
+                t=Type('text' if kind=='jsTypeof' else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='_heap.'+{'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual'}[kind]+'('+args+')'
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                t=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'jsObjectGet','jsObjectHas':'jsObjectHas','jsObjectHasOwn':'jsObjectHas','jsObjectDelete':'jsObjectDelete'}[kind];expression='_heap.'+method+'('+v(op['object'])+', '+v(op['key'])+(', true' if kind=='jsObjectHasOwn' else ', false' if kind=='jsObjectHas' else '')+')'
+            elif kind=='jsObjectSet': lines.append(indent+'_heap.jsObjectSet('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
+            elif kind=='jsObjectSetPrototype': lines.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
+            elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
+            elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
+            elif kind=='jsIteratorClose': lines.append(indent+'_heap.jsIteratorClose('+v(op['iterator'])+')');continue
             elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                 tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)]
                 allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];source=v(op['value'])
@@ -284,14 +304,14 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Go 0.2 explicit terminal return required')
         return lines
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string; payload *PException }', 'type completion struct { value any }',
-           'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
+           'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "javascript.TypeError": thrown="javascript.Error"; case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
            'type PException struct { kind string; ancestors []string; message []int32 }',
            'func (e *PException) Type() string { return e.kind }; func (e *PException) Ancestors() []string { return append([]string{},e.ancestors...) }; func (e *PException) Message() *Unicode { return &Unicode{Points:append([]int32{},e.message...)} }',
            'func _matchesException(e *PException,caught string) bool { if e.kind==caught { return true }; for _,x:=range e.ancestors { if x==caught { return true } }; return false }; func _matchesThrow(e vmThrow,caught string) bool { if e.payload!=nil { return _matchesException(e.payload,caught) }; return _matches(e.kind,caught) }',
            'type Dynamic struct { tag string; value any }',
            'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{kind:"python.TypeError"}) }; return x.value }',
            'type Obj struct { id int; kind string; owner *Heap; fields map[string]any }', 'type Arr struct { id int; kind string; owner *Heap; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
-           'type Addr struct { owner *Heap; base any; field string; kind string; offset int64; epoch int }', 'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any; addressCount int; addressEpoch map[any]int; addressDead map[any]bool; ownedRoots map[*Obj]*Obj; ownedGraphs map[*Obj]map[*Obj]bool; ownedEdges map[*Obj]map[string]bool }',
+           'type Addr struct { owner *Heap; base any; field string; kind string; offset int64; epoch int }', 'type Heap struct { sequence int; elements int; keyUnits int; jsIteratorUnits int; events []any; effects map[string]func([]any)any; globals map[string]any; addressCount int; addressEpoch map[any]int; addressDead map[any]bool; ownedRoots map[*Obj]*Obj; ownedGraphs map[*Obj]map[*Obj]bool; ownedEdges map[*Obj]map[string]bool }',
            'func (h *Heap) ownedFields(o *Obj) []string { '+''.join('if o.kind=='+go_string(cid)+' { return []string{'+', '.join(go_string(name) for name,t in fields.items() if t.kind=='ref')+'} }; ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'panic("unsupported owned object layout") }',
            'func (h *Heap) claimOwned(roots []*Obj) { plans:=map[*Obj]map[*Obj]bool{}; owners:=map[*Obj]*Obj{}; edges:=map[*Obj]map[string]bool{}; for _,root:=range roots { if root==nil || plans[root]!=nil { continue }; pending:=[]*Obj{root}; nodes:=map[*Obj]bool{}; for len(pending)>0 { o:=pending[len(pending)-1]; pending=pending[:len(pending)-1]; if o==nil || o.owner!=h { panic("foreign owned object") }; if h.addressDead[o] { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if nodes[o] { panic("aliased or cyclic owned subobject") }; owner:=h.ownedRoots[o]; if owner==nil { owner=owners[o] }; if owner!=nil && owner!=root { panic("subobject already owned") }; nodes[o]=true; owners[o]=root; for _,field:=range h.ownedFields(o) { child,ok:=o.fields[field].(*Obj); if !ok || child==nil || child.owner!=h { panic("invalid owned subobject") }; if edges[o]==nil { edges[o]=map[string]bool{} }; edges[o][field]=true; pending=append(pending,child) } }; if old:=h.ownedGraphs[root]; old!=nil { if len(old)!=len(nodes) { panic("owned graph changed") }; for node:=range nodes { if !old[node] { panic("owned graph changed") } } }; plans[root]=nodes }; if h.ownedRoots==nil { h.ownedRoots=map[*Obj]*Obj{}; h.ownedGraphs=map[*Obj]map[*Obj]bool{}; h.ownedEdges=map[*Obj]map[string]bool{} }; for node,root:=range owners { h.ownedRoots[node]=root }; for root,nodes:=range plans { h.ownedGraphs[root]=nodes }; for obj,fields:=range edges { if h.ownedEdges[obj]==nil { h.ownedEdges[obj]=map[string]bool{} }; for field:=range fields { h.ownedEdges[obj][field]=true } } }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
@@ -343,6 +363,30 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{kind:"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{kind:"java.lang.StringIndexOutOfBoundsException"}) }',
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }']
+    if has_js:
+        lines.insert(1,'import "sort"')
+        kinds=('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text')
+        cases=' '.join('case '+go_string(repr(Type(kind)))+': '+('o,ok:=d.value.(*JSObj); if !ok || o==nil || o.owner!=h { panic("foreign JavaScript object") }; ' if kind=='jsobject' else '')+'return "'+kind+'";' for kind in kinds)
+        lines.extend([
+          'type JSObj struct { id int; owner *Heap; prototype *JSObj; properties map[string]Dynamic; keys map[string]*Text; order []string }',
+          'type JSIter struct { id int; owner *Heap; keys []*Text; index int; done bool }',
+          'func (h *Heap) jsKind(d Dynamic) string { switch d.tag { '+cases+' }; panic("unsupported JavaScript value") }',
+          'func (h *Heap) jsTruthy(d Dynamic) bool { switch h.jsKind(d) { case "jsundefined","jsnull": return false; case "jsobject": return true; case "bool": return d.value.(bool); case "i32": return d.value.(int32)!=0; case "bigint": return d.value.(*big.Int).Sign()!=0; case "text": return len(d.value.(*Text).Units)>0; case "f64": n:=math.Float64frombits(uint64(d.value.(F64))); return n!=0 && !math.IsNaN(n) }; panic("invalid JavaScript value") }',
+          'func (h *Heap) jsTypeof(d Dynamic) *Text { k:=h.jsKind(d); names:=map[string]string{"jsundefined":"undefined","jsnull":"object","jsobject":"object","bool":"boolean","i32":"number","f64":"number","bigint":"bigint","text":"string"}; s:=names[k]; out:=make([]uint16,len(s)); for i:=range s { out[i]=uint16(s[i]) }; return &Text{Units:out} }',
+          'func (h *Heap) jsStrictEqual(a,b Dynamic) bool { ak,bk:=h.jsKind(a),h.jsKind(b); if (ak=="i32" || ak=="f64") && (bk=="i32" || bk=="f64") { var x,y float64; if ak=="i32" { x=float64(a.value.(int32)) } else { x=math.Float64frombits(uint64(a.value.(F64))) }; if bk=="i32" { y=float64(b.value.(int32)) } else { y=math.Float64frombits(uint64(b.value.(F64))) }; return x==y }; if ak!=bk { return false }; switch ak { case "jsnull","jsundefined": return true; case "jsobject": return a.value.(*JSObj)==b.value.(*JSObj); case "bool": return a.value.(bool)==b.value.(bool); case "text": return _textEqual(a.value.(*Text),b.value.(*Text)); case "bigint": return a.value.(*big.Int).Cmp(b.value.(*big.Int))==0 }; panic("invalid JavaScript value") }',
+          'func (h *Heap) jsObjectNew() *JSObj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; o:=&JSObj{id:h.sequence,owner:h,properties:map[string]Dynamic{},keys:map[string]*Text{}}; h.log("js_object_new",o.id); return o }',
+          'func (h *Heap) jsObjectCheck(o *JSObj) { if o==nil || o.owner!=h { panic("invalid JavaScript object") } }',
+          'func _jsKey(key *Text) string { if key==nil { panic("invalid JavaScript key") }; out:=make([]byte,2*len(key.Units)); for i,x:=range key.Units { out[2*i]=byte(x>>8); out[2*i+1]=byte(x) }; return string(out) }',
+          'func (h *Heap) jsSetPrototype(o *JSObj,v Dynamic) { h.jsObjectCheck(o); kind:=h.jsKind(v); var p *JSObj; if kind=="jsobject" { p=v.value.(*JSObj) } else if kind!="jsnull" { panic(vmThrow{kind:"javascript.TypeError"}) }; for x:=p;x!=nil;x=x.prototype { if x==o { panic(vmThrow{kind:"javascript.TypeError"}) } }; h.log("js_prototype_set",o.id); o.prototype=p }',
+          'func (h *Heap) jsObjectGet(o *JSObj,key *Text) Dynamic { h.jsObjectCheck(o); k:=_jsKey(key); for x:=o;x!=nil;x=x.prototype { if v,ok:=x.properties[k]; ok { h.log("js_property_get",o.id); return v } }; h.log("js_property_get",o.id); return Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil} }',
+          'func (h *Heap) jsObjectHas(o *JSObj,key *Text,own bool) bool { h.jsObjectCheck(o); k:=_jsKey(key); found:=false; for x:=o;x!=nil;x=x.prototype { if _,ok:=x.properties[k]; ok { found=true; break }; if own { break } }; h.log("js_property_has",o.id); return found }',
+          'func (h *Heap) jsObjectSet(o *JSObj,key *Text,value Dynamic) { h.jsObjectCheck(o); k:=_jsKey(key); _,exists:=o.properties[k]; if !exists && (len(o.properties)>=1000000 || h.keyUnits+len(key.Units)>1000000) { panic("RESOURCE_LIMIT") }; h.log("js_property_set",o.id); if !exists { o.order=append(o.order,k); o.keys[k]=&Text{Units:append([]uint16{},key.Units...)}; h.keyUnits+=len(key.Units) }; o.properties[k]=value }',
+          'func (h *Heap) jsObjectDelete(o *JSObj,key *Text) bool { h.jsObjectCheck(o); k:=_jsKey(key); h.log("js_property_delete",o.id); if _,ok:=o.properties[k]; ok { delete(o.properties,k); delete(o.keys,k); h.keyUnits-=len(key.Units); for i,x:=range o.order { if x==k { o.order=append(o.order[:i],o.order[i+1:]...); break } } }; return true }',
+          'func _jsIndex(s string) int64 { if len(s)==0 || len(s)>20 || len(s)%2!=0 || len(s)>2 && s[1]==48 { return -1 }; var n int64; for i:=0;i<len(s);i+=2 { if s[i]!=0 || s[i+1]<48 || s[i+1]>57 { return -1 }; n=n*10+int64(s[i+1]-48) }; if n>=4294967295 { return -1 }; return n }',
+          'func (h *Heap) jsObjectKeys(o *JSObj) *JSIter { h.jsObjectCheck(o); numeric,other:=[]string{},[]string{}; units:=0; for _,k:=range o.order { units+=len(o.keys[k].Units)+1; if _jsIndex(k)>=0 { numeric=append(numeric,k) } else { other=append(other,k) } }; if h.sequence>=10000 || h.jsIteratorUnits+units>1000000 { panic("RESOURCE_LIMIT") }; sort.Slice(numeric,func(i,j int)bool { return _jsIndex(numeric[i])<_jsIndex(numeric[j]) }); keys:=[]*Text{}; for _,k:=range append(numeric,other...) { keys=append(keys,&Text{Units:append([]uint16{},o.keys[k].Units...)}) }; h.sequence++; it:=&JSIter{id:h.sequence,owner:h,keys:keys}; h.jsIteratorUnits+=units; h.log("js_keys_iterator",o.id); return it }',
+          'func (h *Heap) jsIteratorNext(it *JSIter) Dynamic { if it==nil || it.owner!=h { panic("invalid iterator") }; h.log("js_iterator_next",it.id); if it.done || it.index>=len(it.keys) { it.done=true; return Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil} }; key:=it.keys[it.index]; it.index++; return Dynamic{tag:'+go_string(repr(Type('text')))+',value:key} }',
+          'func (h *Heap) jsIteratorDone(it *JSIter) bool { if it==nil || it.owner!=h { panic("invalid iterator") }; return it.done }',
+          'func (h *Heap) jsIteratorClose(it *JSIter) { if it==nil || it.owner!=h { panic("invalid iterator") }; h.log("js_iterator_close",it.id); it.done=true }'])
     if has_f64:
         lines.insert(1,'import "math"')
         lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "f64": value=F64(0);') for line in lines]
