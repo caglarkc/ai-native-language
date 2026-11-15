@@ -35,6 +35,13 @@ def emit_go_project(collection):
             if function_ids & ids: fail('CONFLICT','function identity collision')
             function_ids.update(ids)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('func Run(', 'func '+public+'(')
+            source_manifest=entry.get('sourceManifest',{})
+            if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
+                _,instructions=materialize(program)
+                refs=['_v'+op['id']+'_value' for op in instructions if op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable]
+                marker='\tdefer func() { if value := recover();'
+                if marker not in tail: fail('INVALID_PROGRAM','Go owned project entry layout')
+                tail=tail.replace(marker,'\t_heap.claimOwned([]*Obj{'+', '.join(refs)+'})\n'+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -53,12 +60,13 @@ def emit_go_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
-    api=['func NewObject(project *Project,kind string,fields map[string]any) *ObjectHandle {', '  if project==nil || project.heap==nil || fields==nil { panic("invalid object contract") }']
+    api=['func _objectField(p *Project,value any,allowed []string,nullable bool) any { if value==nil && nullable { return (*Obj)(nil) }; h,ok:=value.(*ObjectHandle); if !ok || h==nil || h.owner!=p.heap || h.value==nil || h.value.owner!=p.heap || !_classAllowed(h.value.kind,allowed) { panic("invalid object field") }; return h.value }', 'func NewObject(project *Project,kind string,fields map[string]any) *ObjectHandle {', '  if project==nil || project.heap==nil || fields==nil { panic("invalid object contract") }']
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','unicode') or t.nullable for t in fields.values()): continue
-        keys=', '.join(go_string(name) for name in fields);checks=', '.join('_dictionaryValue('+go_string(t.kind)+',fields['+go_string(name)+'])' for name,t in fields.items())
-        api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
-    api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; out[key]=value }; return out }'])
+        if any(t.kind not in ('bool','i32','i64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        keys=', '.join(go_string(name) for name in fields);checks=', '.join(('_objectField(project,fields['+go_string(name)+'],[]string{'+', '.join(go_string(child) for child in classes if t.nominal in class_mro[child])+'},'+str(t.nullable).lower()+')') if t.kind=='ref' else '_dictionaryValue('+go_string(t.kind)+',fields['+go_string(name)+'])' for name,t in fields.items())
+        required=''.join('if _,ok:=fields['+go_string(name)+']; !ok { panic("invalid object fields") }; ' for name in fields)
+        api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; '+required+'return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
+    api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; if project.heap.ownedRoots[h.value]!=nil && project.heap.addressDead[h.value] { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:project.heap,value:o} } }; out[key]=value }; return out }'])
     api.append('func NewDynamicObject(project *Project,handle *ObjectHandle,nominal string) *DynamicHandle { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil || handle.value.owner!=project.heap { panic("invalid object handle") }')
     for cid in sorted(classes):
         allowed=[child for child in classes if cid in class_mro[child]]
