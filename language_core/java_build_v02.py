@@ -8,6 +8,8 @@ import hashlib
 import io
 import re
 import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import PurePosixPath
 from .codec import CoreError, fail
 
 _COORD=re.compile(r'[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.+\-]+(?::[A-Za-z0-9_.-]+)?\Z')
@@ -15,8 +17,10 @@ _JAVA=re.compile(r'((?:[A-Za-z_$][A-Za-z0-9_$]*\.)+[A-Za-z_$][A-Za-z0-9_$]*)\.([
 _KIND={'int':'i32','long':'i64','boolean':'bool'}
 
 
-def validate_java_build(build, artifacts):
-    if not isinstance(build,dict) or set(build)!={'system','dependencies','bindings'} or build['system'] not in ('maven','gradle','resolved'): fail('INVALID_FORMAT','Java resolved build context')
+def validate_java_build(build, artifacts, build_files=None):
+    required={'system','dependencies','bindings'}
+    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor'} or build['system'] not in ('maven','gradle','resolved'): fail('INVALID_FORMAT','Java resolved build context')
+    if 'descriptor' not in build and build_files is not None: fail('INVALID_FORMAT','unexpected Java build files')
     deps=build['dependencies'];bindings=build['bindings']
     if not isinstance(deps,list) or len(deps)>100 or not isinstance(bindings,list) or len(bindings)>100 or not isinstance(artifacts,dict): fail('INVALID_FORMAT','Java build artifacts')
     records={};classes={};total=0
@@ -53,6 +57,7 @@ def validate_java_build(build, artifacts):
         except (zipfile.BadZipFile,RuntimeError,ValueError,OSError): fail('INVALID_FORMAT','Java dependency archive')
         records[coordinate]=raw
     if set(artifacts)!=set(records): fail('INVALID_FORMAT','extra Java dependency artifact')
+    if 'descriptor' in build: validate_build_descriptor(build,build_files,set(records))
     result={};symbols=set()
     for binding in bindings:
         if not isinstance(binding,dict) or set(binding)!={'java','dependency','symbol','params','returns','artifactSha256','permission'}: fail('INVALID_FORMAT','Java external binding')
@@ -68,7 +73,67 @@ def validate_java_build(build, artifacts):
     return records,result
 
 
-def resolved_java_build(build,artifacts):
+def validate_build_descriptor(build,files,coordinates):
+    descriptor=build['descriptor']
+    if not isinstance(descriptor,dict) or set(descriptor)!={'kind','path','sha256'} or descriptor['kind'] not in ('maven-pom','gradle-lock') or not isinstance(files,dict): fail('INVALID_FORMAT','Java build descriptor')
+    if (descriptor['kind'],build['system']) not in (('maven-pom','maven'),('gradle-lock','gradle')): fail('INVALID_FORMAT','Java build descriptor system')
+    path=descriptor['path'];digest=descriptor['sha256']
+    if not isinstance(path,str) or not path or PurePosixPath(path).is_absolute() or '\\' in path or any(part in ('','.','..') for part in path.split('/')): fail('INVALID_FORMAT','Java build descriptor path')
+    raw=files.get(path)
+    if set(files)!={path} or not isinstance(raw,bytes) or not isinstance(digest,str) or not re.fullmatch(r'[0-9a-f]{64}',digest) or hashlib.sha256(raw).hexdigest()!=digest: fail('INTEGRITY_FAILURE','Java build descriptor hash')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','Java build descriptor size')
+    try: text=raw.decode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','Java build descriptor encoding')
+    if descriptor['kind']=='maven-pom':
+        if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper(): fail('UNSUPPORTED_FEATURE','Maven XML declarations')
+        try: root=ET.fromstring(text)
+        except ET.ParseError: fail('INVALID_FORMAT','Maven POM')
+        def local(tag): return tag.rsplit('}',1)[-1]
+        namespace=root.tag.split('}',1)[0][1:] if root.tag.startswith('{') else ''
+        if local(root.tag)!='project' or namespace not in ('','http://maven.apache.org/POM/4.0.0'): fail('INVALID_FORMAT','Maven POM root')
+        if any((element.tag.split('}',1)[0][1:] if element.tag.startswith('{') else '')!=namespace for element in root.iter()): fail('UNSUPPORTED_FEATURE','foreign Maven XML namespace')
+        children={}
+        for child in root:
+            name=local(child.tag)
+            if name in children: fail('INVALID_FORMAT','duplicate Maven POM section')
+            children[name]=child
+        if any(name in children for name in ('parent','dependencyManagement','profiles','modules')): fail('UNSUPPORTED_FEATURE','Maven inherited or conditional dependencies')
+        dependencies=children.get('dependencies');direct=set()
+        if dependencies is not None:
+            for item in dependencies:
+                if local(item.tag)!='dependency': fail('INVALID_FORMAT','Maven dependency')
+                fields={}
+                for child in item:
+                    name=local(child.tag)
+                    if len(child): fail('UNSUPPORTED_FEATURE','nested Maven dependency field')
+                    if name in fields: fail('INVALID_FORMAT','duplicate Maven dependency field')
+                    fields[name]=(child.text or '').strip()
+                if set(fields)-{'groupId','artifactId','version','classifier','type','scope'} or fields.get('type','jar')!='jar' or fields.get('scope','compile')!='compile': fail('UNSUPPORTED_FEATURE','Maven dependency form')
+                coordinate=':'.join(fields.get(name,'') for name in ('groupId','artifactId','version'))
+                if fields.get('classifier'): coordinate+=':'+fields['classifier']
+                if not _COORD.fullmatch(coordinate) or coordinate in direct: fail('UNSUPPORTED_FEATURE','Maven unresolved dependency')
+                direct.add(coordinate)
+        if not direct<=coordinates: fail('UNRESOLVED_BINDING','Maven direct dependency missing from classpath')
+    else:
+        locked=set();empty_compile=False
+        for raw_line in text.splitlines():
+            line=raw_line.strip()
+            if not line or line.startswith('#'): continue
+            if line.startswith('empty='):
+                configs=line[6:].split(',')
+                if any(not c or not re.fullmatch(r'[A-Za-z0-9_.-]+',c) for c in configs): fail('INVALID_FORMAT','Gradle empty configurations')
+                if 'compileClasspath' in configs: empty_compile=True
+                continue
+            if line.count('=')!=1: fail('INVALID_FORMAT','Gradle lock line')
+            coordinate,configurations=line.split('=',1);configs=configurations.split(',')
+            if not _COORD.fullmatch(coordinate) or len(coordinate.split(':'))!=3 or any(not c or not re.fullmatch(r'[A-Za-z0-9_.-]+',c) for c in configs): fail('UNSUPPORTED_FEATURE','Gradle lock entry')
+            if 'compileClasspath' in configs:
+                if coordinate in locked: fail('INVALID_FORMAT','duplicate Gradle lock entry')
+                locked.add(coordinate)
+        if locked!=coordinates or empty_compile and locked: fail('INCOMPATIBLE_BUNDLE','Gradle compile classpath lock')
+
+
+def resolved_java_build(build,artifacts,build_files=None):
     """Context manager yielding a temporary verified classpath and bindings."""
     import contextlib
     import os
@@ -77,7 +142,7 @@ def resolved_java_build(build,artifacts):
 
     @contextlib.contextmanager
     def context():
-        records,bindings=validate_java_build(build,artifacts)
+        records,bindings=validate_java_build(build,artifacts,build_files)
         root=Path(__file__).resolve().parent.parent/'.agent-local'
         root.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='java-classpath-',dir=root) as directory:
@@ -90,7 +155,8 @@ def resolved_java_build(build,artifacts):
 
 def effect_manifest_from_build(build,program):
     """Derive the exact per-program adapter contract stored in source provenance."""
-    if not isinstance(build,dict) or set(build)!={'system','dependencies','bindings'} or build['system'] not in ('maven','gradle','resolved') or not isinstance(build['bindings'],list): fail('INVALID_FORMAT','Java resolved build context')
+    required={'system','dependencies','bindings'}
+    if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor'} or build['system'] not in ('maven','gradle','resolved') or not isinstance(build['bindings'],list): fail('INVALID_FORMAT','Java resolved build context')
     declarations={}
     for binding in build['bindings']:
         if not isinstance(binding,dict) or set(binding)!={'java','dependency','symbol','params','returns','artifactSha256','permission'} or not isinstance(binding['symbol'],str) or binding['symbol'] in declarations: fail('INVALID_FORMAT','Java external binding')

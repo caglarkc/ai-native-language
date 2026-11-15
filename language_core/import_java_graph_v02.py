@@ -7,10 +7,10 @@ from .import_java_v02 import import_java
 from .multi_project_v02 import validate_collection,_revision
 
 
-def import_java_graph_collection(manifest,sources,entries,*,java=None,dependency_artifacts=None):
+def import_java_graph_collection(manifest,sources,entries,*,java=None,dependency_artifacts=None,build_files=None):
     required={'format','sourceLevel','sources'};optional={'projectHandles','build'}
     if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1' or manifest['sourceLevel'] not in (17,21): fail('INVALID_FORMAT','Java graph manifest')
-    if 'build' not in manifest and dependency_artifacts is not None: fail('INVALID_FORMAT','unexpected Java dependency artifacts')
+    if 'build' not in manifest and (dependency_artifacts is not None or build_files is not None): fail('INVALID_FORMAT','unexpected Java build artifacts')
     if type(manifest.get('projectHandles',False)) is not bool: fail('INVALID_FORMAT','Java project handles')
     records=manifest['sources']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Java graph sources')
@@ -29,7 +29,7 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None,dependency
     modules={};edges=None;classes=None;state=None;effect_manifests={}
     if 'build' in manifest:
         from .java_build_v02 import resolved_java_build
-        build_context=resolved_java_build(manifest['build'],dependency_artifacts)
+        build_context=resolved_java_build(manifest['build'],dependency_artifacts,build_files)
     else:
         from contextlib import nullcontext
         build_context=nullcontext((None,{}))
