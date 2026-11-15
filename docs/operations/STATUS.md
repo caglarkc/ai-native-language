@@ -727,3 +727,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript `dynamicRefIs`/`dynamicRefUnbox` somut sınıfa göre daraltmayı ve ortak heap'e ait nesneyi `dynamicObject` ile heterojen list/dict içine koymayı üretir. Base etiketli Child nesnesinde sanal override Node smoke'ta 7 verdi. TypeScript aynı kaynak üretimini kullanır ancak derlenmedi; nested yapıların bütünü ve hostile-host/kapsamlı doğrulama açık.
 
 - Java `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject`, ortak heap'in somut sınıfına göre dynamic referans daraltmasını ve liste/sözlük içine taşımayı sağlar; yabancı heap nesneleri sınırda reddedilir. Base etiketli Child override JDK 17 smoke'ta 7 verdi. Diğer nested nesne alanları ve kapsamlı doğrulama açık.
+
+- Go `dynamicRefIs`/`dynamicRefUnbox` ve `NewDynamicObject`, sahipli nesne referanslarını scalar/dynamic list/dict içinde taşır; nominal/somut sınıf ve yabancı heap sınırları denetlenir. Base etiketli Child override Go smoke'ta 7 verdi. Diğer nested alanlar ve kapsamlı doğrulama açık.

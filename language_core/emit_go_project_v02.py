@@ -43,23 +43,28 @@ def emit_go_project(collection):
         else: fail('UNSUPPORTED_FEATURE','Go project global initializer')
         values.append(key+': '+expression)
     def go_string(value): return 'string([]byte{'+', '.join(str(x) for x in value.encode('utf-8'))+'})'
-    classes={}
+    classes={};class_mro={}
     for module in collection['modules']:
         for entry in module['exports']:
-            own,_=materialize(entry['program']);classes.update(own)
+            own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=['func NewObject(project *Project,kind string,fields map[string]any) *ObjectHandle {', '  if project==nil || project.heap==nil || fields==nil { panic("invalid object contract") }']
     for cid,fields in sorted(classes.items()):
         if any(t.kind not in ('bool','i32','i64','unicode') or t.nullable for t in fields.values()): continue
         keys=', '.join(go_string(name) for name in fields);checks=', '.join('_dictionaryValue('+go_string(t.kind)+',fields['+go_string(name)+'])' for name,t in fields.items())
         api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
     api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; out[key]=value }; return out }'])
+    api.append('func NewDynamicObject(project *Project,handle *ObjectHandle,nominal string) *DynamicHandle { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil || handle.value.owner!=project.heap { panic("invalid object handle") }')
+    for cid in sorted(classes):
+        allowed=[child for child in classes if cid in class_mro[child]]
+        api.append('  if nominal=='+go_string(cid)+' && _classAllowed(handle.value.kind,[]string{'+', '.join(go_string(child) for child in allowed)+'}) { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('ref',cid)))+',value:handle.value}} }')
+    api.extend(['  panic("invalid dynamic nominal")','}'])
     api.append('func _listKind(kind string) string {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','dynamic') or length!=Type('i32'): continue
         api.append('  if kind=='+go_string(cid)+' { return '+go_string(data.element.kind)+' }')
     api.extend(['  panic("unsupported list class")','}',
-      'func NewList(project *Project,kind string,items []any) *ObjectHandle { if project==nil || project.heap==nil { panic("invalid project") }; element:=_listKind(kind); h:=project.heap; checked:=make([]any,len(items)); for i,item:=range items { checked[i]=_dictionaryValue(element,item) }; if h.sequence+2>10000 || h.elements+len(items)>1000000 || len(h.events)+2+len(items)>100000 { panic("RESOURCE_LIMIT") }; data:=h.arrayNew(element,int32(len(items))); for i,item:=range checked { h.arrayStore(data,int32(i),item) }; return &ObjectHandle{owner:h,value:h.allocate(kind,[]string{"data","length"},[]any{data,int32(len(items))})} }',
+      'func NewList(project *Project,kind string,items []any) *ObjectHandle { if project==nil || project.heap==nil { panic("invalid project") }; element:=_listKind(kind); h:=project.heap; checked:=make([]any,len(items)); for i,item:=range items { checked[i]=_dictionaryValue(element,item); if d,ok:=checked[i].(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } } }; if h.sequence+2>10000 || h.elements+len(items)>1000000 || len(h.events)+2+len(items)>100000 { panic("RESOURCE_LIMIT") }; data:=h.arrayNew(element,int32(len(items))); for i,item:=range checked { h.arrayStore(data,int32(i),item) }; return &ObjectHandle{owner:h,value:h.allocate(kind,[]string{"data","length"},[]any{data,int32(len(items))})} }',
       'func ListItems(project *Project,handle *ObjectHandle) []any { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil { panic("invalid list handle") }; _listKind(handle.value.kind); data,ok:=handle.value.fields["data"].(*Arr); n,valid:=handle.value.fields["length"].(int32); if !ok || !valid || data==nil || int(n)!=len(data.values) { panic("invalid list contents") }; out:=make([]any,len(data.values)); for i:=range out { value:=project.heap.arrayLoad(data,int32(i)); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; out[i]=value }; return out }'])
     init='\nfunc NewInitializedProject() *Project { return NewProject(map[string]any{'+', '.join(values)+'}) }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
