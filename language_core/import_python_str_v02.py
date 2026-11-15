@@ -260,7 +260,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return result,returns
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
             name=node.func.id
-            if name in scope: fail('UNRESOLVED_BINDING','local shadows call target')
+            if name in scope or name in global_bindings: fail('UNRESOLVED_BINDING','binding shadows call target')
             if name in custom_exceptions:
                 if len(node.args)>1: fail('UNSUPPORTED_FEATURE','Python exception arguments')
                 if node.args:
@@ -279,11 +279,21 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if [t for _,t in args]!=[t for _,t in spec['params']]: fail('INVALID_PROGRAM','Python constructor signature')
                 values=dict(zip([n for n,_ in spec['params']],[v for v,_ in args]));result=ident();region.append({'op':'alloc','id':result,'class':spec['id'],'fields':{field:values[param] for field,(param,_) in sorted(spec['fields'].items())}});return result,'object:'+name
             if name=='isinstance' and len(node.args)==2 and isinstance(node.args[1],ast.Name):
-                value,kind=expr(node.args[0],region,scope,depth+1);target={'str':'unicode','bool':'bool','int':integer_profile,**({'float':'f64'} if float_profile else {})}.get(node.args[1].id)
-                if kind=='exception' and node.args[1].id in exception_names:
+                value,kind=expr(node.args[0],region,scope,depth+1);target_name=node.args[1].id
+                if target_name in global_bindings: fail('UNRESOLVED_BINDING','Python isinstance target shadowing')
+                target={'str':'unicode','bool':'bool','int':integer_profile,**({'float':'f64'} if float_profile else {})}.get(target_name)
+                if target_name=='object':
+                    if 'object' in class_specs or 'object' in signatures: fail('UNRESOLVED_BINDING','Python object shadowing')
+                    result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result,'bool'
+                if kind=='exception' and target_name in exception_names:
                     result=ident();region.append({'op':'exceptionIs','id':result,'value':value,'name':'python.'+node.args[1].id});return result,'bool'
-                if node.args[1].id in class_specs: target='object:'+node.args[1].id
-                if kind!='dynamic' or target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
+                if target_name in class_specs: target='object:'+target_name
+                if target is None: fail('UNSUPPORTED_FEATURE','Python isinstance target')
+                if kind!='dynamic':
+                    if kind.startswith('object:') and target.startswith('object:'):
+                        boxed=ident();result=ident();region.extend([{'op':'dynamicBox','id':boxed,'value':value},{'op':'dynamicRefIs','id':result,'value':boxed,'type':descriptor(target)}]);return result,'bool'
+                    result=ident();matches=(kind==target or kind=='bool' and target==integer_profile)
+                    region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':matches});return result,'bool'
                 result=ident();region.append({'op':'dynamicRefIs' if target.startswith('object:') else 'dynamicIs','id':result,'value':value,'type':descriptor(target)})
                 if node.args[1].id=='int':
                     bool_test=ident();region.append({'op':'dynamicIs','id':bool_test,'value':value,'type':descriptor('bool')})
