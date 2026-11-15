@@ -165,6 +165,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
                 out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
             fail('UNSUPPORTED_FEATURE','source unary operator')
+        if kind=='conditional_expression' and language in ('csharp','php'):
+            test=field(node,'condition');yes_node=field(node,'body' if language=='php' else 'consequence');no_node=field(node,'alternative')
+            condition,t=expression(test,region,scope,depth+1)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
+            yes_body=[];yes_value,yes_type=expression(yes_node,yes_body,scope,depth+1)
+            no_body=[];no_value,no_type=expression(no_node,no_body,scope,depth+1)
+            if yes_type!=no_type: fail('UNSUPPORTED_FEATURE','source conditional type')
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
+                    {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':yes_type},'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if kind=='binary_expression':
             left_node=field(node,'left');right_node=field(node,'right')
             operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
