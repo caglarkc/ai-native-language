@@ -193,17 +193,18 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 after_runtime_call=True;continue
             if (after_runtime_call or manifest.get('runtimeInitialization',False) and _collection and (isinstance(node,ast.While) or isinstance(node,(ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)))) and isinstance(node,(ast.Assign,ast.If,ast.While)):
                 names=set()
-                def runtime_assignments(item,depth=0):
+                def runtime_assignments(item,depth=0,loops=0):
                     if depth>64: fail('RESOURCE_LIMIT','Python runtime initializer branch depth')
                     if isinstance(item,ast.Pass): return
+                    if isinstance(item,(ast.Break,ast.Continue)):
+                        if not loops: fail('UNSUPPORTED_FEATURE','Python runtime initializer loop control')
+                        return
                     if isinstance(item,ast.If):
-                        for child in item.body+item.orelse: runtime_assignments(child,depth+1)
+                        for child in item.body+item.orelse: runtime_assignments(child,depth+1,loops)
                         return
                     if isinstance(item,ast.While):
                         if item.orelse: fail('UNSUPPORTED_FEATURE','Python runtime initializer loop else')
-                        body=item.body
-                        if body and isinstance(body[0],ast.If) and not body[0].orelse and len(body[0].body)==1 and isinstance(body[0].body[0],(ast.Break,ast.Continue)): body=body[1:]
-                        for child in body: runtime_assignments(child,depth+1)
+                        for child in item.body: runtime_assignments(child,depth+1,loops+1)
                         return
                     if not isinstance(item,ast.Assign) or len(item.targets)!=1 or not isinstance(item.targets[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python runtime initializer statement')
                     name=item.targets[0].id

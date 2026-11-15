@@ -6,6 +6,7 @@ import re
 import secrets
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
@@ -545,7 +546,24 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     region.append({'op':'if','condition':condition,'then':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)})
                 else: fail('UNSUPPORTED_FEATURE','Python str statement')
             return region
-        body=statements(fn.body,scope);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+        def cfg_record(item,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
+            if isinstance(item,ast.If):
+                return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
+            if isinstance(item,ast.While):
+                if item.orelse: fail('UNSUPPORTED_FEATURE','Python while else')
+                return {'kind':'loop','condition':item.test,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]}}
+            if isinstance(item,(ast.Break,ast.Continue)): return {'kind':'break' if isinstance(item,ast.Break) else 'continue'}
+            if isinstance(item,ast.Pass): return {'kind':'sequence','items':[]}
+            if isinstance(item,(ast.Return,ast.Raise)): return {'kind':'return','source':item}
+            if isinstance(item,(ast.Assign,ast.AnnAssign,ast.Delete,ast.Expr)): return {'kind':'local','source':item}
+            fail('UNSUPPORTED_FEATURE','Python CFG statement')
+        use_cfg=any(isinstance(item,ast.While) for item in ast.walk(fn)) and not any(isinstance(item,(ast.Try,ast.For)) for item in ast.walk(fn))
+        if use_cfg:
+            record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
+            body=lower_cfg(record,scope,ident=ident,expression=expr,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,depth))
+        else: body=statements(fn.body,scope)
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})

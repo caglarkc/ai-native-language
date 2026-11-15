@@ -12,7 +12,7 @@ def flatten_sequence(items, depth=0):
     return result
 
 
-def lower_cfg(node,initial_scope,*,ident,expression,leaf):
+def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:{'kind':kind}):
     # Each edge carries all live scalar bindings. Unique source binding IDs
     # keep lexical block locals distinct; joins retain only incoming names.
     blocks=[]
@@ -20,7 +20,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf):
         if len(blocks)>=1024: fail('RESOURCE_LIMIT','Scalar CFG blocks')
         block={'id':ident(),'params':[],'body':[],'term':None};local={}
         for name,(_,kind) in scope.items():
-            pid=ident();block['params'].append({'id':pid,'type':{'kind':kind}});local[name]=(pid,kind)
+            pid=ident();block['params'].append({'id':pid,'type':descriptor(kind)});local[name]=(pid,kind)
         blocks.append(block);return block,local
     def edge(block,target,scope,names):
         if block['term'] is not None: fail('INVALID_PROGRAM','Scalar CFG terminator')
