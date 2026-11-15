@@ -691,3 +691,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ shared Project, scalar bool/i32/i64/f64 alanlı `newObject`/`objectFields` sağlar; alan dizisi sınıf şema sırasındadır. Nesne girdisi heap listesindeki kimlikle ve nominal alt türle doğrulanır; iki giriş ve host okuması C11/C++17 smoke'ta 42/42/42 verdi. Referans geçerliliği Project ömrüyle sınırlıdır; Unicode/nested alanlar, list/dict ABI, hostile-host ve kapsamlı doğrulama açık.
 
 - C/C++ shared Project `newList`/`listItems`, bool/i32/i64/f64 typed listeleri şema düzeninde taşır; iki giriş arasında append/okuma C11/C++17 smoke'ta 42/8 ve iki öğe verdi. Dynamic/nested listeler, dictionary ABI, hostile-host ve kapsamlı doğrulama hâlâ eksik; handle ömrü Project ile sınırlıdır.
+
+- C/C++ shared Project `newDynamic` ve proje sahipliği denetimiyle scalar etiketli heterojen listeler desteklenir; Unicode/bool iki public girişte C11/C++17 smoke true/true verdi. Unicode kopyası project arena ömrüne bağlıdır. Dynamic referanslar, bigint, dictionary public ABI, hostile-host ve kapsamlı doğrulama eksiktir.
