@@ -1,7 +1,7 @@
 """Experimental C# source lowering for primitive P/0.2 regions.
 
-The generated module has no source/provenance dependency. Unsupported values,
-heap and exception regions are rejected. Compiler and runtime are unverified.
+The generated module has no source/provenance dependency. Compiler and
+runtime remain unverified.
 """
 from .codec import fail
 from .schema_v02 import materialize
@@ -10,18 +10,37 @@ from .values_v02 import Type
 
 def emit_csharp(program):
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','C# 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','ref':'Obj','array':'Arr','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
     def v(key): return '_v'+key
+    def string_literal(value):
+        raw=value.encode('utf-16-le','surrogatepass')
+        return 'new string(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
+    def cast(t,expression): return '('+typename(t)+') '+expression
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
+        return False
+    def contains_return(region):
+        for op in region:
+            kind=op['op']
+            if kind in ('return','returnUnit'): return True
+            if kind=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if kind=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if kind in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if kind=='try':
+                handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
+        return False
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -35,6 +54,23 @@ def emit_csharp(program):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal throw')
+                out.append(indent+'throw new PThrow('+string_literal(op['type'])+');');continue
+            if kind=='try':
+                if contains_return(op['finally']): fail('UNSUPPORTED_FEATURE','C# return from finally')
+                if terminal([op]) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
+                sequence+=1;uid=str(sequence);out.append(indent+'try {')
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                if handlers:
+                    out.append(indent+'catch (System.Exception _error'+uid+') {')
+                    out.append(indent+'  string _type'+uid+' = _exceptionType(_error'+uid+');')
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(_type'+uid+', '+string_literal(name)+')' if poly else '_type'+uid+' == '+string_literal(name)
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    ',top=top));out.append(indent+'  }')
+                    out.append(indent+'  else { throw; }');out.append(indent+'}')
+                out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
                 out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
@@ -82,26 +118,81 @@ def emit_csharp(program):
                 continue
             if kind=='const':
                 t=op['type'];typename(t);value=op['value']
-                expression=('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
+                expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
+            elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='unicode': t=Type('unicode');expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
+            elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').Length'
+            elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');expression='string.Equals(_text('+v(op['left'])+'), '+v(op['right'])+', System.StringComparison.Ordinal)'
+            elif kind=='unicodeConcat': t=Type('unicode');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.Length'
+            elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.ArrayNew('+string_literal(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');expression='_heap.ArrayLength('+v(op['array'])+')'
+            elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.ArrayLoad('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayStore': out.append(indent+'_heap.ArrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);keys=', '.join(string_literal(k) for k in op['fields']);values=', '.join(v(x) for x in op['fields'].values())
+                expression='_heap.Allocate('+string_literal(op['class'])+', new string[]{'+keys+'}, new object[]{'+values+'})'
+            elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expression=cast(t,'_heap.Load('+v(op['object'])+', '+string_literal(op['field'])+')')
+            elif kind=='store': out.append(indent+'_heap.Store('+v(op['object'])+', '+string_literal(op['field'])+', '+v(op['value'])+');');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
+                expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('string.Equals('+v(op['left'])+', '+v(op['right'])+', System.StringComparison.Ordinal)') if kind=='eq' and operand.kind=='text' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
             elif kind in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
             else: fail('UNSUPPORTED_FEATURE','C# 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = '+expression+';')
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','C# 0.2 explicit terminal return required')
         return out
     lines=['public static class Program {','  public sealed class Result { public string Kind; public object Value; public object[] Events; }',
+           '  private sealed class PThrow : System.Exception { public string Kind; public PThrow(string kind) { Kind=kind; } }',
+           '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
+           '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
+           '  private sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
+           '  private sealed class Arr { public int Id; public object[] Values; }',
+           '  private sealed class Heap {',
+           '    private int sequence=0, elements=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
+           '    private void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
+           '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
+           '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
+           '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
+           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
+           '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Length) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
+           '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Length; }',
+           '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
+           '    public void ArrayStore(Arr a, int i, object value) { Check(a,i); Log("array_store",a.Id,i); a.Values[i]=value; }',
+           '  }',
+           '  private static string _text(string s) { if (s==null) throw new PThrow("java.lang.NullPointerException"); return s; }',
+           '  private static string _concat(string a, string b) { if ((long)a.Length+b.Length>1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); return a+b; }',
+           '  private static int _charAt(string s, int i) { s=_text(s); if (i<0 || i>=s.Length) throw new PThrow("java.lang.StringIndexOutOfBoundsException"); return s[i]; }',
+           '  private static int _width(string s, int i) { return char.IsHighSurrogate(s[i]) && i+1<s.Length && char.IsLowSurrogate(s[i+1]) ? 2 : 1; }',
+           '  private static int _codePointLength(string s) { s=_text(s); int n=0; for (int i=0;i<s.Length;n++) i+=_width(s,i); return n; }',
+           '  private static string _codePointAt(string s, int index) { s=_text(s); if (index<0) throw new PThrow("java.lang.StringIndexOutOfBoundsException"); int n=0; for (int i=0;i<s.Length;n++) { int width=_width(s,i); if (n==index) return s.Substring(i,width); i+=width; } throw new PThrow("java.lang.StringIndexOutOfBoundsException"); }',
+           '  private static bool _unicodeEqual(int[] a, int[] b) { if (a==null || b==null) return a==b; if (a.Length!=b.Length) return false; for (int i=0;i<a.Length;i++) if (a[i]!=b[i]) return false; return true; }',
+           '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.Length+b.Length>1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var r=new int[a.Length+b.Length]; System.Array.Copy(a,0,r,0,a.Length); System.Array.Copy(b,0,r,a.Length,b.Length); return r; }',
+           '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.Length; if (index<0 || index>=s.Length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static int _div32(int a, int b) { if (b == 0) throw new System.DivideByZeroException(); return a == int.MinValue && b == -1 ? int.MinValue : a / b; }',
            '  private static long _div64(long a, long b) { if (b == 0) throw new System.DivideByZeroException(); return a == long.MinValue && b == -1 ? long.MinValue : a / b; }']
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
-        lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
+        lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('  private static object _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    lines.extend(['  public static Result Run('+', '.join(args)+') {', '    try { return new Result { Kind = "return", Value = _execute('+values+'), Events = new object[0] }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = new object[0] }; }', '  }', '}'])
+    lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    lines.append('  public static Result Run('+', '.join(args)+') {')
+    for op in inputs:
+        arg=v(op['id']);kind=op['type'].kind
+        if kind in ('text','unicode'):
+            if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new System.ArgumentException("invalid input");')
+            lines.append('    if ('+arg+' != null && '+arg+'.Length > 1000000) throw new System.ArgumentException("invalid input");')
+            if kind=='unicode':
+                lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
+    lines.extend(['    var _heap = new Heap();', '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
     return '\n'.join(lines)+'\n'
