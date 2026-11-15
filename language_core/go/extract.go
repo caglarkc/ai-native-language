@@ -11,11 +11,18 @@ import (
     "go/types"
     "io"
     "os"
+    "path"
     "strings"
 )
 
 type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; nextVar int }
 func reject() { panic("unsupported Go source") }
+// Until build contexts are modeled, reject names that may select a platform,
+// architecture or test build. This also conservatively rejects other underscores.
+func plainSourceName(name string) bool {
+    base:=path.Base(name)
+    return strings.HasSuffix(base,".go") && !strings.HasPrefix(base,".") && !strings.Contains(base,"_")
+}
 func kind(t types.Type) string {
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
@@ -127,7 +134,7 @@ func main() {
     type inputFile struct { Path string `json:"path"`; Source string `json:"source"` }; inputs:=[]inputFile{}
     if len(os.Args)==2 && os.Args[1]=="multi" { if json.Unmarshal(source,&inputs)!=nil || len(inputs)<1 || len(inputs)>100 { reject() } } else { if len(os.Args)!=1 || len(source)>1048576 { reject() }; inputs=[]inputFile{{"source.go",string(source)}} }
     fset:=token.NewFileSet(); files:=[]*ast.File{};paths:=map[*ast.File]string{};names:=map[string]bool{}
-    for _,input:=range inputs { if input.Path=="" || names[input.Path] || len(input.Source)>1048576 { reject() }; names[input.Path]=true; file,err:=parser.ParseFile(fset,input.Path,input.Source,parser.AllErrors|parser.ParseComments);if err!=nil || len(file.Imports)>0 { reject() }; for _,group:=range file.Comments { for _,comment:=range group.List { text:=strings.TrimSpace(comment.Text); if strings.HasPrefix(text,"//go:") || strings.HasPrefix(text,"// +build") || strings.HasPrefix(text,"//export") || strings.HasPrefix(text,"/*go:") { reject() } } };files=append(files,file);paths[file]=input.Path }
+    for _,input:=range inputs { if input.Path=="" || !plainSourceName(input.Path) || names[input.Path] || len(input.Source)>1048576 { reject() }; names[input.Path]=true; file,err:=parser.ParseFile(fset,input.Path,input.Source,parser.AllErrors|parser.ParseComments);if err!=nil || len(file.Imports)>0 { reject() }; for _,group:=range file.Comments { for _,comment:=range group.List { text:=strings.TrimSpace(comment.Text); if strings.HasPrefix(text,"//go:") || strings.HasPrefix(text,"// +build") || strings.HasPrefix(text,"//export") || strings.HasPrefix(text,"/*go:") { reject() } } };files=append(files,file);paths[file]=input.Path }
     info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{}}
     conf:=types.Config{};pkg,err:=conf.Check("source",fset,files,info);if err!=nil { reject() }
     e:=extractor{info:info,functions:map[types.Object]string{}}
