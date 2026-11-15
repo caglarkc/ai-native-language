@@ -56,8 +56,9 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='try':
                 names=list(scope);join,joined=block_for(scope);slots=_slots;expr_fn=expression;leaf_fn=leaf;state=[]
-                if item.get('stateful',False):
-                    if _slots: fail('UNSUPPORTED_FEATURE','nested stateful CFG try')
+                owns_slots=item.get('stateful',False) and not _slots
+                if item.get('stateful',False) and _slots and any(name not in _slots for name in names): fail('UNSUPPORTED_FEATURE','nested CFG try local state')
+                if owns_slots:
                     slots={name:ident() for name in names}
                     state=[{'id':slots[name],'type':descriptor(scope[name][1]),'initial':scope[name][0]} for name in names]
                     def refresh(region,local):
@@ -79,7 +80,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 elif isinstance(source_handlers,list): handlers=[{'type':entry['type'],'body':inner(entry['body'],(join,names))} for entry in source_handlers]
                 else: fail('INVALID_PROGRAM','CFG handlers')
                 operation={'op':'try','body':protected,'handlers':handlers,'finally':cleanup}
-                block['body'].append({'op':'stateScope','slots':state,'body':[operation]} if item.get('stateful',False) else operation)
+                block['body'].append({'op':'stateScope','slots':state,'body':[operation]} if owns_slots else operation)
                 block['term']={'kind':'yieldUnit'}
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='loop':
