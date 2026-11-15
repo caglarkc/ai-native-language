@@ -32,6 +32,7 @@ from .emit_javascript_v02 import emit_javascript as emit_javascript_v02
 from .emit_typescript_v02 import emit_typescript as emit_typescript_v02
 from .import_c import import_c
 from .emission import export_map
+from .targets_v02 import capabilities, emit_source
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -43,6 +44,8 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
+    sub.add_parser('targets-v02')
+    v2emit=sub.add_parser('emit-v02'); v2emit.add_argument('program'); v2emit.add_argument('--target',required=True); v2emit.add_argument('--output',required=True)
     mapping=sub.add_parser('export-map'); mapping.add_argument('program'); mapping.add_argument('--target',required=True)
     imp=sub.add_parser('import-python'); imp.add_argument('source'); imp.add_argument('--output',required=True)
     jimp=sub.add_parser('import-java'); jimp.add_argument('source'); jimp.add_argument('--java'); jimp.add_argument('--output',required=True)
@@ -61,6 +64,8 @@ def main(argv=None):
         if args.command=='inspect':
             sections=decode(read_bounded(args.package))
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
+        elif args.command=='targets-v02':
+            print(canonical(capabilities()).decode())
         elif args.command=='export-map':
             print(canonical(export_map(parse(read_bounded(args.program)),args.target)).decode())
         else:
@@ -68,6 +73,8 @@ def main(argv=None):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
                 result=canonical(import_python(source) if args.command=='import-python' else import_python_v02(source) if args.command=='import-python-v02' else import_python_str_v02(source,entry_name=args.entry) if args.command=='import-python-str-v02' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_java_v02(source,Path(args.source).name,java=args.java,entry_signature=args.entry) if args.command=='import-java-v02' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
+            elif args.command=='emit-v02':
+                result=emit_source(parse(read_bounded(args.program)),args.target).encode('utf-8')
             elif args.command in ('emit-python-v02','emit-python-str-v02','emit-javascript-v02','emit-typescript-v02'):
                 emitter=emit_python_v02 if args.command=='emit-python-v02' else emit_python_str if args.command=='emit-python-str-v02' else emit_typescript_v02 if args.command=='emit-typescript-v02' else emit_javascript_v02
                 result=emitter(parse(read_bounded(args.program))).encode('utf-8')

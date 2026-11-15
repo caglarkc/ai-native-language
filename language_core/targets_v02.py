@@ -1,0 +1,54 @@
+"""Explicit experimental P/0.2 source-target registry and dispatch.
+
+Availability means only that an emitter exists for the validated region subset;
+none of these entries asserts full language support or verified equivalence.
+"""
+from .codec import fail
+from .emit_python_v02 import emit_python
+from .emit_javascript_v02 import emit_javascript
+from .emit_typescript_v02 import emit_typescript
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound
+
+_TARGETS = {
+    'python': (emit_python, emit, 'python-region', 'program.py', 'language-core-values'),
+    'javascript': (emit_javascript, emit_javascript_bound, 'javascript-region', 'program.js', 'node'),
+    'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
+}
+_PLANNED = ('java', 'csharp', 'cpp', 'c', 'rust', 'php', 'go', 'kotlin',
+            'lua', 'amd64-sysv', 'swift', 'ruby', 'dart', 'r')
+
+
+def capabilities():
+    """Return a fresh, serializable inventory without implying conformance."""
+    result = []
+    for target in sorted((*_TARGETS, *_PLANNED)):
+        if target in _TARGETS:
+            _, _, profile, path, runtime = _TARGETS[target]
+            result.append({'target':target, 'semantic':'0.2', 'status':'experimental',
+                           'profile':profile, 'artifact':path, 'runtime':runtime,
+                           'verified':False})
+        else:
+            result.append({'target':target, 'semantic':'0.2', 'status':'unavailable',
+                           'verified':False})
+    return result
+
+
+def _target(target):
+    if not isinstance(target, str) or target not in _TARGETS:
+        fail('UNSUPPORTED_FEATURE', 'P 0.2 target unavailable')
+    return _TARGETS[target]
+
+
+def emit_source(program, target):
+    """Generate unbound source from P alone; dependency validation is separate."""
+    emitter, _, _, _, _ = _target(target)
+    return emitter(program)
+
+
+def emit_bound(program, target, manifest, core, artifacts, *, runtime_artifact=None):
+    """Resolve a target-specific core and dependency artifacts before emission."""
+    _, emitter, _, _, _ = _target(target)
+    if target == 'python':
+        if runtime_artifact is not None: fail('INVALID_FORMAT', 'unexpected runtime artifact')
+        return emitter(program, manifest, core, artifacts)
+    return emitter(program, manifest, core, artifacts, runtime_artifact=runtime_artifact)
