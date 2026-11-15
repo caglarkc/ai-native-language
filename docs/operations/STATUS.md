@@ -669,3 +669,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby çoklu giriş ProjectState/heap için scalar alanlı sahipli nesne handle, `ProjectFactory.new_object`/`object_fields` eklendi; iki public giriş ve host okuması Ruby smoke'ta 42/42/42 verdi. Her girişin ayrı kod üretimi `Dynamic` sabitinin yeniden tanımlanması uyarısını veriyor; nested alan/list/dict ABI, hostile-host güvenliği ve kapsamlı doğrulama hâlâ eksik.
 
 - Ruby ortak ProjectFactory `new_list`/`list_items` ile sayısal typed liste handle'ı sağlar; iki giriş arasında append/okuma smoke 42/8 ve [42,8] verdi. Heterojen list/dict, kaynak sınırında rollback, hostile-host ve kapsamlı doğrulama hâlâ eksiktir; çoklu girişte Dynamic sabit uyarısı sürer.
+
+- Ruby multi-entry üretimi ortak global runtime tanımlarını tek kez üretir; önceki Dynamic sabiti yeniden tanımlama uyarısı temel örnekte giderildi. `ProjectFactory.dynamic` ile scalar etiketli heterojen liste iki girişte Unicode/bool smoke true/true verdi. Dynamic referanslar, public dictionary ABI ve kapsamlı doğrulama eksik.
