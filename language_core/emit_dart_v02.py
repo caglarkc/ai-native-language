@@ -1,6 +1,6 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,12 +15,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','ref':'Obj?','array':'Arr?','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -116,6 +115,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='BigInt.parse('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
+            elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits'][:8]+',0x'+op['bits'][8:]+')'
+            elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.hi ^ 0x80000000,'+v(op['value'])+'.lo)'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='BigInt.from('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
@@ -153,7 +156,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = '+expression+';')
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Dart 0.2 explicit terminal return required')
         return out
-    lines=['class VMThrow implements Exception { final String type; VMThrow(this.type); }',
+    lines=['import "dart:typed_data";',
+           'class F64 { final int hi,lo; const F64(this.hi,this.lo); double get value { final b=ByteData(8); b.setUint32(0,hi); b.setUint32(4,lo); return b.getFloat64(0); } static F64 fromDouble(double x) { final b=ByteData(8); b.setFloat64(0,x); return F64(b.getUint32(0),b.getUint32(4)); } }',
+           'F64 _f64Op(F64 a,F64 b,String k) { final x=a.value,y=b.value; if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); switch(k) { case "f64Add": return F64.fromDouble(x+y); case "f64Sub": return F64.fromDouble(x-y); case "f64Mul": return F64.fromDouble(x*y); case "f64Div": return F64.fromDouble(x/y); default: throw StateError("INVALID_PROGRAM"); } }',
+           'bool _f64Compare(F64 a,F64 b,String k) { final x=a.value,y=b.value; switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw StateError("INVALID_PROGRAM"); } }',
+           'class VMThrow implements Exception { final String type; VMThrow(this.type); }',
            'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
            'class Heap { int sequence=0, elements=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
@@ -161,7 +168,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
-           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : null; final a=Arr(++sequence,List<Object?>.filled(n,value)); elements+=n; log(["array_new",a.id,n]); return a; }',
+           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : null; final a=Arr(++sequence,List<Object?>.filled(n,value)); elements+=n; log(["array_new",a.id,n]); return a; }',
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
@@ -197,7 +204,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             lines.append('  if(name=='+name+') {')
             if nullable: lines.append('    if(value==null) return null;')
-            if kind=='bigint': lines.append('    if(value is! BigInt) throw ArgumentError("invalid global"); return _big(value);')
+            if kind=='f64': lines.append('    if(value is! F64) throw ArgumentError("invalid global"); return value;')
+            elif kind=='bigint': lines.append('    if(value is! BigInt) throw ArgumentError("invalid global"); return _big(value);')
             elif kind=='bool': lines.append('    if(value is! bool) throw ArgumentError("invalid global"); return value;')
             elif kind in ('i32','i64'): lines.append('    if(value is! int'+(' || value < -2147483648 || value > 2147483647' if kind=='i32' else '')+') throw ArgumentError("invalid global"); return value;')
             else:

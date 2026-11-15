@@ -30,6 +30,7 @@ def emit_dart_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='<int>['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='<int>['+', '.join(str(x) for x in value.points)+']'
+        elif kind=='f64': expression='F64(0x'+format(value.bits,'016x')[:8]+',0x'+format(value.bits,'016x')[8:]+')'
         elif kind=='bigint': expression='BigInt.parse("'+str(value)+'")'
         elif kind in ('i32','i64'): expression='(-9223372036854775807-1)' if value==-(1<<63) else str(value)
         else: fail('UNSUPPORTED_FEATURE','Dart project global initializer')
