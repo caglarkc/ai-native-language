@@ -96,8 +96,14 @@ class Extract {
     }
   }
   static boolean supportedImports(CompilationUnitTree unit) {
-    for(ImportTree imp:unit.getImports()) if(imp.isStatic()) return false;
+    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare").contains(imp.getQualifiedIdentifier().toString())) return false;
     return true;
+  }
+  static boolean staticReceiverBound(TreePath path,MethodInvocationTree call,ExecutableElement method) {
+    Tree target=call.getMethodSelect();
+    if(target instanceof IdentifierTree) return true;
+    if(target instanceof MemberSelectTree select) { TreePath selection=new TreePath(path,select);Element receiver=trees.getElement(new TreePath(selection,select.getExpression()));return receiver instanceof TypeElement && receiver.equals(method.getEnclosingElement()); }
+    return false;
   }
   static boolean supportedType(String t) {
     int dimensions=0;
@@ -270,11 +276,11 @@ class Extract {
       TreePath selectPath=new TreePath(path,select); TreePath receiver=new TreePath(selectPath,select.getExpression());
       return "{\"kind\":\"textIsEmpty\",\"type\":\"boolean\",\"text\":"+expression(receiver,depth+1)+"}";
     }
-    if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty() && call.getArguments().size()==2) {
+    if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty() && call.getArguments().size()==2) {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && method.getSimpleName().contentEquals("compare") && Set.of("java.lang.Integer","java.lang.Long").contains(method.getEnclosingElement().toString()) && method.getModifiers().contains(Modifier.STATIC)) {
-        TreePath selection=new TreePath(path,select);Element receiver=trees.getElement(new TreePath(selection,select.getExpression()));String argType=method.getEnclosingElement().toString().equals("java.lang.Integer")?"int":"long";
-        if(!(receiver instanceof TypeElement) || !receiver.equals(method.getEnclosingElement()) || !ty.equals("int") || method.getParameters().size()!=2) throw new IllegalArgumentException("compare binding");
+        String argType=method.getEnclosingElement().toString().equals("java.lang.Integer")?"int":"long";
+        if(!staticReceiverBound(path,call,method) || !ty.equals("int") || method.getParameters().size()!=2) throw new IllegalArgumentException("compare binding");
         StringJoiner args=new StringJoiner(",","[","]");for(int i=0;i<2;i++) { TreePath arg=new TreePath(path,call.getArguments().get(i));if(!type(arg).equals(argType) || !method.getParameters().get(i).asType().toString().equals(argType)) throw new IllegalArgumentException("compare conversion");args.add(expression(arg,depth+1)); }
         return "{\"kind\":\"integerCompare\",\"type\":\"int\",\"args\":"+args+"}";
       }
@@ -285,12 +291,11 @@ class Extract {
       TreePath selectPath=new TreePath(path,select); TreePath receiver=new TreePath(selectPath,select.getExpression());
       return "{\"kind\":\"length\",\"type\":\"int\",\"text\":"+expression(receiver,depth+1)+"}";
     }
-    if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty()) {
+    if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty()) {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && method.getEnclosingElement().toString().equals("java.lang.Math") && Set.of("abs","min","max").contains(method.getSimpleName().toString()) && method.getModifiers().contains(Modifier.STATIC)) {
-        TreePath selection=new TreePath(path,select);Element receiver=trees.getElement(new TreePath(selection,select.getExpression()));
         String name=method.getSimpleName().toString();int arity=name.equals("abs")?1:2;
-        if(!(receiver instanceof TypeElement) || !receiver.equals(method.getEnclosingElement()) || call.getArguments().size()!=arity || method.getParameters().size()!=arity || !(ty.equals("int") || ty.equals("long"))) throw new IllegalArgumentException("Math binding");
+        if(!staticReceiverBound(path,call,method) || call.getArguments().size()!=arity || method.getParameters().size()!=arity || !(ty.equals("int") || ty.equals("long"))) throw new IllegalArgumentException("Math binding");
         StringJoiner args=new StringJoiner(",","[","]");
         for(int i=0;i<arity;i++) { TreePath argument=new TreePath(path,call.getArguments().get(i));if(!type(argument).equals(ty) || !method.getParameters().get(i).asType().toString().equals(ty)) throw new IllegalArgumentException("Math conversion");args.add(expression(argument,depth+1)); }
         return "{\"kind\":\"math\",\"type\":"+q(ty)+",\"name\":"+q(name)+",\"args\":"+args+"}";
