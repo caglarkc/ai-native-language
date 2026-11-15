@@ -1425,3 +1425,5 @@ Rust primitive-field structs without Copy are now accepted in a restricted linea
 Rust same-module `include!` projects now admit the supported struct/impl subset across files, preserving every source item. Attributes cannot cross an include boundary: this prevents a derive on an include invocation from being silently rebound to the included struct. A P smoke returned 7 from an included method and the boundary case was rejected. General Rust module/class binding, Cargo, ownership and target execution remain open.
 
 A focused Lua → JavaScript/Node smoke executed a dynamic table keyed by i64 minimum and returned that value. This validates only that case, not other targets or complete Lua semantics.
+
+The bounded C# and Kotlin class importers now also resolve explicit `this` field and method receivers, including C# constructor field writes. A small P smoke for each language returned 7. The previously recorded class, binding and target-validation limitations still apply.

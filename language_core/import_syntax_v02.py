@@ -335,6 +335,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
         is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
         region.append({'op':'if','condition':is_nil,'then':[{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'if','condition':exists,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[]}],'else':[{'op':'dictSet','dict':obj,'key':key,'value':value}]})
+    def csharp_receiver(node,region,scope,depth=0):
+        member=field(node,'name');receivers=[part['node'] for part in node['children'] if part['field']=='expression']
+        if len(receivers)==1:
+            target=receivers[0]
+            if raw[target['end']:member['start']].decode('utf-8').strip()!='.': fail('UNSUPPORTED_FEATURE','C# member access')
+            return expression(target,region,scope,depth+1),member
+        if not receivers and re.fullmatch(r'this\s*\.\s*',raw[node['start']:member['start']].decode('utf-8')) and '@this' in scope: return scope['@this'],member
+        fail('UNSUPPORTED_FEATURE','C# member receiver')
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
@@ -357,6 +365,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             region.append({'op':'dictContains','id':exists,'dict':receiver,'key':key})
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
+        if language=='kotlin' and kind=='this_expression':
+            if text(node)!='this' or '@this' not in scope: fail('UNSUPPORTED_FEATURE','Kotlin this receiver')
+            return scope['@this']
         if language=='rust' and kind=='self':
             if '@this' not in scope: fail('UNRESOLVED_BINDING','Rust self receiver')
             return scope['@this']
@@ -425,9 +436,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','PHP method signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
         if language=='csharp' and kind=='member_access_expression':
-            target=field(node,'expression');member=field(node,'name')
-            if raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','C# field access')
-            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            (receiver,t),member=csharp_receiver(node,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
             match=[item for item in fields if item[0]==name]
             if not match: fail('UNRESOLVED_BINDING','C# class field')
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
@@ -585,8 +594,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
             if language=='csharp' and field(node,'function')['type']=='member_access_expression':
-                target=field(node,'function');receiver=expression(field(target,'expression'),region,scope,depth+1);member=field(target,'name');name=text(member)
-                if raw[field(target,'expression')['end']:member['start']].decode('utf-8')!='.' or not receiver[1].startswith('class:'): fail('UNSUPPORTED_FEATURE','C# method receiver')
+                target=field(node,'function');receiver,member=csharp_receiver(target,region,scope,depth+1);name=text(member)
+                if not receiver[1].startswith('class:'): fail('UNSUPPORTED_FEATURE','C# method receiver')
                 key=receiver[1][6:]+'.'+name
                 if key not in functions: fail('UNRESOLVED_BINDING','C# instance method')
                 values=[receiver]
@@ -711,9 +720,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
                 target=field(parts[0],'left');value_node=field(parts[0],'right');name=text(target);operator=raw[target['end']:value_node['start']].decode('utf-8').strip();receiver=None;field_name=None
                 if target['type']=='member_access_expression':
-                    instance=field(target,'expression');member=field(target,'name')
-                    if raw[instance['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','C# field assignment')
-                    receiver=expression(instance,region,scope,depth+1);field_name=text(member)
+                    receiver,member=csharp_receiver(target,region,scope,depth+1);field_name=text(member)
                 elif target['type']=='identifier' and name not in scope and '@this' in scope: receiver=scope['@this'];field_name=name
                 if receiver is not None:
                     fields=class_specs.get(receiver[1][6:],[]) if receiver[1].startswith('class:') else []
