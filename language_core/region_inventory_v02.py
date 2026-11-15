@@ -39,6 +39,9 @@ def inventory(program):
                 for block in op['blocks']:
                     for param in block['params']: visit_type(param['type'])
                     region(block['body']); terminators[block['term']['kind']] += 1
+            elif kind=='stateScope':
+                for slot in op['slots']: visit_type(slot['type'])
+                region(op['body'])
             elif kind=='if': region(op['then']); region(op['else'])
             elif kind=='loop': region(op['condition']); region(op['body'])
             elif kind=='try':

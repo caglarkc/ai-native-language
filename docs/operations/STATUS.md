@@ -1119,3 +1119,5 @@ Rust source generation now supports lexical state cells in regions that do not n
 C and C++ source generators now support lexical state cells in regions without abrupt CFG jumps. A hand-built state-scope P program returned 42 and compiled/executed with local clang and clang++; CFG jump remains explicitly unsupported, so cleanup jump state is not yet available in these targets. Full completion and broader verification remain outstanding.
 
 The AMD64 SysV emitter delegates to C lowering and consequently generated assembly for the same non-jump lexical state example; the assembly was not executed. It inherits C's explicit CFG-jump limitation and is not a full Assembly semantics implementation.
+
+The structural inventory now descends into state scopes and counts slot types and enclosed operations. This prevents target resource estimates from silently omitting protected state regions; a basic inventory check observed the nested try, state accesses and CFG jump. Inventory remains structural and is not a semantic proof.
