@@ -15,7 +15,7 @@ from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -52,12 +52,23 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(nodes)!=1: fail('UNSUPPORTED_FEATURE','JavaScript entry selection')
         entry_name=fn_names[0]
     if entry_name not in fn_names or set(helpers)!=set(fn_names)-{entry_name}: fail('UNRESOLVED_BINDING','JavaScript function signatures')
-    issued=set()
+    if _identity_seed is not None and (not isinstance(_identity_seed,bytes) or len(_identity_seed)!=32): fail('INVALID_FORMAT','JavaScript graph identity seed')
+    issued=set();counter=0
     def ident():
+        nonlocal counter
         while True:
-            x=secrets.token_hex(16)
+            if _identity_seed is None: x=secrets.token_hex(16)
+            else:
+                import hashlib
+                counter+=1;x=hashlib.sha256(_identity_seed+counter.to_bytes(8,'big')).hexdigest()[:32]
+                if x=='0'*32 or x in issued: fail('CONFLICT','JavaScript graph identity collision')
             if x!='0'*32 and x not in issued: issued.add(x);return x
-    if program_id is None: program_id=ident()
+    if program_id is None:
+        if _identity_seed is None: program_id=ident()
+        else:
+            program_id=secrets.token_hex(16)
+            while program_id=='0'*32: program_id=secrets.token_hex(16)
+            issued.add(program_id)
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident();signatures={}
