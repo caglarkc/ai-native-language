@@ -302,6 +302,21 @@ class Extract {
     if(!extended || !containsLoop(path.getLeaf())) return statement(path,returns,0);
     return "{\"kind\":\"cfg\",\"body\":"+cfgStatement(path,returns,0)+"}";
   }
+  static Set<Element> localWrites(TreePath path) {
+    Set<Element> result=new HashSet<>();
+    new TreePathScanner<Void,Void>() {
+      void note(Tree target) { Element e=trees.getElement(new TreePath(getCurrentPath(),target));if(e!=null && (e.getKind()==ElementKind.LOCAL_VARIABLE || e.getKind()==ElementKind.PARAMETER)) result.add(e); }
+      @Override public Void visitVariable(VariableTree n,Void p) { Element e=trees.getElement(getCurrentPath());if(e!=null && e.getKind()==ElementKind.LOCAL_VARIABLE) throw new IllegalArgumentException("CFG try local declaration");return super.visitVariable(n,p); }
+      @Override public Void visitAssignment(AssignmentTree n,Void p) { note(n.getVariable());return super.visitAssignment(n,p); }
+      @Override public Void visitCompoundAssignment(CompoundAssignmentTree n,Void p) { note(n.getVariable());return super.visitCompoundAssignment(n,p); }
+      @Override public Void visitUnary(UnaryTree n,Void p) { if(Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(n.getKind())) note(n.getExpression());return super.visitUnary(n,p); }
+    }.scan(path,null);return result;
+  }
+  static void noLocalReferences(TreePath path,Set<Element> forbidden) {
+    new TreePathScanner<Void,Void>() {
+      @Override public Void visitIdentifier(IdentifierTree n,Void p) { if(forbidden.contains(trees.getElement(getCurrentPath()))) throw new IllegalArgumentException("CFG finally local dependency");return super.visitIdentifier(n,p); }
+    }.scan(path,null);
+  }
   static String cfgStatement(TreePath path,String returns,int depth) {
     if(depth>64) throw new IllegalArgumentException("CFG control depth");Tree t=path.getLeaf();
     if(t instanceof BlockTree block) {
@@ -317,13 +332,14 @@ class Extract {
       return "{\"kind\":\"if\",\"condition\":"+expression(test,0)+",\"then\":"+cfgStatement(new TreePath(path,branch.getThenStatement()),returns,depth+1)+",\"else\":"+other+"}";
     }
     if(t instanceof TryTree attempt && attempt.getResources().isEmpty()) {
-      new TreePathScanner<Void,Void>() {
-        void noLocal(Tree target) { Element e=trees.getElement(new TreePath(getCurrentPath(),target)); if(e!=null && (e.getKind()==ElementKind.LOCAL_VARIABLE || e.getKind()==ElementKind.PARAMETER)) throw new IllegalArgumentException("CFG try local mutation"); }
-        @Override public Void visitVariable(VariableTree n,Void p) { Element e=trees.getElement(getCurrentPath());if(e!=null && e.getKind()==ElementKind.LOCAL_VARIABLE) throw new IllegalArgumentException("CFG try local declaration");return super.visitVariable(n,p); }
-        @Override public Void visitAssignment(AssignmentTree n,Void p) { noLocal(n.getVariable());return super.visitAssignment(n,p); }
-        @Override public Void visitCompoundAssignment(CompoundAssignmentTree n,Void p) { noLocal(n.getVariable());return super.visitCompoundAssignment(n,p); }
-        @Override public Void visitUnary(UnaryTree n,Void p) { if(Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(n.getKind())) noLocal(n.getExpression());return super.visitUnary(n,p); }
-      }.scan(path,null);
+      Set<Element> changed=localWrites(new TreePath(path,attempt.getBlock()));
+      if(!changed.isEmpty() && !attempt.getCatches().isEmpty()) throw new IllegalArgumentException("CFG caught local mutation");
+      for(CatchTree clause:attempt.getCatches()) { TreePath cp=new TreePath(path,clause);changed.addAll(localWrites(new TreePath(cp,clause.getBlock()))); }
+      if(attempt.getFinallyBlock()!=null) {
+        TreePath cleanup=new TreePath(path,attempt.getFinallyBlock());
+        if(!localWrites(cleanup).isEmpty()) throw new IllegalArgumentException("CFG finally local mutation");
+        noLocalReferences(cleanup,changed);
+      }
       StringJoiner handlers=new StringJoiner(",","[","]");
       for(CatchTree clause:attempt.getCatches()) {
         TreePath cp=new TreePath(path,clause);Element variable=trees.getElement(new TreePath(cp,clause.getParameter()));String ty=variable.asType().toString();
