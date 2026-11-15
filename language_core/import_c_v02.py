@@ -80,6 +80,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     copy_assignments.add(member.get('id'))
     def descriptor(kind):
         if kind.startswith('array:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
+        if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
         if kind.startswith(('scalarptr:','cell:')):
             return {'kind':'ref','nominal':cell_classes[kind.split(':',1)[1]],'nullable':kind.startswith('scalarptr:')}
         return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:')) else {'kind':kind}
@@ -114,12 +115,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
-        addressed=set();pending=[body]
+        addressed=set();addressed_arrays=set();pending=[body]
         while pending:
             item=pending.pop();pending.extend(item.get('inner',[]));children=item.get('inner',[])
             if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id');typ=mapping.get(children[0].get('type',{}).get('qualType'))
                 if ref in frame_locals and typ in cell_classes: addressed.add(ref)
+            if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
+                subs=children[0].get('inner',[]);base=subs[0] if subs else {};parts=base.get('inner',[])
+                if base.get('castKind')=='ArrayToPointerDecay' and len(parts)==1 and parts[0].get('kind')=='DeclRefExpr':
+                    ref=parts[0].get('referencedDecl',{}).get('id')
+                    if ref in frame_locals: addressed_arrays.add(ref)
         prelude=[]
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
@@ -160,12 +166,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             base=parts[0];inner=base.get('inner',[])
             if base.get('kind')!='ImplicitCastExpr' or base.get('castKind')!='ArrayToPointerDecay' or len(inner)!=1 or inner[0].get('kind')!='DeclRefExpr': fail('UNSUPPORTED_FEATURE','C array base')
             ref=inner[0].get('referencedDecl',{}).get('id')
-            if ref not in current[0] or not current[0][ref][1].startswith('array:'): fail('UNSUPPORTED_FEATURE','C array binding')
+            if ref not in current[0] or not current[0][ref][1].startswith(('array:','cellarray:')): fail('UNSUPPORTED_FEATURE','C array binding')
             array,kind=current[0][ref];_,element,length=kind.split(':');index,t=expr(parts[1],region,depth+1)
             if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C array index type')
             zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'const','id':limit,'type':{'kind':t},'value':length},{'op':'lt','id':negative,'left':index,'right':zero},{'op':'lt','id':inside,'left':index,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]}])
             if t=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':index});index=narrowed
-            return array,index,element
+            return array,index,element,kind.startswith('cellarray:'),ref
         def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
@@ -195,6 +201,25 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 elif field_type.startswith('struct:'):
                     nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
                 else: region.append({'op':'store','object':target,'field':name,'value':loaded})
+        def array_init(n,kind,region,depth=0,*,boxed=False):
+            _,element,length=kind.split(':');children=n.get('inner',[]);source_range=n.get('range',{});start=source_range.get('begin',{}).get('offset');end=source_range.get('end',{}).get('offset');filler=n.get('array_filler',[])
+            if filler:
+                if children or filler[0].get('kind')!='ImplicitValueInitExpr': fail('UNSUPPORTED_FEATURE','C array filler')
+                children=filler[1:]
+            if len(children)>int(length) or not isinstance(start,int) or not isinstance(end,int) or re.search(rb'\.[A-Za-z_]|\[',raw[start:end+1]): fail('UNSUPPORTED_FEATURE','C array initializer form')
+            size=ident();out=ident();storage={'kind':'ref','nominal':cell_classes[element],'nullable':True} if boxed else {'kind':element}
+            region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':storage,'length':size}])
+            if boxed:
+                zero_index=ident();one=ident();zero=ident();cursor=ident();final=ident();test=ident();cell=ident();next_index=ident()
+                region.extend([{'op':'const','id':zero_index,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':element},'value':False if element=='bool' else '0'},{'op':'loop','state':[{'id':cursor,'initial':zero_index,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'alloc','id':cell,'class':cell_classes[element],'fields':{'value':zero}},{'op':'arrayStore','array':out,'index':cursor,'value':cell},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]}])
+            for i,child in enumerate(children):
+                value,t=expr(child,region,depth+1)
+                if t!=element: fail('UNSUPPORTED_FEATURE','C array initializer conversion')
+                index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)})
+                if boxed:
+                    cell=ident();region.extend([{'op':'arrayLoad','id':cell,'array':out,'index':index},{'op':'store','object':cell,'field':'value','value':value}])
+                else: region.append({'op':'arrayStore','array':out,'index':index,'value':value})
+            return out,('cellarray:'+element+':'+length if boxed else kind)
         def checked_signed(left,right,kind,operator,region):
             zero=ident();value=ident();left_neg=ident();right_neg=ident();value_neg=ident();same_inputs=ident();same_result=ident();different_result=ident()
             region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'add' if operator=='+' else 'sub','id':value,'left':left,'right':right},{'op':'lt','id':left_neg,'left':left,'right':zero},{'op':'lt','id':right_neg,'left':right,'right':zero},{'op':'lt','id':value_neg,'left':value,'right':zero},{'op':'eq','id':same_inputs,'left':left_neg,'right':right_neg},{'op':'eq','id':same_result,'left':left_neg,'right':value_neg},{'op':'not','id':different_result,'value':same_result}])
@@ -257,7 +282,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[5:]
                 return value,t
             if kind=='ArraySubscriptExpr':
-                array,index,element=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return out,element
+                array,index,element,boxed,_=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index})
+                if boxed: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
+                return out,element
+            if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
+                sub=children[0].get('inner',[]);base=sub[0] if sub else {};base_parts=base.get('inner',[]);index_node=sub[1] if len(sub)==2 else {}
+                while index_node.get('kind')=='ParenExpr' and len(index_node.get('inner',[]))==1: index_node=index_node['inner'][0]
+                ref=base_parts[0].get('referencedDecl',{}).get('id') if len(base_parts)==1 else None
+                if ref not in current[0] or not current[0][ref][1].startswith('cellarray:') or index_node.get('kind')!='IntegerLiteral' or index_node.get('type',{}).get('qualType') not in ('int','long') or not 0<=int(index_node.get('value','-1'))<int(current[0][ref][1].split(':')[2]): fail('UNSUPPORTED_FEATURE','C array element pointer requires in-bounds constant index')
+                array,index,element,boxed,ref=array_location(children[0],region,depth)
+                if ref not in frame_locals or not boxed or mapping.get(typename)!='scalarptr:'+element: fail('UNSUPPORTED_FEATURE','C array element pointer lifetime')
+                cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});ptr='scalarptr:'+element;return pointer_value(cell,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith(('struct:','cell:')): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
@@ -299,19 +334,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     values[field_name]=value
                 out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out,struct_kind
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('array:'):
-                array_kind=mapping[typename];_,element,length=array_kind.split(':')
-                source_range=n.get('range',{});start=source_range.get('begin',{}).get('offset');end=source_range.get('end',{}).get('offset')
-                filler=n.get('array_filler',[])
-                if filler:
-                    if children or filler[0].get('kind')!='ImplicitValueInitExpr': fail('UNSUPPORTED_FEATURE','C array filler')
-                    children=filler[1:]
-                if len(children)>int(length) or not isinstance(start,int) or not isinstance(end,int) or re.search(rb'\.[A-Za-z_]|\[',raw[start:end+1]): fail('UNSUPPORTED_FEATURE','C array initializer form')
-                size=ident();out=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':{'kind':element},'length':size}])
-                for i,child in enumerate(children):
-                    value,t=expr(child,region,depth+1)
-                    if t!=element: fail('UNSUPPORTED_FEATURE','C array initializer conversion')
-                    index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':out,'index':index,'value':value}])
-                return out,array_kind
+                return array_init(n,mapping[typename],region,depth)
             if kind=='MemberExpr' and len(children)==1:
                 obj,member=field_location(n,region,depth);out=ident();region.append({'op':'load','id':out,'object':obj,'field':member[0]})
                 if member[3]: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
@@ -434,8 +457,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='VarDecl':
                 typ=mapping.get(n.get('type',{}).get('qualType'));name=n.get('id')
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
-                value,t=expr(children[0],region)
-                if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
+                if name in addressed_arrays:
+                    if not typ.startswith('array:') or children[0].get('kind')!='InitListExpr': fail('UNSUPPORTED_FEATURE','C addressed array initialization')
+                    value,t=array_init(children[0],typ,region,boxed=True)
+                else: value,t=expr(children[0],region)
+                if t!=typ and not (name in addressed_arrays and t=='cell'+typ): fail('UNSUPPORTED_FEATURE','C local conversion')
                 if name in addressed:
                     cell=ident();region.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':value}});local[name]=(cell,'cell:'+t)
                 else: local[name]=(copy_struct(value,t,region),t)
@@ -458,7 +484,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                         cell=ident();region.append({'op':'load','id':cell,'object':obj,'field':member[0]});sink=(cell,'value')
                     else: sink=(obj,member[0])
                 elif target.get('kind')=='ArraySubscriptExpr':
-                    array,index,t=array_location(target,region);sink=(array,index,'array')
+                    array,index,t,boxed,_=array_location(target,region)
+                    if boxed:
+                        cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});sink=(cell,'value')
+                    else: sink=(array,index,'array')
                 else: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
                 if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
                 if sink is not None:
@@ -490,9 +519,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
                 ref=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')=='ArraySubscriptExpr':
-                    array,index,element=array_location(target,region);value,t=expr(children[1],region)
+                    array,index,element,boxed,_=array_location(target,region);value,t=expr(children[1],region)
                     if t!=element: fail('UNSUPPORTED_FEATURE','C array assignment conversion')
-                    region.append({'op':'arrayStore','array':array,'index':index,'value':value});return region
+                    if boxed:
+                        cell=ident();region.extend([{'op':'arrayLoad','id':cell,'array':array,'index':index},{'op':'store','object':cell,'field':'value','value':value}])
+                    else: region.append({'op':'arrayStore','array':array,'index':index,'value':value})
+                    return region
                 if target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
                     obj,member=field_location(target,region)
                     value,value_type=expr(children[1],region)
