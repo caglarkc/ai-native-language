@@ -9,7 +9,7 @@ import secrets
 import shutil
 import subprocess
 from pathlib import Path
-from .codec import fail
+from .codec import CoreError, fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -172,6 +172,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
+        if k=='ThisExpression':
+            if '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript this binding')
+            return scope['@this']
         if k=='Identifier':
             if node['name'] not in scope and node['name'] in global_bindings:
                 binding=global_bindings[node['name']];out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
@@ -219,8 +222,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object property key coercion')
                         raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                     if prop['kind'] in ('get','set'):
-                        field=forward_accessor_field(prop);raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
-                        region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
+                        try: field=forward_accessor_field(prop)
+                        except CoreError as error:
+                            if error.code!='UNSUPPORTED_FEATURE': raise
+                            fn=prop.get('value',{});mode=prop['kind'];params=fn.get('params',[]);items=fn.get('body',{}).get('body',[])
+                            if fn.get('type')!='FunctionExpression' or fn.get('async') or fn.get('generator') or len(items)!=1: fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
+                            receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
+                            if mode=='get':
+                                if params or items[0].get('type')!='ReturnStatement' or items[0].get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript callable getter')
+                                value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value});returns='dynamic'
+                            else:
+                                if len(params)!=1 or params[0].get('type')!='Identifier' or items[0].get('type')!='ExpressionStatement': fail('UNSUPPORTED_FEATURE','JavaScript callable setter')
+                                parameter=ident();local[params[0]['name']]=(parameter,'dynamic');arguments.append({'id':parameter,'type':descriptor('dynamic')});assignment=items[0].get('expression',{});target=assignment.get('left',{})
+                                if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='MemberExpression' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript callable setter body')
+                                base,bt=expression(target.get('object',{}),body,local,depth+1)
+                                if bt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript callable setter receiver')
+                                field_key=js_property_key(target,body,local,depth+1);value,vt=expression(assignment['right'],body,local,depth+1);value=dynamic_value(value,vt,body)
+                                body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}]);returns='unit'
+                            definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor(returns),'body':body})
+                            region.append({'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[]})
+                        else:
+                            raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
+                            region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
                     else:
                         value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
                         region.append({'op':'jsObjectDefineData' if accessors else 'jsObjectSet','object':obj,'key':key,'value':value})
