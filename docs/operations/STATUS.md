@@ -544,3 +544,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dinamik P dictionary Rust kaynak üreticisine bağlandı; Python örneğinden kaynak üretildi, yerel Rust derleyicisi bulunmadığı için derlenmedi/çalıştırılmadı. Rust'un mevcut string olay biçimi dictionary anahtarını taşımıyor; iz eşdeğerliği ve kapsamlı testler doğrulanmadı.
 
 - Dinamik P dictionary PHP, Lua ve R kaynak üreticilerine bağlandı; Python ekle/sil/oku örneği için kaynak üretimi kontrol edildi. Çalışma zamanları yerel olarak bulunmadığından derleme/çalıştırma yapılmadı; kapsamlı testler ve olay eşdeğerliği bekliyor.
+
+- Dinamik P dictionary C/C++ üretimine eklendi: anahtarlar kod noktalarıyla karşılaştırılır, silinen anahtarın arena belleği serbest bırakılır ve giriş tamponu geometrik büyür. Ekle/sil/oku örneği C11 ve C++17'de 7, GMP bigint birleşimi de 7 döndürdü; AMD64 assembly iki biçimde üretildi, Linux'ta bağlanıp çalıştırılmadı. C ailesinde anahtar araması şu anda doğrusal ve olay kayıtları anahtarı taşımıyor. 17 üreticide kaynak yolu bulunması tam dil desteği, kapsamlı test veya platform eşdeğerliği kanıtı değildir.

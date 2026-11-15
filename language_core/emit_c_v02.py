@@ -25,13 +25,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -184,7 +184,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
-            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'f64':9,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx)';checked=True
+            elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
+            elif kind=='dictGet': t=scope[op['dict']].element;expression='_dict_get(_ctx, '+v(op['dict'])+', '+v(op['key'])+').data.'+variant(t);checked=True
+            elif kind=='dictSet':
+                t=scope[op['value']];out.extend([indent+'_dict_set(_ctx, '+v(op['dict'])+', '+v(op['key'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
+            elif kind=='dictDelete': out.extend([indent+'_dict_delete(_ctx, '+v(op['dict'])+', '+v(op['key'])+');',guard(indent)]);continue
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'f64':9,'ref':6,'array':7,'dict':10}[op['element'].kind])+', '+v(op['length'])+')';checked=True
             elif kind=='arrayLength': t=Type('i32');expression='_array_length(_ctx, '+v(op['array'])+')';checked=True
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
             elif kind=='arrayAppend':
@@ -218,13 +224,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; } data; } Value;',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Dict Dict;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; } data; } Value;',
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
+           'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
+           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
+           'static Value _value_m(Dict *x) { Value v=_zero(); v.tag=10; v.data.m=x; return v; }',
            'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
            'static void *_alloc(Context *c,size_t n) { Allocation *a=(Allocation*)malloc(sizeof(Allocation)+n); if (!a) abort(); a->next=c->allocations; c->allocations=a; return a+1; }',
            ('extern "C" ' if cpp else '')+'void result_release(Result *r) { Allocation *a=r->allocations; while (a) { Allocation *next=a->next; free(a); a=next; } r->allocations=NULL; r->events=NULL; r->event_count=0; r->value=_zero(); }',
@@ -233,7 +241,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
            'static Value _load(Context *c,Obj *o,size_t i,const char *field) { if(!o) { c->error="java.lang.NullPointerException"; return _zero(); } if(i>=o->size) abort(); _log(c,"load",o->id,field,0); return o->fields[i]; }',
            'static void _store(Context *c,Obj *o,size_t i,const char *field,Value v) { if(!o) { c->error="java.lang.NullPointerException"; return; } if(i>=o->size) abort(); _log(c,"store",o->id,field,0); o->fields[i]=v; }',
-           'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
+           'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
            'static int32_t _array_length(Context *c,Arr *a) { if(!a) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"array_length",a->id,NULL,0); return (int32_t)a->size; }',
            'static bool _array_check(Context *c,Arr *a,int32_t i) { if(!a) { c->error="java.lang.NullPointerException"; return false; } if(i<0 || (size_t)i>=a->size) { c->error="java.lang.ArrayIndexOutOfBoundsException"; return false; } return true; }',
            'static Value _array_load(Context *c,Arr *a,int32_t i) { if(!_array_check(c,a,i)) return _zero(); _log(c,"array_load",a->id,NULL,i); return a->values[i]; }',
@@ -259,7 +267,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         lines.insert(at,'typedef struct { mpz_t value; } BigInt;')
         at=next(i for i,x in enumerate(lines) if x.startswith('static void *_alloc('))
         lines[at:at]=['static Value _value_z(const BigInt *x) { Value v=_zero(); v.tag=8; v.data.z=x; return v; }', 'static const BigInt *_bigFromI32(Context *,int32_t);']
-        lines=[line.replace('else if(tag==7) a->values[i].data.a=NULL;', 'else if(tag==7) a->values[i].data.a=NULL; else if(tag==8) a->values[i].data.z=_bigFromI32(c,0);') for line in lines]
+        lines=[line.replace('else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL;', 'else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==8) a->values[i].data.z=_bigFromI32(c,0);') for line in lines]
         at=next(i for i,x in enumerate(lines) if x.startswith('static const Text *_unicode_at('))+1
         lines[at:at]=[
           'static void _bigCleanup(void *p) { mpz_clear(((BigInt*)p)->value); }',
@@ -274,6 +282,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     link='info.next' if has_bigint else 'next'
     lines.append('static void *_resize(Context *c,void *p,size_t n) { Allocation *old=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=old) link=&(*link)->'+link+'; if(!*link) abort(); Allocation *next=old->'+link+'; Allocation *a=(Allocation*)realloc(old,sizeof(Allocation)+n); if(!a) abort(); a->'+link+'=next; *link=a; return a+1; }')
     lines.append('static void _array_append(Context *c,Arr *a,Value v) { if(!a) { c->error="java.lang.NullPointerException"; return; } if(a->size>=1000000 || c->elements>=1000000) abort(); _log(c,"array_append",a->id,NULL,(int64_t)a->size); if(a->size==a->capacity) { size_t n=a->capacity ? a->capacity*2 : 4; if(n>1000000) n=1000000; a->values=(Value*)_resize(c,a->values,n*sizeof(Value)); a->capacity=n; } a->values[a->size++]=v; c->elements++; }')
+    cleanup='if(a->info.cleanup) a->info.cleanup(a+1); ' if has_bigint else ''
+    lines.append('static void _dealloc(Context *c,void *p) { Allocation *a=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=a) link=&(*link)->'+link+'; if(!*link) abort(); *link=a->'+link+'; '+cleanup+'free(a); }')
+    lines.extend([
+      'static Dict *_dict_new(Context *c) { if(c->sequence>=10000) abort(); Dict *d=(Dict*)_alloc(c,sizeof(Dict)); d->id=++c->sequence; d->size=0; d->capacity=0; d->entries=(DictEntry*)_alloc(c,0); _log(c,"dict_new",d->id,NULL,0); return d; }',
+      'static size_t _dict_index(Dict *d,const Text *key) { if(!key) abort(); for(size_t i=0;i<d->size;i++) if(_equal(d->entries[i].key,key)) return i; return d->size; }',
+      'static int32_t _dict_length(Context *c,Dict *d) { if(!d) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"dict_length",d->id,NULL,0); return (int32_t)d->size; }',
+      'static Value _dict_get(Context *c,Dict *d,const Text *key) { if(!d) { c->error="java.lang.NullPointerException"; return _zero(); } size_t i=_dict_index(d,key); if(i==d->size) { c->error="python.KeyError"; return _zero(); } _log(c,"dict_get",d->id,NULL,0); return d->entries[i].value; }',
+      'static void _dict_set(Context *c,Dict *d,const Text *key,Value value) { if(!d) { c->error="java.lang.NullPointerException"; return; } size_t i=_dict_index(d,key); bool fresh=i==d->size; if(fresh && (c->elements>=1000000 || key->size>1000000-c->key_units)) abort(); _log(c,"dict_set",d->id,NULL,0); if(fresh) { if(d->size==d->capacity) { size_t n=d->capacity ? d->capacity*2 : 4; if(n>1000000) n=1000000; d->entries=(DictEntry*)_resize(c,d->entries,n*sizeof(DictEntry)); d->capacity=n; } d->entries[i].key=_new_text(c,key->units,key->size); d->size++; c->elements++; c->key_units+=key->size; } d->entries[i].value=value; }',
+      'static void _dict_delete(Context *c,Dict *d,const Text *key) { if(!d) { c->error="java.lang.NullPointerException"; return; } size_t i=_dict_index(d,key); if(i==d->size) { c->error="python.KeyError"; return; } _log(c,"dict_delete",d->id,NULL,0); const Text *owned=d->entries[i].key; c->key_units-=owned->size; _dealloc(c,owned->units); _dealloc(c,(void*)owned); for(size_t j=i+1;j<d->size;j++) d->entries[j-1]=d->entries[j]; d->size--; c->elements--; }'])
     if global_manifest is not None:
         lines=[line.replace('size_t event_count; const Event *events; } Result;', 'size_t event_count; const Event *events; bool borrowed; } Result;').replace('Allocation *a=r->allocations; while (a)', 'Allocation *a=r->borrowed ? NULL : r->allocations; while (a)') for line in lines]
         count=len(global_manifest['globals']);lines.append('typedef struct { Context ctx; Value slots['+str(max(1,count))+']; } Project;')
