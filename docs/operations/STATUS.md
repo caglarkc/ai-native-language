@@ -663,3 +663,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go ortak Project/heap için scalar alanlı nominal `ObjectHandle`, `NewObject` ve `ObjectFields` eklendi; iki girişte alan yazma/okuma ve host okuması Go smoke'ta 42/42/42 verdi. bool/i32/i64/Unicode alanları kabul edilir; bigint/f64 ve karmaşık alanlar, nullable nesne, liste/dynamic public ABI ve kapsamlı doğrulama hâlâ eksiktir.
 
 - Go ortak Project `NewList`/`ListItems` ile bool/i32/i64 typed listeleri taşır; iki girişte append ve okuma Go smoke'ta 42/8 ve iki öğe verdi. bigint/f64/dynamic ve iç içe liste public ABI'leri, bağımsız array handle ve kapsamlı doğrulama hâlâ yoktur.
+
+- Go shared Project `NewDynamic`/`DynamicHandle` ile scalar etiketli heterojen list/dict değerlerini doğrular ve taşır; Unicode/bool liste ve sözlük örnekleri iki public girişte Go smoke ile true/true verdi. Dynamic referanslar, genel Python object semantiği ve kapsamlı doğrulama hâlâ eksiktir; bigint/f64 kullanılabilirliği ilgili Go runtime özelliklerine bağlıdır.

@@ -24,7 +24,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Go nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -279,16 +279,22 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     cases=['case "bool": if _,ok:=v.(bool); !ok { panic("invalid dictionary value") }', 'case "i32": if _,ok:=v.(int32); !ok { panic("invalid dictionary value") }', 'case "i64": if _,ok:=v.(int64); !ok { panic("invalid dictionary value") }', 'case "unicode", "unicode?": if v==nil && kind=="unicode?" { return v }; x,ok:=v.(*Unicode); if ok && x==nil && kind=="unicode?" { return x }; if !ok || x==nil || len(x.Points)>1000000 { panic("invalid dictionary value") }; for _,n:=range x.Points { if n<0 || n>1114111 { panic("invalid dictionary value") } }; return &Unicode{Points:append([]int32{},x.Points...)}']
     if has_bigint: cases.append('case "bigint": x,ok:=v.(*big.Int); if !ok { panic("invalid dictionary value") }; return new(big.Int).Set(_big(x))')
     if has_f64: cases.append('case "f64": if _,ok:=v.(F64); !ok { panic("invalid dictionary value") }')
+    dynamic_kinds=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
+    dynamic_switch='; '.join('case '+go_string(repr(Type(kind)))+': return Dynamic{tag:d.tag,value:_dictionaryValue('+go_string(kind)+',d.value)}' for kind in dynamic_kinds)
+    cases.append('case "dynamic": var d Dynamic; switch x:=v.(type) { case Dynamic: d=x; case *DynamicHandle: if x==nil { panic("invalid dynamic value") }; d=x.value; default: panic("invalid dynamic value") }; switch d.tag { '+dynamic_switch+' }; panic("invalid dynamic tag")')
+    lines.append('type DynamicHandle struct { value Dynamic }')
+    lines.append('func NewDynamic(kind string,value any) *DynamicHandle { switch kind { '+ '; '.join('case '+go_string(kind)+': return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type(kind)))+',value:_dictionaryValue('+go_string(kind)+',value)}}' for kind in dynamic_kinds) +' }; panic("invalid dynamic kind") }')
+    lines.append('func (d *DynamicHandle) Value() any { if d==nil { panic("invalid dynamic handle") }; return _dictionaryValue("dynamic",d).(Dynamic).value }')
     lines.append('func _dictionaryValue(kind string,v any) any { switch kind { '+ '; '.join(cases) +' }; return v }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        allowed=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
+        allowed=['bool','i32','i64','unicode','dynamic']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
         allow_expr=' && '.join('kind!='+go_string(x) for x in allowed)
         lines.extend(['type Project struct { heap *Heap; contract string }',
           'type ObjectHandle struct { owner *Heap; value *Obj }', 'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
           'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:_dictionaryValue(kind,e.Value)}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
-          'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); out=append(out,DictionaryEntry{Key:k.Points,Value:h.dictGet(handle.value,k)}) }; return out }',
+          'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); value:=h.dictGet(handle.value,k); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; out=append(out,DictionaryEntry{Key:k.Points,Value:value}) }; return out }',
           'func _globalCheck(name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
