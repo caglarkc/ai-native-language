@@ -165,6 +165,23 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
                 out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
             fail('UNSUPPORTED_FEATURE','source unary operator')
+        if language=='csharp' and kind=='checked_expression':
+            parts=children(node)
+            if len(parts)!=1 or not re.match(r'\Aunchecked\s*\(',value): fail('UNSUPPORTED_FEATURE','C# checked arithmetic')
+            def unchecked_expr(part,level):
+                if level>64: fail('RESOURCE_LIMIT','C# arithmetic depth')
+                if part['type']=='parenthesized_expression':
+                    inner=children(part)
+                    if len(inner)!=1: fail('UNSUPPORTED_FEATURE','C# parentheses')
+                    return unchecked_expr(inner[0],level+1)
+                if part['type']=='binary_expression':
+                    left_node=field(part,'left');right_node=field(part,'right');operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
+                    if operator in ('+','-','*'):
+                        left,lt=unchecked_expr(left_node,level+1);right,rt=unchecked_expr(right_node,level+1)
+                        if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C# arithmetic conversion')
+                        out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,lt
+                return expression(part,region,scope,level+1)
+            return unchecked_expr(parts[0],depth+1)
         if kind=='conditional_expression' and language in ('csharp','php'):
             test=field(node,'condition');yes_node=field(node,'body' if language=='php' else 'consequence');no_node=field(node,'alternative')
             condition,t=expression(test,region,scope,depth+1)
