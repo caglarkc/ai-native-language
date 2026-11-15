@@ -981,3 +981,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript/TypeScript while/for lowering supports an initial unlabeled conditional `continue`, keeping the for-update on the continued path. A JavaScript module for-loop smoke skipped one iteration and returned 42 in P. Other continue positions, labels, multi-local joins and TypeScript target execution remain open.
 
 - Rust's bounded while profile accepts a first-body unlabeled `if condition { break; }`, preserving short-circuit condition evaluation through P CFG. A Tree-sitter-to-P wrapping-add loop returned 42. Rust compiler/type checking, labeled break, break values, other positions and broad target verification remain open.
+
+- Kotlin's bounded while profile now accepts a first-body unlabeled `if (condition) { break }` via ordered P CFG condition evaluation. Tree-sitter-to-P smoke returned 42. Kotlin compiler/type checking, labeled control, other break positions and broad target validation remain open.

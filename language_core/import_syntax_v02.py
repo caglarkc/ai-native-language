@@ -356,7 +356,21 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
                 condition_region=[];test,t=expression(condition,condition_region,inner,depth+1)
                 if t!='bool': fail('INVALID_PROGRAM','Kotlin loop condition')
-                body_scope=dict(inner);body=kotlin_block(bodies[0],body_scope,dict(mutable),returns,depth+1,loop=True)
+                body_node=bodies[0];body_items=children(body_node)
+                if body_items and body_items[0]['type']=='if_expression':
+                    guard=body_items[0];guard_parts=children(guard);guard_condition=field(guard,'condition')
+                    arms=[x for x in guard_parts if x is not guard_condition]
+                    if len(arms)==1 and arms[0]['type']=='block' and len(children(arms[0]))==1 and text(children(arms[0])[0])=='break':
+                        guard_region=[];guard_value,gt=expression(guard_condition,guard_region,inner,depth+1)
+                        if gt!='bool': fail('UNSUPPORTED_FEATURE','Kotlin loop break condition')
+                        negated=ident();guard_region.append({'op':'not','id':negated,'value':guard_value});false_id=ident()
+                        entry=ident();yes=ident();no=ident();result=ident()
+                        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                                {'id':yes,'params':[],'body':guard_region,'term':{'kind':'yield','value':negated}},
+                                {'id':no,'params':[],'body':[{'op':'const','id':false_id,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false_id}}]
+                        blocks.sort(key=lambda b:b['id']);condition_region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});test=result
+                        body_node=dict(body_node);body_node['children']=body_node['children'][1:]
+                body_scope=dict(inner);body=kotlin_block(body_node,body_scope,dict(mutable),returns,depth+1,loop=True)
                 region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
                 for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
             elif kind=='return_expression' and not loop:
