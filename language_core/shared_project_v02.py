@@ -265,14 +265,14 @@ class SharedProject:
         key=(module,name)
         if self._initialization in ('running','failed'): fail('CONFLICT','project initialization unavailable')
         if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
+        if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
         handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
         if key in self._owned_c_entries:
             inputs=[op['type'] for op in self._entries[key][1] if op['op']=='input']
             actual=[] if arguments is None else arguments
             if not isinstance(actual,list) or len(actual)!=len(inputs): fail('INVALID_PROGRAM','input arity')
             for t,value in zip(inputs,actual): self._check_value(t,value)
-            for t,value in zip(inputs,actual):
-                if t.kind=='ref' and t.nullable and value is not None: self.heap.claim_object_graph(value)
+            self.heap.claim_object_graphs([value for t,value in zip(inputs,actual) if t.kind=='ref' and t.nullable and value is not None])
         self._used=True
         return self._run_entry(key,arguments,max_steps,handlers)
     def globals(self): return copy.deepcopy(self._values)

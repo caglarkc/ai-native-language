@@ -30,7 +30,7 @@ def emit_javascript_project(collection,*,typescript=False):
             source_manifest=entry.get('sourceManifest',{})
             if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
                 inputs=[op['type'] for op in instructions if op['op']=='input']
-                owned_inputs[public]=(len(inputs),[(i,[cid for cid in classes if t.nominal in classes.mro[cid]]) for i,t in enumerate(inputs) if t.kind=='ref' and t.nullable])
+                owned_inputs[public]=(inputs,classes)
             if first is None: first=suffix
     values=[]
     for declaration in manifest['globals']:
@@ -51,10 +51,23 @@ def emit_javascript_project(collection,*,typescript=False):
     for public in names.values():
         original='_entry_'+public.removeprefix('run_')+'.run'
         if public not in owned_inputs: lines.append('const '+public+'='+original+';');continue
-        count,refs=owned_inputs[public]
-        checks=''.join('if(args['+str(i)+']!==null && !heap.objectIs(args['+str(i)+'],'+json.dumps(allowed)+')) throw new TypeError("invalid object handle");' for i,allowed in refs)
-        claims=''.join('if(args['+str(i)+']!==null) heap.claimOwned(args['+str(i)+'],'+specs+');' for i,_ in refs)
-        lines.append('function '+public+'(...args) { if(args.length!=='+str(count+1)+' || !args['+str(count)+']?._storage?.heap) throw new TypeError("invalid project input"); const heap=args['+str(count)+']._storage.heap; '+checks+claims+' return '+original+'(...args); }')
+        inputs,classes=owned_inputs[public];count=len(inputs);checks=[];roots=[]
+        for i,t in enumerate(inputs):
+            v='args['+str(i)+']'
+            if t.kind=='ref':
+                allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
+                invalid='!heap.objectIs('+v+','+json.dumps(allowed)+')'
+                if t.nullable: invalid=v+'!==null && '+invalid;roots.append(v)
+            elif t.kind=='address': invalid=('('+v+'!==null && ' if t.nullable else '(')+'!heap.addressIs('+v+','+json.dumps(t.element.kind)+'))'
+            elif t.kind=='bool': invalid='typeof '+v+'!=="boolean"'
+            elif t.kind in ('i32','i64'):
+                bits=str(int(t.kind[1:])-1)+'n';invalid='typeof '+v+'!=="bigint" || '+v+'<-(1n<<'+bits+') || '+v+'>=(1n<<'+bits+')'
+            else: fail('UNSUPPORTED_FEATURE','owned C project input type')
+            checks.append('if('+invalid+') throw new TypeError("invalid project input");')
+            if t.kind=='ref': checks.append(('if('+v+'!==null) ' if t.nullable else '')+'heap.objectValidate('+v+','+specs+');')
+        claims='heap.claimOwnedRoots(['+','.join(roots)+'].filter(x=>x!==null),'+specs+');'
+        contract=json.dumps(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(',',':')))
+        lines.append('function '+public+'(...args) { if(args.length!=='+str(count+1)+' || !args['+str(count)+']?._storage?.heap || args['+str(count)+'].contract!=='+contract+') throw new TypeError("invalid project input"); const heap=args['+str(count)+']._storage.heap; '+''.join(checks)+claims+' return '+original+'(...args); }')
     exports=['newInitializedProject']+list(names.values())
     lines.append(('export {'+', '.join(exports)+'};') if typescript else ('module.exports = {'+', '.join(exports)+'};'))
     return {'source':('// @ts-nocheck\n' if typescript else '')+'\n'.join(lines)+'\n','public':names,'status':'unverified'}

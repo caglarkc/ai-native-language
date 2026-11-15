@@ -243,22 +243,30 @@ class Heap:
         Every reference field is treated as an owned subobject; arrays, nullable
         references and other non-scalar fields are deliberately rejected.
         """
-        self._object(root);nodes=set();edges=set();pending=[root]
-        while pending:
-            ref=pending.pop();nominal,fields=self._object(ref)
-            if ref.object_id in nodes: fail('INVALID_PROGRAM','aliased or cyclic owned subobject')
-            if ref.object_id in self._address_dead: raise VMThrow('c.UndefinedBehavior')
-            owner=self._owned_roots.get(ref.object_id)
-            if owner is not None and owner!=root.object_id: fail('CONFLICT','subobject already owned')
-            nodes.add(ref.object_id)
-            for field,t in self._classes[nominal].items():
-                if t.kind in ('bool','i32','i64'): continue
-                if t.kind!='ref' or t.nullable: fail('UNSUPPORTED_FEATURE','owned object field type')
-                self._check(t,fields[field]);edges.add((ref.object_id,field));pending.append(fields[field])
-        previous=self._owned_graphs.get(root.object_id)
-        if previous is not None and previous!=nodes: fail('CONFLICT','owned object graph changed')
-        for node in nodes: self._owned_roots[node]=root.object_id
-        self._owned_graphs[root.object_id]=nodes;self._owned_edges.update(edges)
+        self.claim_object_graphs([root])
+    def claim_object_graphs(self,roots):
+        """Validate all candidate trees before recording any ownership."""
+        if not isinstance(roots,(list,tuple)): fail('INVALID_FORMAT','owned roots')
+        planned={};owners={};all_edges=set()
+        for root in roots:
+            self._object(root)
+            if root.object_id in planned: continue
+            nodes=set();pending=[root]
+            while pending:
+                ref=pending.pop();nominal,fields=self._object(ref)
+                if ref.object_id in nodes: fail('INVALID_PROGRAM','aliased or cyclic owned subobject')
+                if ref.object_id in self._address_dead: raise VMThrow('c.UndefinedBehavior')
+                owner=self._owned_roots.get(ref.object_id,owners.get(ref.object_id))
+                if owner is not None and owner!=root.object_id: fail('CONFLICT','subobject already owned')
+                nodes.add(ref.object_id);owners[ref.object_id]=root.object_id
+                for field,t in self._classes[nominal].items():
+                    if t.kind in ('bool','i32','i64'): continue
+                    if t.kind!='ref' or t.nullable: fail('UNSUPPORTED_FEATURE','owned object field type')
+                    self._check(t,fields[field]);all_edges.add((ref.object_id,field));pending.append(fields[field])
+            previous=self._owned_graphs.get(root.object_id)
+            if previous is not None and previous!=nodes: fail('CONFLICT','owned object graph changed')
+            planned[root.object_id]=nodes
+        self._owned_roots.update(owners);self._owned_graphs.update(planned);self._owned_edges.update(all_edges)
     def allocate_array(self,element,length):
         if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
         Type('array',nullable=False,element=element)
