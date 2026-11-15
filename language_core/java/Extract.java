@@ -96,7 +96,7 @@ class Extract {
     }
   }
   static boolean supportedImports(CompilationUnitTree unit) {
-    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum").contains(imp.getQualifiedIdentifier().toString())) return false;
+    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum","java.lang.Integer.sum","java.lang.Long.sum","java.lang.Integer.min","java.lang.Long.min","java.lang.Integer.max","java.lang.Long.max").contains(imp.getQualifiedIdentifier().toString())) return false;
     return true;
   }
   static boolean staticReceiverBound(TreePath path,MethodInvocationTree call,ExecutableElement method) {
@@ -283,6 +283,16 @@ class Extract {
         if(!staticReceiverBound(path,call,method) || !ty.equals("int") || method.getParameters().size()!=2) throw new IllegalArgumentException("compare binding");
         StringJoiner args=new StringJoiner(",","[","]");for(int i=0;i<2;i++) { TreePath arg=new TreePath(path,call.getArguments().get(i));if(!type(arg).equals(argType) || !method.getParameters().get(i).asType().toString().equals(argType)) throw new IllegalArgumentException("compare conversion");args.add(expression(arg,depth+1)); }
         return "{\"kind\":\"integerCompare\",\"type\":\"int\",\"args\":"+args+"}";
+      }
+    }
+    if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty() && call.getArguments().size()==2) {
+      Element selected=trees.getElement(path);
+      if(selected instanceof ExecutableElement method && Set.of("sum","min","max").contains(method.getSimpleName().toString()) && Set.of("java.lang.Integer","java.lang.Long").contains(method.getEnclosingElement().toString()) && method.getModifiers().contains(Modifier.STATIC)) {
+        String argType=method.getEnclosingElement().toString().equals("java.lang.Integer")?"int":"long";String name=method.getSimpleName().toString();
+        if(!staticReceiverBound(path,call,method) || !ty.equals(argType) || method.getParameters().size()!=2) throw new IllegalArgumentException("integer function binding");
+        List<String> args=new ArrayList<>();for(int i=0;i<2;i++) { TreePath arg=new TreePath(path,call.getArguments().get(i));if(!type(arg).equals(argType) || !method.getParameters().get(i).asType().toString().equals(argType)) throw new IllegalArgumentException("integer function conversion");args.add(expression(arg,depth+1)); }
+        if(name.equals("sum")) return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":\"add\",\"left\":"+args.get(0)+",\"right\":"+args.get(1)+"}";
+        return "{\"kind\":\"math\",\"type\":"+q(ty)+",\"name\":"+q(name)+",\"args\":["+String.join(",",args)+"]}";
       }
     }
     if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty() && call.getArguments().size()==1) {
