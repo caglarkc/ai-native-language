@@ -21,7 +21,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Java nullable object input ABI')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
@@ -35,6 +35,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     def java_string(value):
         raw=value.encode('utf-16-le','surrogatepass')
         return 'new String(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind+('?' if t.nullable else '')
     def cast(t, expression):
         typ={'bool':'Boolean','i32':'Integer','i64':'Long'}.get(t.kind,typename(t))
         return '('+typ+') '+expression
@@ -222,7 +223,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];typ='Obj';expression='_dynamicRefUnbox('+source+',new String[]{'+', '.join(java_string(x) for x in tags)+'},new String[]{'+', '.join(java_string(x) for x in allowed)+'})'
             elif kind=='dynamicIs': t=Type('bool');typ='boolean';expression=v(op['value'])+'.tag.equals('+java_string(repr(op['type']))+')'
             elif kind=='dynamicUnbox': t=op['type'];typ=typename(t);expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+java_string(repr(t))+')')
-            elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew('+java_string(op['element'].kind+('?' if op['element'].nullable else ''))+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);typ='Dict';expression='_heap.dictNew('+java_string(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');typ='int';expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');typ='int[]';expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');typ='boolean';expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -339,12 +340,16 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        ref_checks=' '.join('if(kind.equals('+java_string(repr(Type('ref',cid)))+')) { if(value instanceof ObjectHandle h) value=h.value; if(!(value instanceof Obj o) || !java.util.Set.of('+', '.join(java_string(child) for child in classes if cid in classes.mro[child])+').contains(o.type)) throw new IllegalArgumentException("invalid object reference"); return value; }' for cid in classes)
+        lines=[line.replace('if(kind.equals("dynamic"))',ref_checks+' if(kind.equals("dynamic"))') if line.startswith('  private static Object _dictionaryValue(') else line for line in lines]
+        lines.append('  private static boolean _dictionaryKindAllowed(String kind) { return java.util.Set.of("bool","i32","i64","bigint","f64","unicode","dynamic"'+''.join(', '+java_string(repr(Type('ref',cid))) for cid in classes)+').contains(kind); }')
+        lines.append('  public static String referenceKind(String nominal) { '+''.join('if(nominal.equals('+java_string(cid)+')) return '+java_string(repr(Type('ref',cid)))+'; ' for cid in classes)+'throw new IllegalArgumentException("unknown nominal"); }')
         lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
           '  public static final class ObjectHandle { private final Heap heap; private final Obj value; private ObjectHandle(Heap heap,Obj value) { this.heap=heap; this.value=value; } }',
           '  public record DictionaryEntry(int[] key,Object value) {}',
           '  public static final class DictionaryHandle { private final Heap heap; private final Dict value; private DictionaryHandle(Heap heap,Dict value) { this.heap=heap; this.value=value; } }',
-          '  public static DictionaryHandle newDictionary(Project p,String kind,java.util.List<DictionaryEntry> entries) { if(p==null || entries==null || !java.util.Set.of("bool","i32","i64","bigint","f64","unicode","dynamic").contains(kind)) throw new IllegalArgumentException("invalid dictionary contract"); Heap h=p.heap; if((long)h.events.size()+1+entries.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); java.util.List<DictionaryEntry> checked=new java.util.ArrayList<>(); java.util.Set<java.util.List<Integer>> keys=new java.util.HashSet<>(); long units=0, keyWork=0; for(DictionaryEntry e:entries) { if(e==null || e.key()==null || e.key().length>1000000) throw new IllegalArgumentException("invalid dictionary key"); for(int x:e.key()) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary key"); keyWork+=e.key().length; if(keyWork>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] k=e.key().clone(); Object v=_dictionaryValue(kind,e.value()); if(v instanceof Dynamic dy && dy.value instanceof Obj o && o.owner!=h) throw new IllegalArgumentException("foreign dynamic object"); if(keys.add(h.dictKey(k))) units+=k.length; checked.add(new DictionaryEntry(k,v)); } if(h.sequence>=10000 || (long)h.elements+keys.size()>1000000 || (long)h.keyUnits+units>1000000 || (long)h.events.size()+1+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=h.dictNew(kind); for(DictionaryEntry e:checked) h.dictSet(d,e.key(),e.value()); return new DictionaryHandle(h,d); }',
-          '  public static java.util.List<DictionaryEntry> dictionaryItems(Project p,DictionaryHandle handle) { if(p==null || handle==null || handle.heap!=p.heap) throw new IllegalArgumentException("invalid dictionary handle"); Heap h=p.heap; Dict d=handle.value; java.util.List<DictionaryEntry> out=new java.util.ArrayList<>(); for(int i=0;i<d.values.size();i++) { int[] k=h.dictKeyAt(d,i); Object value=h.dictGet(d,k); if(value instanceof Dynamic x) value=new DynamicHandle(x); out.add(new DictionaryEntry(k,value)); } return java.util.List.copyOf(out); }',
+          '  public static DictionaryHandle newDictionary(Project p,String kind,java.util.List<DictionaryEntry> entries) { if(p==null || entries==null || !_dictionaryKindAllowed(kind)) throw new IllegalArgumentException("invalid dictionary contract"); Heap h=p.heap; if((long)h.events.size()+1+entries.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); java.util.List<DictionaryEntry> checked=new java.util.ArrayList<>(); java.util.Set<java.util.List<Integer>> keys=new java.util.HashSet<>(); long units=0, keyWork=0; for(DictionaryEntry e:entries) { if(e==null || e.key()==null || e.key().length>1000000) throw new IllegalArgumentException("invalid dictionary key"); for(int x:e.key()) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary key"); keyWork+=e.key().length; if(keyWork>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] k=e.key().clone(); Object v=_dictionaryValue(kind,e.value()); if(v instanceof Obj o && o.owner!=h) throw new IllegalArgumentException("foreign object"); if(v instanceof Dynamic dy && dy.value instanceof Obj o && o.owner!=h) throw new IllegalArgumentException("foreign dynamic object"); if(keys.add(h.dictKey(k))) units+=k.length; checked.add(new DictionaryEntry(k,v)); } if(h.sequence>=10000 || (long)h.elements+keys.size()>1000000 || (long)h.keyUnits+units>1000000 || (long)h.events.size()+1+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=h.dictNew(kind); for(DictionaryEntry e:checked) h.dictSet(d,e.key(),e.value()); return new DictionaryHandle(h,d); }',
+          '  public static java.util.List<DictionaryEntry> dictionaryItems(Project p,DictionaryHandle handle) { if(p==null || handle==null || handle.heap!=p.heap) throw new IllegalArgumentException("invalid dictionary handle"); Heap h=p.heap; Dict d=handle.value; java.util.List<DictionaryEntry> out=new java.util.ArrayList<>(); for(int i=0;i<d.values.size();i++) { int[] k=h.dictKeyAt(d,i); Object value=h.dictGet(d,k); if(value instanceof Dynamic x) value=new DynamicHandle(x); else if(value instanceof Obj o) value=new ObjectHandle(h,o); out.add(new DictionaryEntry(k,value)); } return java.util.List.copyOf(out); }',
           '  private static Object _globalCheck(String name,Object value) {'])
         for declaration in global_manifest['globals']:
             name=java_string(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
@@ -399,7 +404,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     else: lines.append('    Heap _heap = new Heap();')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')) throw new IllegalArgumentException("invalid dictionary handle");')
+            arg=v(op['id']);lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(dict_kind(op['type'].element))+')) throw new IllegalArgumentException("invalid dictionary handle");')
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
             lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !java.util.Set.of('+', '.join(java_string(cid) for cid in allowed)+').contains('+arg+'.value.type)) throw new IllegalArgumentException("invalid object handle");')
