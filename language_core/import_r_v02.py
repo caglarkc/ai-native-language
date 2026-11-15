@@ -124,6 +124,28 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             name=list_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'list:'+name
         if k=='null':
             null=ident();out=ident();region.extend([{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':out,'value':null}]);return out,'dynamic'
+        if k=='string':
+            if len(value)<2 or value[0] not in ('\"',"'") or value[-1]!=value[0] or any(ord(ch)<32 or ch in ('\\',value[0]) for ch in value[1:-1]): fail('UNSUPPORTED_FEATURE','R string literal escape')
+            out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in value[1:-1]]});return out,'unicode'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='as.character':
+            if 'as.character' in scope or 'as.character' in functions: fail('UNSUPPORTED_FEATURE','R masked as.character')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=1: fail('UNSUPPORTED_FEATURE','R as.character arguments')
+            value,t=expression(field(args[0],'value'),region,scope,depth+1)
+            if t=='bool':
+                entry=ident();yes=ident();no=ident();positive=ident();negative=ident();out=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':positive,'points':[84,82,85,69]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'unicode','id':negative,'points':[70,65,76,83,69]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out,'unicode'
+            fail('UNSUPPORTED_FEATURE','R as.character type')
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='paste0':
+            if 'paste0' in scope or 'paste0' in functions: fail('UNSUPPORTED_FEATURE','R masked paste0')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if not args or any(arg['type']!='argument' or len(children(arg))!=1 for arg in args): fail('UNSUPPORTED_FEATURE','R paste0 arguments')
+            result=None
+            for arg in args:
+                value,t=expression(field(arg,'value'),region,scope,depth+1)
+                if t!='unicode': fail('UNSUPPORTED_FEATURE','R paste0 conversion')
+                if result is None: result=value
+                else: out=ident();region.append({'op':'unicodeConcat','id':out,'left':result,'right':value});result=out
+            return result,'unicode'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='identical':
             if 'identical' in scope or 'identical' in functions: fail('UNSUPPORTED_FEATURE','R masked identical')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
@@ -135,11 +157,10 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if 'exists' in scope or 'exists' in functions: fail('UNSUPPORTED_FEATURE','R masked exists')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
             if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R exists arguments')
-            key_node=field(args[0],'value');spelling=text(key_node)
-            if key_node['type']!='string' or len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ord(ch)>126 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','R environment binding name')
+            key,key_type=expression(field(args[0],'value'),region,scope,depth+1)
             obj,t=expression(field(args[1],'value'),region,scope,depth+1)
-            if t!='env': fail('UNSUPPORTED_FEATURE','R exists environment')
-            key=ident();out=ident();region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in spelling[1:-1]]},{'op':'dictContains','id':out,'dict':obj,'key':key}]);return out,'bool'
+            if t!='env' or key_type!='unicode': fail('UNSUPPORTED_FEATURE','R exists environment or name')
+            out=ident();region.append({'op':'dictContains','id':out,'dict':obj,'key':key});return out,'bool'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='is.null':
             if 'is.null' in scope or 'is.null' in functions: fail('UNSUPPORTED_FEATURE','R masked is.null')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
@@ -225,6 +246,14 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     def list_block(node,scope,returns,*,implicit=True):
         parts=children(node);region=[]
         for index,item in enumerate(parts):
+            if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='assign':
+                if implicit and index==len(parts)-1 or 'assign' in scope or 'assign' in functions: fail('UNSUPPORTED_FEATURE','R assign result or masking')
+                args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
+                if len(args)!=4 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=1 or len(children(args[2]))!=2 or len(children(args[3]))!=2 or text(field(args[2],'name'))!='envir' or text(field(args[3],'name'))!='inherits' or field(args[3],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R assign arguments')
+                key,key_type=expression(field(args[0],'value'),region,scope);value,kind=expression(field(args[1],'value'),region,scope);obj,obj_type=expression(field(args[2],'value'),region,scope)
+                if key_type!='unicode' or obj_type!='env': fail('UNSUPPORTED_FEATURE','R assign environment or name')
+                if kind!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
+                region.append({'op':'dictSet','dict':obj,'key':key,'value':value});continue
             if item['type']=='binary_operator' and item.get('operator')=='<-':
                 left=field(item,'lhs');right=field(item,'rhs')
                 if left['type']=='identifier':
@@ -276,6 +305,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 return {'kind':'if','condition':field(n,'condition'),'then':cfg_record(field(n,'consequence'),depth+1),'else':cfg_record(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
             if kind in ('break','next'): return {'kind':'break' if kind=='break' else 'continue'}
             if kind=='binary_operator' and n.get('operator')=='<-': return {'kind':'local','source':n}
+            if kind=='call' and field(n,'function')['type']=='identifier' and text(field(n,'function'))=='assign': return {'kind':'local','source':n}
             if kind=='call' and text(field(n,'function'))=='return' or implicit: return {'kind':'return','source':n}
             fail('UNSUPPORTED_FEATURE','R CFG statement')
         def cfg_leaf(item,local,depth):
