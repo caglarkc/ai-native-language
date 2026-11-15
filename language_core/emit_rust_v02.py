@@ -3,7 +3,7 @@
 Generated source is unverified and rejects abrupt return in try regions.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
 from .values_v02 import Type
 
 
@@ -23,7 +23,6 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_exception_objects(instructions)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -127,6 +126,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 out.extend([indent+'        _ => panic!("invalid CFG program counter"),',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence);out.append(indent+'let _class'+uid+' = _heap.borrow().object_class(&'+v(op['receiver'])+')?;');out.append(indent+'let '+v(op['id'])+': '+typename(t)+';')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x)+'.clone()' for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'else if')+' _class'+uid+' == '+rust_string(nominal)+' { '+v(op['id'])+' = _f'+callee+'(_heap'+args+')?; }')
+                out.append(indent+'else { panic!("invalid virtual target") }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_as_'+t.kind+'(_global_read(_heap, '+rust_string(op['name'])+')?)'
@@ -206,7 +210,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
            '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Dynamic(Rc<Dynamic>), Unit }',
-           '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
+           '#[derive(Debug)] pub struct Obj { id:usize, kind:String, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
            '#[derive(Debug)] pub struct Dynamic { tag:String, value:Value }',
            'fn _dynamic_unbox(x:&Rc<Dynamic>,tag:String)->Result<Value,String> { if x.tag!=tag { return Err("python.TypeError".into()) } Ok(x.value.clone()) }',
            '#[derive(Debug)] pub struct Dict { id:usize, values:std::collections::HashMap<Vec<i32>,Value>, order:Vec<Vec<i32>> }',
@@ -214,7 +218,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
            '#[derive(Default)] struct Heap { sequence:usize, elements:usize, key_units:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>, globals:std::collections::HashMap<String,Value> }',
            'impl Heap {',
            ' fn log(&mut self,parts:Vec<String>) { if self.events.len()>=100000 { panic!("RESOURCE_LIMIT") } self.events.push(parts) }',
-           ' fn allocate(&mut self,kind:String,fields:Vec<(String,Value)>) -> Result<Option<Rc<RefCell<Obj>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let id=self.sequence; let o=Rc::new(RefCell::new(Obj{id,fields:fields.into_iter().collect()})); self.log(vec!["allocate".into(),id.to_string(),kind]); Ok(Some(o)) }',
+           ' fn object_class(&self,o:&Option<Rc<RefCell<Obj>>>)->Result<String,String> { let o=o.as_ref().ok_or("java.lang.NullPointerException")?; let kind=o.borrow().kind.clone(); Ok(kind) }',
+           ' fn allocate(&mut self,kind:String,fields:Vec<(String,Value)>) -> Result<Option<Rc<RefCell<Obj>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let id=self.sequence; let o=Rc::new(RefCell::new(Obj{id,kind:kind.clone(),fields:fields.into_iter().collect()})); self.log(vec!["allocate".into(),id.to_string(),kind]); Ok(Some(o)) }',
            ' fn load(&mut self,o:&Option<Rc<RefCell<Obj>>>,field:String)->Result<Value,String> { let o=o.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let o=o.borrow(); let result=o.fields.get(&field).expect("INVALID_PROGRAM").clone(); self.log(vec!["load".into(),o.id.to_string(),field]); Ok(result) }',
            ' fn store(&mut self,o:&Option<Rc<RefCell<Obj>>>,field:String,value:Value)->Result<(),String> { let o=o.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let mut o=o.borrow_mut(); self.log(vec!["store".into(),o.id.to_string(),field.clone()]); o.fields.insert(field,value); Ok(()) }',
            ' fn dict_new(&mut self)->Result<Option<Rc<RefCell<Dict>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let d=Rc::new(RefCell::new(Dict{id:self.sequence,values:std::collections::HashMap::new(),order:Vec::new()})); self.log(vec!["dict_new".into(),self.sequence.to_string()]); Ok(Some(d)) }',
