@@ -230,3 +230,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java 0.2 kontrol akışı: loop gövdesi/CFG içi return ve try/catch/finally return lowering genişletildi; loop erken dönüş ve finally dönüş önceliği Java 21 temel smoke sonuçları interpreter ile eşleşti. Loop koşulunda return, normal çıkışı olmayan CFG ve erişilemeyen devamlar açık ret; diğer completion/exception kombinasyonları ve kapsamlı testler açık.
 
 - P/0.2 için ortak yapısal region/tip/CFG terminatörü/handler envanteri eklendi; tek küçük import örneğinde temel smoke yapıldı. Envanter bir hedefin desteği veya semantik eşdeğerlik kanıtı değildir.
+
+- Go P/0.2: primitive typed fonksiyonlar/çağrılar, if/loop/CFG ve bölme hata completion üreten bağımsız kaynak yolu ile target/manifest seçimi eklendi. Recursive fonksiyon ve CFG dal temel smoke geçti. Metin, Unicode, heap ve exception region açık ret; interpreter adım/recursion sınırları ve Go toolchain bütünlüğü bağlı değil; kapsamlı doğrulama yok.
