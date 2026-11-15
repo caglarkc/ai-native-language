@@ -834,11 +834,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                pending=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);stateful=False
+                roots=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);pending=list(roots);iterator_declarations=set();stateful=False
                 while pending:
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
-                        if candidate.get('type') in ('VariableDeclaration','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                        if candidate.get('type')=='ForOfStatement' and candidate.get('left',{}).get('type')=='VariableDeclaration': iterator_declarations.add(id(candidate['left']))
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                pending=list(roots)
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='UpdateExpression' or candidate.get('type')=='VariableDeclaration' and id(candidate) not in iterator_declarations: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
                         if candidate.get('type')=='AssignmentExpression':
                             target=candidate.get('left',{})
                             if target.get('type')=='Identifier':

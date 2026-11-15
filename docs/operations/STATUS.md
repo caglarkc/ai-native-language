@@ -2087,3 +2087,5 @@ Iterator close now marks the iterator done before invoking its return callback, 
 Restricted JS user-iterator bodies may now contain supported nested while, for and for-of loops. A nested while/break example returned true in P/Node, and a nested pair of user iterators returned true with two close events on return in P/Node. General nested try/finally, labels, arbitrary source constructs and other targets for these examples remain unverified.
 
 Structural inventory and revision-controlled region editing now descend into iterator throw guards, so nested operations and blocks are counted and addressable. C return analysis also descends into the guard. A small inventory reported the guard and its nested calls; the guarded example still generated source for all 17 targets. This does not establish cross-target conformance.
+
+An enclosing supported JavaScript try/catch can now contain a for-of binding declaration. A body call throwing TypeError caused the iterator's return callback to run before the catch, and P/Node both observed its captured side effect. This does not enable try/finally inside the iterator body or general catch bindings and mutation.
