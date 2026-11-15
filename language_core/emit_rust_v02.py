@@ -147,11 +147,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Rust 0.2 CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else None
+                        typ=typename(param['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else 'std::rc::Rc::new(Dynamic { tag: String::new(), value: Value::Bool(false) })' if typ=='std::rc::Rc<Dynamic>' else None
                         if default is None: fail('UNSUPPORTED_FEATURE','Rust CFG parameter initialization')
                         out.append(indent+'let mut '+v(param['id'])+': '+typ+' = '+default+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else None
+                    typ=typename(op['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64','u64') else 'num_bigint::BigInt::from(0)' if typ=='num_bigint::BigInt' else 'None' if typ.startswith('Option<') else 'std::rc::Rc::new(Dynamic { tag: String::new(), value: Value::Bool(false) })' if typ=='std::rc::Rc<Dynamic>' else None
                     if default is None: fail('UNSUPPORTED_FEATURE','Rust CFG result initialization')
                     out.append(indent+'let mut '+v(op['id'])+': '+typ+' = '+default+';')
                 def edge(target,args,level):
