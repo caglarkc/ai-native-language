@@ -228,3 +228,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ek Java 0.2 checkpoint: sınırlı throw/handler/finally, Python Unicode code point dizisi lowering; recursive primitive fonksiyon (`sum(5)=15`) ve surrogate/emoji negatif indeks temel smoke geçti. Genel exception/finally abrupt kontrol akışı, yığın/kaynak sınırlarının hedefler arası eşitliği, olay kimlik eşlemesi ve kapsamlı inceleme açık. TypeScript derleyicisi yerelde bulunmadı; G03/G04 not_run.
 
 - Java 0.2 kontrol akışı: loop gövdesi/CFG içi return ve try/catch/finally return lowering genişletildi; loop erken dönüş ve finally dönüş önceliği Java 21 temel smoke sonuçları interpreter ile eşleşti. Loop koşulunda return, normal çıkışı olmayan CFG ve erişilemeyen devamlar açık ret; diğer completion/exception kombinasyonları ve kapsamlı testler açık.
+
+- P/0.2 için ortak yapısal region/tip/CFG terminatörü/handler envanteri eklendi; tek küçük import örneğinde temel smoke yapıldı. Envanter bir hedefin desteği veya semantik eşdeğerlik kanıtı değildir.
