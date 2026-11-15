@@ -9,7 +9,7 @@ from .values_v02 import Type
 
 
 def emit_r_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
@@ -66,6 +66,10 @@ def emit_r_project(collection):
       '  dictionaryItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$dictionaries[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); d <- handle$value; lapply(d$order,function(key) { raw <- substring(key,2L); points <- if(nzchar(raw)) as.integer(strsplit(raw,",",fixed=TRUE)[[1L]]) else integer(0); value <- .owned_project_value(state,d$kind,get(key,d$values,inherits=FALSE)); list(points,if(is.environment(value)) list(owner=h,value=value) else value) }) }'])
     api.extend(['  newArray <- function(state,kind,items) { if(!(kind %in% c("bool","i32","i64","bigint","f64","dynamic")) || !is.list(items)) stop("invalid array"); checked <- lapply(items,function(v) .owned_project_value(state,kind,v)); h <- state$heap; n <- length(checked); if(h$sequence+1L>10000L || h$elements+n>1000000L || length(h$events)+n+1L>100000L) stop("RESOURCE_LIMIT"); h$sequence <- h$sequence+1L; a <- new.env(parent=emptyenv()); a$id <- h$sequence; a$kind <- kind; a$values <- checked; h$arrays[[as.character(a$id)]] <- a; h$elements <- h$elements+n; .project_log(h,list("array_new",a$id,n)); for(i in seq_along(checked)) .project_log(h,list("array_store",a$id,i-1L)); list(owner=h,value=a) }',
       '  arrayItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$arrays[[as.character(handle$value$id)]],handle$value)) stop("invalid array handle"); lapply(handle$value$values,function(v) .owned_project_value(state,handle$value$kind,v)) }'])
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+')))','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    startup=[]
+    for step in collection.get('initializers',[]):
+        entry=names[step['module']+'::'+step['name']].removeprefix('run_')
+        startup.append('r <- .entry_'+entry+'$run(p); if(r$kind!="return") { if(is.list(r$value)) stop(structure(list(message=r$value$type,kind=r$value$type,payload=r$value),class=c("pthrow","error","condition"))) else stop(structure(list(message=r$value,kind=r$value),class=c("pthrow","error","condition"))) }')
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() { p <- .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); '+ ('; '.join(startup)+'; ' if startup else '')+'p }','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
     return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}

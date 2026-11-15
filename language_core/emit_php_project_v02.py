@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_php_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -65,5 +65,11 @@ def emit_php_project(collection):
       'function dictionaryItems($project,$handle) { if(!($handle instanceof DictionaryHandle) || $handle->owner!==$project->heap || ($project->heap->dictionaries[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); $out=[]; foreach($handle->value->values as $key=>$value) $out[]=[$key==="" ? [] : array_values(unpack("N*",$key)),($value instanceof Obj ? new ObjectHandle($project->heap,$value) : _owned_project_value($project,$handle->value->kind,$value))]; return $out; }'])
     api.extend(['function newArray($project,$kind,$items) { if(!($project instanceof Project) || !in_array($kind,["bool","i32","i64","bigint","f64","dynamic"],true) || !is_array($items) || !array_is_list($items)) throw new InvalidArgumentException(); $values=array_map(fn($x)=>_owned_project_value($project,$kind,$x),$items); $h=$project->heap; if($h->sequence+1>10000 || $h->elements+count($values)>1000000 || count($h->events)+count($values)+1>100000) throw new RuntimeException("RESOURCE_LIMIT"); $a=$h->arrayNew($kind,gmp_init(count($values))); foreach($values as $i=>$v) $h->arrayStore($a,gmp_init($i),$v); return new ArrayHandle($h,$a); }',
       'function arrayItems($project,$handle) { if(!($handle instanceof ArrayHandle) || $handle->owner!==$project->heap || ($project->heap->arrays[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); return array_map(fn($x)=>_owned_project_value($project,$handle->value->kind,$x),$handle->value->values); }'])
-    init='\nfunction newInitializedProject() { return newProject(['+', '.join(values)+']); }\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('  $r='+call+'($p); if($r["kind"]!=="return") throw new VMThrow($r["value"]);')
+    if startup: prefix=prefix.replace('function newProject(', 'function _newProject(',1)
+    constructor='_newProject' if startup else 'newProject'
+    init='\nfunction newInitializedProject() { $p='+constructor+'(['+', '.join(values)+']);\n'+'\n'.join(startup)+'\n  return $p; }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

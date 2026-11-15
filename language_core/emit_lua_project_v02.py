@@ -9,7 +9,7 @@ from .values_v02 import Type
 
 
 def emit_lua_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
@@ -58,6 +58,10 @@ def emit_lua_project(collection):
       'local function dictionaryItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.dictionaries[handle.value] then error("invalid handle") end; local d=handle.value; local out={}; for i=0,d.n-1 do local key=state.heap:dict_key_at(d,i); local value=state.heap:dict_get(d,key); if state.heap.objects[value] then value={owner=state.heap,value=value} else value=_owned_project_value(state,d.kind,value) end; out[#out+1]={key,value} end; return out end'])
     api.extend(['local function newArray(state,kind,items) if not ({bool=true,i32=true,i64=true,f64=true,dynamic=true})[kind] or type(items)~="table" or #items>1000000 then error("invalid array") end; local count=0; for k in pairs(items) do if math.type(k)~="integer" or k<1 or k>#items then error("invalid array") end; count=count+1 end; if count~=#items then error("invalid array") end; local checked={}; for i=1,#items do checked[i]=_owned_project_value(state,kind,items[i]) end; local h=state.heap; if h.sequence+1>10000 or h.elements+#checked>1000000 or #h.events+#checked+1>100000 then error("RESOURCE_LIMIT") end; local a=h:array_new(kind,#checked); for i,v in ipairs(checked) do h:array_store(a,i-1,v) end; return {owner=h,value=a} end',
       'local function arrayItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.arrays[handle.value] then error("invalid array handle") end; local a=handle.value; local out={}; for i=1,a.n do out[i]=_owned_project_value(state,a.kind,a.values[i]) end; return out end'])
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() return _entry_'+first+'.newProject({'+', '.join(values)+'}) end','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    startup=[]
+    for step in collection.get('initializers',[]):
+        entry=names[step['module']+'::'+step['name']].removeprefix('run_')
+        startup.append('local r=_entry_'+entry+'.run(p); if r.kind~="return" then if type(r.value)=="table" then error({kind=r.value.type,payload=r.value},0) else error({kind=r.value},0) end end;')
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() local p=_entry_'+first+'.newProject({'+', '.join(values)+'}); '+ ' '.join(startup)+' return p end','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=_entry_'+public.removeprefix('run_')+'.run')
     return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':names,'status':'unverified'}
