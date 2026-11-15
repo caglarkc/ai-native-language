@@ -1,0 +1,51 @@
+"""Experimental AMD64 SysV assembly via the C region lowering and clang.
+
+Uses an explicit freestanding x86_64 Linux ABI prelude, not host headers. The
+result calls libc allocation/memory routines and retains the C backend's ABI,
+limitations and ownership rules. It is not an independently verified lowering.
+"""
+import shutil
+import subprocess
+from .codec import fail
+from .emit_c_v02 import emit_c
+
+_PRELUDE = '''
+typedef _Bool bool;
+typedef signed int int32_t;
+typedef unsigned int uint32_t;
+typedef signed long int64_t;
+typedef unsigned long uint64_t;
+typedef unsigned long size_t;
+typedef long double max_align_t;
+#define true 1
+#define false 0
+#define NULL ((void *)0)
+#define INT32_MIN (-2147483647-1)
+#define INT64_MIN (-9223372036854775807L-1)
+extern void *malloc(size_t);
+extern void free(void *);
+extern void *memcpy(void *,const void *,size_t);
+extern void *memset(void *,int,size_t);
+extern int strcmp(const char *,const char *);
+extern void abort(void);
+'''
+_INCLUDES = ('#include <stdbool.h>','#include <stdint.h>','#include <limits.h>',
+             '#include <stdlib.h>','#include <string.h>','#include <stddef.h>')
+
+
+def emit_amd64(program, *, compiler=None):
+    source=emit_c(program)
+    for line in _INCLUDES:
+        if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
+        source=source.replace(line,'',1)
+    compiler=compiler or shutil.which('clang')
+    if not compiler: fail('UNSUPPORTED_FEATURE','clang unavailable')
+    try:
+        result=subprocess.run([compiler,'--target=x86_64-unknown-linux-gnu','-ffreestanding','-std=c11','-S','-O0','-x','c','-o','-','-'],
+                              input=(_PRELUDE+source).encode('utf-8'),stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,timeout=30,check=False)
+    except (OSError,subprocess.TimeoutExpired): fail('UNSUPPORTED_FEATURE','clang invocation failed')
+    if result.returncode: fail('UNSUPPORTED_FEATURE','clang assembly lowering failed')
+    if len(result.stdout)>128*1024*1024: fail('RESOURCE_LIMIT','assembly output')
+    try: return result.stdout.decode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','assembly output encoding')

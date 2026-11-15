@@ -268,3 +268,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP 8.1+/GMP P/0.2 text/Unicode, nesne/dizi ve throw/handler/finally kaynak yolu eklendi. Yalnız Unicode kaynak üretim smoke: PHP/GMP yok, hiçbir syntax, çalışma veya heap/iz karşılaştırması yapılmadı. GMP eklentisi/tüm ortam hash bağı açık.
 
 - R/gmp P/0.2 primitive/text/Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally kaynak ve bağlı profil eklendi; try içinde return açık ret. R/gmp yok: yalnız kaynak üretimi smoke; syntax/çalışma/iz ve paket/tüm ortam doğrulaması yapılmadı.
+
+- AMD64 SysV P/0.2: C 0.2 lowering → headersiz x86_64 Linux ABI öntanımı → clang GNU assembly, compiler-driver hash kontrolü ve hedef profili eklendi. Tek sabit fixture cross-assembly smoke geçti; Linux x86_64 çalıştırma yok. C yaşam süresi/abort/try-return sınırları, libc/clang kaynakları/linker/TOCTOU ve tam ortam bağı açık. 17 hedef kaydı deneysel ve doğrulanmamış; tam dil/ürün desteği değildir.

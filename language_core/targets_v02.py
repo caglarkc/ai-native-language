@@ -19,9 +19,11 @@ from .emit_dart_v02 import emit_dart
 from .emit_php_v02 import emit_php
 from .emit_lua_v02 import emit_lua
 from .emit_r_v02 import emit_r
-from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound, emit_php_bound, emit_lua_bound, emit_r_bound
+from .emit_amd64_v02 import emit_amd64
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound, emit_php_bound, emit_lua_bound, emit_r_bound, emit_amd64_bound
 
 _TARGETS = {
+    'amd64-sysv': (emit_amd64, emit_amd64_bound, 'amd64-sysv-region-c', 'program.s', 'clang'),
     'r': (emit_r, emit_r_bound, 'r-region', 'program.R', 'r'),
     'lua': (emit_lua, emit_lua_bound, 'lua-region', 'program.lua', 'lua'),
     'php': (emit_php, emit_php_bound, 'php-region-primitive', 'program.php', 'php'),
@@ -39,8 +41,7 @@ _TARGETS = {
     'javascript': (emit_javascript, emit_javascript_bound, 'javascript-region', 'program.js', 'node'),
     'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
 }
-_PLANNED = (
-            'amd64-sysv',)
+_PLANNED = ()
 
 
 def capabilities():
