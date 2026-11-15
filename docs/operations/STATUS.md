@@ -388,3 +388,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Çoklu koleksiyon düzenlemesi aday P ve kaynak sembol bağlarını commit öncesi birlikte doğrular; geçersiz sembol tablosunu oluşturan değişiklik kabul edilmez. Process-local ledger, yarış ve crash garantileri hâlâ açık.
 
 - Rust effect kaynak üretimi açık manifest ve `sha2` crate gereksinimiyle eklendi; izin/hash/callback ve Value sonucu denetim kodu üretilir. Yalnız kaynak üretimi smoke yapıldı; rustc ve bağlı/pinlenmiş sha2 hedef ortamı yok, derleme/çalıştırma, crate bağlama ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
+
+- C/C++/AMD64 effect üretimi açık manifest ve harici OpenSSL `SHA256` ABI ile eklendi: EffectBinding izin bayrağı, artifact hash'i, callback ve Value sonucu denetlenir, byte argument/result kopyalanır. C/C++ libcrypto ile yetkili 8 ve izinsiz ret compile/run smoke geçti; AMD64 yalnız cross-assembly üretildi. Libcrypto byte/sürüm bağlama, ABI ve eşzamanlı dış bellek değişimi, callable kod bağı, determinism ve kapsamlı doğrulama açık.

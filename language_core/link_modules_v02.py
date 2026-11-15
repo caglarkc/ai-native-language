@@ -136,6 +136,15 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='amd64-sysv':
+                            from .emit_amd64_v02 import emit_amd64
+                            return emit_amd64(e['program'],effect_manifest=effect_manifest)
+                        if target=='c':
+                            from .emit_c_v02 import emit_c
+                            return emit_c(e['program'],effect_manifest=effect_manifest)
+                        if target=='cpp':
+                            from .emit_c_v02 import emit_cpp
+                            return emit_cpp(e['program'],effect_manifest=effect_manifest)
                         if target=='rust':
                             from .emit_rust_v02 import emit_rust
                             return emit_rust(e['program'],effect_manifest=effect_manifest)

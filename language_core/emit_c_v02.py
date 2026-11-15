@@ -7,7 +7,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False):
+def emit_c(program, *, cpp=False, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -132,7 +137,16 @@ def emit_c(program, *, cpp=False):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             checked=False
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];name='_effect_args'+op['id'];items=[]
+                for arg,param in zip(op['args'],op['params']):
+                    value=v(arg)
+                    if param.kind=='bytes': value='_new_text(_ctx, '+value+'->units, '+value+'->size)'
+                    items.append('_value_'+variant(param)+'('+value+')')
+                if items: out.append(indent+'Value '+name+'[] = {'+', '.join(items)+'};')
+                expression='_effect(_ctx, '+c_string(op['symbol'])+', '+(name if items else 'NULL')+', '+str(len(items))+', '+str({'bool':1,'i32':2,'i64':3,'bytes':5}[t.kind])+').data.'+variant(t);checked=True
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='NULL' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
             elif kind in ('text','unicode','bytes'):
                 t=Type(kind);points=op['points'] if kind=='unicode' else op['units'];name='_data'+op['id']
@@ -181,9 +195,10 @@ def emit_c(program, *, cpp=False):
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
            'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; const Text *t; const Text *u; Obj *o; Arr *a; } data; } Value;',
+           'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; } Context;',
+           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
            'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
@@ -209,6 +224,15 @@ def emit_c(program, *, cpp=False):
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
+    if effect_manifest is not None:
+        lines.append(('extern "C" ' if cpp else 'extern ')+'unsigned char *SHA256(const unsigned char *,size_t,unsigned char *);')
+        lines.append('static const EffectBinding *_effect_find(Context *c,const char *symbol) { for(size_t i=0;i<c->effect_count;i++) if(strcmp(c->effects[i].symbol,symbol)==0) return &c->effects[i]; return NULL; }')
+        lines.append('static Value _effect(Context *c,const char *symbol,Value *args,size_t n,int tag) { const EffectBinding *b=_effect_find(c,symbol); if(!b || !b->callback) { c->error="INVALID_EFFECT_BINDING"; return _zero(); } Value v=b->callback(n,args); if(v.tag!=tag) { c->error="INVALID_EFFECT_RESULT"; return _zero(); } if(tag==5) { const Text *t=v.data.u; if(!t || t->size>1000000 || (t->size && !t->units)) { c->error="INVALID_EFFECT_RESULT"; return _zero(); } for(size_t i=0;i<t->size;i++) if(t->units[i]>255u) { c->error="INVALID_EFFECT_RESULT"; return _zero(); } v=_value_u(_new_text(c,t->units,t->size)); } return v; }')
+        lines.append('static bool _validate_effects(const EffectBinding *bindings,size_t count) { if(count!='+str(len(effect_manifest['effects']))+' || (count && !bindings)) return false; for(size_t i=0;i<count;i++) { if(!bindings[i].symbol || !bindings[i].permitted || !bindings[i].callback || !bindings[i].artifact) return false; for(size_t j=0;j<i;j++) if(strcmp(bindings[i].symbol,bindings[j].symbol)==0) return false; }')
+        for effect in effect_manifest['effects']:
+            symbol=c_string(effect['symbol']);digest=bytes.fromhex(effect['artifactSha256']);arr=', '.join(str(x) for x in digest)
+            lines.append('  { const EffectBinding *b=NULL; const unsigned char expected[32]={'+arr+'}; unsigned char actual[32]; for(size_t i=0;i<count;i++) if(strcmp(bindings[i].symbol,'+symbol+')==0) b=&bindings[i]; if(!b || !SHA256(b->artifact,b->artifact_size,actual)) return false; for(size_t i=0;i<32;i++) if(actual[i]!=expected[i]) return false; }')
+        lines.extend(['  return true;','}'])
     for bits in ('32','64'):
         lines.append('static int'+bits+'_t _bits'+bits+'(uint'+bits+'_t x) { int'+bits+'_t r; memcpy(&r,&x,sizeof r); return r; }')
         for kind,symbol in (('add','+'),('sub','-'),('mul','*')): lines.append('static int'+bits+'_t _'+kind+bits+'(int'+bits+'_t a,int'+bits+'_t b) { return _bits'+bits+'((uint'+bits+'_t)a '+symbol+' (uint'+bits+'_t)b); }')
@@ -221,9 +245,13 @@ def emit_c(program, *, cpp=False):
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
     if cpp: lines.append('extern "C" {')
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     lines.append('  Context ctx = {0};')
+    if effect_manifest is not None:
+        lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
+        lines.append('  ctx.effects=effectBindings; ctx.effect_count=effectCount;')
     for op in inputs:
         if op['type'].kind in ('text','unicode','bytes'):
             arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '255u' if op['type'].kind=='bytes' else '1114111u'
@@ -235,4 +263,4 @@ def emit_c(program, *, cpp=False):
     return '\n'.join(lines)+'\n'
 
 
-def emit_cpp(program): return emit_c(program,cpp=True)
+def emit_cpp(program, *, effect_manifest=None): return emit_c(program,cpp=True,effect_manifest=effect_manifest)

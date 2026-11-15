@@ -33,8 +33,8 @@ _INCLUDES = ('#include <stdbool.h>','#include <stdint.h>','#include <limits.h>',
              '#include <stdlib.h>','#include <string.h>','#include <stddef.h>')
 
 
-def emit_amd64(program, *, compiler=None):
-    source=emit_c(program)
+def emit_amd64(program, *, compiler=None, effect_manifest=None):
+    source=emit_c(program,effect_manifest=effect_manifest)
     for line in _INCLUDES:
         if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
         source=source.replace(line,'',1)
