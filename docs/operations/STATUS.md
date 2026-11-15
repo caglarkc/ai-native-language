@@ -749,3 +749,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Lua `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrollü liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. Lua çalışma ortamı yok; sözdizimi/çalışma doğrulanmadı.
 
 - R/GMP `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrollü liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. R/GMP yok; sözdizimi/çalışma doğrulanmadı.
+
+- JavaScript shared dictionary ABI, `referenceKind` ile proje sahipli nominal nesne/liste değerlerini ve alt türlerini destekler; `dict[str,list[int]]` içindeki listeye bir girişte eklenen öğe diğer girişte Node smoke'ta 42/8 görüldü. TypeScript aynı kaynak üretimini kullanır, derlenmedi. Nullable/nested dictionary ve genel nested array ABI'si ile hostile-host/kapsamlı doğrulama açık.
