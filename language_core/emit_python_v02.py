@@ -32,10 +32,13 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if has_cfg_jump: lines[-1:-1]=['class _CfgJump(BaseException):', '    def __init__(self, target, args): self.target, self.args_ = target, args', 'class _StateRef:', '    def __init__(self, cell): self.cell = cell', '']
     lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
-    if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
+    if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state');lines.insert(1, 'from language_core.codec import fail')
     extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
     if extra: lines[-1] = lines[-1][:-2] + extra + '):'
     slot_types={}
+    def callback(fid):
+        if global_manifest is None: return 'lambda *args, _fn=_f'+fid+': _fn(*args).value'
+        return 'lambda *args, _heap=_heap, _origin=_graph, _fid='+repr(fid)+': _heap._js_shared_dispatch(*_origin, _fid, args)'
     guard_counter=[0]
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
@@ -111,9 +114,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind=='jsStrictEqual' else v(op['value'])
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                 scope[op['id']]=Type('dynamic');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
+                lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+')')
             elif kind in ('jsCallBuiltin','jsCall'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsObjectGetPrototype': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_prototype('+v(op['object'])+')')
@@ -125,7 +127,6 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineIteratorSymbol': lines.append(prefix+'_heap.js_object_define_iterator_symbol('+v(op['object'])+', '+v(op['value'])+')')
             elif kind=='jsRequireObject': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_require_object('+v(op['value'])+')')
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_iterator_from_object('+v(op['object'])+')')
             elif kind=='jsObjectDefaultPrototype':
                 scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_default_prototype()')
@@ -136,20 +137,17 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineData': lines.append(prefix+'_heap.js_object_define_data('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='jsObjectDefineForwardAccessor': lines.append(prefix+'_heap.js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+v(op['field'])+')')
             elif kind=='jsObjectDefineCallableIteratorAccessor':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                lines.append(prefix+'_heap.js_object_define_callable_iterator_accessor('+v(op['object'])+', '+repr(op['mode'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
+                lines.append(prefix+'_heap.js_object_define_callable_iterator_accessor('+v(op['object'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
             elif kind=='jsObjectDefineCallableAccessor':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                lines.append(prefix+'_heap.js_object_define_callable_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
+                lines.append(prefix+'_heap.js_object_define_callable_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
             elif kind=='jsObjectSetPrototype': lines.append(prefix+'_heap.js_object_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
             elif kind=='jsObjectSetLiteralPrototype': lines.append(prefix+'_heap.js_object_set_literal_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 scope[op['id']]=Type('jsiterator');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                next_fn='lambda *args, _fn=_f'+op['nextFunction']+': _fn(*args).value'
-                close_fn='None' if op['closeFunction'] is None else 'lambda *args, _fn=_f'+op['closeFunction']+': _fn(*args).value'
+                next_fn=callback(op['nextFunction'])
+                close_fn='None' if op['closeFunction'] is None else callback(op['closeFunction'])
                 lines.append(prefix+v(op['id'])+' = _heap.js_user_iterator_new('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+captures+')')
             elif kind=='jsObjectKeys': scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_keys_iterator('+v(op['object'])+')')
             elif kind in ('jsIteratorNext','jsIteratorDone'):
@@ -282,6 +280,12 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
     for fn in functions.values():
         lines.append('    def _f'+fn['id']+'('+', '.join(v(x['id']) for x in fn['params'])+'):')
         emit(fn['body'],{x['id']:x['type'] for x in fn['params']},'        ')
+    if global_manifest is not None:
+        graph=(functions,dict(classes),getattr(classes,'parents',{}))
+        lines.append('    _graph = '+repr(graph));lines.append('    _functions = {'+', '.join(repr(fid)+': _f'+fid for fid in functions)+'}')
+        lines.append('    def _dispatch(_origin_functions, _origin_classes, _origin_parents, _fid, _args):')
+        lines.append('        if (_origin_functions, _origin_classes, _origin_parents) != _graph or _fid not in _functions: fail("UNSUPPORTED_FEATURE", "shared JavaScript callback function graph mismatch")')
+        lines.append('        return _functions[_fid](*_args).value');lines.append('    _heap._js_shared_dispatch = _dispatch')
     emit(instructions,{},'    ');lines.append('    return Completion.normal()')
     args=', '.join('_in'+str(i) for i in range(len(inputs)))
     keyword=[]
@@ -308,5 +312,5 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
         roots=['_in'+str(index) for index,item in enumerate(inputs) if item['type'].kind=='ref' and item['type'].nullable]
         lines.append('    _heap.claim_object_graphs([x for x in ['+', '.join(roots)+'] if x is not None])')
     for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+', '+repr(getattr(classes,'parents',{}).get(name))+')')
-    lines += ['    _heap._js_callable_active = True', '    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', '    finally:', '        _heap._js_callable_active = False', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
+    lines += ['    _previous_callable_active = _heap._js_callable_active; _previous_shared_dispatch = _heap._js_shared_dispatch', '    _heap._js_callable_active = True', '    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', '    finally:', '        _heap._js_callable_active = _previous_callable_active; _heap._js_shared_dispatch = _previous_shared_dispatch', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'

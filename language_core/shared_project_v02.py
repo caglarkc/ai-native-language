@@ -18,7 +18,10 @@ def decode_initial_state(state):
         if not isinstance(item,dict) or set(item)!={'name','type','initial'}: fail('INVALID_FORMAT','stored global declaration')
         name=item['name'];t=_type(item['type']);v=item['initial']
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
-        if t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
+        if t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
+            from .values_v02 import DynamicValue, Type
+            v=DynamicValue(Type(v['kind']),None)
+        elif t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
         elif t.kind=='f64' and isinstance(v,str) and len(v)==16 and all(x in '0123456789abcdef' for x in v): v=Float64(int(v,16))
         elif t.kind=='bytes' and isinstance(v,list): v=ByteString(tuple(v))
         elif t.kind in ('i32','i64','bigint') and isinstance(v,str):
