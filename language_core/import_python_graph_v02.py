@@ -159,7 +159,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
             if manifest.get('runtimeInitialization',False) and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
             if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name) and not node.value.args and not node.value.keywords:
                 name=node.value.func.id
-                if not manifest.get('runtimeInitialization',False) or not _collection or name.startswith('_') or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
+                if not manifest.get('runtimeInitialization',False) or not _collection or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
                 fn=functions[(module,name)]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
@@ -216,6 +216,14 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
     for module,items in bindings.items():
         for target in items.values():
             if target not in functions and target not in classes: fail('UNRESOLVED_BINDING','Python imported symbol')
+    synthetic_initializers=set()
+    for step in runtime_steps:
+        module,name=step['module'],step['name']
+        if name.startswith('_'):
+            internal='__p_init_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest()
+            key=(module,internal)
+            if (key in functions and key not in synthetic_initializers) or key in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module]: fail('CONFLICT','Python initializer name')
+            functions[key]=functions[(module,name)];synthetic_initializers.add(key);step['name']=internal
     visiting=set();done=set()
     def visit(module):
         if module in visiting: fail('UNSUPPORTED_FEATURE','Python cyclic import')
@@ -228,7 +236,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
     class_encoded={key:'c_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in classes}
     if len(set(encoded.values()) | set(class_encoded.values()))!=len(encoded)+len(class_encoded): fail('CONFLICT','Python symbol collision')
     entry=(manifest['entryModule'],manifest['entry'])
-    if entry not in functions or entry[1].startswith('_'): fail('UNRESOLVED_BINDING','Python public entry')
+    if entry not in functions or entry[1].startswith('_') and not (_collection and entry in synthetic_initializers): fail('UNRESOLVED_BINDING','Python public entry')
     global_encoded={(module,name):'g_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest() for module,items in globals_by_module.items() for name in items}
     global_bindings={global_encoded[(module,name)]:binding for module,items in globals_by_module.items() for name,binding in items.items()}
     rewritten=[];class_visiting=set();class_done=set()
