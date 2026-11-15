@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 _PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool'},'lua':{}}
 
@@ -434,6 +435,29 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def kotlin_cfg(node,scope,mutable,returns):
+        def convert(item,depth=0,nested=False):
+            if depth>64: fail('RESOURCE_LIMIT','Kotlin CFG depth')
+            kind=item['type'];parts=children(item)
+            if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='while_statement':
+                condition=field(item,'condition');bodies=[x for x in parts if x is not condition]
+                if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG loop body')
+                return {'kind':'loop','condition':condition,'body':convert(bodies[0],depth+1,True)}
+            if kind=='if_expression':
+                condition=field(item,'condition');arms=[x for x in parts if x is not condition]
+                if len(arms) not in (1,2): fail('UNSUPPORTED_FEATURE','Kotlin CFG branch')
+                return {'kind':'if','condition':condition,'then':convert(arms[0],depth+1,True),'else':convert(arms[1],depth+1,True) if len(arms)==2 else {'kind':'sequence','items':[]}}
+            if kind=='identifier' and text(item) in ('break','continue'): return {'kind':text(item)}
+            if kind=='property_declaration' and nested: fail('UNSUPPORTED_FEATURE','Kotlin CFG nested declaration')
+            if kind=='return_expression': return {'kind':'return','source':item}
+            if kind in ('property_declaration','assignment','unary_expression'): return {'kind':'local','source':item}
+            fail('UNSUPPORTED_FEATURE','Kotlin CFG statement')
+        record=convert(node)
+        def leaf(item,local,depth):
+            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            return kotlin_block(wrapper,local,mutable,returns,depth)
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
@@ -443,7 +467,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='rust' and body['type']=='block' and len(parts)>1:
             lowered=rust_block(body,scope,{name:False for name in scope},returns)
         elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
-            lowered=kotlin_block(parts[0],scope,{name:False for name in scope},returns)
+            pending=[parts[0]];has_loop=False
+            while pending:
+                item=pending.pop()
+                if item['type']=='while_statement': has_loop=True;break
+                pending.extend(children(item))
+            lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and len(parts)>1:
             lowered=csharp_block(body,scope,{name:True for name in scope},returns)
         else: lowered=return_region(body,scope,returns)

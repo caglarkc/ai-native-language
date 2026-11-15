@@ -997,3 +997,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go target emission now accepts a terminal `cfgUnit` with no normal exit, enabling the shared loop CFG output. A Go source example with continue/break and multiple locals emitted Go that returned 34 under the local toolchain. Other targets and comprehensive generated-code validation remain open.
 
 - C, C++, C#, Dart, Kotlin, Rust and Swift emitters now admit terminal `cfgUnit` graphs with no normal exit when the graph is the final region operation. The shared Go-loop CFG example compiled and returned 34 in generated C, C++, Dart and Swift. C#, Kotlin and Rust received source changes only: their compiler/runtime behavior remains unverified. This does not establish general exception, ABI or 17-target correctness.
+
+- Kotlin's bounded scalar function while/if path now uses shared CFG lowering for multiple local updates, nested conditions/loops and unlabeled break/continue beyond the first statement. Tree-sitter-to-P smoke returned 34. Nested declarations, labels, general Kotlin semantics and compiler/target validation remain open.
