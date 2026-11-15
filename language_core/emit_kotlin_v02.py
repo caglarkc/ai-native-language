@@ -15,7 +15,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
@@ -452,6 +452,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if nullable: lines.append('      if(value==null) return null')
             if kind=='dynamic':
                 lines.append('      val d=if(value is DynamicHandle) value.value else value; require(d is Dynamic)')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('      require(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'))')
                 lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsnull','jsundefined'))+')) { require(d.value==null); return d }')
                 lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction'))+')) { heap.jsKind(d); return d }')
                 for k,typ in [('bool','Boolean'),('i32','Int'),('i64','Long'),('f64','F64'),('bigint','java.math.BigInteger'),('text','String')]:

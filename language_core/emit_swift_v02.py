@@ -15,7 +15,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
     import json
@@ -483,7 +483,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  case '+name+':')
             if kind=='dynamic':
-                lines.append('    guard case let .dynamic(d)=value else { throw VMError.thrown("INVALID_GLOBAL") }; switch (d.tag,d.value) {')
+                lines.append('    guard case let .dynamic(d)=value else { throw VMError.thrown("INVALID_GLOBAL") }')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('    guard ['+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'].contains(d.tag) else { throw VMError.thrown("INVALID_GLOBAL") }')
+                lines.append('    switch (d.tag,d.value) {')
                 for k in ('jsnull','jsundefined','bool','i32','i64','f64'):
                     lines.append('    case ('+text(repr(Type(k)))+', .'+k+'): return value')
                 lines.append('    case ('+text(repr(Type('text')))+', .text(let x?)) where x.count<=1000000: return value')

@@ -15,7 +15,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
@@ -444,6 +444,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if nullable: lines.append('    if(value==null) return null;')
             if kind=='dynamic':
                 lines.append('    if(value is! Dynamic) throw ArgumentError("invalid dynamic global"); final d=value;')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('    if(!<String>{'+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'}.contains(d.tag)) throw ArgumentError("JavaScript object global constraint");')
                 lines.append('    if(<String>{'+', '.join(text(repr(Type(k))) for k in ('jsnull','jsundefined'))+'}.contains(d.tag)) { if(d.value!=null) throw ArgumentError("invalid nullish global"); return d; }')
                 lines.append('    if(<String>{'+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction'))+'}.contains(d.tag)) { heap.jsKind(d); return d; }')
                 lines.append('    if(d.tag=='+text(repr(Type('bool')))+' && d.value is bool || d.tag=='+text(repr(Type('i32')))+' && d.value is int && (d.value as int)>=-2147483648 && (d.value as int)<=2147483647 || d.tag=='+text(repr(Type('i64')))+' && d.value is int || d.tag=='+text(repr(Type('f64')))+' && d.value is F64 || d.tag=='+text(repr(Type('bigint')))+' && d.value is BigInt && identical(_big(d.value as BigInt),d.value)) return d;')
@@ -460,11 +461,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
           'class AddressHandle { final Heap _owner; final Addr _value; AddressHandle._(this._owner,this._value); }',
           'class DictionaryHandle { final Heap _owner; final Dict _value; DictionaryHandle._(this._owner,this._value); }',
           'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
-          'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> globals={}; final String contract='+text(contract)+';',
+          'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> _globals={}; final String contract='+text(contract)+';',
           '  ProjectState(Map<String,Object?> initial) { if(initial.length!='+str(len(global_manifest['globals']))+') throw ArgumentError("invalid globals");'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); globals['+name+']=_globalCheck(heap,'+name+',initial['+name+']);')
-        lines.extend(['  }', '  Object? read(String name) { if(!globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return globals[name]; }', '  void write(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); globals[name]=value; }', '}'])
+            name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); _globals['+name+']=_globalCheck(heap,'+name+',initial['+name+']);')
+        lines.extend(['  }', '  Object? read(String name) { if(!_globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return _globalCheck(heap,name,_globals[name]); }', '  void write(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); _globals[name]=value; }', '}'])
     if has_cfg_jump: lines.extend(['class _CfgJump { final String target; final List<Object?> args; _CfgJump(this.target,this.args); }','class _StateRef { final Object? Function() get; _StateRef(this.get); }','Object? _resolveSlot(Object? value) => value is _StateRef ? value.get() : value;'])
     lines.append('class Program { late Heap _heap; bool _running=false;'+(' late ProjectState _state;' if global_manifest is not None else ''))
     for fn in functions.values():

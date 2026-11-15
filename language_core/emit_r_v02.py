@@ -14,7 +14,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
@@ -308,6 +308,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             if nullable: lines.append('      if(is.null(value)) return(NULL)')
             if kind=='dynamic':
                 lines.append('      if(!is.list(value) || !is.character(value$tag) || length(value$tag)!=1L) stop("invalid dynamic global"); tag <- value$tag')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('      if(!(tag %in% c('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'))) stop("JavaScript object global constraint")')
                 lines.append('      if(tag %in% c('+text(repr(Type('jsnull')))+','+text(repr(Type('jsundefined')))+')) { if(!is.null(value$value)) stop("invalid global"); return(list(tag=tag,value=NULL)) }')
                 lines.append('      if(tag=='+text(repr(Type('jsobject')))+') { o <- value$value; if(!is.environment(o) || is.null(o$id) || !identical(heap$js_objects[[as.character(o$id)]],o)) stop("foreign object"); return(list(tag=tag,value=o)) }')
                 lines.append('      if(tag=='+text(repr(Type('jsfunction')))+') { f <- value$value; if(!is.environment(f)) stop("invalid function"); if(isTRUE(f$builtin)) { if(!identical(heap$js_functions[[f$name]],f)) stop("foreign function") } else if(is.null(f$id) || !identical(heap$js_user_functions[[as.character(f$id)]],f)) stop("foreign function"); return(list(tag=tag,value=f)) }')
@@ -321,10 +322,10 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             else:
                 upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;condition='!is.integer(value) || length(value)>1000000L || anyNA(value) || any(value<0L | value>'+str(upper)+'L)'
             lines.extend(['      if('+condition+') stop("invalid global"); return(value)','    }'])
-        lines.extend(['    stop("unknown global")','  }', '  .new_project <- function(initial) { if(!is.list(initial) || length(initial)!='+str(len(global_manifest['globals']))+'L) stop("invalid globals"); p <- new.env(parent=emptyenv()); p$contract <- '+text(contract)+'; p$globals <- new.env(parent=emptyenv()); p$heap <- new.env(parent=emptyenv()); p$heap$sequence <- 0L; p$heap$elements <- 0L; p$heap$key_units <- 0L; p$heap$events <- list(); p$heap$objects <- list(); p$heap$dictionaries <- list(); p$heap$arrays <- list()'])
+        lines.extend(['    stop("unknown global")','  }', '  .new_project <- function(initial) { if(!is.list(initial) || length(initial)!='+str(len(global_manifest['globals']))+'L) stop("invalid globals"); p <- new.env(parent=emptyenv()); p$contract <- '+text(contract)+'; slots <- new.env(parent=emptyenv()); p$heap <- new.env(parent=emptyenv()); p$heap$sequence <- 0L; p$heap$elements <- 0L; p$heap$key_units <- 0L; p$heap$events <- list(); p$heap$objects <- list(); p$heap$dictionaries <- list(); p$heap$arrays <- list()'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('    if(!('+name+' %in% names(initial))) stop("missing global"); assign('+name+',.global_check(p$heap,'+name+',initial[['+name+']]),envir=p$globals)')
-        lines.extend(['    p','  }'])
+            name=text(declaration['name']);lines.append('    if(!('+name+' %in% names(initial))) stop("missing global"); assign('+name+',.global_check(p$heap,'+name+',initial[['+name+']]),envir=slots)')
+        lines.extend(['    p$read <- function(name) { if(!exists(name,envir=slots,inherits=FALSE)) stop("unknown global"); .global_check(p$heap,name,get(name,envir=slots,inherits=FALSE)) }; p$write <- function(name,value) { if(!exists(name,envir=slots,inherits=FALSE)) stop("unknown global"); value <- .global_check(p$heap,name,value); assign(name,value,envir=slots); invisible(NULL) }', '    p','  }'])
     args=['.in'+str(i) for i in range(len(inputs))]
     run_args=args+(['.project'] if global_manifest is not None else [])+(['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])
     lines.append('  run <- function('+', '.join(run_args)+') {')
@@ -439,8 +440,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
            '    .array_pop <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); n <- length(a$values); if(n==0L) .throw("java.lang.ArrayIndexOutOfBoundsException"); .log(list("array_pop",a$id,n-1L)); a$values[n] <- NULL; .heap$elements <- .heap$elements-1L; .address_resize(a) }',
            '    .array_store <- function(a,i,v) { j <- .check(a,i); .log(list("array_store",a$id,j-1L)); a$values[j] <- list(v); invisible(NULL) }'])
     if global_manifest is not None:
-        lines.append('    .global_read <- function(name) { if(!exists(name,envir=.project$globals,inherits=FALSE)) stop("unknown global"); .log(list("global_load",name)); get(name,envir=.project$globals,inherits=FALSE) }')
-        lines.append('    .global_write <- function(name,value) { value <- .global_check(.heap,name,value); .log(list("global_store",name)); assign(name,value,envir=.project$globals); invisible(NULL) }')
+        lines.append('    .global_read <- function(name) { value <- .project$read(name); .log(list("global_load",name)); value }')
+        lines.append('    .global_write <- function(name,value) { value <- .global_check(.heap,name,value); .log(list("global_store",name)); .project$write(name,value); invisible(NULL) }')
     for fn in functions.values():
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {')

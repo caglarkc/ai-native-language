@@ -15,7 +15,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
@@ -401,6 +401,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);helper.append('  if name=='+name+' then')
             if nullable: helper.append('    if value==nil then return nil end')
             if kind=='dynamic':
+                if declaration.get('constraint')=='js-object-or-nullish': helper.append('    if type(value)~="table" or (value.tag~='+text(repr(Type('jsobject')))+' and value.tag~='+text(repr(Type('jsnull')))+' and value.tag~='+text(repr(Type('jsundefined')))+') then error("JavaScript object global constraint") end')
                 helper.append('    if type(value)~="table" then error("invalid dynamic global") end; local tag=value.tag; if tag=='+text(repr(Type('jsnull')))+' or tag=='+text(repr(Type('jsundefined')))+' then if value.value~=nil then error("invalid nullish global") end; return {tag=tag} end')
                 helper.append('    if tag=='+text(repr(Type('jsobject')))+' or tag=='+text(repr(Type('jsfunction')))+' then heap:js_kind(value); return {tag=tag,value=value.value} end')
                 helper.append('    if tag=='+text(repr(Type('bool')))+' and type(value.value)=="boolean" or tag=='+text(repr(Type('i32')))+' and math.type(value.value)=="integer" and value.value>=-2147483648 and value.value<=2147483647 or tag=='+text(repr(Type('i64')))+' and math.type(value.value)=="integer" or tag=='+text(repr(Type('f64')))+' and type(value.value)=="string" and #value.value==8 then return {tag=tag,value=value.value} end; error("unsupported dynamic global")')
@@ -411,10 +412,10 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             else:
                 upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;helper.append('    if type(value)~="table" or #value>1000000 then error("invalid global") end; local out={}; local count=0; for k,v in pairs(value) do if math.type(k)~="integer" or k<1 or k>#value or math.type(v)~="integer" or v<0 or v>'+str(upper)+' then error("invalid global") end; out[k]=v; count=count+1 end; if count~=#value then error("invalid global") end; return out')
             helper.append('  end')
-        helper.extend(['  error("unknown global")','end', 'local function newProject(initial) if type(initial)~="table" then error("invalid globals") end; local n=0; for _ in pairs(initial) do n=n+1 end; if n~='+str(len(global_manifest['globals']))+' then error("invalid globals") end; local state={heap=_new_heap(),contract='+text(contract)+',globals={}}'])
+        helper.extend(['  error("unknown global")','end', 'local function newProject(initial) if type(initial)~="table" then error("invalid globals") end; local n=0; for _ in pairs(initial) do n=n+1 end; if n~='+str(len(global_manifest['globals']))+' then error("invalid globals") end; local slots={}; local state={heap=_new_heap(),contract='+text(contract)+'}'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; state.globals['+name+']=_global_check(state.heap,'+name+',initial['+name+'])')
-        helper.extend(['  function state:read(name) if self.globals[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(self.heap,name,self.globals[name]) end', '  function state:write(name,value) value=_global_check(self.heap,name,value); self.heap:log({"global_store",name}); self.globals[name]=value end', '  return state','end'])
+            name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; slots['+name+']=_global_check(state.heap,'+name+',initial['+name+'])')
+        helper.extend(['  function state:read(name) if slots[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(self.heap,name,slots[name]) end', '  function state:write(name,value) value=_global_check(self.heap,name,value); self.heap:log({"global_store",name}); slots[name]=value end', '  return state','end'])
         lines[insert_at:insert_at]=helper
     if effect_manifest is not None:
         lines.insert(0,'local _digest = require("openssl.digest")')

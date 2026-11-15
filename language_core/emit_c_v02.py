@@ -18,7 +18,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
@@ -547,7 +547,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         lines.extend(['  return -1;','}', 'static bool _globalValid(Context *ctx,int index,Value value) { switch(index) {'])
         for index,declaration in enumerate(global_manifest['globals']):
             t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5,'dynamic':11}[kind]
-            if kind=='dynamic': lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) return true; return false;')
+            if kind=='dynamic':
+                owned='return '+('strcmp(d->tag,'+c_string(repr(Type('jsobject')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsnull')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsundefined')))+')==0' if declaration.get('constraint')=='js-object-or-nullish' else 'true')+';'
+                lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) { '+owned+' } return false;')
             elif kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
             elif kind in ('text','unicode','bytes'):
                 field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)

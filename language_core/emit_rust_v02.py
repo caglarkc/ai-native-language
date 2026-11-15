@@ -18,7 +18,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Rust shared global type')
     import json
@@ -518,6 +518,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if kind=='dynamic':
                 tags={k:rust_string(repr(Type(k))) for k in ('jsnull','jsundefined','bool','i32','i64','f64','jsobject','jsfunction')}
                 check='matches!(value,Value::Dynamic(d) if match &d.value { Value::JSNull=>d.tag=='+tags['jsnull']+', Value::JSUndefined=>d.tag=='+tags['jsundefined']+', Value::Bool(_)=>d.tag=='+tags['bool']+', Value::I32(_)=>d.tag=='+tags['i32']+', Value::I64(_)=>d.tag=='+tags['i64']+', Value::F64(_)=>d.tag=='+tags['f64']+', Value::JSObject(id)=>d.tag=='+tags['jsobject']+' && heap.map_or(false,|h|h.js_objects.contains_key(id)), Value::JSUserFunction(id)=>d.tag=='+tags['jsfunction']+' && heap.map_or(false,|h|h.js_user_functions.contains_key(id)), _=>false })'
+                if declaration.get('constraint')=='js-object-or-nullish': check='matches!(value,Value::Dynamic(d) if match &d.value { Value::JSNull=>d.tag=='+tags['jsnull']+', Value::JSUndefined=>d.tag=='+tags['jsundefined']+', Value::JSObject(id)=>d.tag=='+tags['jsobject']+' && heap.map_or(false,|h|h.js_objects.contains_key(id)), _=>false })'
             elif kind=='bigint': check='matches!(value,Value::Bigint(x) if x.to_string().trim_start_matches(\"-\").len()<=4096)'
             elif kind in ('bool','i32','i64','f64'): pattern={'bool':'Bool','i32':'I32','i64':'I64','f64':'F64'}[kind];check='matches!(value,Value::'+pattern+'(_))'
             elif kind=='bytes': check='matches!(value,Value::Bytes(Some(x)) if x.len()<=1000000 && x.iter().all(|v| *v>=0 && *v<=255))'

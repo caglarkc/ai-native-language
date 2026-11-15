@@ -299,7 +299,9 @@ def validate_global_manifest(program,manifest,*,allow_constraints=False):
             if item['constraint']!='js-object-or-nullish' or item['type']!={'kind':'dynamic'}: fail('INVALID_FORMAT','global constraint')
             if not allow_constraints: fail('UNSUPPORTED_FEATURE','target global constraint')
         declared[item['name']]=_type(item['type'])
-    _,instructions=materialize(program);stack=[instructions]
+    _,instructions=materialize(program)
+    if any('constraint' in item for item in manifest['globals']) and any(op.get('op')=='input' and op['type'].kind in ('dynamic','jsobject','jsiterator') for op in instructions): fail('UNSUPPORTED_FEATURE','constrained project raw dynamic input ABI')
+    stack=[instructions]
     while stack:
         node=stack.pop()
         if isinstance(node,dict):

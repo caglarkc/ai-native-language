@@ -19,7 +19,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
@@ -472,6 +472,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if nullable: lines.append('      if (value==null) return null;')
             if kind=='dynamic':
                 lines.append('      if(value is DynamicHandle) value=((DynamicHandle)value).value; var d=value as Dynamic; if(d==null) throw new System.ArgumentException("invalid dynamic global");')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('      if(d.Tag!='+string_literal(repr(Type('jsobject')))+' && d.Tag!='+string_literal(repr(Type('jsnull')))+' && d.Tag!='+string_literal(repr(Type('jsundefined')))+') throw new System.ArgumentException("JavaScript object global constraint");')
                 lines.append('      if(d.Tag=='+string_literal(repr(Type('jsnull')))+' || d.Tag=='+string_literal(repr(Type('jsundefined')))+') { if(d.Value!=null) throw new System.ArgumentException("invalid global"); return d; }')
                 lines.append('      if(d.Tag=='+string_literal(repr(Type('jsobject')))+' || d.Tag=='+string_literal(repr(Type('jsfunction')))+') { heap.JSKind(d); return d; }')
                 for k,typ in [('bool','bool'),('i32','int'),('i64','long'),('f64','F64'),('bigint','System.Numerics.BigInteger'),('text','string')]:

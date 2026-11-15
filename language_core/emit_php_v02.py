@@ -14,7 +14,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
@@ -264,8 +264,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            'class Obj { public int $id; public string $kind; public array $fields; function __construct($id,$kind,$fields) { $this->id=$id; $this->kind=$kind; $this->fields=$fields; } }',
            'class Arr { public int $id; public string $kind; public array $values; function __construct($id,$kind,$values) { $this->id=$id; $this->kind=$kind; $this->values=$values; } }',
            'class PDict { public int $id; public string $kind; public array $values=[]; function __construct($id,$kind) { $this->id=$id; $this->kind=$kind; } }',
-           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[]; public array $objects=[]; public array $dictionaries=[]; public array $arrays=[]; private array $addresses=[],$addressEpoch=[],$addressDead=[];',
+           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; private array $globals=[]; public array $objects=[]; public array $dictionaries=[]; public array $arrays=[]; private array $addresses=[],$addressEpoch=[],$addressDead=[];',
            '  public ?string $callbackGraph=null; function requireCallbackGraph($graph) { if($this->callbackGraph!==$graph) throw new RuntimeException("UNSUPPORTED_FEATURE: shared callback graph mismatch"); }',
+           '  function globalInit($name,$value) { $this->globals[$name]=_global_check($this,$name,$value); } function globalRead($name) { if(!array_key_exists($name,$this->globals)) throw new InvalidArgumentException("unknown global"); $value=_global_check($this,$name,$this->globals[$name]); $this->log(["global_load",$name]); return $value; } function globalWrite($name,$value) { $value=_global_check($this,$name,$value); $this->log(["global_store",$name]); $this->globals[$name]=$value; }',
            '  private int $jsIteratorUnits=0,$jsAccessorUnits=0,$jsFunctionUnits=0; private $jsDefaultPrototype=null; private array $jsObjects=[],$jsIterators=[];',
            '  function jsKind($d) { if(!($d instanceof Dynamic)) throw new InvalidArgumentException(); '+''.join('if($d->tag()==='+text(repr(Type(kind)))+') { '+('if(!($d->value() instanceof JSObj) || $d->value()->owner!==$this || ($this->jsObjects[spl_object_id($d->value())]??null)!==$d->value()) throw new InvalidArgumentException(); ' if kind=='jsobject' else 'if(!(($d->value() instanceof JSBuiltin) || ($d->value() instanceof JSUserFunction)) || $d->value()->owner!==$this) throw new InvalidArgumentException(); ' if kind=='jsfunction' else '')+'return '+text(kind)+'; } ' for kind in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'throw new InvalidArgumentException("unsupported JavaScript value"); }',
            '  function jsTruthy($d) { $k=$this->jsKind($d); $x=$d->value(); if($k==="jsundefined" || $k==="jsnull") return false; if($k==="jsobject" || $k==="jsfunction") return true; if($k==="bool") return $x; if($k==="text") return count($x)>0; if($k==="f64") { $n=$x->value(); return $n!=0.0 && !is_nan($n); } return gmp_cmp($x,0)!==0; }',
@@ -371,6 +372,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if nullable: lines.append('    if($value===null) return null;')
             if kind=='dynamic':
                 lines.append('    if(!($value instanceof Dynamic)) throw new InvalidArgumentException("invalid dynamic global"); $tag=$value->tag(); $v=$value->value();')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('    if(!in_array($tag,['+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'],true)) throw new InvalidArgumentException("JavaScript object global constraint");')
                 lines.append('    if($tag==='+text(repr(Type('jsnull')))+' || $tag==='+text(repr(Type('jsundefined')))+') { if($v!==null) throw new InvalidArgumentException(); return new Dynamic($tag,null); }')
                 lines.append('    if($tag==='+text(repr(Type('jsobject')))+' || $tag==='+text(repr(Type('jsfunction')))+') { $heap->jsKind($value); return new Dynamic($tag,$v); }')
                 lines.append('    if($tag==='+text(repr(Type('bool')))+' && is_bool($v) || $tag==='+text(repr(Type('f64')))+' && $v instanceof F64) return new Dynamic($tag,$v);')
@@ -387,8 +389,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             lines.append('  }')
         lines.extend(['  throw new InvalidArgumentException("unknown global");','}', 'function newProject($initial) { if(!is_array($initial) || count($initial)!='+str(len(global_manifest['globals']))+') throw new InvalidArgumentException("invalid globals"); $h=new Heap();'])
         for declaration in global_manifest['globals']:
-            name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check($h,'+name+',$initial['+name+']);')
-        lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($h,$name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
+            name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globalInit('+name+',$initial['+name+']);')
+        lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { return $h->globalRead($name); }', 'function _global_write($h,$name,$value) { $h->globalWrite($name,$value); }'])
     if has_state or has_cfg_jump: lines.insert(2,'class _StateCell { public $value; function __construct($value) { $this->value=$value; } }')
     if has_cfg_jump: lines.insert(2,'class _CfgJump extends Exception { public string $target; public array $args; function __construct($target,$args) { $this->target=$target; $this->args=$args; } }')
     for fn in functions.values():
