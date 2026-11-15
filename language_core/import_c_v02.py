@@ -69,6 +69,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in scope: fail('UNRESOLVED_BINDING','C parameter')
                 return scope[ref]
+            if kind=='BinaryOperator' and len(children)==2 and n.get('opcode') in ('&&','||') and (condition or language=='cpp' and typename=='bool'):
+                left,lt=expr(children[0],region,depth+1,condition=True)
+                if lt!='bool': fail('UNSUPPORTED_FEATURE','C logical truthiness conversion')
+                rhs=[];right,rt=expr(children[1],rhs,depth+1,condition=True)
+                if rt!='bool': fail('UNSUPPORTED_FEATURE','C logical truthiness conversion')
+                is_and=n['opcode']=='&&';short=ident();constant=[{'op':'const','id':short,'type':{'kind':'bool'},'value':not is_and}]
+                entry=ident();yes=ident();no=ident();out=ident()
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                        {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
+                        {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','==') and len(children)==2:
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 if lt!=rt or n['opcode']=='<' and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
