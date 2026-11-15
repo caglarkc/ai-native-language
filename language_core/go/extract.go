@@ -14,7 +14,7 @@ import (
     "strings"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; nextVar int }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; nextVar int }
 func reject() { panic("unsupported Go source") }
 func kind(t types.Type) string {
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
@@ -31,7 +31,9 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     }
     switch n:=x.(type) {
     case *ast.Ident:
-        obj:=e.info.Uses[n]; name,ok:=e.vars[obj]; if !ok { reject() }; return map[string]any{"kind":"variable","type":t,"name":name}
+        obj:=e.info.Uses[n]; if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"variable","type":t,"name":name} }; if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"global","type":t,"name":name} }; reject()
+    case *ast.SelectorExpr:
+        if name,ok:=e.globals[e.info.Uses[n.Sel]]; ok { return map[string]any{"kind":"global","type":t,"name":name} }; reject()
     case *ast.UnaryExpr:
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
@@ -94,10 +96,14 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":true,"value":e.expr(spec.Values[0],0)}
     case *ast.AssignStmt:
         if len(n.Lhs)!=1 || len(n.Rhs)!=1 || (n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN) { reject() }
+        if selector,ok:=n.Lhs[0].(*ast.SelectorExpr); ok {
+            if n.Tok!=token.ASSIGN { reject() }; name,ok:=e.globals[e.info.Uses[selector.Sel]]; if !ok { reject() }
+            return map[string]any{"kind":"globalSet","name":name,"type":kind(e.info.TypeOf(selector)),"value":e.expr(n.Rhs[0],0)}
+        }
         id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
         var obj types.Object
         if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id] }
-        name,ok:=e.vars[obj]; if !ok { reject() }
+        name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.ForStmt:
         if n.Init!=nil || n.Post!=nil || n.Cond==nil { reject() }

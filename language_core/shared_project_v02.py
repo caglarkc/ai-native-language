@@ -11,7 +11,7 @@ from .runtime_v02 import evaluate
 from .values_v02 import Heap
 
 def decode_initial_state(state):
-    from .values_v02 import UnicodeText
+    from .values_v02 import UnicodeText, ByteString
     if not isinstance(state,dict) or set(state)!={'format','globals'} or state['format']!='0.1' or not isinstance(state['globals'],list): fail('INVALID_FORMAT','stored global state')
     declarations=[];initial={};names=[]
     for item in state['globals']:
@@ -19,10 +19,12 @@ def decode_initial_state(state):
         name=item['name'];t=_type(item['type']);v=item['initial']
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
         if t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
-        elif t.kind=='i32' and isinstance(v,str):
+        elif t.kind=='bytes' and isinstance(v,list): v=ByteString(tuple(v))
+        elif t.kind in ('i32','i64') and isinstance(v,str):
             try: n=int(v)
             except ValueError: fail('INVALID_FORMAT','stored integer')
-            if str(n)!=v or not -(1<<31)<=n<(1<<31): fail('INVALID_FORMAT','stored integer')
+            bits=32 if t.kind=='i32' else 64
+            if str(n)!=v or not -(1<<(bits-1))<=n<(1<<(bits-1)): fail('INVALID_FORMAT','stored integer')
             v=n
         elif t.kind=='bool' and type(v) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','stored global initializer')

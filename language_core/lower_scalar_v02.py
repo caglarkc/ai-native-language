@@ -22,6 +22,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
         k=node['kind'];t=node['type']
+        if k=='global':
+            out=ident();region.append({'op':'globalLoad','id':out,'name':node['name'],'type':descriptor(t)});return out,t
         if k=='variable':
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
             return scope[node['name']]
@@ -84,6 +86,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
             body_scope=dict(inner);body=statements(node['body'],body_scope,returns,depth+1,loop=True)
             region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[n][0] for n in names]})
             for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+        elif k=='globalSet':
+            value,t=expression(node['value'],region,scope)
+            if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
+            region.append({'op':'globalStore','name':node['name'],'type':descriptor(t),'value':value})
         elif k=='return':
             value,t=expression(node['value'],region,scope)
             if t!=returns: fail('INVALID_PROGRAM','Scalar return type')

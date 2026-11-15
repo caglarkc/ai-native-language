@@ -4,6 +4,7 @@ import (
     "encoding/json"
     "fmt"
     "go/ast"
+    "go/constant"
     "go/parser"
     "go/token"
     "go/types"
@@ -37,13 +38,27 @@ func extractGraph() {
     info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{}}
     g:=graphImporter{fset:fset,files:files,info:info,packages:map[string]*types.Package{},visiting:map[string]bool{}}
     for path:=range files { if _,err:=g.Import(path);err!=nil { reject() } }
-    e:=extractor{info:info,functions:map[types.Object]string{}}
-    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl); ok && gen.Tok==token.IMPORT { continue };fn,ok:=decl.(*ast.FuncDecl);if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name];if obj==nil || obj.Pkg()!=g.packages[packages[file]] { reject() };e.functions[obj]=packages[file]+"::"+fn.Name.Name } } }
+    e:=extractor{info:info,functions:map[types.Object]string{},globals:map[types.Object]string{}}
+    state:=[]map[string]any{}
+    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls {
+        gen,ok:=decl.(*ast.GenDecl);if !ok || gen.Tok==token.IMPORT { continue };if gen.Tok!=token.VAR { reject() }
+        for _,item:=range gen.Specs {
+            spec,ok:=item.(*ast.ValueSpec);if !ok || len(spec.Names)!=1 || spec.Names[0].Name=="_" || len(spec.Values)>1 { reject() }
+            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type()); name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
+            var initial any
+            if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {
+                v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }
+                if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
+            }
+            state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial})
+        }
+    } } }
+    for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl); ok && (gen.Tok==token.IMPORT || gen.Tok==token.VAR) { continue };fn,ok:=decl.(*ast.FuncDecl);if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name];if obj==nil || obj.Pkg()!=g.packages[packages[file]] { reject() };e.functions[obj]=packages[file]+"::"+fn.Name.Name } } }
     result:=[]map[string]any{}
     for _,fs:=range files { for _,file:=range fs { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue };obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() };params:=[]map[string]any{};e.vars=map[types.Object]string{}
         for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" { reject() };name:=fmt.Sprintf("p%d",i);e.vars[p]=name;params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
         result=append(result,map[string]any{"name":packages[file]+"::"+fn.Name.Name,"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
     } } }
     graph:=map[string][]string{};for path,imports:=range edges { graph[path]=[]string{};for imp:=range imports { graph[path]=append(graph[path],imp) } }
-    out,err:=json.Marshal(map[string]any{"functions":result,"imports":graph});if err!=nil || len(out)>8388608 { reject() };os.Stdout.Write(out)
+    out,err:=json.Marshal(map[string]any{"functions":result,"imports":graph,"globals":state});if err!=nil || len(out)>8388608 { reject() };os.Stdout.Write(out)
 }
