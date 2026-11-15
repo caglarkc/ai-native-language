@@ -626,3 +626,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ üreticileri heap nesnesinin sınıf kimliğiyle P virtualCall seçer; temel parametrede alt sınıf override örneği C11/C++17'de 7 döndürdü. AMD64 assembly üretildi fakat çalıştırılmadı; public nesne ABI'si ve kapsamlı doğrulama yok.
 
 - Rust üreticisine somut heap sınıf kimliği üzerinden P virtualCall kaynak üretimi eklendi; override örneğinden kaynak üretildi. Rust derleyicisi bulunmadığı için çalıştırılmadı. Böylece sanal çağrı 17 hedefte kaynak aşamasındadır; public nesne ABI, çoklu kalıtım ve kapsamlı doğrulama hâlâ yok. Rust payload exception açık ret olarak kalır.
+
+- Rust payload exception için önceki açık ret yerine kaynak üretimi eklendi: exception kullanılan programlarda `Result<..., String>` kanalı tagged `PError` tipine çevrilir; tür/atalar/mesaj, handler bağlama ve rethrow kaynakta taşınır. Örnekten kaynak üretildi ve hata imzalarının dönüşümü incelendi; ortamda rustc bulunmadığından kaynak derlenmedi veya çalıştırılmadı. Rust try içi return, örtük hata nesneleri, traceback/cause ve kapsamlı doğrulama hâlâ eksik; kaynak üretimi doğruluk kanıtı değildir.

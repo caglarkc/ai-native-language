@@ -3,7 +3,7 @@
 Generated source is unverified and rejects abrupt return in try regions.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -20,13 +20,13 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Rust shared global type')
     import json
+    has_exception=any(('"'+name+'"') in json.dumps(program,sort_keys=True) for name in ('exceptionNew','exceptionMessage','exceptionIs','throwValue')) or '"bind":' in json.dumps(program,sort_keys=True)
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','dynamic':'std::rc::Rc<Dynamic>','unit':'()'}
+    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','dynamic':'std::rc::Rc<Dynamic>','exception':'std::rc::Rc<PException>','unit':'()'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
         return names[t.kind]
@@ -61,23 +61,29 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+value+'.clone())'
+                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+value+'.clone())'
                 else: value='Value::Unit' if top else '()'
                 out.append(indent+'return Ok('+value+');');continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust nonterminal throw')
+                out.append(indent+'return Err(PError::Object('+v(op['value'])+'.clone()));');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal throw')
-                out.append(indent+'return Err('+rust_string(op['type'])+');');continue
+                out.append(indent+'return Err('+rust_string(op['type'])+('.into()' if has_exception else '')+');');continue
             if kind=='try':
                 if contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'let mut _pending'+uid+': Result<(),String> = (|| {')
                 out.extend(lower(op['body'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
                     out.append(indent+'if let Some(_error'+uid+') = _pending'+uid+'.clone().err() {')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(&_error'+uid+', &'+rust_string(name)+')' if poly else '_error'+uid+' == '+rust_string(name)
-                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {')
-                        out.append(indent+'        _pending'+uid+' = (|| {');out.extend(lower(body,dict(scope),indent+'            '));out.append(indent+'            Ok(())');out.append(indent+'        })();');out.append(indent+'    }')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        if has_exception: test='_matches_error(&_error'+uid+', &'+rust_string(name)+')' if poly else '_error'+uid+'.kind() == '+rust_string(name)
+                        else: test='_matches(&_error'+uid+', &'+rust_string(name)+')' if poly else '_error'+uid+' == '+rust_string(name)
+                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'        let '+v(bind)+' = match &_error'+uid+' { PError::Object(value)=>value.clone(), _=>panic!("exception payload unavailable") };');local[bind]=Type('exception')
+                        out.append(indent+'        _pending'+uid+' = (|| {');out.extend(lower(body,local,indent+'            '));out.append(indent+'            Ok(())');out.append(indent+'        })();');out.append(indent+'    }')
                     out.append(indent+'}')
                 out.append(indent+'let _final'+uid+': Result<(),String> = (|| {');out.extend(lower(op['finally'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
                 out.append(indent+'_final'+uid+'?;');out.append(indent+'_pending'+uid+'?;');continue
@@ -166,8 +172,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.as_ref().unwrap().len() as i32'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(&'+v(op['text'])+', '+v(op['index'])+')?'
             elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
+            elif kind=='exceptionNew': t=Type('exception');expression='Rc::new(PException { kind:'+rust_string(op['name'])+', ancestors:vec!['+', '.join(rust_string(x) for x in op['ancestors'])+'], message:'+v(op['message'])+'.as_ref().unwrap().as_ref().clone() })'
+            elif kind=='exceptionMessage': t=Type('unicode');expression='Some(Rc::new('+v(op['value'])+'.message.clone()))'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matches_exception(&'+v(op['value'])+', &'+rust_string(op['name'])+')'
             elif kind=='dynamicBox':
-                t=Type('dynamic');source=scope[op['value']];variant={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict'}[source.kind];expression='Rc::new(Dynamic { tag:'+rust_string(repr(source))+', value:Value::'+variant+'('+v(op['value'])+'.clone()) })'
+                t=Type('dynamic');source=scope[op['value']];variant={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','exception':'Exception'}[source.kind];expression='Rc::new(Dynamic { tag:'+rust_string(repr(source))+', value:Value::'+variant+'('+v(op['value'])+'.clone()) })'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+rust_string(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(_dynamic_unbox(&'+v(op['value'])+', '+rust_string(repr(t))+')?)'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.borrow_mut().dict_new()?'
@@ -176,25 +185,25 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictContains': t=Type('bool');expression='_heap.borrow_mut().dict_contains(&'+v(op['dict'])+', &'+v(op['key'])+')?'
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().dict_get(&'+v(op['dict'])+', &'+v(op['key'])+')?)'
             elif kind=='dictSet':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().dict_set(&'+v(op['dict'])+', &'+v(op['key'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().dict_set(&'+v(op['dict'])+', &'+v(op['key'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='dictDelete': out.append(indent+'_heap.borrow_mut().dict_delete(&'+v(op['dict'])+', &'+v(op['key'])+')?;');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.borrow_mut().array_new('+rust_string(op['element'].kind)+', '+v(op['length'])+')?'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.borrow_mut().array_length(&'+v(op['array'])+')?'
             elif kind=='arrayLoad':
                 t=scope[op['array']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().array_load(&'+v(op['array'])+', '+v(op['index'])+')?)'
             elif kind=='arrayAppend':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_append(&'+v(op['array'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_append(&'+v(op['array'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='arrayStore':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);pairs=[]
                 for field,key in op['fields'].items():
-                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[ft.kind]+'('+v(key)+'.clone()))')
+                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[ft.kind]+'('+v(key)+'.clone()))')
                 expression='_heap.borrow_mut().allocate('+rust_string(op['class'])+', vec!['+', '.join(pairs)+'])?'
             elif kind=='load':
                 t=classes[scope[op['object']].nominal][op['field']];expression='_as_'+t.kind+'(_heap.borrow_mut().load(&'+v(op['object'])+', '+rust_string(op['field'])+')?)'
             elif kind=='store':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
@@ -209,8 +218,9 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Rust 0.2 explicit terminal return required')
         return out
     lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
-           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Dynamic(Rc<Dynamic>), Unit }',
+           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), F64(u64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Dict(Option<Rc<RefCell<Dict>>>), Dynamic(Rc<Dynamic>), Exception(Rc<PException>), Unit }',
            '#[derive(Debug)] pub struct Obj { id:usize, kind:String, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
+           '#[derive(Debug,Clone)] pub struct PException { kind:String, ancestors:Vec<String>, message:Vec<i32> } impl PException { pub fn type_name(&self)->&str { &self.kind } pub fn ancestors(&self)->&[String] { &self.ancestors } pub fn message(&self)->&[i32] { &self.message } }',
            '#[derive(Debug)] pub struct Dynamic { tag:String, value:Value }',
            'fn _dynamic_unbox(x:&Rc<Dynamic>,tag:String)->Result<Value,String> { if x.tag!=tag { return Err("python.TypeError".into()) } Ok(x.value.clone()) }',
            '#[derive(Debug)] pub struct Dict { id:usize, values:std::collections::HashMap<Vec<i32>,Value>, order:Vec<Vec<i32>> }',
@@ -254,7 +264,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
           'fn _big_div(a:&num_bigint::BigInt,b:&num_bigint::BigInt,kind:String)->Result<num_bigint::BigInt,String> { let zero=num_bigint::BigInt::from(0); if b==&zero { return Err("python.ZeroDivisionError".into()) }; let mut q=a/b; let mut r=a%b; if r!=zero && ((a<&zero)!=(b<&zero)) { q-=1; r+=b; } Ok(_big(if kind=="floorDiv" {q} else {r})) }',
           'fn _unicode_at_big(s:&Option<Rc<Vec<i32>>>,i:&num_bigint::BigInt)->Result<Option<Rc<Vec<i32>>>,String> { if i<&num_bigint::BigInt::from(i32::MIN) || i>&num_bigint::BigInt::from(i32::MAX) { return Err("python.IndexError".into()) }; let n=i.to_string().parse::<i32>().map_err(|_|"python.IndexError".to_string())?; _unicode_at(s,n) }'])
     lines.extend(['fn _f64_op(a:u64,b:u64,k:String)->Result<u64,String> { let x=f64::from_bits(a); let y=f64::from_bits(b); if k=="f64Div" && y==0.0 { return Err("python.ZeroDivisionError".into()) }; let z=match k.as_str() { "f64Add"=>x+y, "f64Sub"=>x-y, "f64Mul"=>x*y, "f64Div"=>x/y, _=>panic!("INVALID_PROGRAM") }; Ok(z.to_bits()) }', 'fn _f64_compare(a:u64,b:u64,k:String)->Result<bool,String> { let x=f64::from_bits(a); let y=f64::from_bits(b); Ok(match k.as_str() { "f64Eq"=>x==y, "f64Lt"=>x<y, "f64Le"=>x<=y, "f64Gt"=>x>y, "f64Ge"=>x>=y, _=>panic!("INVALID_PROGRAM") }) }'])
-    value_kinds=[('f64','F64'),('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array'),('dict','Dict'),('dynamic','Dynamic')]
+    value_kinds=[('f64','F64'),('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array'),('dict','Dict'),('dynamic','Dynamic'),('exception','Exception')]
     if has_bigint: value_kinds.append(('bigint','Bigint'))
     for kind, variant in value_kinds:
         lines.append('fn _as_'+kind+'(v:Value)->'+names[kind]+' { if let Value::'+variant+'(x)=v { x } else { panic!("INVALID_PROGRAM") } }')
@@ -307,4 +317,13 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     heap_init=('if project.contract!='+rust_string(contract)+' { return Outcome {result:Err("INVALID_GLOBAL".into()),events:vec![]} }; let heap=project.heap.clone(); let event_start=heap.borrow().events.len();' if global_manifest is not None else 'let heap=Rc::new(RefCell::new(Heap::default()));')
     events=('heap.borrow().events[event_start..].to_vec()' if global_manifest is not None else 'heap.borrow().events.clone()')
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events='+events+'; Outcome { result, events } }')
+    if has_exception:
+        at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
+        lines[at:at]=[
+          '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>) }',
+          'impl From<String> for PError { fn from(x:String)->Self { PError::Type(x) } } impl From<&str> for PError { fn from(x:&str)->Self { PError::Type(x.to_string()) } }',
+          'impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind } } }',
+          'fn _matches_exception(e:&Rc<PException>,caught:&str)->bool { e.kind==caught || e.ancestors.iter().any(|x| x==caught) }',
+          'fn _matches_error(e:&PError,caught:&str)->bool { match e { PError::Type(x)=>_matches(x,caught), PError::Object(x)=>_matches_exception(x,caught) } }']
+        lines=[line.replace(',String>',',PError>') for line in lines]
     return '\n'.join(lines)+'\n'
