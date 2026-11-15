@@ -1,0 +1,105 @@
+"""Experimental named P/0.2 module collection with source provenance.
+
+Each public entry is an independent P program. Cross-entry calls, foreign
+bindings and effect declarations are deliberately rejected, not inferred.
+"""
+import copy
+import hashlib
+import secrets
+from .codec import canonical, fail, parse
+from .schema_v02 import validate
+from .source_project import import_project
+from .targets_v02 import emit_source
+from .transactions_v02 import MemoryProject, ID
+
+_MAGIC=b'AIPROJ02\n'
+
+def _name(value):
+    if not isinstance(value,str) or not value or len(value.encode('utf-8'))>4096: fail('INVALID_FORMAT','module or public name')
+    return value
+
+def _revision():
+    value=secrets.token_hex(16)
+    while value=='0'*32: value=secrets.token_hex(16)
+    return value
+
+def validate_collection(collection):
+    if not isinstance(collection,dict) or set(collection)!={'format','revision','modules'} or collection['format']!='0.1': fail('INVALID_FORMAT','collection fields')
+    if not isinstance(collection['revision'],str) or not ID.fullmatch(collection['revision']): fail('INVALID_FORMAT','collection revision')
+    modules=collection['modules']
+    if not isinstance(modules,list) or not 1<=len(modules)<=1000: fail('RESOURCE_LIMIT','module count')
+    names=[];ids=set()
+    for module in modules:
+        if not isinstance(module,dict) or set(module)!={'name','exports','dependencies','effects'}: fail('INVALID_FORMAT','module fields')
+        names.append(_name(module['name']))
+        if module['dependencies']!=[] or module['effects']!=[]: fail('UNSUPPORTED_FEATURE','external dependency or effect binding')
+        exports=module['exports']
+        if not isinstance(exports,list) or not 1<=len(exports)<=1000: fail('RESOURCE_LIMIT','export count')
+        public=[]
+        for entry in exports:
+            if not isinstance(entry,dict) or set(entry)!={'name','sourceManifestHash','program'}: fail('INVALID_FORMAT','export fields')
+            public.append(_name(entry['name']))
+            h=entry['sourceManifestHash']
+            if not isinstance(h,str) or len(h)!=64 or any(c not in '0123456789abcdef' for c in h): fail('INVALID_FORMAT','source hash')
+            validate(entry['program']);pid=entry['program']['programId']
+            if pid in ids: fail('CONFLICT','duplicate program identity')
+            ids.add(pid)
+        if public!=sorted(set(public)): fail('INVALID_FORMAT','export ordering')
+    if names!=sorted(set(names)): fail('INVALID_FORMAT','module ordering')
+    return collection
+
+def import_collection(specs,sources):
+    """Import named entries from separately validated source manifests."""
+    if not isinstance(specs,list) or not specs or len(specs)>1000: fail('INVALID_FORMAT','module specifications')
+    modules=[]
+    for spec in specs:
+        if not isinstance(spec,dict) or set(spec)!={'name','exports'} or not isinstance(spec['exports'],list) or not spec['exports']: fail('INVALID_FORMAT','module specification')
+        exports=[]
+        for item in spec['exports']:
+            if not isinstance(item,dict) or set(item)!={'name','manifest'}: fail('INVALID_FORMAT','export specification')
+            manifest=item['manifest']
+            if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list) or not isinstance(sources,dict): fail('INVALID_FORMAT','source manifest')
+            try: selected={record['path']:sources[record['path']] for record in manifest['sources']}
+            except (KeyError,TypeError): fail('UNRESOLVED_BINDING','source artifact missing')
+            result=import_project(manifest,selected)
+            if result['semantic']!='0.2': fail('UNSUPPORTED_FEATURE','collection semantic')
+            exports.append({'name':_name(item['name']),'sourceManifestHash':result['sourceManifestHash'],'program':result['program']})
+        exports.sort(key=lambda x:x['name'])
+        modules.append({'name':_name(spec['name']),'exports':exports,'dependencies':[],'effects':[]})
+    modules.sort(key=lambda x:x['name'])
+    return validate_collection({'format':'0.1','revision':_revision(),'modules':modules})
+
+def encode_collection(collection):
+    validate_collection(collection);raw=canonical(collection)
+    if len(raw)>128*1024*1024: fail('RESOURCE_LIMIT','collection size')
+    return _MAGIC+hashlib.sha256(raw).digest()+raw
+
+def decode_collection(data):
+    if not isinstance(data,bytes) or len(data)<len(_MAGIC)+32 or not data.startswith(_MAGIC): fail('INVALID_FORMAT','collection header')
+    checksum=data[len(_MAGIC):len(_MAGIC)+32];raw=data[len(_MAGIC)+32:]
+    if hashlib.sha256(raw).digest()!=checksum: fail('INTEGRITY_FAILURE','collection hash')
+    value=parse(raw)
+    if canonical(value)!=raw: fail('INVALID_FORMAT','noncanonical collection')
+    return validate_collection(value)
+
+class MultiProject:
+    """Process-local collection edits; no crash/concurrency or ledger persistence."""
+    def __init__(self,collection):
+        self._state=copy.deepcopy(validate_collection(collection));self._projects={(m['name'],e['name']):MemoryProject(e['program']) for m in self._state['modules'] for e in m['exports']}
+    def snapshot(self): return copy.deepcopy(self._state)
+    def _entry(self,module,name):
+        for m in self._state['modules']:
+            if m['name']==module:
+                for e in m['exports']:
+                    if e['name']==name: return e
+        fail('UNRESOLVED_BINDING','public entry')
+    def apply(self,module,name,txid,expected_collection,expected_program,edits):
+        if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        entry=self._entry(module,name);updated=self._projects[(module,name)].apply(txid,expected_program,edits)
+        entry['program']=updated;self._state['revision']=_revision();return self.snapshot()
+    def emit(self,module,name,target,*,expected_collection):
+        if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        return emit_source(self._entry(module,name)['program'],target)
+    def package(self,*,expected_collection):
+        if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        return encode_collection(self._state)
