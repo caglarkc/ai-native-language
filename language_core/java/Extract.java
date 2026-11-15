@@ -295,9 +295,12 @@ class Extract {
     if(t instanceof BlockTree block) {
       if(block.getStatements().size()==1) return statement(new TreePath(path,block.getStatements().get(0)),returnType,depth+1);
       int count=block.getStatements().size();
-      if(count>=2 && block.getStatements().get(count-2) instanceof WhileLoopTree loop) {
+      int loopIndex=-1;
+      for(int i=0;i<count;i++) if(block.getStatements().get(i) instanceof WhileLoopTree) { loopIndex=i; break; }
+      if(loopIndex>=0 && loopIndex<count-1 && (extended || loopIndex==count-2)) {
+        WhileLoopTree loop=(WhileLoopTree)block.getStatements().get(loopIndex);
         StringJoiner initializers=new StringJoiner(",","[","]");
-        for(int i=0;i<count-2;i++) {
+        for(int i=0;i<loopIndex;i++) {
           if(!(block.getStatements().get(i) instanceof VariableTree variable) || variable.getInitializer()==null || !variable.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("local initializer");
           TreePath vp=new TreePath(path,variable); Element element=trees.getElement(vp); TreePath value=new TreePath(vp,variable.getInitializer());
           if(element==null || element.getKind()!=ElementKind.LOCAL_VARIABLE || !type(value).equals(element.asType().toString())) throw new IllegalArgumentException("local binding");
@@ -339,7 +342,13 @@ class Extract {
           }
           assignments.add("{\"name\":"+q(element.getSimpleName().toString())+",\"expression\":"+value+"}");
         }
-        return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1)+"}";
+        String after;
+        if(extended) {
+          StringJoiner tail=new StringJoiner(",","[","]");
+          for(int i=loopIndex+1;i<count;i++) tail.add(statement(new TreePath(path,block.getStatements().get(i)),returnType,depth+1));
+          after="{\"kind\":\"sequence\",\"items\":"+tail+"}";
+        } else after=statement(new TreePath(path,block.getStatements().get(count-1)),returnType,depth+1);
+        return "{\"kind\":\"loop\",\"initializers\":"+initializers+",\"condition\":"+expression(condition,0)+",\"assignments\":"+assignments+",\"after\":"+after+"}";
       }
       if(extended && count==0) return "{\"kind\":\"sequence\",\"items\":[]}";
       if(extended && count>0) {

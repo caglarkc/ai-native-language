@@ -909,3 +909,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go source graphs accept blank imports of supplied packages. They remain graph dependencies and use the existing opt-in ordered runtime initializer path; a two-package smoke confirmed the blank-imported package initializer set its shared global to 42 before the root entry ran. External packages, dot imports, general effects and full Go module/build semantics remain unsupported.
 
 - Java's bounded while body additionally permits already-supported field/array/global stores and void calls, preserving their order relative to local updates. JDK 17 extraction and P smoke for three object-field stores returned 2. This inherits the individual statement restrictions; arbitrary control, break/continue, broad exception behavior, and target execution were not verified.
+
+- The Java P/0.2 bounded while form can now retain multiple supported statements after the loop, including subsequent local declarations; an object-update/late-local P smoke returned 42. The legacy 0.1 record shape is retained. Multiple loops in a block, general statements before the loop, and broader validation remain open.
