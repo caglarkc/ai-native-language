@@ -15,7 +15,7 @@ import (
     "strings"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; capacities map[types.Object]int; rangeIndexes map[types.Object]int; frozen map[types.Object]bool; nextVar int }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; capacities map[types.Object]int; rangeIndexes map[types.Object]int; frozen map[types.Object]bool; branchDepth int; loopDepth int; nextVar int }
 func reject() { panic("unsupported Go source") }
 // Until build contexts are modeled, reject names that may select a platform,
 // architecture or test build. This also conservatively rejects other underscores.
@@ -47,10 +47,10 @@ func (e *extractor) sliceLimits(x ast.Expr) (int,int) {
     if p,ok:=x.(*ast.ParenExpr);ok { return e.sliceLimits(p.X) }
     if literal,ok:=x.(*ast.CompositeLit);ok { if len(literal.Elts)>1000000 { reject() };for _,item:=range literal.Elts { if _,ok:=item.(*ast.KeyValueExpr);ok { reject() } };return len(literal.Elts),len(literal.Elts) }
     if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];if _,ok:=obj.(*types.Nil);ok { return 0,0 };length,exists:=e.bounds[obj];capacity,valid:=e.capacities[obj];if exists && valid { return length,capacity } }
-    if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=length };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
+    if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);if length<0 { reject() };low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=length };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
     if call,ok:=x.(*ast.CallExpr);ok { name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="make" && (len(call.Args)==2 || len(call.Args)==3) { length:=e.constantIndex(call.Args[1]);capacity:=length;if len(call.Args)==3 { capacity=e.constantIndex(call.Args[2]) };if length>capacity { reject() };return length,capacity }
-        if builtin.Name()=="append" && len(call.Args)>=2 { length,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 { reject() };count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() };count,_=e.sliceLimits(call.Args[1]);if count>1000000 { reject() } };length+=count;if length>1000000 { reject() };if length>capacity { return length,-1 };return length,capacity }
+        if builtin.Name()=="append" && len(call.Args)>=2 { length,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 || length<0 { reject() };count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() };count,_=e.sliceLimits(call.Args[1]);if count<0 || count>1000000 { reject() } };length+=count;if length>1000000 { reject() };if length>capacity { return length,-1 };return length,capacity }
     }
     reject();return 0,0
 }
@@ -71,7 +71,7 @@ func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
     name,ok:=call.Fun.(*ast.Ident);if !ok || call.Ellipsis.IsValid() || len(call.Args)!=2 { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok || builtin.Name()!="copy" { reject() }
     if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() }
     left,right:=e.expr(call.Args[0],depth+1),e.expr(call.Args[1],depth+1);if left["type"]!=right["type"] || !strings.HasPrefix(left["type"].(string),"slice:") { reject() }
-    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n>1000000 { reject() }
+    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n<0 || n>1000000 { reject() }
     return map[string]any{"kind":"sliceCopy","type":"i32","destination":left,"source":right,"count":n}
 }
 func zeroValue(t types.Type) map[string]any {
@@ -206,13 +206,16 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.ExprStmt:
         call,ok:=n.X.(*ast.CallExpr);if !ok { reject() };name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="copy" { return map[string]any{"kind":"effect","value":e.sliceCopy(call,depth+1)} }
-        if builtin.Name()=="clear" && !call.Ellipsis.IsValid() && len(call.Args)==1 { if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };slice:=e.expr(call.Args[0],depth+1);if !strings.HasPrefix(slice["type"].(string),"slice:") { reject() };length,_:=e.sliceLimits(call.Args[0]);return map[string]any{"kind":"effect","value":map[string]any{"kind":"sliceClear","type":"i32","array":slice,"count":length}} }
+        if builtin.Name()=="clear" && !call.Ellipsis.IsValid() && len(call.Args)==1 { if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };slice:=e.expr(call.Args[0],depth+1);if !strings.HasPrefix(slice["type"].(string),"slice:") { reject() };length,_:=e.sliceLimits(call.Args[0]);if length<0 { reject() };return map[string]any{"kind":"effect","value":map[string]any{"kind":"sliceClear","type":"i32","array":slice,"count":length}} }
         reject()
     case *ast.ReturnStmt:
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
     case *ast.IfStmt:
-        if n.Init!=nil { reject() };otherwise:=map[string]any{"kind":"sequence","items":[]map[string]any{}};if n.Else!=nil { otherwise=e.stmt(n.Else,depth+1) }
-        return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":otherwise}
+        if n.Init!=nil { reject() };condition:=e.expr(n.Cond,0);beforeLengths:=map[types.Object]int{};beforeCaps:=map[types.Object]int{};for obj,n:=range e.bounds { beforeLengths[obj]=n };for obj,n:=range e.capacities { beforeCaps[obj]=n }
+        e.branchDepth++;yes:=e.stmt(n.Body,depth+1);e.branchDepth--;yesLengths:=e.bounds;yesCaps:=e.capacities;e.bounds=map[types.Object]int{};e.capacities=map[types.Object]int{};for obj,n:=range beforeLengths { e.bounds[obj]=n };for obj,n:=range beforeCaps { e.capacities[obj]=n }
+        otherwise:=map[string]any{"kind":"sequence","items":[]map[string]any{}};if n.Else!=nil { e.branchDepth++;otherwise=e.stmt(n.Else,depth+1);e.branchDepth-- }
+        for obj:=range beforeLengths { if yesLengths[obj]!=e.bounds[obj] { e.bounds[obj]=-1 };if yesCaps[obj]!=e.capacities[obj] { e.capacities[obj]=-1 } }
+        return map[string]any{"kind":"if","condition":condition,"then":yes,"else":otherwise}
     case *ast.DeclStmt:
         decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
         spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)>1 || spec.Names[0].Name=="_" { reject() }
@@ -263,7 +266,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         }
         id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
         var obj types.Object
-        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.sliceValue(n.Rhs[0],kind(obj.Type()),0);length,capacity:=e.sliceLimits(n.Rhs[0]);if depth!=2 && (e.bounds[obj]!=length || e.capacities[obj]!=capacity) { reject() };e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
+        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.sliceValue(n.Rhs[0],kind(obj.Type()),0);length,capacity:=e.sliceLimits(n.Rhs[0]);if depth!=2 && (e.loopDepth>0 || e.branchDepth==0) && (e.bounds[obj]!=length || e.capacities[obj]!=capacity) { reject() };e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.IncDecStmt:
@@ -290,7 +293,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.RangeStmt:
         if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok { reject() }
         var value *ast.Ident;if n.Value!=nil { value,ok=n.Value.(*ast.Ident);if !ok { reject() } }
-        source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
+        source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok || bound<0 { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
         items:=[]map[string]any{};valueName:="";indexName:=""
         if key.Name!="_" {
             if n.Tok!=token.DEFINE { reject() };obj:=e.info.Defs[key];if obj==nil || !types.Identical(obj.Type(),types.Typ[types.Int]) { reject() };e.nextVar++;indexName=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=indexName;e.rangeIndexes[obj]=bound;items=append(items,map[string]any{"kind":"local","name":indexName,"type":"i32","new":true,"value":map[string]any{"kind":"literal","type":"i32","value":"0"}})
@@ -306,14 +309,14 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         e.nextVar++;captured:=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":captured,"type":sliceType,"new":true,"value":e.expr(source,depth+1)})
         bodyItems:=[]map[string]any{};if indexName!="" { bodyItems=append(bodyItems,map[string]any{"kind":"local","name":indexName,"type":"i32","new":false,"value":counterValue}) }
         if valueName!="" { array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue};bodyItems=append(bodyItems,map[string]any{"kind":"local","name":valueName,"type":element,"new":false,"value":load}) }
-        bodyItems=append(bodyItems,e.stmt(n.Body,depth+1));body:=map[string]any{"kind":"sequence","items":bodyItems}
+        e.loopDepth++;loopBody:=e.stmt(n.Body,depth+1);e.loopDepth--;bodyItems=append(bodyItems,loopBody);body:=map[string]any{"kind":"sequence","items":bodyItems}
         post:=map[string]any{"kind":"local","name":counter,"type":"i32","new":false,"value":map[string]any{"kind":"binary","type":"i32","op":"add","left":counterValue,"right":one}}
         items=append(items,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post});return map[string]any{"kind":"sequence","items":items}
     case *ast.ForStmt:
         out:=[]map[string]any{}; if n.Init!=nil { out=append(out,e.stmt(n.Init,depth+1)) }
         condition:=map[string]any{"kind":"literal","type":"bool","value":true}
         if n.Cond!=nil { condition=e.expr(n.Cond,0) }
-        body:=e.stmt(n.Body,depth+1);post:=map[string]any{"kind":"sequence","items":[]map[string]any{}}
+        e.loopDepth++;body:=e.stmt(n.Body,depth+1);e.loopDepth--;post:=map[string]any{"kind":"sequence","items":[]map[string]any{}}
         if n.Post!=nil { post=e.stmt(n.Post,depth+1) }
         out=append(out,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post})
         return map[string]any{"kind":"sequence","items":out}
