@@ -1,5 +1,6 @@
 """Experimental Kotlin multi-entry source with one shared project heap."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
@@ -12,12 +13,21 @@ from .values_v02 import Type
 def emit_kotlin_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_kotlin(entry['program'],global_manifest=manifest);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_kotlin(program,global_manifest=manifest);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','Kotlin emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
@@ -81,6 +91,13 @@ def emit_kotlin_project(collection):
     api.extend(['  data class DictionaryEntry(val key:IntArray,val value:Any?)',
       '  fun newDictionary(project:Project,kind:String,entries:List<DictionaryEntry>):DictionaryHandle { require(kind in setOf("bool","i32","i64","bigint","f64","unicode","dynamic"'+''.join(', '+kt(repr(Type('ref',cid))) for cid in classes)+')); val checked=entries.map { require(it.key.size<=1000000 && it.key.all { x -> x>=0 && x<=1114111 }); DictionaryEntry(it.key.clone(),_ownedValue(project,kind,it.value)) }; val keys=checked.map { it.key.toList() }.toSet(); val h=project.heap; require(h.sequence+1<=10000 && h.elements+keys.size<=1000000 && h.keyUnits+keys.sumOf { it.size }<=1000000 && h.events.size+checked.size+1<=100000); val d=h.dictNew(kind); checked.forEach { h.dictSet(d,it.key,it.value) }; return DictionaryHandle(h,d) }',
       '  fun dictionaryItems(project:Project,handle:DictionaryHandle):List<DictionaryEntry> { require(handle.owner === project.heap); return handle.value.values.map { (key,value) -> DictionaryEntry(key.toIntArray(),if(value is Dynamic) DynamicHandle(value) else if(value is Obj) ObjectHandle(project.heap,value) else _objectValue(handle.value.kind,value)) } }'])
+    api.extend(['  private fun ownedAddress(p:Project,h:AddressHandle,kind:String):Addr { require(h.owner===p.heap && p.heap.addressIs(h.value,kind)); return h.value }',
+      '  fun arrayAddress(p:Project,h:ArrayHandle,kind:String,offset:Long):AddressHandle { require(h.owner===p.heap && h.value.owner===p.heap && h.value.kind==kind && kind in setOf("bool","i32","i64")); return AddressHandle(p.heap,p.heap.addressArray(h.value,offset)) }',
+      '  fun fieldAddress(p:Project,h:ObjectHandle,field:String):AddressHandle { require(h.owner===p.heap && h.value.owner===p.heap); return AddressHandle(p.heap,p.heap.addressField(h.value,field)) }',
+      '  fun addressRead(p:Project,h:AddressHandle,kind:String):Any? = _objectValue(kind,p.heap.addressLoad(ownedAddress(p,h,kind)))',
+      '  fun addressWrite(p:Project,h:AddressHandle,kind:String,value:Any?) { p.heap.addressStore(ownedAddress(p,h,kind),_objectValue(kind,value)) }',
+      '  fun addressAdvance(p:Project,h:AddressHandle,kind:String,delta:Long):AddressHandle = AddressHandle(p.heap,p.heap.addressAdd(ownedAddress(p,h,kind),delta))',
+      '  fun invalidateAddress(p:Project,h:AddressHandle,kind:String) { p.heap.addressInvalidate(ownedAddress(p,h,kind).base) }'])
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
