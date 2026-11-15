@@ -5,7 +5,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_dart(program, *, effect_manifest=None, global_manifest=None):
+def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -264,11 +265,15 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  int addressCount=0; final addressEpoch=Map<Object,int>.identity(); final addressDead=Set<Object>.identity(); final _addresses=Set<Addr>.identity();',
+           '  final ownedRoots=Map<Obj,Obj>.identity(); final ownedGraphs=Map<Obj,Set<Obj>>.identity(); final ownedEdges=Map<Obj,Set<String>>.identity();',
+           '  void checkOwnedAlive(Obj o) { if(ownedRoots.containsKey(o) && addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior"); }',
+           '  List<String> ownedFields(Obj o) { '+''.join('if(o.kind=='+text(cid)+') return <String>['+', '.join(text(name) for name,t in fields.items() if t.kind=='ref')+']; ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'throw ArgumentError("unsupported owned object layout"); }',
+           '  void claimOwned(List<Obj?> roots) { final plans=Map<Obj,Set<Obj>>.identity(), owners=Map<Obj,Obj>.identity(), edges=Map<Obj,Set<String>>.identity(); for(final root in roots) { if(root==null || plans.containsKey(root)) continue; final pending=<Obj>[root], nodes=Set<Obj>.identity(); while(pending.isNotEmpty) { final o=pending.removeLast(); if(!identical(o.owner,this)) throw ArgumentError("foreign owned object"); if(addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior"); if(!nodes.add(o)) throw ArgumentError("aliased owned subobject"); final owner=ownedRoots[o] ?? owners[o]; if(owner!=null && !identical(owner,root)) throw ArgumentError("subobject already owned"); owners[o]=root; for(final f in ownedFields(o)) { final child=o.fields[f]; if(child is! Obj || !identical(child.owner,this)) throw ArgumentError("invalid owned subobject"); (edges[o] ??= <String>{}).add(f); pending.add(child); } } final old=ownedGraphs[root]; if(old!=null && (old.length!=nodes.length || !old.containsAll(nodes))) throw ArgumentError("owned graph changed"); plans[root]=nodes; } ownedRoots.addAll(owners); ownedGraphs.addAll(plans); for(final e in edges.entries) { (ownedEdges[e.key] ??= <String>{}).addAll(e.value); } }',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  String objectClass(Obj? o) { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind; }',
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,this,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
-           '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
-           '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
+           '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); log(["load",o.id,f]); return o.fields[f]; }',
+           '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); if((ownedEdges[o]?.contains(f) ?? false) && !identical(o.fields[f],v)) throw ArgumentError("owned subobject cannot be rebound"); log(["store",o.id,f]); o.fields[f]=v; }',
            '  Dict dictNew(String kind) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final d=Dict(++sequence,kind); log(["dict_new",d.id]); return d; }',
            '  int dictLength(Dict? d) { if(d==null) throw VMThrow("java.lang.NullPointerException"); log(["dict_length",d.id]); return d.values.length; }',
            '  List<int>? dictKeyAt(Dict? d,int i) { if(d==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=d.values.length) throw VMThrow("python.IndexError"); log(["dict_key_at",d.id,i]); final key=d.values.keys.elementAt(i); return key.isEmpty ? <int>[] : key.split(",").map(int.parse).toList(); }',
@@ -293,7 +298,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  bool addressEqual(Addr? a,Addr? b) { if(a==null || b==null) return identical(a,b); addressPair(a,b); return a.offset==b.offset; }',
            '  bool addressLess(Addr? a,Addr? b) { addressPair(a,b); return a!.offset<b!.offset; }',
            '  int addressDiff(Addr? a,Addr? b) { addressPair(a,b); return a!.offset-b!.offset; }',
-           '  void addressInvalidate(Object? b) { if(b is Arr && identical(b.owner,this) || b is Obj && identical(b.owner,this)) { addressDead.add(b!); } else { throw ArgumentError("invalid address base"); } }',
+           '  void addressInvalidate(Object? b) { if(!(b is Arr && identical(b.owner,this) || b is Obj && identical(b.owner,this))) throw ArgumentError("invalid address base"); if(b is Obj && ownedRoots.containsKey(b)) { if(!identical(ownedRoots[b],b)) throw ArgumentError("cannot invalidate owned subobject"); addressDead.addAll(ownedGraphs[b]!); } else { addressDead.add(b!); } }',
            '  void arrayAppend(Arr? a,Object? v) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.length>=1000000 || elements>=1000000) throw StateError("RESOURCE_LIMIT"); log(["array_append",a.id,a.values.length]); a.values.add(v); elements++; addressEpoch[a]=epoch(a)+1; }',
            '  void arrayPop(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log(["array_pop",a.id,a.values.length-1]); a.values.removeLast(); elements--; addressEpoch[a]=epoch(a)+1; }',
            '  void arrayStore(Arr? a,int i,Object? v) { final x=check(a,i); log(["array_store",x.id,i]); x.values[i]=v; }',
@@ -382,6 +387,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || !_heap._addresses.contains('+arg+'._value) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid address handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    if _owned_aggregate:
+        roots=[v(op['id'])+'?._value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
+        lines.append('  _heap.claimOwned(<Obj?>['+', '.join(roots)+']);')
     lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value is Addr ? AddressHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
