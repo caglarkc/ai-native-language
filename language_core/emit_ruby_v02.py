@@ -19,7 +19,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -161,21 +161,21 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
-           '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
-           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; end',
+           '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Dict = Struct.new(:id, :values)',
+           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
            '    def owns_object?(o); o && @objects[o.object_id].equal?(o); end', '    def object_class(o); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; o.kind; end',
            '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,kind,fields.dup); @objects[o.object_id]=o; log("allocate",o.id,kind); o; end',
            '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("load",o.id,f); o.fields.fetch(f); end',
            '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
            '    def dict_new; raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; d=Dict.new(@sequence,{}); @dicts[d.object_id]=d; log("dict_new",d.id); d; end',
-           '    def owns_dict?(d); d && @dicts[d.object_id].equal?(d); end', '    def dict_length(d); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_length",d.id); d.values.length; end',
+           '    def owns_array?(a); a && @arrays[a.object_id].equal?(a); end', '    def owns_dict?(d); d && @dicts[d.object_id].equal?(d); end', '    def dict_length(d); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_length",d.id); d.values.length; end',
            '    def dict_key_at(d,i); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.IndexError") if i<0 || i>=d.values.length; log("dict_key_at",d.id,i); d.values.keys[i].dup; end',
            '    def dict_contains(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_contains",d.id,k.dup); d.values.key?(k); end',
            '    def dict_get(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_get",d.id,k.dup); d.values.fetch(k); end',
            '    def dict_set(d,k,v); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; fresh=!d.values.key?(k); raise "RESOURCE_LIMIT" if fresh && (@elements>=1000000 || @key_units+k.length>1000000); log("dict_set",d.id,k.dup); d.values[k.dup.freeze]=v; if fresh; @elements+=1; @key_units+=k.length; end; end',
            '    def dict_delete(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_delete",d.id,k.dup); d.values.delete(k); @elements-=1; @key_units-=k.length; end',
-           '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64" || kind=="bigint") ? 0 : kind=="f64" ? FloatValue.new(0) : kind=="dynamic" ? Dynamic.new('+text(repr(Type('bool')))+',false).freeze : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,Array.new(n,x)); log("array_new",a.id,n); a; end',
+           '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64" || kind=="bigint") ? 0 : kind=="f64" ? FloatValue.new(0) : kind=="dynamic" ? Dynamic.new('+text(repr(Type('bool')))+',false).freeze : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,kind,Array.new(n,x)); @arrays[a.object_id]=a; log("array_new",a.id,n); a; end',
            '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
@@ -216,12 +216,14 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
         ref_tags=', '.join(text(repr(Type('ref',cid,nullable)))+'=>['+', '.join(text(child) for child in classes if cid in classes.mro[child])+']' for cid in classes for nullable in (False,True))
-        lines.extend(['  class ProjectState', '    attr_reader :heap, :contract', '    def initialize(heap,contract,types,slots); @heap=heap; @contract=contract; @types=types; @slots=slots; @handles=ObjectSpace::WeakMap.new; @dict_handles=ObjectSpace::WeakMap.new; end',
+        lines.extend(['  class ProjectState', '    attr_reader :heap, :contract', '    def initialize(heap,contract,types,slots); @heap=heap; @contract=contract; @types=types; @slots=slots; @handles=ObjectSpace::WeakMap.new; @dict_handles=ObjectSpace::WeakMap.new; @array_handles=ObjectSpace::WeakMap.new; end',
           '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="dynamic"; refs={'+ref_tags+'}; if value.instance_of?(Dynamic) && refs.key?(value.tag); raise ArgumentError unless @heap.owns_object?(value.value) && refs[value.tag].include?(value.value.kind); return Dynamic.new(value.tag,value.value).freeze; end; tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless value.instance_of?(Dynamic) && tags.key?(value.tag); return Dynamic.new(value.tag,check(value.value,[tags.fetch(value.tag),false])).freeze; elsif kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="f64"; raise ArgumentError unless value.instance_of?(FloatValue); value=FloatValue.new(value.bits); elsif kind=="bigint"; raise ArgumentError unless value.instance_of?(Integer) && value.abs.to_s.length<=4096; elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
           '    def wrap_object(value); raise ArgumentError unless @heap.owns_object?(value); token=Object.new; @handles[token]=value; token; end',
           '    def resolve_object(token,allowed); value=@handles[token]; raise ArgumentError unless @heap.owns_object?(value) && allowed.include?(value.kind); value; end',
           '    def wrap_dict(value,kind); raise ArgumentError unless @heap.owns_dict?(value); token=Object.new; @dict_handles[token]=[value,kind]; token; end',
           '    def resolve_dict(token,kind); record=@dict_handles[token]; raise ArgumentError unless record && record[1]==kind && @heap.owns_dict?(record[0]); record[0]; end',
+          '    def wrap_array(value); raise ArgumentError unless @heap.owns_array?(value); token=Object.new; @array_handles[token]=value; token; end',
+          '    def resolve_array(token,kind); value=@array_handles[token]; raise ArgumentError unless @heap.owns_array?(value) && value.kind==kind; value; end',
           '    def read(name); raise ArgumentError unless @types.key?(name); @heap.log("global_load",name); @slots.fetch(name); end',
           '    def write(name,value); raise ArgumentError unless @types.key?(name); value=check(value,@types.fetch(name)); @heap.log("global_store",name); @slots[name]=value; end', '  end',
           '  def create_project_state(initial)', '    raise ArgumentError unless initial.instance_of?(Hash) && initial.length=='+str(len(global_manifest['globals'])), '    types={}'])
@@ -238,7 +240,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    @effects=_bind_effects(effect_artifacts,effect_adapters,effect_permissions)')
     for i,op in enumerate(inputs):
         name=args[i];t=op['type'];kind=t.kind
-        if kind in ('ref','dict'): continue
+        if kind in ('ref','dict','array'): continue
         if kind=='f64': condition='!'+name+'.instance_of?(FloatValue)'
         elif kind=='bool': condition='!('+name+' == true || '+name+' == false)'
         elif kind=='bigint': condition='!'+name+'.instance_of?(Integer) || '+name+'.abs.to_s.length>4096'
@@ -257,6 +259,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                 lines.append('    '+args[i]+'=project_state.resolve_object('+args[i]+', ['+', '.join(text(cid) for cid in allowed)+'])')
             elif op['type'].kind=='dict':
                 lines.append('    '+args[i]+'=project_state.resolve_dict('+args[i]+', '+text(repr(op['type'].element) if op['type'].element.kind=='ref' else op['type'].element.kind)+')')
+            elif op['type'].kind=='array':
+                lines.append('    '+args[i]+'=project_state.resolve_array('+args[i]+', '+text(op['type'].element.kind)+')')
     else: lines.append('    @heap=Heap.new')
-    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
+    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value); value=project_state.wrap_array(value) if @heap.owns_array?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'

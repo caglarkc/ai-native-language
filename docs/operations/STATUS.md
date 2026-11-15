@@ -787,3 +787,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart shared Project scalar/dynamic `ArrayHandle`, `newArray`/`arrayItems` ve heap/element-tipi doğrulanmış public array input/return üretir; i32 array okuması Dart smoke'ta 42 verdi. Nullable/ref/nested array ve kapsamlı doğrulama açık.
 
 - Swift shared Project scalar/dynamic `ArrayHandle`, `newArray`/`arrayItems`/`arrayHandle` ve heap/element-tipi doğrulanmış public array input sağlar; i32 array okuması Swift smoke'ta 42 verdi. Dönen `.array` değeri `arrayHandle` ile alınır; nullable/bigint/ref/nested array ve kapsamlı doğrulama açık.
+
+- Ruby shared Project scalar/dynamic sahipli array handle, `ProjectFactory.new_array`/`array_items` ve heap/element-tipi doğrulanmış public input/return üretir; i32 array okuması Ruby smoke'ta 42 verdi. Nullable/ref/nested array, kısmi kaynak sınırı rollback ve kapsamlı doğrulama açık.
