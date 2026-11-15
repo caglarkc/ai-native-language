@@ -338,7 +338,39 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         except CoreError as error:
                             if error.code!='UNSUPPORTED_FEATURE': raise
                             accessor_node=prop.get('value',{});mode=prop['kind'];params=accessor_node.get('params',[]);items=accessor_node.get('body',{}).get('body',[])
-                            if accessor_node.get('type')!='FunctionExpression' or accessor_node.get('async') or accessor_node.get('generator') or len(items)!=1: fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
+                            if accessor_node.get('type')!='FunctionExpression' or accessor_node.get('async') or accessor_node.get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
+                            if len(items)!=1:
+                                if (mode=='get' and params) or (mode=='set' and (len(params)!=1 or params[0].get('type')!='Identifier')): fail('UNSUPPORTED_FEATURE','JavaScript accessor parameters')
+                                pending=[items]
+                                while pending:
+                                    candidate=pending.pop()
+                                    if isinstance(candidate,list): pending.extend(candidate);continue
+                                    if not isinstance(candidate,dict): continue
+                                    if candidate.get('type') in ('ThrowStatement','TryStatement','FunctionDeclaration','ArrowFunctionExpression') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript accessor construct')
+                                    pending.extend(candidate.values())
+                                receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];shadowed={p['name'] for p in params}
+                                for param in params:
+                                    pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
+                                captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
+                                if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
+                                for name,value,kind in captured:
+                                    pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
+                                accessor_mutable={name:True for name in shadowed};accessor_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured});accessor_mutable['@this']=False
+                                previous_returns,previous_decls=returns,allowed_decls
+                                try:
+                                    returns='dynamic' if mode=='get' else 'unit';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,accessor_mutable,depth+1)
+                                finally: returns,allowed_decls=previous_returns,previous_decls
+                                def accessor_terminates(region):
+                                    if not region: return False
+                                    last=region[-1]
+                                    if last.get('op') in ('return','returnUnit','throw','throwValue'): return True
+                                    return last.get('op')=='if' and accessor_terminates(last['then']) and accessor_terminates(last['else'])
+                                if not accessor_terminates(body):
+                                    if mode=='get':
+                                        undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
+                                    else: body.append({'op':'returnUnit'})
+                                definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic' if mode=='get' else 'unit'),'body':body})
+                                region.append({'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
                             receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
                             shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
                             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
@@ -678,6 +710,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     region.append({'op':'throw','type':'javascript.Error'});break
                 if k=='ReturnStatement':
                     if item.get('argument') is None:
+                        if returns=='unit': region.append({'op':'returnUnit'});break
                         if returns!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript undefined return')
                         value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                     else: value,t=expression(item['argument'],region,scope)
