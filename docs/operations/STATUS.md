@@ -444,3 +444,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript/TypeScript P bigint lowering ES BigInt ile eklendi: 4096 basamak sınırı, Python işaretli floor division/modulo ve büyük Unicode indeks; shared global bigint desteklenir. Python bigint kaynağı→Node 80 basamaklı aritmetik ve iki giriş ortak büyük global temel smoke geçti. TypeScript bu paket için derlenmedi; diğer hedefler bigint'i açık reddeder, tam sınırsız semantik/bağımsız oracle ve kapsamlı test açık.
 
 - Ruby P bigint lowering native Integer ile eklendi: 4096 basamak sınırı, Python işaretli floor division/modulo, büyük Unicode index ve shared global. Python kaynak→Ruby 80 basamak negatif floor ve çoklu public ortak büyük global temel smoke geçti; diğer henüz uygulanmayan hedefler ret, bağımsız oracle/kapsamlı test açık.
+
+- Java P bigint lowering `java.math.BigInteger` ile eklendi: 4096 basamak sınırı, Python işaretli floor division/modulo, büyük Unicode index ve shared global. Python→Java 80 basamak negatif floor ve çoklu public ortak büyük global JDK 17 temel smoke geçti; diğer henüz uygulanmayan hedefler ret, bağımsız oracle/kapsamlı test açık.

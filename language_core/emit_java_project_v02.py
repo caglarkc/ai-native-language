@@ -33,6 +33,7 @@ def emit_java_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='new byte[]{'+', '.join('(byte)'+str(x) for x in value.units)+'}'
         elif kind=='unicode': expression='new int[]{'+', '.join(str(x) for x in value.points)+'}'
+        elif kind=='bigint': expression='new java.math.BigInteger("'+str(value)+'")'
         elif kind=='i32': expression='Integer.MIN_VALUE' if value==-(1<<31) else str(value)
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','Java project global initializer')
