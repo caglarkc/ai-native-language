@@ -295,6 +295,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
+    def source_convert(value,actual,expected,region):
+        if actual==expected: return value
+        if language=='csharp' and (actual,expected)==('i32','i64'):
+            result=ident();region.append({'op':'i32ToI64','id':result,'value':value});return result
+        fail('UNSUPPORTED_FEATURE','source implicit conversion')
     def lua_equal(left,lt,right,rt,region):
         if lt not in ('dynamic','bool','i64','bytes','luatable') or rt not in ('dynamic','bool','i64','bytes','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
         if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
@@ -475,7 +480,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','C# constructor argument')
                 values.append(expression(nested[0],region,scope,depth+1))
             fid,expected,_=functions[key]
-            if [kind for _,kind in values]!=expected[1:]: fail('INVALID_PROGRAM','C# constructor signature')
+            if len(values)!=len(expected)-1: fail('INVALID_PROGRAM','C# constructor signature')
+            values=[(source_convert(value,kind,want,region),want) for (value,kind),want in zip(values,expected[1:])]
             fields={}
             for field_name,kind,_ in class_specs[name]:
                 value=ident();region.append({'op':'const','id':value,'type':descriptor(kind),'value':False if kind=='bool' else '0'});fields[field_name]=value
@@ -534,8 +540,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     left_node=field(part,'left');right_node=field(part,'right');operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
                     if operator in ('+','-','*'):
                         left,lt=unchecked_expr(left_node,level+1);right,rt=unchecked_expr(right_node,level+1)
-                        if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C# arithmetic conversion')
-                        out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,lt
+                        if lt not in ('i32','i64') or rt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C# arithmetic conversion')
+                        promoted='i64' if 'i64' in (lt,rt) else 'i32';left=source_convert(left,lt,promoted,region);right=source_convert(right,rt,promoted,region)
+                        out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,promoted
                 return expression(part,region,scope,level+1)
             return unchecked_expr(parts[0],depth+1)
         if kind=='conditional_expression' and language in ('csharp','php'):
@@ -604,6 +611,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
             equality=operator in ('==','!=','===','!==')
+            if language=='csharp' and {lt,rt}=={'i32','i64'}:
+                left=source_convert(left,lt,'i64',region);right=source_convert(right,rt,'i64',region);lt=rt='i64'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
             if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
@@ -652,7 +661,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','C# method argument')
                     values.append(expression(nested[0],region,scope,depth+1))
                 fid,expected,returns=functions[key]
-                if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','C# method signature')
+                if len(values)!=len(expected): fail('INVALID_PROGRAM','C# method signature')
+                values=[(source_convert(value,t,want,region),want) for (value,t),want in zip(values,expected)]
                 out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
             if language=='kotlin':
                 bits=children(node)
@@ -718,6 +728,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 value,t=expression(arg,region,scope,depth+1)
                 if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
                 parts.append((value,t))
+            if len(parts)!=len(expected): fail('INVALID_PROGRAM','source call signature')
+            if language=='csharp': parts=[(source_convert(value,t,want,region),want) for (value,t),want in zip(parts,expected)]
             if [t for _,t in parts]!=expected: fail('INVALID_PROGRAM','source call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in parts]});return out,returns
         fail('UNSUPPORTED_FEATURE','source expression')
@@ -746,6 +758,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         region=[];value,t=expression(node,region,scope)
         if language=='lua' and t=='dynamic' and returns in ('i64','bool','bytes'):
             result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(returns)});value=result;t=returns
+        if language=='csharp': value=source_convert(value,t,returns,region);t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
         region.append({'op':'return','value':value});return region
@@ -763,7 +776,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 name=text(name_node);expected=check_type(type_node)
                 if name in scope or name in functions: fail('UNSUPPORTED_FEATURE','C# local shadowing')
                 value,t=expression(values[0],region,scope,depth+1)
-                if t!=expected: fail('UNSUPPORTED_FEATURE','C# local conversion')
+                value=source_convert(value,t,expected,region);t=expected
                 scope[name]=(value,t);mutable[name]=True
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
                 target=field(parts[0],'left');value_node=field(parts[0],'right');name=text(target);operator=raw[target['end']:value_node['start']].decode('utf-8').strip();receiver=None;field_name=None
@@ -775,12 +788,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     selected_field=[item for item in fields if item[0]==field_name]
                     if operator!='=' or len(selected_field)!=1: fail('UNSUPPORTED_FEATURE','C# field assignment')
                     value,t=expression(value_node,region,scope,depth+1)
-                    if t!=selected_field[0][1]: fail('INVALID_PROGRAM','C# field assignment type')
+                    value=source_convert(value,t,selected_field[0][1],region)
                     region.append({'op':'store','object':receiver[0],'field':field_name,'value':value});continue
                 if target['type']!='identifier' or operator!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','C# local assignment')
                 value,t=expression(value_node,region,scope,depth+1)
-                if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','C# assignment conversion')
-                scope[name]=(value,t)
+                value=source_convert(value,t,scope[name][1],region);scope[name]=(value,scope[name][1])
             elif kind=='while_statement':
                 condition=field(statement,'condition');body_node=field(statement,'body')
                 if body_node['type']!='block': fail('UNSUPPORTED_FEATURE','C# loop body')
@@ -795,7 +807,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             elif kind=='return_statement' and not loop:
                 if len(parts)!=1: fail('UNSUPPORTED_FEATURE','C# return form')
                 value,t=expression(parts[0],region,scope,depth+1)
-                if t!=returns: fail('UNSUPPORTED_FEATURE','C# return conversion')
+                value=source_convert(value,t,returns,region)
                 region.append({'op':'return','value':value})
             else: fail('UNSUPPORTED_FEATURE','C# statement')
         return region
