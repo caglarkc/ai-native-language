@@ -1,12 +1,14 @@
 """Import conservative, statically bound Python str expressions into P 0.2."""
 import ast
 import copy
+import hashlib
 import re
 import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
+    if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
     if type(project_handles) is not bool: fail('INVALID_FORMAT','Python project handles')
     if type(float_profile) is not bool: fail('INVALID_FORMAT','Python float profile')
     if integer_profile not in ('i32','bigint'): fail('INVALID_FORMAT','Python integer profile')
@@ -28,6 +30,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         while True:
             x=secrets.token_hex(16)
             if x!='0'*32 and x not in issued: issued.add(x);return x
+    def nominal_id(kind,name):
+        if nominal_namespace is None: return ident()
+        value=hashlib.sha256((nominal_namespace+'\0'+kind+'\0'+name).encode('utf-8')).hexdigest()[:32]
+        if value=='0'*32 or value in issued: fail('CONFLICT','Python nominal identity collision')
+        issued.add(value);return value
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
@@ -41,7 +48,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
             kind=annotation(node.slice)
             if kind not in ('bool','i32','bigint','f64'): fail('UNSUPPORTED_FEATURE','Python list annotation')
-            list_specs.setdefault(kind,ident());return 'list:'+kind
+            if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
+            return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
         if isinstance(name,str) and name in class_specs: return 'object:'+name
         if name=='float' and float_profile: return 'f64'
@@ -85,7 +93,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if isinstance(method,ast.Pass): continue
                 if method.name.startswith('__') or method.name in sources or method.name in parent['fields'] or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python inherited method form')
                 sources[method.name]=method
-            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'own_methods':sources,'parents':parents,'mro':mro}
+            class_specs[cls.name]={'id':nominal_id('class',cls.name),'params':parent['params'],'fields':parent['fields'],'own_methods':sources,'parents':parents,'mro':mro}
             continue
         if not cls.body or any(not isinstance(x,ast.FunctionDef) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python class form')
         constructors=[x for x in cls.body if x.name=='__init__']
@@ -104,7 +112,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if method is init: continue
             if method.name.startswith('__') or method.name in methods or method.name in fields or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python method form')
             methods[method.name]=method
-        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'own_methods':methods,'parents':[],'mro':[cls.name]}
+        class_specs[cls.name]={'id':nominal_id('class',cls.name),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'own_methods':methods,'parents':[],'mro':[cls.name]}
     for owner,spec in class_specs.items():
         spec['methods']={};spec['method_impls']={}
         for origin in spec['mro']:

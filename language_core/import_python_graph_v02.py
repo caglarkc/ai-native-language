@@ -13,7 +13,9 @@ from .values_v02 import UnicodeText, Float64
 
 
 def import_python_graph(manifest,sources,*,program_id=None):
-    if not isinstance(manifest,dict) or set(manifest) not in ({'format','entryModule','entry','sources'},{'format','entryModule','entry','sources','integerSemantics'},{'format','entryModule','entry','sources','floatSemantics'},{'format','entryModule','entry','sources','integerSemantics','floatSemantics'}) or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
+    required={'format','entryModule','entry','sources'}; optional={'integerSemantics','floatSemantics','projectHandles'}
+    if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
+    if type(manifest.get('projectHandles',False)) is not bool: fail('INVALID_FORMAT','Python project handles')
     if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','Python graph entry')
     semantics=manifest.get('integerSemantics','i32')
     if semantics not in ('i32','bigint-4096'): fail('UNSUPPORTED_FEATURE','Python integer semantics')
@@ -198,7 +200,7 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 return node
         fn.name=encoded[(module,name)];rewritten.append(Rewrite().visit(fn))
     combined=ast.fix_missing_locations(ast.Module(body=rewritten,type_ignores=[]));metadata={}
-    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata,global_bindings=global_bindings,integer_profile=integer_profile,float_profile=float_profile)
+    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata,global_bindings=global_bindings,integer_profile=integer_profile,float_profile=float_profile,project_handles=manifest.get('projectHandles',False),nominal_namespace=hashlib.sha256(canonical(records)).hexdigest())
     program['entryName']=entry[0]+'.'+entry[1];validate(program)
     symbols={module+'.'+name:{'id':metadata[encoded[(module,name)]],'source':paths[module],'public':not name.startswith('_')} for module,name in sorted(functions)}
     graph={module:sorted(items) for module,items in sorted(imports.items())}
