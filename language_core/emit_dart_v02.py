@@ -35,12 +35,19 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
-        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (x['body'] for x in op['handlers'])
             return terminal(op['finally']) or terminal(op['body']) and all(terminal(x) for x in handlers)
         return False
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -54,6 +61,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='cfgJump':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart nonterminal CFG jump')
+                out.append(indent+'throw _CfgJump('+text(op['target'])+', <Object?>['+', '.join(v(x) for x in op['args'])+']);');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart nonterminal throw')
                 out.append(indent+'throw VMThrow.object('+v(op['value'])+');');continue
@@ -104,17 +114,28 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                     for i,p in enumerate(params): lines.append(level+v(p['id'])+' = _edge'+uid+'_'+str(i)+';')
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target])+';',level+'continue cfg'+uid+';']);return lines
                 for p,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(p['id'])+' = '+v(arg)+';')
-                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'cfg'+uid+': while (true) {',indent+'  switch (_pc'+uid+') {'])
+                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'cfg'+uid+': while (true) {'])
+                if has_cfg_jump: out.append(indent+'  try {')
+                switch_indent=indent+('    ' if has_cfg_jump else '  ')
+                out.append(switch_indent+'switch (_pc'+uid+') {')
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'  case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,switch_indent+'    ',top=top));term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'break cfg'+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+'break cfg'+uid+';')
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
                         out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
-                    out.append(indent+'    }')
-                out.extend([indent+'    default: throw StateError("invalid CFG program counter");',indent+'  }',indent+'}'])
+                    out.append(switch_indent+'  }')
+                out.extend([switch_indent+'  default: throw StateError("invalid CFG program counter");',switch_indent+'}'])
+                if has_cfg_jump:
+                    out.append(indent+'  } on _CfgJump catch (_jump'+uid+') {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';out.append(level+('if' if index==0 else 'else if')+' (_jump'+uid+'.target == '+text(block['id'])+') {')
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = _jump'+uid+'.args['+str(i)+'] as '+typename(param['type'])+';')
+                        out.append(level+'  _pc'+uid+' = '+str(index)+';');out.append(level+'  continue cfg'+uid+';');out.append(level+'}')
+                    out.append(indent+'    else { rethrow; }');out.append(indent+'  }')
+                out.append(indent+'}')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':
@@ -279,6 +300,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); globals['+name+']=_globalCheck('+name+',initial['+name+']);')
         lines.extend(['  }', '  Object? read(String name) { if(!globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return globals[name]; }', '  void write(String name,Object? value) { value=_globalCheck(name,value); heap.log(["global_store",name]); globals[name]=value; }', '}'])
+    if has_cfg_jump: lines.append('class _CfgJump { final String target; final List<Object?> args; _CfgJump(this.target,this.args); }')
     lines.append('class Program { late Heap _heap;'+(' late ProjectState _state;' if global_manifest is not None else ''))
     for fn in functions.values():
         scope={};params=[]
