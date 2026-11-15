@@ -280,8 +280,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if kind=='ForStatement':
                     init=item.get('init');update=item.get('update')
                     if init is not None:
-                        if init.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
-                        prefix.append({'kind':'local','source':{'type':'ExpressionStatement','expression':init}})
+                        if init.get('type')=='VariableDeclaration':
+                            declarations=init.get('declarations',[])
+                            if init.get('kind') not in ('let','const') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript for local declaration')
+                            name=declarations[0]['id']['name']
+                            if name in scope or name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for local shadowing')
+                            pending=[fn['body']]
+                            while pending:
+                                candidate=pending.pop()
+                                if candidate is item: continue
+                                if isinstance(candidate,dict):
+                                    if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for local escape or shadowing')
+                                    pending.extend(candidate.values())
+                                elif isinstance(candidate,list): pending.extend(candidate)
+                            allowed_decls.add(id(init));prefix.append({'kind':'local','source':init})
+                        elif init.get('type')=='AssignmentExpression': prefix.append({'kind':'local','source':{'type':'ExpressionStatement','expression':init}})
+                        else: fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                     if update is not None:
                         if update.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for update')
                         post={'kind':'local','source':{'type':'ExpressionStatement','expression':update}}
