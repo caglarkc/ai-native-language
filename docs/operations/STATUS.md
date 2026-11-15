@@ -262,3 +262,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart VM P/0.2 UTF-16/Python Unicode, nesne/dizi ve throw/handler/finally kaynak üretimi eklendi. Unicode negatif indeks ve handler/heap temel smoke geçti; heap yalnız değer/olay sayısı karşılaştırıldı, sıralı kimlik/iz ayrıntısı açık. Bazı yalnız try ile biten dönüş biçimleri ret, Dart Web ve kapsamlı testler açık.
 
 - PHP/GMP P/0.2 primitive fonksiyon/call/if/loop/CFG ve aritmetik kaynak yolu/bağlı hedef profili eklendi. Yalnız kaynak üretim smoke: PHP/GMP bulunmadı, derleme/çalıştırma yapılmadı; text/Unicode, heap/try ve GMP/ortam bütünlüğü açık.
+
+- Lua P/0.2 primitive/text/Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally kaynak/bağlı profil eklendi. Try içinde return ve muhafazakâr yerel değişken sınırı açık ret. Lua runtime yok: yalnız kaynak üretim smoke; syntax, çalışma, iz ve semantik testleri yapılmadı.

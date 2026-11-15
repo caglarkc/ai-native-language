@@ -17,6 +17,7 @@ from .emit_swift_v02 import emit_swift
 from .emit_ruby_v02 import emit_ruby
 from .emit_dart_v02 import emit_dart
 from .emit_php_v02 import emit_php
+from .emit_lua_v02 import emit_lua
 
 ROOT=Path(__file__).resolve().parent
 RUNTIME=('codec.py','values_v02.py')
@@ -29,8 +30,8 @@ def local_manifests(target="python"):
         for name in files:
             raw=(ROOT/name).read_bytes();entries.append({'path':'language_core/'+name,'sha256':hashlib.sha256(raw).hexdigest()})
         data=canonical({'files':entries});return data,hashlib.sha256(data).hexdigest()
-    if target not in ('python','javascript','typescript','java','go','csharp','rust','c','cpp','kotlin','swift','ruby','dart','php'): fail('UNSUPPORTED_FEATURE','target')
-    runtime,runtime_hash=manifest(RUNTIME);compiler,compiler_hash=manifest(COMPILER if target=='python' else ('codec.py','emit_'+('c' if target=='cpp' else target)+'_v02.py','runtime_v02.py','schema_v02.py','values_v02.py') if target in ('java','go','csharp','rust','c','cpp','kotlin','swift','ruby','dart','php') else JS_COMPILER+('emit_typescript_v02.py',) if target=='typescript' else JS_COMPILER)
+    if target not in ('python','javascript','typescript','java','go','csharp','rust','c','cpp','kotlin','swift','ruby','dart','php','lua'): fail('UNSUPPORTED_FEATURE','target')
+    runtime,runtime_hash=manifest(RUNTIME);compiler,compiler_hash=manifest(COMPILER if target=='python' else ('codec.py','emit_'+('c' if target=='cpp' else target)+'_v02.py','runtime_v02.py','schema_v02.py','values_v02.py') if target in ('java','go','csharp','rust','c','cpp','kotlin','swift','ruby','dart','php','lua') else JS_COMPILER+('emit_typescript_v02.py',) if target=='typescript' else JS_COMPILER)
     return {'runtime':runtime,'runtimeHash':runtime_hash,'compiler':compiler,'compilerHash':compiler_hash}
 
 def emit(program,manifest,core,artifacts):
@@ -202,3 +203,15 @@ def emit_php_bound(program,manifest,core,artifacts,*,runtime_artifact):
     if runtime['id']!='php' or hashlib.sha256(runtime_artifact).hexdigest()!=runtime['sha256']: fail('INCOMPATIBLE_BUNDLE','PHP executable artifact')
     source=emit_php(program).encode('utf-8')
     return {'artifact':{'path':'program.php','sha256':hashlib.sha256(source).hexdigest(),'bytes':base64.b64encode(source).decode('ascii')},'runtimeHash':runtime['sha256'],'compilerManifestHash':actual['compilerHash'],'status':'unverified'}
+
+
+def emit_lua_bound(program,manifest,core,artifacts,*,runtime_artifact):
+    resolve(manifest,core,artifacts,supported_semantic=('0.2',))
+    if core['profile']!={'id':'lua-region','version':'0.2-dev'}: fail('INCOMPATIBLE_BUNDLE','target profile')
+    actual=local_manifests('lua')
+    if core['compiler']!={'id':'lua-region-emitter','version':'0.2-dev','sha256':actual['compilerHash']}: fail('INCOMPATIBLE_BUNDLE','compiler artifact')
+    runtime=core['runtime']
+    if not isinstance(runtime_artifact,bytes) or len(runtime_artifact)>256*1024*1024: fail('RESOURCE_LIMIT','runtime artifact')
+    if runtime['id']!='lua' or hashlib.sha256(runtime_artifact).hexdigest()!=runtime['sha256']: fail('INCOMPATIBLE_BUNDLE','Lua executable artifact')
+    source=emit_lua(program).encode('utf-8')
+    return {'artifact':{'path':'program.lua','sha256':hashlib.sha256(source).hexdigest(),'bytes':base64.b64encode(source).decode('ascii')},'runtimeHash':runtime['sha256'],'compilerManifestHash':actual['compilerHash'],'status':'unverified'}

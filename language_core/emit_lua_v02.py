@@ -1,0 +1,158 @@
+"""Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
+from .codec import fail
+from .schema_v02 import materialize
+from .region_inventory_v02 import inventory
+from .values_v02 import Type
+
+
+def emit_lua(program):
+    classes,instructions=materialize(program)
+    summary=inventory(program)
+    if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
+    functions={op['id']:op for op in instructions if op['op']=='function'}
+    inputs=[op for op in instructions if op['op']=='input']
+    def v(key): return '_v'+key
+    def text(value): return '"'+''.join('\\%03d'%x for x in value.encode('utf-8'))+'"'
+    def contains_return(region):
+        for op in region:
+            k=op['op']
+            if k in ('return','returnUnit'): return True
+            if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if k=='try':
+                hs=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in hs): return True
+        return False
+    sequence=0
+    def lower(region,scope,indent,*,top=False):
+        nonlocal sequence
+        out=[]
+        for op in region:
+            k=op['op']
+            if k=='function': continue
+            if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
+            if k=='const':
+                t=op['type'];x=op['value'];expr='nil' if x is None else 'true' if x is True else 'false' if x is False else 'math.mininteger' if x==-(1<<63) else str(x)
+            elif k in ('text','unicode'): t=Type(k);expr='{'+', '.join(str(x) for x in op['units' if k=='text' else 'points'])+'}'
+            elif k=='not': t=Type('bool');expr='not '+v(op['value'])
+            elif k in ('add','sub','mul','div','eq','lt'):
+                a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
+                if k=='eq' and operand.kind in ('text','unicode'): expr='_equal('+a+', '+b+')'
+                elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
+                else:
+                    expr='('+a+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[k]+' '+b+')'
+                    if k in ('add','sub','mul') and operand.kind=='i32': expr='_wrap32('+expr+')'
+            elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='length': t=Type('i32');expr='#_text('+v(op['text'])+')'
+            elif k=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
+            elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textEquals': t=Type('bool');expr='_equal(_text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
+            elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='unicodeEquals': t=Type('bool');expr='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='arrayNew': t=Type('array',element=op['element']);expr='_heap:array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif k=='arrayLength': t=Type('i32');expr='_heap:array_length('+v(op['array'])+')'
+            elif k=='arrayLoad': t=scope[op['array']].element;expr='_heap:array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayStore': out.append(indent+'_heap:array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
+            elif k=='alloc': t=Type('ref',op['class']);expr='_heap:allocate('+text(op['class'])+', {'+', '.join('['+text(n)+']='+v(x) for n,x in op['fields'].items())+'})'
+            elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='_heap:load('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='store': out.append(indent+'_heap:store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+')');continue
+            elif k in ('call','callUnit'):
+                t=functions[op['callee']]['returns'];expr='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                if k=='callUnit': out.append(indent+expr);continue
+            elif k=='return': out.append(indent+'do return '+v(op['value'])+' end');continue
+            elif k=='returnUnit': out.append(indent+'do return nil end');continue
+            elif k=='throw': out.append(indent+'_throw('+text(op['type'])+')');continue
+            elif k=='if': out.append(indent+'if '+v(op['condition'])+' then');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
+            elif k=='loop':
+                local=dict(scope)
+                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+'local '+v(item['id'])+' = '+v(item['initial']))
+                out.append(indent+'while true do');out.extend(lower(op['condition'],local,indent+'  '));out.append(indent+'  if not '+v(op['test'])+' then break end');out.extend(lower(op['body'],dict(local),indent+'  '))
+                if op['state']: out.append(indent+'  '+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
+                out.append(indent+'end')
+                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+'local '+v(item['result'])+' = '+v(item['id']))
+                continue
+            elif k in ('cfg','cfgUnit'):
+                sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
+                params=[p for b in op['blocks'] for p in b['params']]
+                if params: out.append(indent+'local '+', '.join(v(p['id']) for p in params))
+                if k=='cfg': out.append(indent+'local '+v(op['id']))
+                def edge(target,args,level):
+                    ps=blocks[target]['params'];lines=[]
+                    if ps: lines.append(level+', '.join(v(p['id']) for p in ps)+' = '+', '.join(v(x) for x in args))
+                    lines.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'break']);return lines
+                entry=blocks[op['entry']]
+                if entry['params']: out.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
+                out.extend([indent+'local _pc'+uid+' = '+str(numbers[op['entry']]),indent+'local _done'+uid+' = false',indent+'while not _done'+uid+' do',indent+'  repeat'])
+                for j,block in enumerate(op['blocks']):
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    '+('if' if j==0 else 'elseif')+' _pc'+uid+' == '+str(numbers[block['id']])+' then');out.extend(lower(block['body'],local,indent+'      '));term=block['term'];level=indent+'      '
+                    if term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'_done'+uid+' = true',level+'break'])
+                    elif term['kind']=='yieldUnit': out.extend([level+'_done'+uid+' = true',level+'break'])
+                    elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
+                    else: out.append(level+'if '+v(term['condition'])+' then');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'else');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'end')
+                out.extend([indent+'    else error("invalid CFG program counter") end',indent+'  until true',indent+'end'])
+                if k=='cfg': scope[op['id']]=op['type']
+                continue
+            elif k=='try':
+                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Lua return in try region')
+                sequence+=1;uid=str(sequence);out.append(indent+'local _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'end)')
+                handlers=[(n,b,False) for n,b in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if handlers:
+                    out.append(indent+'if not _ok'+uid+' and type(_error'+uid+') == "table" and _error'+uid+'.kind then')
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(_error'+uid+'.kind, '+text(name)+')' if poly else '_error'+uid+'.kind == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'elseif')+' '+test+' then');out.append(indent+'    _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(body,dict(scope),indent+'      '));out.append(indent+'    end)')
+                    out.extend([indent+'  end',indent+'end'])
+                out.append(indent+'local _final_ok'+uid+', _final_error'+uid+' = pcall(function()');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _final_ok'+uid+' then error(_final_error'+uid+',0) end');out.append(indent+'if not _ok'+uid+' then error(_error'+uid+',0) end');continue
+            else: fail('UNSUPPORTED_FEATURE','Lua 0.2 operation '+k)
+            scope[op['id']]=t;out.append(indent+'local '+v(op['id'])+' = '+expr)
+        return out
+
+    lines=['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
+           'local function _throw(kind) error({kind=kind},0) end',
+           'local function _wrap32(x) return ((x + 0x80000000) & 0xffffffff) - 0x80000000 end',
+           'local function _div(a,b,bits) if b==0 then _throw("java.lang.ArithmeticException") end; if a==math.mininteger and b==-1 then return a end; local q=a//b; if a%b~=0 and ((a<0)~=(b<0)) then q=q+1 end; return bits==32 and _wrap32(q) or q end',
+           'local function _text(s) if s==nil then _throw("java.lang.NullPointerException") end; return s end',
+           'local function _equal(a,b) if a==nil or b==nil then return a==b end; if #a~=#b then return false end; for i=1,#a do if a[i]~=b[i] then return false end end; return true end',
+           'local function _concat(a,b) if #a+#b>1000000 then error("RESOURCE_LIMIT") end; local r={}; for _,x in ipairs(a) do r[#r+1]=x end; for _,x in ipairs(b) do r[#r+1]=x end; return r end',
+           'local function _char_at(s,i) s=_text(s); if i<0 or i>=#s then _throw("java.lang.StringIndexOutOfBoundsException") end; return s[i+1] end',
+           'local function _width(s,i) return s[i]>=0xd800 and s[i]<=0xdbff and i<#s and s[i+1]>=0xdc00 and s[i+1]<=0xdfff and 2 or 1 end',
+           'local function _cp_length(s) s=_text(s); local i,n=1,0; while i<=#s do i=i+_width(s,i); n=n+1 end; return n end',
+           'local function _cp_at(s,index) s=_text(s); local i,n=1,0; while i<=#s do local w=_width(s,i); if n==index then local r={s[i]}; if w==2 then r[2]=s[i+1] end; return r end; i=i+w; n=n+1 end; _throw("java.lang.StringIndexOutOfBoundsException") end',
+           'local function _unicode_at(s,i) if i<0 then i=i+#s end; if i<0 or i>=#s then _throw("python.IndexError") end; return {s[i+1]} end',
+           'local function _matches(t,c) local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
+           'local function _new_heap() local h={sequence=0,elements=0,events={}}',
+           '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
+           '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
+           '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
+           '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
+           '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
+           '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
+           '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
+           '  function h:array_load(a,i) self:check(a,i); self:log({"array_load",a.id,i}); return a.values[i+1] end',
+           '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
+           '  return h end',
+           'local function run(...)', '  local args={...}; local _heap=_new_heap()']
+    lines.append('  if select("#",...) ~= '+str(len(inputs))+' then error("invalid input arity") end')
+    for i,op in enumerate(inputs):
+        t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
+        if t.kind=='bool': condition='type('+arg+') ~= "boolean"'
+        elif t.kind in ('i32','i64'):
+            condition='math.type('+arg+') ~= "integer"'
+            if t.kind=='i32': condition+=' or '+arg+' < -2147483648 or '+arg+' > 2147483647'
+        else:
+            upper='65535' if t.kind=='text' else '1114111';condition='type('+arg+') ~= "table"'
+            if t.nullable: condition=arg+' ~= nil and ('+condition+')'
+        lines.append('  if '+condition+' then error("invalid input") end')
+        if t.kind in ('text','unicode'):
+            lines.append('  if '+arg+' ~= nil then local copy={}; local count=0; if #'+arg+'>1000000 then error("invalid input") end; for k,x in pairs('+arg+') do if math.type(k)~="integer" or k<1 or k>#'+arg+' or math.type(x)~="integer" or x<0 or x>'+upper+' then error("invalid input") end; count=count+1; copy[k]=x end; if count~=#'+arg+' then error("invalid input") end; '+arg+'=copy end')
+    if functions: lines.append('  local '+', '.join('_f'+x for x in functions))
+    for fn in functions.values():
+        lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
+        lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'    '));lines.append('    return nil');lines.append('  end')
+    lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
+    lines.extend(['  local ok,value=pcall(_execute)', '  if ok then return {kind="return",value=value,events=_heap.events} end', '  if type(value)=="table" and value.kind then return {kind="throw",value=value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    return '\n'.join(lines)+'\n'
