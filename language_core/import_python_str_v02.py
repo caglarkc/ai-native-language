@@ -964,23 +964,22 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     loop={'kind':'loop','condition':{'synthetic':'listCondition','counter':counter,'list':source},'body':{'kind':'sequence','items':[value]+[cfg_record(x,depth+1) for x in item.body]},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
                     return {'kind':'sequence','items':[init,loop]}
                 if len(names)!=1 or integer_profile!='bigint' or not 1<=len(item.iter.args)<=3 or item.iter.keywords or 'range' in scope or 'range' in global_bindings or 'range' in signatures or 'range' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='range' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python CFG range loop')
-                step=1
-                if len(item.iter.args)==3:
-                    try: step=ast.literal_eval(item.iter.args[2])
-                    except (ValueError,TypeError,SyntaxError,MemoryError,RecursionError): fail('UNSUPPORTED_FEATURE','Python range step')
-                    if type(step) is not int or step==0: fail('UNSUPPORTED_FEATURE','Python range step')
-                token=ident();counter='__p_range_counter_'+token;limit='__p_range_limit_'+token
+                token=ident();counter='__p_range_counter_'+token;limit='__p_range_limit_'+token;step='__p_range_step_'+token
                 mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
-                if counter in mentioned or limit in mentioned or counter in global_bindings or limit in global_bindings or counter in signatures or limit in signatures or counter in class_specs or limit in class_specs: fail('CONFLICT','Python range temporary name')
+                if any(name in mentioned or name in global_bindings or name in signatures or name in class_specs for name in (counter,limit,step)): fail('CONFLICT','Python range temporary name')
                 def load(name): return ast.Name(id=name,ctx=ast.Load())
                 def store(name,value): return {'kind':'local','source':ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=value)}
                 if len(item.iter.args)==1:
                     initialize=[store(limit,item.iter.args[0]),store(counter,ast.Constant(value=0))]
                 else:
                     initialize=[store(counter,item.iter.args[0]),store(limit,item.iter.args[1])]
+                initialize.append(store(step,item.iter.args[2] if len(item.iter.args)==3 else ast.Constant(value=1)))
+                initialize.append({'kind':'local','synthetic':'rangeValidate','names':[counter,limit,step]})
                 body=[store(item.target.id,load(counter))]+[cfg_record(x,depth+1) for x in item.body]
-                post=store(counter,ast.BinOp(left=load(counter),op=ast.Add(),right=ast.Constant(value=step)))
-                loop={'kind':'loop','condition':ast.Compare(left=load(counter),ops=[ast.Lt() if step>0 else ast.Gt()],comparators=[load(limit)]),'body':{'kind':'sequence','items':body},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
+                post=store(counter,ast.BinOp(left=load(counter),op=ast.Add(),right=load(step)))
+                positive=ast.BoolOp(op=ast.And(),values=[ast.Compare(left=load(step),ops=[ast.Gt()],comparators=[ast.Constant(value=0)]),ast.Compare(left=load(counter),ops=[ast.Lt()],comparators=[load(limit)])])
+                negative=ast.BoolOp(op=ast.And(),values=[ast.Compare(left=load(step),ops=[ast.Lt()],comparators=[ast.Constant(value=0)]),ast.Compare(left=load(counter),ops=[ast.Gt()],comparators=[load(limit)])])
+                loop={'kind':'loop','condition':ast.BoolOp(op=ast.Or(),values=[positive,negative]),'body':{'kind':'sequence','items':body},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
                 return {'kind':'sequence','items':initialize+[loop]}
             if isinstance(item,(ast.Break,ast.Continue)): return {'kind':'break' if isinstance(item,ast.Break) else 'continue'}
             if isinstance(item,ast.Pass): return {'kind':'sequence','items':[]}
@@ -1007,6 +1006,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 value,t=expr(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
+                if synthetic=='rangeValidate':
+                    for name in item['names']:
+                        value,kind=local[name]
+                        if kind=='bool': value=bool_as_integer(value,'bigint',region);kind='bigint'
+                        if kind!='bigint': fail('UNSUPPORTED_FEATURE','Python range argument type')
+                        local[name]=(value,kind)
+                    step,_=local[item['names'][2]];zero=ident();empty=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'eq','id':empty,'left':step,'right':zero},{'op':'if','condition':empty,'then':exception_payload('ValueError',['Exception','BaseException'],'range() arg 3 must not be zero'),'else':[]}]);return region
                 if synthetic=='listInit':
                     value,t=expr(item['source'],region,local,depth)
                     if not (t.startswith(('list:','map:')) or t=='unicode') or t.startswith('map:') and not item['mapping']: fail('UNSUPPORTED_FEATURE','Python CFG iteration operand')
