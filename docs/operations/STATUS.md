@@ -1013,3 +1013,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - The shared Go loop CFG example also returned 34 in emitted Ruby under the local Ruby runtime. This is one smoke and does not establish general Ruby target compatibility.
 
 - Python range CFG now rejects any function-local assignment/deletion of the `range` name, including one that precedes the loop; this prevents mistaking a shadowed callable for the builtin. A basic shadowing check returned `UNSUPPORTED_FEATURE`.
+
+- A Go shared-CFG loop smoke returned 42 from inside a branch and 7 when the loop completed normally. This checks one return path; return across try/finally and broad target behavior are not established.
