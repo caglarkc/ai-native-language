@@ -9,7 +9,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_extra_effects=False):
+def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_extra_effects=False, _callback_graph=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -36,6 +36,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Java address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs = [op for op in instructions if op['op'] == 'input']
     names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'address':'Addr', 'dynamic':'Dynamic', 'exception':'PException', 'unit':'void','jsobject':'JSObj','jsiterator':'JSIter','jsundefined':'Object','jsnull':'Object'}
 
@@ -278,12 +282,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind=='dynamicBox': t=Type('dynamic');typ='Dynamic';expression='new Dynamic('+java_string(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');typ='Dynamic';expression='new Dynamic('+java_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+',null)'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                 counter+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(counter)+'_'+str(i);emitted.append(indent+'final '+typename(scope[key])+' '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');typ='Dynamic';expression='_heap.jsFunctionNew('+str(op['arity'])+', (_receiver,_args) -> _f'+op['callee']+'('+args+'), '+str(len(names))+')'
+                callback='(_receiver,_args) -> _f'+op['callee']+'('+args+')' if global_manifest is None else '(_receiver,_args) -> { _heap.requireCallbackGraph('+java_string(graph_id)+'); return _f'+op['callee']+'('+args+'); }'
+                t=Type('dynamic');typ='Dynamic';expression='_heap.jsFunctionNew('+str(op['arity'])+', '+callback+', '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');typ='Dynamic';expression='_heap.'+('jsCallBuiltin' if kind=='jsCallBuiltin' else 'jsCall')+'('+v(op['function'])+', '+v(op['receiver'])+', new Dynamic[]{'+', '.join(v(x) for x in op['args'])+'})'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');typ='Dynamic';expression='_heap.jsObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');typ='JSObj';expression='_heap.jsObjectNew()'
@@ -293,7 +297,6 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind=='jsObjectDefineIteratorSymbol': emitted.append(indent+'_heap.jsObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+');');continue
             elif kind=='jsRequireObject': t=Type('jsobject');typ='JSObj';expression='_heap.jsRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');typ='JSIter';expression='_heap.jsIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');typ='JSObj';expression='_heap.jsObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -303,21 +306,20 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind in ('jsObjectSet','jsObjectDefineData'): emitted.append(indent+'_heap.'+kind+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='jsObjectDefineForwardAccessor': emitted.append(indent+'_heap.jsObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+', '+java_string(op['mode'])+', '+v(op['field'])+');');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
                 counter+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(counter)+'_'+str(i);emitted.append(indent+'final '+typename(scope[key])+' '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                callback=('new JSCallable((_receiver) -> _f'+op['callee']+'(_heap, '+args+'), null, '+str(len(names))+')' if op['mode']=='get' else 'new JSCallable(null, (_receiver, _value) -> _f'+op['callee']+'(_heap, '+args+'), '+str(len(names))+')')
+                call='_f'+op['callee']+'(_heap, '+args+')'; check='' if global_manifest is None else '_heap.requireCallbackGraph('+java_string(graph_id)+'); ' 
+                callback=('new JSCallable((_receiver) -> { '+check+'return '+call+'; }, null, '+str(len(names))+')' if op['mode']=='get' else 'new JSCallable(null, (_receiver, _value) -> { '+check+call+'; }, '+str(len(names))+')')
                 method='jsObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'jsObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';emitted.append(indent+'_heap.'+method+'('+v(op['object'])+', '+key+java_string(op['mode'])+', '+callback+');');continue
             elif kind=='jsObjectSetPrototype': emitted.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsObjectSetLiteralPrototype': emitted.append(indent+'_heap.jsSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 counter+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(counter)+'_'+str(i);emitted.append(indent+'final '+typename(scope[key])+' '+name+' = '+v(key)+';');names.append(name)
-                args=', '.join(['_receiver']+names);next_fn='(_receiver) -> _f'+op['nextFunction']+'(_heap, '+args+')';close_fn='null' if op['closeFunction'] is None else '(_receiver) -> _f'+op['closeFunction']+'(_heap, '+args+')'
+                args=', '.join(['_receiver']+names);check='' if global_manifest is None else '_heap.requireCallbackGraph('+java_string(graph_id)+'); '; next_fn='(_receiver) -> { '+check+'return _f'+op['nextFunction']+'(_heap, '+args+'); }';close_fn='null' if op['closeFunction'] is None else '(_receiver) -> { '+check+'return _f'+op['closeFunction']+'(_heap, '+args+'); }'
                 t=Type('jsiterator');typ='JSIter';expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');typ='JSIter';expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'):
@@ -462,6 +464,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
            '    String[] ownedFields(Obj o) { '+''.join('if(o.type.equals('+java_string(cid)+')) return new String[]{'+', '.join(java_string(name) for name,t in fields.items() if t.kind=='ref')+'}; ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'throw new IllegalArgumentException("unsupported owned object layout"); }',
            '    void claimOwned(Obj[] roots) { var plans=new java.util.IdentityHashMap<Obj,java.util.Set<Obj>>(); var owners=new java.util.IdentityHashMap<Obj,Obj>(); var edges=new java.util.IdentityHashMap<Obj,java.util.Set<String>>(); for(Obj root:roots) { if(root==null || plans.containsKey(root)) continue; var pending=new java.util.ArrayDeque<Obj>(); var nodes=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Obj,Boolean>()); pending.push(root); while(!pending.isEmpty()) { Obj obj=pending.pop(); if(obj.owner!=this) throw new IllegalArgumentException("foreign owned object"); if(addressDead.contains(obj)) throw new PThrow("c.UndefinedBehavior"); if(!nodes.add(obj)) throw new IllegalArgumentException("aliased or cyclic owned subobject"); Obj owner=ownedRoots.containsKey(obj)?ownedRoots.get(obj):owners.get(obj); if(owner!=null && owner!=root) throw new IllegalArgumentException("subobject already owned"); owners.put(obj,root); for(String field:ownedFields(obj)) { Object child=obj.fields.get(field); if(!(child instanceof Obj value) || value.owner!=this) throw new IllegalArgumentException("invalid owned subobject"); edges.computeIfAbsent(obj,k->new java.util.HashSet<>()).add(field); pending.push(value); } } var old=ownedGraphs.get(root); if(old!=null && !old.equals(nodes)) throw new IllegalArgumentException("owned graph changed"); plans.put(root,nodes); } ownedRoots.putAll(owners); ownedGraphs.putAll(plans); for(var e:edges.entrySet()) ownedEdges.computeIfAbsent(e.getKey(),k->new java.util.HashSet<>()).addAll(e.getValue()); }',
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
+           '    String callbackGraph=null; void requireCallbackGraph(String graph) { if(!graph.equals(callbackGraph)) throw new IllegalStateException("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch"); }',
            '    java.util.Map<String,Object> globals=new java.util.HashMap<>();',
            '    void log(Object... event) { if (events.size()>=100000) throw new IllegalStateException("RESOURCE_LIMIT"); events.add(java.util.List.of(event)); }',
            '    Addr addressMint(Object base,String field,long offset,String kind) { if(addressDead.contains(base)) throw new PThrow("c.UndefinedBehavior"); if(addressCount>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); addressCount++; return new Addr(this,base,field,offset,addressEpoch.getOrDefault(base,0),kind); }',
@@ -622,10 +625,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);condition=arg+'.heap!=_heap || '+arg+'.value.owner!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')';lines.append('    if ('+(arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new IllegalArgumentException("invalid array handle");')
-    if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    if effect_manifest is not None: lines.append('    var previousEffects=_heap.effects; var activeEffects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions); _heap.effects=activeEffects;')
+    if global_manifest is not None: lines.append('    String previousGraph=_heap.callbackGraph; _heap.callbackGraph='+java_string(graph_id)+';')
     lines.extend([
                   ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); else if(value instanceof Arr a) value=new ArrayHandle(_heap,a); else if(value instanceof Addr a) value=new AddressHandle(_heap,a); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", error instanceof PThrow p && p.payload!=null ? p.payload : type, java.util.List.copyOf(_heap.events)); }',
+                  ('    finally { '+('_heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),
                   '  }', '}'])
     if global_manifest is not None:
         lines=[line.replace('java.util.List.copyOf(_heap.events)', 'java.util.List.copyOf(_heap.events.subList(eventStart,_heap.events.size()))') for line in lines]
