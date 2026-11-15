@@ -81,29 +81,37 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     method_owners[id(method)]=name;functions_only.append(method)
         units=[node for node in units if node['type']!='class_declaration']+functions_only
     if language=='rust':
-        result=[];pending_derive=False;impls=[]
+        result=[];pending_derive=False;impls=[];struct_records=[];struct_names=set()
         for node in units:
             if node['type']=='attribute_item':
                 if pending_derive or not re.fullmatch(r'#\[\s*derive\s*\(\s*(?:Copy\s*,\s*Clone|Clone\s*,\s*Copy)\s*\)\s*\]',text(node)): fail('UNSUPPORTED_FEATURE','Rust struct derive')
                 pending_derive=True;continue
             if node['type']=='struct_item':
                 name=text(field(node,'name'));parts=children(node)
-                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in class_specs or [x['type'] for x in parts]!=['type_identifier','field_declaration_list']: fail('UNSUPPORTED_FEATURE','Rust Copy struct form')
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in struct_names or [x['type'] for x in parts]!=['type_identifier','field_declaration_list']: fail('UNSUPPORTED_FEATURE','Rust struct form')
                 fields=[]
                 for item in children(field(node,'body')):
                     if item['type']!='field_declaration' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Rust struct field')
-                    field_name=text(field(item,'name'));field_type=text(field(item,'type'));kind=_PROFILES['rust'].get(field_type)
-                    if kind is None and field_type in rust_copy_classes: kind='class:'+field_type
-                    if kind is None or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name for x in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
-                    fields.append((field_name,kind,True))
+                    field_name=text(field(item,'name'));field_type=text(field(item,'type'))
+                    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name for x in fields): fail('UNSUPPORTED_FEATURE','Rust struct field name')
+                    fields.append((field_name,field_type))
                 if len(fields)>100: fail('RESOURCE_LIMIT','Rust struct field count')
-                class_specs[name]=fields
-                if pending_derive: rust_copy_classes.add(name)
-                pending_derive=False;continue
+                struct_names.add(name);struct_records.append((name,fields,pending_derive));pending_derive=False;continue
             if pending_derive: fail('UNSUPPORTED_FEATURE','Rust derive target')
             if node['type']=='impl_item': impls.append(node)
             else: result.append(node)
-        if pending_derive or len(class_specs)>100: fail('RESOURCE_LIMIT','Rust struct count')
+        if pending_derive or len(struct_records)>100: fail('RESOURCE_LIMIT','Rust struct count')
+        remaining=list(struct_records)
+        while remaining:
+            progress=False
+            for name,fields,copyable in list(remaining):
+                if any(field_type not in _PROFILES['rust'] and field_type not in struct_names for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
+                if any(field_type in struct_names and field_type not in class_specs for _,field_type in fields): continue
+                if any(field_type in struct_names and field_type not in rust_copy_classes for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust nested non-Copy field')
+                class_specs[name]=[(field_name,_PROFILES['rust'].get(field_type,'class:'+field_type),True) for field_name,field_type in fields]
+                if copyable: rust_copy_classes.add(name)
+                remaining.remove((name,fields,copyable));progress=True
+            if not progress: fail('UNSUPPORTED_FEATURE','Rust recursive value struct')
         for node in impls:
             owner=text(field(node,'type'))
             if owner not in class_specs or len(children(node))!=2: fail('UNSUPPORTED_FEATURE','Rust impl form')

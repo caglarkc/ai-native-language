@@ -1523,3 +1523,5 @@ C# `string.Length` now counts UTF-16 units and explicitly returns a P `System.Nu
 C# regular interpolated strings now support String-valued expressions, preserving UTF-16 text and mapping null interpolated strings to empty. A P smoke covered emoji plus both null and non-null inputs. Numeric/object formatting, alignment/format clauses, escaped braces, verbatim/raw interpolation and target execution remain restricted or unverified.
 
 PHP double-quoted interpolation now accepts known byte-string variables in `$name` and `{$name}` forms, preserving literal UTF-8 and binary variable bytes. P smokes distinguished braced syntax from a literal trailing brace; Node preserved NUL and 255. Dynamic variables, object/array interpolation, non-string coercions, notices and other target execution remain open.
+
+Rust nested Copy struct fields now resolve independently of declaration order by building a closed type dependency graph; recursive by-value cycles and nested non-Copy fields reject. A P smoke used a forward-declared nested field and a recursive-cycle rejection. Generic types, indirection, full type resolution and target execution remain open.
