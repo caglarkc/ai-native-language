@@ -402,16 +402,17 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':true_value,'points':[98,58,49]}],'term':{'kind':'yield','value':true_value}},{'id':no,'params':[],'body':[{'op':'unicode','id':false_value,'points':[98,58,48]}],'term':{'kind':'yield','value':false_value}}];blocks.sort(key=lambda block:block['id'])
             region.append({'op':'cfg','id':out,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out
         fail('UNSUPPORTED_FEATURE','Lua dynamic table key type')
-    def lua_table_store(obj,key,value,kind,region):
+    def lua_table_store(obj,key,value,kind,region,*,raw=False):
+        if not raw: obj,_=lua_follow(obj,key,'newindex',region)
         if kind!='dynamic':
             boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
         is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
         region.append({'op':'if','condition':is_nil,'then':[{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'if','condition':exists,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[]}],'else':[{'op':'dictSet','dict':obj,'key':key,'value':value}]})
-    def lua_lookup(receiver,key,region):
+    def lua_follow(receiver,key,operation,region):
         # Ordinary keys are encoded with s:/i:/b: prefixes; this private key
-        # represents the only admitted metatable operation, table __index.
+        # represents an admitted table-valued metatable operation.
         meta=ident();zero=ident();one=ident();limit=ident();cursor=ident();count=ident();final=ident();final_count=ident();found=ident();has_meta=ident();entry=ident();yes=ident();no=ident();false=ident();test=ident();over=ident();boxed=ident();next_table=ident();next_count=ident()
-        region.extend([{'op':'unicode','id':meta,'points':[109,58,105,110,100,101,120]},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':'2000'}])
+        region.extend([{'op':'unicode','id':meta,'points':[ord(ch) for ch in 'm:'+operation]},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':'2000'}])
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':found,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':has_meta}}];blocks.sort(key=lambda block:block['id'])
         condition=[{'op':'dictContains','id':found,'dict':cursor,'key':key},{'op':'dictContains','id':has_meta,'dict':cursor,'key':meta},{'op':'cfg','id':test,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks}]
         body=[{'op':'eq','id':over,'left':count,'right':limit},{'op':'if','condition':over,'then':[{'op':'throw','type':'lua.Error'}],'else':[]},{'op':'dictGet','id':boxed,'dict':cursor,'key':meta},{'op':'dynamicUnbox','id':next_table,'value':boxed,'type':descriptor('luatable')},{'op':'add','id':next_count,'left':count,'right':one}]
@@ -547,11 +548,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 key=field(item,'name');value_node=field(item,'value')
                 if key['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)) or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
                 seen.add(text(key));value,t=expression(value_node,region,scope,depth+1)
-                encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1);lua_table_store(out,encoded,value,t,region)
+                encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1);lua_table_store(out,encoded,value,t,region,raw=True)
             return out,'luatable'
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
             target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)
-            receiver,exists=lua_lookup(receiver,key,region)
+            receiver,exists=lua_follow(receiver,key,'index',region)
             return lua_raw_value(receiver,key,exists,region),'dynamic'
         if language=='kotlin' and kind=='this_expression':
             if text(node)!='this' or '@this' not in scope: fail('UNSUPPORTED_FEATURE','Kotlin this receiver')
@@ -858,21 +859,27 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua raw table receiver')
                     key=lua_key(arguments[1],region,scope,depth+1)
                     if name=='rawset':
-                        value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,value,t,region);return obj,'luatable'
+                        value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,value,t,region,raw=True);return obj,'luatable'
                     exists=ident();region.append({'op':'dictContains','id':exists,'dict':obj,'key':key});return lua_raw_value(obj,key,exists,region),'dynamic'
                 if target['type']=='identifier' and name=='setmetatable' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
                     if len(arguments)!=2: fail('UNSUPPORTED_FEATURE','Lua setmetatable arguments')
                     obj,t=expression(arguments[0],region,scope,depth+1)
                     if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua setmetatable receiver')
-                    meta=ident();region.append({'op':'unicode','id':meta,'points':[109,58,105,110,100,101,120]})
-                    if arguments[1]['type']=='nil':
-                        present=ident();region.extend([{'op':'dictContains','id':present,'dict':obj,'key':meta},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':meta}],'else':[]}]);return obj,'luatable'
-                    fields=children(arguments[1]) if arguments[1]['type']=='table_constructor' else []
-                    if len(fields)!=1 or fields[0]['type']!='field' or len(children(fields[0]))!=2 or text(field(fields[0],'name'))!='__index' or field(fields[0],'name')['type']!='identifier': fail('UNSUPPORTED_FEATURE','Lua metatable form')
-                    fallback,t=expression(field(fields[0],'value'),region,scope,depth+1)
-                    if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua __index value')
-                    boxed=ident();region.extend([{'op':'dynamicBox','id':boxed,'value':fallback},{'op':'dictSet','dict':obj,'key':meta,'value':boxed}]);return obj,'luatable'
+                    if arguments[1]['type'] not in ('nil','table_constructor'): fail('UNSUPPORTED_FEATURE','Lua metatable form')
+                    hooks={}
+                    for item in children(arguments[1]) if arguments[1]['type']=='table_constructor' else []:
+                        if item['type']!='field' or len(children(item))!=2 or field(item,'name')['type']!='identifier': fail('UNSUPPORTED_FEATURE','Lua metatable field')
+                        hook=text(field(item,'name'))
+                        if hook not in ('__index','__newindex') or hook in hooks: fail('UNSUPPORTED_FEATURE','Lua metatable hook')
+                        fallback,t=expression(field(item,'value'),region,scope,depth+1)
+                        if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua table metatable value')
+                        hooks[hook]=fallback
+                    for hook in ('__index','__newindex'):
+                        meta=ident();present=ident();region.extend([{'op':'unicode','id':meta,'points':[ord(ch) for ch in 'm:'+hook[2:]]},{'op':'dictContains','id':present,'dict':obj,'key':meta},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':meta}],'else':[]}])
+                        if hook in hooks:
+                            boxed=ident();region.extend([{'op':'dynamicBox','id':boxed,'value':hooks[hook]},{'op':'dictSet','dict':obj,'key':meta,'value':boxed}])
+                    return obj,'luatable'
                 if target['type']=='identifier' and name=='tostring' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
                     if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua tostring arguments')
