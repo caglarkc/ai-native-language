@@ -115,6 +115,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='ExpressionStatement':
             e=node.get('expression',{});return e.get('type')=='AssignmentExpression' and e.get('operator')=='=' and e.get('left',{}).get('type')=='Identifier' and expression_safe(e.get('right'))
         return False
+    def guardable_user_iterator_body(node):
+        kind=node.get('type')
+        if kind=='BlockStatement': return all(guardable_user_iterator_body(x) for x in node.get('body',[]))
+        if kind=='IfStatement': return guardable_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or guardable_user_iterator_body(node['alternate']))
+        return kind in ('EmptyStatement','ExpressionStatement','VariableDeclaration','ThrowStatement')
     def copy_object_data(target,source,region,*,define=False):
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         symbol_snapshot=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':symbol_snapshot,'object':source}) if has_iterator_symbol else None
@@ -866,10 +871,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 if any(x in names or x in global_bindings or x in signatures for x in (source,counter,cache)): fail('CONFLICT','JavaScript for-of temporary name')
-                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body'])}
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body'])}
                 value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
-                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source}}
+                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if not safe_user_iterator_body(item['body']) and guardable_user_iterator_body(item['body']) else None}
                 return {'kind':'sequence','items':[init,loop]}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
@@ -923,7 +928,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
                     else: array,kind=expression(source,region,local,depth)
                     if kind=='jsobject':
-                        if not item['userIteratorSafe']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
+                        if not item['userIteratorSafe'] and not item['userIteratorGuardable']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
                         method=ident();receiver=dynamic_value(array,kind,region);result=ident();obj=ident();iterator=ident();cached=ident()
                         region.extend([{'op':'jsObjectGetIteratorSymbol','id':method,'object':array},{'op':'jsCall','id':result,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':obj,'value':result},{'op':'jsIteratorFromObject','id':iterator,'object':obj},{'op':'jsUndefined','id':cached}]);array=iterator;kind='jsuseriterator';local[item['cache']]=(cached,'dynamic')
                     if kind not in ('text','jsiterator','jsuseriterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')

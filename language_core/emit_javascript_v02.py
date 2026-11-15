@@ -256,6 +256,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                 if op['state']: lines.append(indent+'  ['+', '.join(v(x['id']) for x in op['state'])+'] = ['+', '.join(v(x) for x in op['next'])+'];')
                 lines.append(prefix+'}')
                 for item in op['state']: scope[item['result']]=loop_scope[item['id']];lines.append(prefix+'let '+v(item['result'])+' = '+v(item['id'])+';')
+            elif kind=='jsIteratorGuardThrow':
+                lines.append(prefix+'try {');emit(op['body'],dict(scope),indent+'  ');lines.append(prefix+'} catch (_iteratorError) {');lines.append(indent+'  if (!(_iteratorError instanceof VMThrow)) throw _iteratorError;');lines.append(indent+'  try { _heap.jsIteratorClose('+v(op['iterator'])+'); } catch (_closeError) { if (!(_closeError instanceof VMThrow)) throw _closeError; }');lines.append(indent+'  throw _iteratorError;');lines.append(prefix+'}')
             elif kind=='try':
                 lines.append(prefix+'try {');emit(op['body'],dict(scope),indent+'  ');lines.append(prefix+'}')
                 if op['handlers']:

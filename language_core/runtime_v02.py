@@ -438,6 +438,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','condition','then','else'))
                 if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
                 check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
+            elif kind=='jsIteratorGuardThrow':
+                record(op,('op','iterator','body'))
+                if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript iterator guard')
+                check(op['body'],TypeScope(scope),depth+1,expected_return)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
                 checked=handler_items(handlers)
@@ -508,7 +512,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for op in region:
             if op.get('op') in ('return','returnUnit','throw','throwValue','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
-            if op.get('op')=='stateScope' and terminates(op['body']): return True
+            if op.get('op') in ('stateScope','jsIteratorGuardThrow') and terminates(op['body']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
             if op.get('op')=='cfgUnit' and cfg_terminates(op,terminates): return True
         return False
@@ -796,6 +800,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='if':
                     branch=execute(op['then'] if scope[op['condition']] else op['else'],dict(scope),depth+1)
                     if branch.kind!='normal': return branch
+                elif kind=='jsIteratorGuardThrow':
+                    pending=execute(op['body'],dict(scope),depth+1)
+                    if pending.kind=='throw':
+                        try: heap.js_iterator_close(scope[op['iterator']])
+                        except VMThrow: pass
+                    if pending.kind!='normal': return pending
                 elif kind=='try':
                     pending=execute(op['body'],dict(scope),depth+1)
                     if pending.kind=='throw':
