@@ -583,6 +583,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if depth>64: fail('RESOURCE_LIMIT','Kotlin CFG depth')
             kind=item['type'];parts=children(item)
             if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='try_expression':
+                if len(parts)!=2 or parts[0]['type']!='block' or parts[1]['type']!='finally_block': fail('UNSUPPORTED_FEATURE','Kotlin CFG catch or try form')
+                cleanup=children(parts[1])
+                if len(cleanup)!=1 or cleanup[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG finally')
+                pending=[parts[0],cleanup[0]]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate['type'] in ('property_declaration','assignment','unary_expression'): fail('UNSUPPORTED_FEATURE','Kotlin CFG try local mutation')
+                    pending.extend(children(candidate))
+                return {'kind':'try','body':convert(parts[0],depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
             if kind=='while_statement':
                 condition=field(item,'condition');bodies=[x for x in parts if x is not condition]
                 if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG loop body')
