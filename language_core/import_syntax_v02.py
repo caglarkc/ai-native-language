@@ -337,13 +337,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'dynamicUnbox','id':out,'value':value,'type':descriptor('luatable')});return out
         if kind!='luatable': fail('UNSUPPORTED_FEATURE','Lua table receiver')
         return value
+    def lua_integer_key(value,region):
+        from .numeric_lower_v02 import signed_i64_decimal
+        number=signed_i64_decimal(region,ident,value);prefix=ident();out=ident();region.extend([{'op':'unicode','id':prefix,'points':[105,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':number}]);return out
     def lua_key(key,region,scope,depth=0):
         if isinstance(key,str):
             out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]});return out
         value,kind=expression(key,region,scope,depth+1)
-        if kind=='i64':
-            from .numeric_lower_v02 import signed_i64_decimal
-            number=signed_i64_decimal(region,ident,value);prefix=ident();out=ident();region.extend([{'op':'unicode','id':prefix,'points':[105,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':number}]);return out
+        if kind=='i64': return lua_integer_key(value,region)
         if kind=='bool':
             yes=ident();no=ident();entry=ident();true_value=ident();false_value=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':true_value,'points':[98,58,49]}],'term':{'kind':'yield','value':true_value}},{'id':no,'params':[],'body':[{'op':'unicode','id':false_value,'points':[98,58,48]}],'term':{'kind':'yield','value':false_value}}];blocks.sort(key=lambda block:block['id'])
@@ -494,6 +495,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source unary expression')
             prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
+            if language=='lua' and prefix=='#':
+                value,t=expression(parts[0],region,scope,depth+1);table=lua_table_receiver(value,t,region)
+                one=ident();cursor=ident();final=ident();test=ident();next_value=ident();out=ident();condition=[]
+                region.append({'op':'const','id':one,'type':{'kind':'i64'},'value':'1'})
+                key=lua_integer_key(cursor,condition);condition.append({'op':'dictContains','id':test,'dict':table,'key':key})
+                region.append({'op':'loop','state':[{'id':cursor,'initial':one,'result':final}],'condition':condition,'test':test,'body':[{'op':'add','id':next_value,'left':cursor,'right':one}],'next':[next_value]})
+                region.append({'op':'sub','id':out,'left':final,'right':one});return out,'i64'
             if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
                 literal=text(parts[0]);bits=32 if default=='i32' else 64
                 if not re.fullmatch(r'(?:0|[1-9][0-9]*)',literal) or len(literal)>19 or int(literal)>1<<(bits-1) or language in ('php','lua') and int(literal)==1<<(bits-1): fail('UNSUPPORTED_FEATURE','source integer range')
