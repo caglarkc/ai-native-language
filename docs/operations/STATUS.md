@@ -284,3 +284,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - P/0.2 düzenleme genişletmesi: CFG block hash/revision korumalı terminator ve index üzerinden instruction insert/replace/delete (kimliksiz effect dahil), class replacement eklendi. CFG sabiti replace smoke sonucu 9; yapı geçerliliği ve geçmiş ID denetimleri commit öncesi uygulanır. Root kimliksiz instruction edit, tam kapsamlı çakışma/crash/concurrency incelemesi açık.
 
 - Java çok kaynak attribution profili package ve açık, wildcard/static olmayan import bildirimlerini de kabul eder. `p.Main` → `q.Other.g(7)=8` iki paketli temel smoke geçti. Sınırlı statik çağrı semantiği dışında package metadata/linkage, wildcard/static import, genel sınıf üyeleri ve build graph hâlâ açık.
+
+- Python Unicode importer: döngü dışındaki if/else yerel yeniden atamalarında devam kodu dallara çoğaltılarak bağlanır; iki dalda `A!`/`A?` Python adapter temel smoke geçti. Kontrol genişletmesi sınırlandırıldı; loop içinde dal ataması, while-else, break/continue ve sınırsız Python int hâlâ açık.

@@ -115,14 +115,17 @@ def import_python(source,*,program_id=None,entry_name=None):
         for item in ast.walk(fn):
             if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
+        expansion=[0]
         def statements(items,scope,depth=0,*,branch=False,loop=False):
             if depth>64: fail('RESOURCE_LIMIT','statement depth')
+            expansion[0]+=len(items)
+            if expansion[0]>20000: fail('RESOURCE_LIMIT','Python control expansion')
             region=[]
-            for item in items:
+            for position,item in enumerate(items):
                 if isinstance(item,ast.Return) and item.value is not None:
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
-                    region.append({'op':'return','value':value})
+                    region.append({'op':'return','value':value});break
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
                     if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
@@ -152,6 +155,16 @@ def import_python(source,*,program_id=None,entry_name=None):
                 elif isinstance(item,ast.If):
                     condition,t=expr(item.test,region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) for node in ast.walk(item))
+                    if assigned and not loop:
+                        # Duplicate the continuation into each arm, so each local
+                        # binding stays in its validated branch scope without a
+                        # synthetic heap object or a guessed phi value.
+                        tail=items[position+1:]
+                        region.append({'op':'if','condition':condition,
+                            'then':statements(item.body+tail,dict(scope),depth+1),
+                            'else':statements(item.orelse+tail,dict(scope),depth+1)})
+                        return region
                     region.append({'op':'if','condition':condition,'then':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)})
                 else: fail('UNSUPPORTED_FEATURE','Python str statement')
             return region
