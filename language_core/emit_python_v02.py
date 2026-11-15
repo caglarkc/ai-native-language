@@ -3,7 +3,8 @@ from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
-def emit_python(program, *, effect_manifest=None, global_manifest=None):
+def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -240,6 +241,9 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    bounded_bigint('+name+')');continue
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
+    if _owned_aggregate:
+        roots=['_in'+str(index) for index,item in enumerate(inputs) if item['type'].kind=='ref' and item['type'].nullable]
+        lines.append('    _heap.claim_object_graphs([x for x in ['+', '.join(roots)+'] if x is not None])')
     for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+', '+repr(getattr(classes,'parents',{}).get(name))+')')
     lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'

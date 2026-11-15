@@ -19,7 +19,9 @@ def emit_python_project(collection):
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];public='run_'+hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_python(entry['program'],global_manifest=manifest)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_python(entry['program'],global_manifest=manifest,_owned_aggregate=owned)
             parts.extend(['_namespace={"__name__":"generated_p_entry"}', 'exec('+repr(source)+', _namespace)', public+'=_namespace["run"]'])
             names[module['name']+'::'+entry['name']]=public
     stored=copy.deepcopy(collection);stored.pop('initializers',None)
