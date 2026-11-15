@@ -13,6 +13,7 @@ from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
+from .lua_string_v02 import lua_short_string
 
 _PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool'},'lua':{}}
 
@@ -327,9 +328,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if member['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(member)) or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
             return target,text(member).encode('utf-8').decode('latin-1')
         if node['type']=='bracket_index_expression' and member['type']=='string':
-            spelling=text(member)
-            if len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','Lua byte-string table key')
-            return target,spelling[1:-1].encode('utf-8').decode('latin-1')
+            return target,lua_short_string(text(member)).decode('latin-1')
         if node['type']=='bracket_index_expression': return target,member
         fail('UNSUPPORTED_FEATURE','Lua table key')
     def lua_table_receiver(value,kind,region):
@@ -371,8 +370,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if language=='lua' and kind=='string':
-            if len(value)<2 or value[0] not in ('\"',"'") or value[-1]!=value[0] or any(ord(ch)<32 or ch in ('\\',value[0]) for ch in value[1:-1]): fail('UNSUPPORTED_FEATURE','Lua string literal escapes')
-            out=ident();region.append({'op':'bytes','id':out,'units':list(value[1:-1].encode('utf-8'))});return out,'bytes'
+            out=ident();region.append({'op':'bytes','id':out,'units':list(lua_short_string(value))});return out,'bytes'
         if language=='lua' and kind=='nil':
             null=ident();out=ident();region.append({'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None});region.append({'op':'dynamicBox','id':out,'value':null});return out,'dynamic'
         if language=='lua' and kind=='table_constructor':
