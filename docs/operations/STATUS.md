@@ -1075,3 +1075,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin Tree-sitter scalar loop CFG accepts try/finally around abrupt control when there are no catches or local mutations. A source-to-P example returned 7 from finally and generated Kotlin source. Kotlin compiler/runtime and broader type/control semantics remain unverified.
 
 - PHP Tree-sitter scalar loop CFG accepts try/finally around abrupt control without catches or local mutations. A source-to-P finally-return example returned 7 and generated PHP source; PHP runtime/compiler, general exception matching and broader type semantics remain unverified.
+
+- P/0.2 now has typed lexical `stateScope`, `stateGet`, `stateSet` and optional deferred slot arguments on `cfgJump`. They use non-heap cells; a jump resolves its slot arguments only at its target after intervening finally cleanup. A manual i32 P program changed a pending value from 1 to 42 in finally and returned 42 in P, generated Python and Node JavaScript. Other backends explicitly reject the new operations for now; source importer integration, nested state behavior, exception cases and comprehensive validation remain open.

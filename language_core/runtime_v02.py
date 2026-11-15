@@ -54,7 +54,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
             seen.add(name);result.append((name,entry['body'],True,entry.get('bind')))
         return result
-    cfg_stack=[]
+    cfg_stack=[];state_stack=[]
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -326,10 +326,37 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if bind is not None: new_id(bind);local[bind]=Type('exception')
                     check(body,local,depth+1,expected_return)
                 check(op['finally'],TypeScope(scope),depth+1,expected_return)
+            elif kind=='stateScope':
+                record(op,('op','slots','body'))
+                if not isinstance(op['slots'],list) or len(op['slots'])>10000: fail('INVALID_PROGRAM','state slots')
+                slots={}
+                for slot in op['slots']:
+                    record(slot,('id','type','initial'));new_id(slot['id']);t=slot['type']
+                    if not isinstance(t,Type) or t.kind=='unit' or not compatible(resolve(scope,slot['initial']),t): fail('INVALID_PROGRAM','state slot type')
+                    check_nominal(t);slots[slot['id']]=t
+                state_stack.append(slots)
+                try: check(op['body'],TypeScope(scope),depth+1,expected_return)
+                finally: state_stack.pop()
+            elif kind=='stateGet':
+                record(op,('op','id','slot'))
+                t=next((slots[op['slot']] for slots in reversed(state_stack) if op['slot'] in slots),None)
+                if t is None: fail('UNRESOLVED_BINDING','state slot')
+                new_id(op['id']);scope[op['id']]=t
+            elif kind=='stateSet':
+                record(op,('op','slot','value'))
+                t=next((slots[op['slot']] for slots in reversed(state_stack) if op['slot'] in slots),None)
+                if t is None or not compatible(resolve(scope,op['value']),t): fail('UNRESOLVED_BINDING','state assignment')
             elif kind=='cfgJump':
-                record(op,('op','target','args'))
+                record(op,('op','target','args','slotArgs') if 'slotArgs' in op else ('op','target','args'))
                 target=next((blocks[op['target']] for blocks in reversed(cfg_stack) if isinstance(op['target'],str) and op['target'] in blocks),None)
                 if target is None or not isinstance(op['args'],list) or len(op['args'])!=len(target['params']) or any(not compatible(resolve(scope,arg),param['type']) for arg,param in zip(op['args'],target['params'])): fail('UNRESOLVED_BINDING','CFG abrupt jump target')
+                seen=set()
+                if not isinstance(op.get('slotArgs',[]),list): fail('INVALID_PROGRAM','CFG state arguments')
+                for item in op.get('slotArgs',[]):
+                    record(item,('index','slot'));index=item['index']
+                    t=next((slots[item['slot']] for slots in reversed(state_stack) if item['slot'] in slots),None)
+                    if type(index) is not int or index<0 or index>=len(target['params']) or index in seen or t is None or not compatible(t,target['params'][index]['type']): fail('INVALID_PROGRAM','CFG state argument')
+                    seen.add(index)
             elif kind=='throw':
                 record(op,('op','type'))
                 if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
@@ -360,6 +387,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for op in region:
             if op.get('op') in ('return','returnUnit','throw','throwValue','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
+            if op.get('op')=='stateScope' and terminates(op['body']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
             if op.get('op')=='cfgUnit':
                 blocks={block['id']:block for block in op['blocks']};pending=[op['entry']];seen=set();completes=False
@@ -413,6 +441,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
     else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
+    class _StateCell:
+        def __init__(self,value): self.value=value
+    class _StateRef:
+        def __init__(self,cell): self.cell=cell
     class _CfgJump:
         kind='jump'
         def __init__(self,target,args): self.target=target;self.args=args
@@ -529,7 +561,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
-                elif kind=='cfgJump': return _CfgJump(op['target'],[scope[x] for x in op['args']])
+                elif kind=='stateScope':
+                    local=dict(scope);slots=dict(scope.get('__slots__',{}))
+                    for item in op['slots']: slots[item['id']]=_StateCell(scope[item['initial']])
+                    local['__slots__']=slots;outcome=execute(op['body'],local,depth+1)
+                    if outcome.kind!='normal': return outcome
+                elif kind=='stateGet': scope[op['id']]=scope['__slots__'][op['slot']].value
+                elif kind=='stateSet': scope['__slots__'][op['slot']].value=scope[op['value']]
+                elif kind=='cfgJump':
+                    args=[scope[x] for x in op['args']]
+                    for item in op.get('slotArgs',[]): args[item['index']]=_StateRef(scope['__slots__'][item['slot']])
+                    return _CfgJump(op['target'],args)
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='returnUnit': return Completion.returning()
                 elif kind=='return': return Completion.returning(scope[op['value']])
@@ -542,7 +584,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         outcome=execute(block['body'],local,depth+1)
                         if isinstance(outcome,_CfgJump):
                             if outcome.target not in blocks: return outcome
-                            current=outcome.target;args=outcome.args;continue
+                            current=outcome.target;args=[x.cell.value if isinstance(x,_StateRef) else x for x in outcome.args];continue
                         if outcome.kind!='normal': return outcome
                         term=block['term']
                         if term['kind']=='yield': scope[op['id']]=local[term['value']];break

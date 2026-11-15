@@ -119,6 +119,14 @@ def materialize(program):
                     limit=4097 if t.kind=='bigint' else 20
                     if not isinstance(v,str) or len(v)>limit or not DEC.fullmatch(v): fail('INVALID_PROGRAM','0.2 integer')
                     out['value']=int(v)
+            elif node.get('op')=='stateScope':
+                slots=node.get('slots')
+                if not isinstance(slots,list): fail('INVALID_PROGRAM','state slots')
+                out['slots']=[]
+                for slot in slots:
+                    if not isinstance(slot,dict) or set(slot)!={'id','type','initial'}: fail('INVALID_PROGRAM','state slot')
+                    out['slots'].append({'id':slot['id'],'type':_type(slot['type']),'initial':slot['initial']})
+                out['body']=region(node.get('body'),depth+1)
             elif node.get('op')=='try':
                 out['body']=region(node.get('body'),depth+1); handlers=node.get('handlers')
                 if isinstance(handlers,dict): out['handlers']={k:region(v,depth+1) for k,v in handlers.items()}

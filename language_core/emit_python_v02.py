@@ -28,12 +28,13 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
-    if has_cfg_jump: lines[-1:-1]=['class _CfgJump(BaseException):', '    def __init__(self, target, args): self.target, self.args_ = target, args', '']
+    if has_cfg_jump: lines[-1:-1]=['class _CfgJump(BaseException):', '    def __init__(self, target, args): self.target, self.args_ = target, args', 'class _StateRef:', '    def __init__(self, cell): self.cell = cell', '']
     lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
     if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
     extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
     if extra: lines[-1] = lines[-1][:-2] + extra + '):'
+    slot_types={}
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
@@ -130,7 +131,17 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load':
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+v(op['id'])+' = _heap.load('+v(op['object'])+', '+repr(op['field'])+')')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
-            elif kind=='cfgJump': lines.append(prefix+'raise _CfgJump('+repr(op['target'])+', ['+', '.join(v(x) for x in op['args'])+'])')
+            elif kind=='stateScope':
+                for slot in op['slots']: slot_types[slot['id']]=slot['type'];lines.append(prefix+v(slot['id'])+' = ['+v(slot['initial'])+']')
+                emit(op['body'],dict(scope),indent)
+                for slot in op['slots']: del slot_types[slot['id']]
+            elif kind=='stateGet':
+                scope[op['id']]=slot_types[op['slot']];lines.append(prefix+v(op['id'])+' = '+v(op['slot'])+'[0]')
+            elif kind=='stateSet': lines.append(prefix+v(op['slot'])+'[0] = '+v(op['value']))
+            elif kind=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=[('_StateRef('+v(refs[i])+')' if i in refs else v(value)) for i,value in enumerate(op['args'])]
+                lines.append(prefix+'raise _CfgJump('+repr(op['target'])+', ['+', '.join(args)+'])')
             elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
             elif kind=='returnUnit': lines.append(prefix+'return Completion.returning()')
             elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
@@ -158,7 +169,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                     lines.append(indent+'    except _CfgJump as _jump:')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'        ';lines.append(level+('if' if index==0 else 'elif')+' _jump.target == '+repr(block['id'])+':')
-                        if block['params']: lines.append(level+'    '+', '.join(v(x['id']) for x in block['params'])+' = _jump.args_')
+                        if block['params']: lines.append(level+'    '+', '.join(v(x['id']) for x in block['params'])+(',' if len(block['params'])==1 else '')+' = [x.cell[0] if isinstance(x, _StateRef) else x for x in _jump.args_]')
                         lines.append(level+'    '+pc+' = '+str(index))
                     lines.append(indent+'        else:');lines.append(indent+'            raise')
                 if kind=='cfg': scope[op['id']]=op['type']

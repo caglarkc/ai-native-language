@@ -50,7 +50,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         lines.insert(-1, 'function _effectValue(x,kind) { if (kind === "bytes") { if (!Array.isArray(x) || x.length>1000000 || Array.from(x).some(v=>!Number.isInteger(v)||v<0||v>255)) throw new TypeError("invalid effect result"); return Object.freeze([...x]); } if (kind === "bool") { if (typeof x!=="boolean") throw new TypeError("invalid effect result"); return x; } let bits=kind === "i32" ? 32n : 64n; if (typeof x!=="bigint" || x < -(1n << (bits-1n)) || x >= (1n << (bits-1n))) throw new TypeError("invalid effect result"); return x; }')
         lines.insert(-1, 'function _bindEffects(spec,b) { if (!b || !(b.artifacts instanceof Map) || !(b.adapters instanceof Map) || !(b.permissions instanceof Set) || b.artifacts.size!==spec.length || b.adapters.size!==spec.length) throw new TypeError("invalid effect bindings"); const out=new Map(); const crypto=require("node:crypto"); for (const e of spec) { if (!b.permissions.has(e.permission)) throw new Error("effect permission denied"); const data=b.artifacts.get(e.symbol), adapter=b.adapters.get(e.symbol); if (!Buffer.isBuffer(data) || crypto.createHash("sha256").update(data).digest("hex")!==e.artifactSha256) throw new Error("adapter integrity failure"); if (typeof adapter!=="function") throw new TypeError("invalid adapter"); out.set(e.symbol,adapter); } return out; }')
-    if has_cfg_jump: lines.insert(0,'class _CfgJump { constructor(target,args) { this.target=target; this.args=args; } }')
+    if has_cfg_jump: lines.insert(0,'class _StateRef { constructor(cell) { this.cell=cell; } } class _CfgJump { constructor(target,args) { this.target=target; this.args=args; } }')
+    slot_types={}
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
@@ -139,7 +140,19 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load':
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+'let '+v(op['id'])+' = _heap.load('+v(op['object'])+', '+q(op['field'])+');')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+q(op['field'])+', '+v(op['value'])+');')
-            elif kind=='cfgJump': lines.append(prefix+'throw new _CfgJump('+q(op['target'])+', ['+', '.join(v(x) for x in op['args'])+']);')
+            elif kind=='stateScope':
+                lines.append(prefix+'{')
+                for slot in op['slots']: slot_types[slot['id']]=slot['type'];lines.append(indent+'  let '+v(slot['id'])+' = {value: '+v(slot['initial'])+'};')
+                emit(op['body'],dict(scope),indent+'  ')
+                for slot in op['slots']: del slot_types[slot['id']]
+                lines.append(prefix+'}')
+            elif kind=='stateGet':
+                scope[op['id']]=slot_types[op['slot']];lines.append(prefix+'let '+v(op['id'])+' = '+v(op['slot'])+'.value;')
+            elif kind=='stateSet': lines.append(prefix+v(op['slot'])+'.value = '+v(op['value'])+';')
+            elif kind=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=[('new _StateRef('+v(refs[i])+')' if i in refs else v(value)) for i,value in enumerate(op['args'])]
+                lines.append(prefix+'throw new _CfgJump('+q(op['target'])+', ['+', '.join(args)+']);')
             elif kind=='throw': lines.append(prefix+'throw new VMThrow('+q(op['type'])+');')
             elif kind=='returnUnit': lines.append(prefix+'return {kind:"return",value:null};')
             elif kind=='return': lines.append(prefix+'return {kind:"return",value:'+v(op['value'])+'};')
@@ -173,7 +186,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                     lines.append(indent+'    if (!(_jump instanceof _CfgJump)) throw _jump;')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'    ';lines.append(level+('if' if index==0 else 'else if')+' (_jump.target === '+q(block['id'])+') {')
-                        if block['params']: lines.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = _jump.args;')
+                        if block['params']: lines.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = _jump.args.map(x => x instanceof _StateRef ? x.cell.value : x);')
                         lines.append(level+'  '+pc+' = '+str(index)+';');lines.append(level+'}')
                     lines.append(indent+'    else { throw _jump; }')
                     lines.append(indent+'  }')
