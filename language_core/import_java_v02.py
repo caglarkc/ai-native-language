@@ -96,7 +96,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         return False
     names_by_id={value:name for name,value in class_ids.items()}
     def compatible_java(actual,expected):
-        if actual==expected: return True
+        if actual==expected or (actual,expected)==('i32','i64'): return True
         return actual.startswith('ref:') and expected.startswith('ref:') and is_subclass(names_by_id[actual[4:]],names_by_id[expected[4:]])
     records={item['name']:item for item in parsed.get('classes',[])}
     def build_layout(name,active=None):
@@ -119,6 +119,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     nonnull_ids=set();virtual_wrappers={};upcast_wrappers={};wrapper_definitions=[]
     def coerce(value,actual,expected,region):
         if actual==expected: return value
+        if (actual,expected)==('i32','i64'):
+            result=ident();region.append({'op':'i32ToI64','id':result,'value':value});return result
         if not compatible_java(actual,expected): fail('UNSUPPORTED_FEATURE','Java local conversion')
         key=(actual,expected)
         if key not in upcast_wrappers:
@@ -236,7 +238,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             result=ident();region.append({'op':'textEquals','id':result,'left':left,'right':right});return result,'bool'
         if kind=='binary':
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
-            if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
+            if lt!=rt:
+                if {lt,rt}!={'i32','i64'}: fail('UNSUPPORTED_FEATURE','Java conversion')
+                if lt=='i32': left=coerce(left,lt,'i64',region)
+                if rt=='i32': right=coerce(right,rt,'i64',region)
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
         if kind=='textIsEmpty':
             value,t=expression(x['text'],region,scope,depth+1)
@@ -270,6 +275,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
             if len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)) or returns!=typ: fail('INVALID_PROGRAM','Java call type')
+            operands=[(coerce(value,actual,wanted,region),wanted) if (actual,wanted)==('i32','i64') else (value,actual) for (value,actual),wanted in zip(operands,expected)]
             check_instance_receiver(x,operands,region)
             result=ident();candidates=virtual_candidates(x)
             if candidates: region.append({'op':'virtualCall','id':result,'receiver':operands[0][0],'candidates':candidates,'args':[value for value,_ in operands[1:]]})
@@ -319,12 +325,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 return region
             callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
             if returns!='unit' or len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)): fail('INVALID_PROGRAM','Java unit call')
+            operands=[(coerce(value,actual,wanted,region),wanted) if (actual,wanted)==('i32','i64') else (value,actual) for (value,actual),wanted in zip(operands,expected)]
             check_instance_receiver(call,operands,region)
             candidates=virtual_candidates(call)
             if candidates: region.append({'op':'virtualCall','id':ident(),'receiver':operands[0][0],'candidates':candidates,'args':[value for value,_ in operands[1:]]})
             else: region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
         elif node['kind']=='return':
-            value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
+            value,t=expression(node['expression'],region,scope);value=coerce(value,t,current_return,region);region.append({'op':'return','value':value})
         elif node['kind']=='if':
             condition,t=expression(node['condition'],region,scope)
             if t!='bool': fail('INVALID_PROGRAM','condition type')
@@ -365,7 +372,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         return region
     definitions=[]
     for method in methods:
-        fid,parameter_types,returns=signatures[method['signature']];params=[];scope={}
+        fid,parameter_types,returns=signatures[method['signature']];current_return=returns;params=[];scope={}
         for param,t in zip(method['params'],parameter_types):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
         if method['body']['kind']=='cfg':
@@ -386,8 +393,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                     name=source['name']
                     if name not in local: fail('UNRESOLVED_BINDING','Java CFG local assignment')
                     region=[];value,t=expression(source['expression'],region,local,depth)
-                    if t!=local[name][1]: fail('INVALID_PROGRAM','Java CFG assignment type')
-                    local[name]=(value,t);return region
+                    value=coerce(value,t,local[name][1],region)
+                    local[name]=(value,local[name][1]);return region
                 return statement(source,local,depth)
             body=lower_cfg(cfg_record(method['body']['body']),scope,ident=ident,expression=expression,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statement(method['body'],scope)
