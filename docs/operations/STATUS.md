@@ -378,3 +378,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin effect kaynak üretimi açık manifestle eklendi; JVM SHA-256/izin/adapter kontrolleri ve primitive/IntArray byte sınırı üretilir. Yalnız kaynak üretimi smoke yapıldı; Kotlin derleyicisi yok, derleme/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
 
 - Swift/CryptoKit effect kaynak üretimi açık manifestle eklendi; izin, SHA-256, callback ve Value sonucu denetlenir. İlk derleme Swift `!=` token boşluğu nedeniyle başarısız oldu; düzeltildikten sonra yetkili 8/izinsiz ret temel smoke geçti. CryptoKit bağı, callback/artifact kod bağı ve determinism açık; kapsamlı doğrulama yok.
+
+- Dart VM effect kaynak üretimi açık manifest ve `package:crypto` SHA-256 bağıyla eklendi; izin/adapter/artifact ve primitive/byte sonucu kontrol edilir. Repo içi Dart parser paketinin kilitli crypto 3.0.8 bağıyla yetkili 8/izinsiz ret temel smoke geçti. Üretilen hedef bağımlılık bağı/paket bağlama, Dart Web, callback/artifact kod bağı ve kapsamlı doğrulama açık.

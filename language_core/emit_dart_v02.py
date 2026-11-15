@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_dart(program):
+def emit_dart(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -90,7 +95,12 @@ def emit_dart(program):
                 out.extend([indent+'    default: throw StateError("invalid CFG program counter");',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];args=[]
+                for arg,param in zip(op['args'],op['params']): args.append('List<int>.unmodifiable('+v(arg)+'!)' if param.kind=='bytes' else v(arg))
+                expression='_effectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+') as '+typename(t)
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
             elif kind=='bytes': t=Type('bytes');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
@@ -129,7 +139,7 @@ def emit_dart(program):
     lines=['class VMThrow implements Exception { final String type; VMThrow(this.type); }',
            'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
-           'class Heap { int sequence=0, elements=0; final events=<Object>[];',
+           'class Heap { int sequence=0, elements=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
@@ -151,6 +161,14 @@ def emit_dart(program):
            'List<int> _unicodeAt(List<int>? s,int i) { final x=s!; if(i<0) i+=x.length; if(i<0 || i>=x.length) throw VMThrow("python.IndexError"); return List<int>.unmodifiable([x[i]]); }',
            'int _wrap(int x,int bits) => x.toSigned(bits);',
            'int _div(int a,int b,int bits) { if(b==0) throw VMThrow("java.lang.ArithmeticException"); if(bits==64 && a==(-9223372036854775807-1) && b == -1) return a; return (a ~/ b).toSigned(bits); }']
+    if effect_manifest is not None:
+        lines.insert(0,"import 'package:crypto/crypto.dart' as crypto;")
+        lines.append('Object _effectValue(Object? x,String kind) { if (kind=="bool" && x is bool || kind=="i32" && x is int && x>=-2147483648 && x<=2147483647 || kind=="i64" && x is int) return x!; if(kind=="bytes" && x is List<int> && x.length<=1000000 && x.every((v)=>v>=0 && v<=255)) return List<int>.unmodifiable(x); throw ArgumentError("invalid effect result"); }')
+        lines.append('Map<String,Object? Function(List<Object?>)> _bindEffects(Map<String,List<int>> artifacts,Map<String,Object? Function(List<Object?>)> adapters,Set<String> permissions) { if(artifacts.length!='+str(len(effect_manifest['effects']))+' || adapters.length!='+str(len(effect_manifest['effects']))+') throw ArgumentError("invalid effect bindings"); final out=<String,Object? Function(List<Object?>)>{};')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('  { if(!permissions.contains('+permission+')) throw ArgumentError("effect permission denied"); final bytes=artifacts['+symbol+']; if(bytes==null || bytes.any((v)=>v<0 || v>255) || crypto.sha256.convert(bytes).toString()!='+digest+') throw ArgumentError("adapter integrity failure"); final adapter=adapters['+symbol+']; if(adapter==null) throw ArgumentError("invalid adapter"); out['+symbol+']=adapter; }')
+        lines.extend(['  return Map.unmodifiable(out);', '}'])
     lines.append('class Program { late Heap _heap;')
     for fn in functions.values():
         scope={};params=[]
@@ -158,6 +176,7 @@ def emit_dart(program):
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
+    if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
@@ -166,6 +185,8 @@ def emit_dart(program):
             upper='65535' if kind=='text' else '255' if kind=='bytes' else '1114111'
             lines.append('  if ('+arg+'!=null && ('+arg+'.length>1000000 || '+arg+'.any((x) => x<0 || x>'+upper+'))) throw ArgumentError("invalid input");')
             lines.append('  if ('+arg+'!=null) '+arg+'=List<int>.unmodifiable('+arg+');')
-    lines.extend(['  _heap=Heap();', '  try { final value=_execute('+values+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.append('  _heap=Heap();')
+    if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    lines.extend([ '  try { final value=_execute('+', '.join(v(op['id']) for op in inputs)+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     return '\n'.join(lines)+'\n'

@@ -132,6 +132,9 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='dart':
+                            from .emit_dart_v02 import emit_dart
+                            return emit_dart(e['program'],effect_manifest=effect_manifest)
                         if target=='swift':
                             from .emit_swift_v02 import emit_swift
                             return emit_swift(e['program'],effect_manifest=effect_manifest)
