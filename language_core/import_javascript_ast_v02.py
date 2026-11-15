@@ -97,6 +97,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},
             {'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'textUnitAt','id':item,'text':source,'index':index},{'op':'dynamicBox','id':item_box,'value':item},{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKey','id':key,'value':key_box},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':item_box},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
+    def copy_array_data(target,source,element,region,*,define=False):
+        if element not in ('i32','bool','text'): fail('UNSUPPORTED_FEATURE','JavaScript array spread element')
+        zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();current=ident();present=ident();item=ident();boxed=ident();key_box=ident();key=ident();next_index=ident()
+        body=[{'op':'arrayLoad','id':item,'array':source,'index':index}]
+        value=item if element=='text' else boxed
+        if element!='text': body.append({'op':'dynamicBox','id':boxed,'value':item})
+        body.extend([{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKey','id':key,'value':key_box},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':value}])
+        region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayLength','id':length,'array':source},
+            {'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'arrayLength','id':current,'array':source},{'op':'lt','id':present,'left':index,'right':current},{'op':'if','condition':present,'then':body,'else':[]},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}])
     def nullish_literal(node,scope):
         return node.get('type')=='Literal' and node.get('raw')=='null' or node.get('type')=='Identifier' and node.get('name')=='undefined' and unshadowed_builtin('undefined',scope)
     def forward_accessor_field(prop):
@@ -228,6 +237,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
                         if vt=='dynamic' and nullish_literal(source,scope) or vt in ('bool','i32'): continue
                         if vt=='text': copy_text_data(obj,value,region,define=accessors or default_prototype);continue
+                        if vt.startswith('array:'): copy_array_data(obj,value,vt.split(':')[1],region,define=accessors or default_prototype);continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
                         copy_object_data(obj,value,region,define=accessors or default_prototype)
                         continue
@@ -245,8 +255,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         try: field=forward_accessor_field(prop)
                         except CoreError as error:
                             if error.code!='UNSUPPORTED_FEATURE': raise
-                            fn=prop.get('value',{});mode=prop['kind'];params=fn.get('params',[]);items=fn.get('body',{}).get('body',[])
-                            if fn.get('type')!='FunctionExpression' or fn.get('async') or fn.get('generator') or len(items)!=1: fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
+                            accessor_node=prop.get('value',{});mode=prop['kind'];params=accessor_node.get('params',[]);items=accessor_node.get('body',{}).get('body',[])
+                            if accessor_node.get('type')!='FunctionExpression' or accessor_node.get('async') or accessor_node.get('generator') or len(items)!=1: fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
                             receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
                             shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
                             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
@@ -405,6 +415,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     for source,(value,vt) in zip(arguments[1:],evaluated[1:]):
                         if vt=='dynamic' and nullish_literal(source,scope) or vt in ('bool','i32'): continue
                         if vt=='text': copy_text_data(target,value,region);continue
+                        if vt.startswith('array:'): copy_array_data(target,value,vt.split(':')[1],region);continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign source')
                         copy_object_data(target,value,region)
                     return target,'jsobject'
