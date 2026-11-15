@@ -1,7 +1,7 @@
 """Experimental Ruby multi-entry source using one shared project heap."""
 import hashlib
 import copy
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -22,7 +22,8 @@ def emit_ruby_project(collection):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned)
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph)
             if source.count('class Program\n')!=1: fail('INVALID_PROGRAM','Ruby emitter layout')
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
@@ -35,6 +36,7 @@ def emit_ruby_project(collection):
         elif kind=='f64': expression='FloatValue.new('+str(value.bits)+')'
         elif kind=='bytes': expression='['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='Dynamic.new('+repr(repr(Type(value.type.kind)))+',nil).freeze'
         elif kind in ('i32','i64','bigint'): expression=str(value)
         else: fail('UNSUPPORTED_FEATURE','Ruby project global initializer')
         values.append(key+' => '+expression)

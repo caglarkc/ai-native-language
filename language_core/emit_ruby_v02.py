@@ -4,7 +4,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -16,16 +16,21 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby address input requires project state')
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
     def text(value): return '['+', '.join(str(x) for x in value.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
+    def callback(fid): return 'method(:_f'+fid+')' if global_manifest is None else '@heap.shared_callback('+text(graph_id)+', :_f'+fid+')'
     pending=[instructions];has_cfg_jump=False
     while pending:
         item=pending.pop()
@@ -98,8 +103,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='dynamicBox': t=Type('dynamic');expr='Dynamic.new('+text(repr(scope[op['value']]))+', '+v(op['value'])+').freeze'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expr='Dynamic.new('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', nil).freeze'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
-                t=Type('dynamic');expr='@heap.js_function_new('+str(op['arity'])+', method(:_f'+op['callee']+'), ['+', '.join(v(x) for x in op['captures'])+'])'
+                t=Type('dynamic');expr='@heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+'])'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expr='@heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expr='@heap.js_object_get_prototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expr='@heap.js_object_new'
@@ -109,7 +113,6 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsObjectDefineIteratorSymbol': out.append(indent+'@heap.js_object_define_iterator_symbol('+v(op['object'])+', '+v(op['value'])+')');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expr='@heap.js_require_object('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expr='@heap.js_iterator_from_object('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expr='@heap.js_object_default_prototype'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -119,13 +122,11 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'@heap.'+('js_object_set' if kind=='jsObjectSet' else 'js_object_define_data')+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'@heap.js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+text(op['mode'])+', '+v(op['field'])+')');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
-                method='js_object_define_callable_iterator_accessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'js_object_define_callable_accessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'@heap.'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', method(:_f'+op['callee']+'), ['+', '.join(v(x) for x in op['captures'])+'])');continue
+                method='js_object_define_callable_iterator_accessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'js_object_define_callable_accessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'@heap.'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', '+callback(op['callee'])+', ['+', '.join(v(x) for x in op['captures'])+'])');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'@heap.js_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsObjectSetLiteralPrototype': out.append(indent+'@heap.js_set_literal_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
-                t=Type('jsiterator');close='nil' if op['closeFunction'] is None else 'method(:_f'+op['closeFunction']+')';expr='@heap.js_user_iterator_new('+v(op['receiver'])+', method(:_f'+op['nextFunction']+'), '+close+', ['+', '.join(v(x) for x in op['captures'])+'])'
+                t=Type('jsiterator');close='nil' if op['closeFunction'] is None else callback(op['closeFunction']);expr='@heap.js_user_iterator_new('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', ['+', '.join(v(x) for x in op['captures'])+'])'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expr='@heap.js_object_keys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expr='@heap.'+('js_iterator_next' if kind=='jsIteratorNext' else 'js_iterator_done')+'('+v(op['iterator'])+')'
             elif kind=='jsIteratorClose': out.append(indent+'@heap.js_iterator_close('+v(op['iterator'])+')');continue
@@ -243,7 +244,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end','class StateRefInternal; def initialize(cell); @cell=cell; end; def self.resolve(value); value.is_a?(StateRefInternal) ? value.instance_variable_get(:@cell)[0] : value; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Addr = Struct.new(:base, :field, :offset, :epoch, :kind)', '  Dict = Struct.new(:id, :values)', '  JSObj = Struct.new(:id,:properties,:prototype,:non_enumerable,:iterator_symbol)', '  JSBuiltin = Struct.new(:name)', '  JSUserFunction = Struct.new(:fn,:arity,:captures)', '  JSProtoAccessor = Class.new', '  JSIter = Struct.new(:id,:keys,:index,:done,:receiver,:next_fn,:close_fn,:captures)', '  JSCallback = Struct.new(:fn,:captures) do; def length; 1+captures.length; end; end', '  JSAccessor = Struct.new(:getter,:setter) do; def units; (getter ? getter.length : 0)+(setter ? setter.length : 0); end; end',
-           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @js_iterator_units=0; @js_accessor_units=0; @js_default_prototype=nil; @js_builtin_functions={}; @js_user_functions={}; @js_function_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; @js_objects={}; @js_iterators={}; @addresses={}; @address_epoch=Hash.new(0); @address_dead={}; @owned_roots={}; @owned_graphs={}; @owned_edges={}; end',
+           '  class Heap', '    attr_reader :events', '    attr_accessor :callback_dispatch', '    def shared_callback(graph,name); ->(*args) { raise "UNSUPPORTED_FEATURE: inactive callback" unless @callback_dispatch; @callback_dispatch.call(graph,name,args) }; end', '    def initialize; @sequence=0; @elements=0; @key_units=0; @js_iterator_units=0; @js_accessor_units=0; @js_default_prototype=nil; @js_builtin_functions={}; @js_user_functions={}; @js_function_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; @js_objects={}; @js_iterators={}; @addresses={}; @address_epoch=Hash.new(0); @address_dead={}; @owned_roots={}; @owned_graphs={}; @owned_edges={}; end',
            '    def js_kind(d); tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'))+'}; raise ArgumentError unless d.is_a?(Dynamic) && tags.key?(d.tag); k=tags[d.tag]; raise ArgumentError if k=="jsobject" && !@js_objects[d.value.object_id].equal?(d.value); raise ArgumentError if k=="jsfunction" && !@js_builtin_functions[d.value.object_id].equal?(d.value) && !@js_user_functions[d.value.object_id].equal?(d.value); k; end',
            '    def js_truthy(d); k=js_kind(d); v=d.value; return false if ["jsnull","jsundefined"].include?(k); return true if ["jsobject","jsfunction"].include?(k); return !v.empty? if k=="text"; if k=="f64"; n=[v.bits].pack("Q>").unpack1("G"); return n!=0 && !n.nan?; end; k=="bool" ? v : v!=0; end',
            '    def js_typeof(d); names={"jsundefined"=>"undefined","jsnull"=>"object","jsobject"=>"object","jsfunction"=>"function","bool"=>"boolean","i32"=>"number","f64"=>"number","bigint"=>"bigint","text"=>"string"}; names.fetch(js_kind(d)).bytes.freeze; end',
@@ -349,7 +350,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
         ref_tags=', '.join(text(repr(Type('ref',cid,nullable)))+'=>['+', '.join(text(child) for child in classes if cid in classes.mro[child])+']' for cid in classes for nullable in (False,True))
         lines.extend(['  class ProjectState', '    attr_reader :heap, :contract', '    def initialize(heap,contract,types,slots); @heap=heap; @contract=contract; @types=types; @slots=slots; @handles=ObjectSpace::WeakMap.new; @dict_handles=ObjectSpace::WeakMap.new; @array_handles=ObjectSpace::WeakMap.new; @address_handles=ObjectSpace::WeakMap.new; end',
-          '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="dynamic"; refs={'+ref_tags+'}; if value.instance_of?(Dynamic) && refs.key?(value.tag); raise ArgumentError unless @heap.owns_object?(value.value) && refs[value.tag].include?(value.value.kind); return Dynamic.new(value.tag,value.value).freeze; end; tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless value.instance_of?(Dynamic) && tags.key?(value.tag); return Dynamic.new(value.tag,check(value.value,[tags.fetch(value.tag),false])).freeze; elsif kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="f64"; raise ArgumentError unless value.instance_of?(FloatValue); value=FloatValue.new(value.bits); elsif kind=="bigint"; raise ArgumentError unless value.instance_of?(Integer) && value.abs.to_s.length<=4096; elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
+          '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="dynamic"; if value.instance_of?(Dynamic) && ['+text(repr(Type('jsnull')))+', '+text(repr(Type('jsundefined')))+'].include?(value.tag); raise ArgumentError unless value.value.nil?; return value; end; if value.instance_of?(Dynamic) && ['+text(repr(Type('jsobject')))+', '+text(repr(Type('jsfunction')))+'].include?(value.tag); @heap.js_kind(value); return value; end; refs={'+ref_tags+'}; if value.instance_of?(Dynamic) && refs.key?(value.tag); raise ArgumentError unless @heap.owns_object?(value.value) && refs[value.tag].include?(value.value.kind); return Dynamic.new(value.tag,value.value).freeze; end; tags={'+', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless value.instance_of?(Dynamic) && tags.key?(value.tag); return Dynamic.new(value.tag,check(value.value,[tags.fetch(value.tag),false])).freeze; elsif kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="f64"; raise ArgumentError unless value.instance_of?(FloatValue); value=FloatValue.new(value.bits); elsif kind=="bigint"; raise ArgumentError unless value.instance_of?(Integer) && value.abs.to_s.length<=4096; elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
           '    def wrap_object(value); raise ArgumentError unless @heap.owns_object?(value); token=Object.new; @handles[token]=value; token; end',
           '    def resolve_object(token,allowed); value=@handles[token]; raise ArgumentError unless @heap.owns_object?(value) && allowed.include?(value.kind); value; end',
           '    def wrap_dict(value,kind); raise ArgumentError unless @heap.owns_dict?(value); token=Object.new; @dict_handles[token]=[value,kind]; token; end',
@@ -371,6 +372,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     lines.append('  def _execute('+', '.join(args)+')');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    nil');lines.append('  end')
     run_args=args+(['effect_artifacts:', 'effect_adapters:', 'effect_permissions:'] if effect_manifest is not None else [])+(['project_state:'] if global_manifest is not None else [])
     lines.append('  def run('+', '.join(run_args)+')')
+    if global_manifest is not None: lines.append('    raise "UNSUPPORTED_FEATURE: reentrant Ruby program instance" if @_running')
     if effect_manifest is not None: lines.append('    @effects=_bind_effects(effect_artifacts,effect_adapters,effect_permissions)')
     for i,op in enumerate(inputs):
         name=args[i];t=op['type'];kind=t.kind
@@ -401,5 +403,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if _owned_aggregate:
         roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    @heap.claim_owned(['+', '.join(roots)+'])')
-    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value); value=project_state.wrap_array(value) if @heap.owns_array?(value); value=project_state.wrap_address(value) if @heap.owns_address?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
+    if global_manifest is not None:
+        lines.append('    @_running=true; _previous_dispatch=@heap.callback_dispatch; _callback_heap=@heap; _callback_heap.callback_dispatch=->(origin,name,values) { raise "UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch" unless origin=='+text(graph_id)+'; method(name).call(*values) }')
+    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value); value=project_state.wrap_array(value) if @heap.owns_array?(value); value=project_state.wrap_address(value) if @heap.owns_address?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), *(['    ensure', '      _callback_heap.callback_dispatch=_previous_dispatch; @_running=false'] if global_manifest is not None else []), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'
