@@ -39,6 +39,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if not region: return False
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
@@ -53,7 +54,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='cfgJump': has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False,in_try=False):
         nonlocal sequence
         lines=[]
@@ -71,9 +72,20 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 if in_try: lines.append(indent+'panic(completion{value:'+ (v(op['value']) if kind=='return' else 'nil') +'})')
                 else: lines.append(indent+('return '+v(op['value']) if kind=='return' else 'return nil' if top else 'return'))
                 continue
+            if kind=='stateScope':
+                lines.append(indent+'{')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type']; lines.append(indent+'\t_s'+slot['id']+' := '+v(slot['initial']));lines.append(indent+'\t_ = _s'+slot['id'])
+                lines.extend(lower(op['body'],dict(scope),indent+'\t',top=top,in_try=in_try));lines.append(indent+'}');continue
+            if kind=='stateGet':
+                define(slot_types[op['slot']],op['id'],'_s'+op['slot']);continue
+            if kind=='stateSet':
+                lines.append(indent+'_s'+op['slot']+' = '+v(op['value']));continue
             if kind=='cfgJump':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal CFG jump')
-                lines.append(indent+'panic(cfgJump{target:'+go_string(op['target'])+',args:[]any{'+', '.join(v(x) for x in op['args'])+'}})');continue
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['slotRef{get:func() any { return _s'+refs[i]+' }}' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                lines.append(indent+'panic(cfgJump{target:'+go_string(op['target'])+',args:[]any{'+', '.join(args)+'}})');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
                 lines.append(indent+'panic(vmThrow{kind:'+v(op['value'])+'.kind,payload:'+v(op['value'])+'})');continue
@@ -134,7 +146,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                     lines.extend([indent+'_pc'+uid+' := '+str(numbers[op['entry']]),indent+'_done'+uid+' := false',indent+'for !_done'+uid+' {',indent+'\tfunc() {',indent+'\t\tdefer func() {',indent+'\t\t\tif _panic := recover(); _panic != nil {',indent+'\t\t\t\t_jump, _ok := _panic.(cfgJump); if !_ok { panic(_panic) }',indent+'\t\t\t\tswitch _jump.target {'])
                     for block in op['blocks']:
                         level=indent+'\t\t\t\t';lines.append(level+'case '+go_string(block['id'])+':')
-                        for i,param in enumerate(block['params']): lines.append(level+'\t'+v(param['id'])+' = _jump.args['+str(i)+'].('+typename(param['type'])+')')
+                        for i,param in enumerate(block['params']): lines.append(level+'\t'+v(param['id'])+' = _resolveSlot(_jump.args['+str(i)+']).('+typename(param['type'])+')')
                         lines.append(level+'\t_pc'+uid+' = '+str(numbers[block['id']]))
                     lines.extend([indent+'\t\t\t\tdefault: panic(_panic)',indent+'\t\t\t\t}',indent+'\t\t\t}',indent+'\t\t}()',indent+'\t\tswitch _pc'+uid+' {'])
                     def jump_edge(target,args,level):
@@ -358,7 +370,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
           'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(name,value) }',
           'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=value }'])
-    if has_cfg_jump: lines.append('type cfgJump struct { target string; args []any }')
+    if has_cfg_jump: lines.extend(['type cfgJump struct { target string; args []any }','type slotRef struct { get func() any }','func _resolveSlot(value any) any { if ref,ok:=value.(slotRef); ok { return ref.get() }; return value }'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+' '+typename(param['type']))

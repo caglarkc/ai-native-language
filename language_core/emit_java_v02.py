@@ -42,6 +42,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         if not region: return False
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
@@ -56,7 +57,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='cfgJump': has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    counter=0
+    counter=0;slot_types={}
     def lower(region, scope, indent, *, top=False, required=False, allow_return=True):
         nonlocal counter
         emitted=[]
@@ -74,9 +75,20 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             if kind=='throwValue':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+v(op['value'])+');');continue
+            if kind=='stateScope':
+                emitted.append(indent+'{')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];typ=typename(slot['type']);emitted.append(indent+'  final '+typ+'[] _s'+slot['id']+' = new '+typ+'[]{'+v(slot['initial'])+'};')
+                emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return));emitted.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;emitted.append(indent+typename(t)+' '+v(op['id'])+' = _s'+op['slot']+'[0];');continue
+            if kind=='stateSet':
+                emitted.append(indent+'_s'+op['slot']+'[0] = '+v(op['value'])+';');continue
             if kind=='cfgJump':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal CFG jump')
-                emitted.append(indent+'throw new _CfgJump('+java_string(op['target'])+', new Object[]{'+', '.join(v(x) for x in op['args'])+'});');continue
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['(_StateRef) () -> _s'+refs[i]+'[0]' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                emitted.append(indent+'throw new _CfgJump('+java_string(op['target'])+', new Object[]{'+', '.join(args)+'});');continue
             if kind=='throw':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
@@ -181,7 +193,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                     emitted.append(indent+'  } catch (_CfgJump _jump'+uid+') {')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'    ';emitted.append(level+('if' if index==0 else 'else if')+' (_jump'+uid+'.target.equals('+java_string(block['id'])+')) {')
-                        for i,param in enumerate(block['params']): emitted.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_jump'+uid+'.args['+str(i)+']')+';')
+                        for i,param in enumerate(block['params']): emitted.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_resolveSlot(_jump'+uid+'.args['+str(i)+'])')+';')
                         emitted.append(level+'  _pc'+uid+' = '+str(index)+';');emitted.append(level+'  continue _cfg'+uid+';');emitted.append(level+'}')
                     emitted.append(indent+'    else { throw _jump'+uid+'; }');emitted.append(indent+'  }')
                 emitted.append(indent+'}')
@@ -392,7 +404,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['    return new Project(h,'+java_string(contract)+');','  }',
           '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(name,h.globals.get(name)); }',
           '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(name,value); h.log("global_store",name); h.globals.put(name,value); }'])
-    if has_cfg_jump: lines.insert(1,'  private static final class _CfgJump extends RuntimeException { final String target; final Object[] args; _CfgJump(String target,Object[] args) { this.target=target; this.args=args; } }')
+    if has_cfg_jump:
+        lines.insert(1,'  private static Object _resolveSlot(Object value) { return value instanceof _StateRef ? ((_StateRef)value).get() : value; }')
+        lines.insert(1,'  private interface _StateRef { Object get(); }')
+        lines.insert(1,'  private static final class _CfgJump extends RuntimeException { final String target; final Object[] args; _CfgJump(String target,Object[] args) { this.target=target; this.args=args; } }')
     for fn in functions.values():
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
