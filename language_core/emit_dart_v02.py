@@ -1,15 +1,14 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_dart(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','ref':'Obj?','array':'Arr?','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','ref':'Obj?','array':'Arr?','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -94,6 +93,9 @@ def emit_dart(program):
             if kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
+            elif kind=='bytes': t=Type('bytes');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
+            elif kind=='bytesConcat': t=Type('bytes');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'!.length'
             elif kind=='unicode': t=Type('unicode');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['points'])+'])'
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').length'
@@ -116,7 +118,7 @@ def emit_dart(program):
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode') else ('identical('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('ref','array') else ('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('identical('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('ref','array') else ('_div('+v(op['left'])+', '+v(op['right'])+', '+operand.kind[1:]+')') if kind=='div' else ('_wrap('+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+v(op['right'])+', '+operand.kind[1:]+')') if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
@@ -159,9 +161,9 @@ def emit_dart(program):
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
-        if kind in ('text','unicode'):
+        if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('  if ('+arg+'==null) throw ArgumentError("invalid input");')
-            upper='65535' if kind=='text' else '1114111'
+            upper='65535' if kind=='text' else '255' if kind=='bytes' else '1114111'
             lines.append('  if ('+arg+'!=null && ('+arg+'.length>1000000 || '+arg+'.any((x) => x<0 || x>'+upper+'))) throw ArgumentError("invalid input");')
             lines.append('  if ('+arg+'!=null) '+arg+'=List<int>.unmodifiable('+arg+');')
     lines.extend(['  _heap=Heap();', '  try { final value=_execute('+values+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":List.of(_heap.events)}; }', '}', '}'])
