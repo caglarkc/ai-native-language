@@ -45,7 +45,7 @@ class SharedProject:
         manifest,initial=decode_initial_state(collection['state'])
         return cls(collection,manifest,initial,**options)
     def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096):
-        validate_collection(collection);collection=copy.deepcopy(collection)
+        validate_collection(collection,allow_initializers=True);collection=copy.deepcopy(collection)
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
@@ -83,6 +83,9 @@ class SharedProject:
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
             self._check_value(t,initial_values[name])
             self._values[name]=initial_values[name]
+        if 'initializers' in collection:
+            results=self.initialize(collection['initializers'])
+            if results and results[-1][0].kind=='throw': fail('INITIALIZATION_FAILED',str(results[-1][0].value))
     def _check_value(self,t,value):
         from .values_v02 import DynamicValue, bounded_bigint
         self.heap._check(t,value)
@@ -195,13 +198,11 @@ class SharedProject:
         """
         if self._initialization!='open' or self._used: fail('CONFLICT','project initialization already started')
         if not isinstance(steps,list) or len(steps)>1000: fail('INVALID_FORMAT','project initializer steps')
-        prepared=[];seen=set();optional={'effect_manifest','effect_artifacts','effect_adapters','effect_permissions'}
+        prepared=[];optional={'effect_manifest','effect_artifacts','effect_adapters','effect_permissions'}
         for step in steps:
             if not isinstance(step,dict) or not {'module','name'}<=set(step) or set(step)-{'module','name'}-optional: fail('INVALID_FORMAT','project initializer step')
             key=(step['module'],step['name'])
             if not all(isinstance(x,str) for x in key) or key not in self._entries: fail('UNRESOLVED_BINDING','project initializer entry')
-            if key in seen: fail('CONFLICT','duplicate project initializer')
-            seen.add(key)
             if any(op['op']=='input' for op in self._entries[key][1]): fail('INVALID_PROGRAM','initializer requires arguments')
             handlers=self._effect_handlers(key,*(step.get(name) for name in ('effect_manifest','effect_artifacts','effect_adapters','effect_permissions')))
             prepared.append((key,handlers))

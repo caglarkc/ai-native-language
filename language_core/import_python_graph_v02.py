@@ -12,10 +12,10 @@ from .import_python_str_v02 import import_python
 from .values_v02 import UnicodeText, Float64
 
 
-def import_python_graph(manifest,sources,*,program_id=None):
-    required={'format','entryModule','entry','sources'}; optional={'integerSemantics','floatSemantics','projectHandles'}
+def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
+    required={'format','entryModule','entry','sources'}; optional={'integerSemantics','floatSemantics','projectHandles','runtimeInitialization'}
     if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
-    if type(manifest.get('projectHandles',False)) is not bool: fail('INVALID_FORMAT','Python project handles')
+    if type(manifest.get('projectHandles',False)) is not bool or type(manifest.get('runtimeInitialization',False)) is not bool: fail('INVALID_FORMAT','Python project options')
     if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','Python graph entry')
     semantics=manifest.get('integerSemantics','i32')
     if semantics not in ('i32','bigint-4096'): fail('UNSUPPORTED_FEATURE','Python integer semantics')
@@ -144,12 +144,21 @@ def import_python_graph(manifest,sources,*,program_id=None):
         elif kind=='bool' and type(value) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
         key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
+    runtime_steps=[]
+    if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','Python runtime initializer requires reachable graph')
     for module in order:
         tree=trees[module];imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         from collections import deque
-        pending=deque(tree.body)
+        pending=deque(tree.body);after_runtime_call=False
         while pending:
             node=pending.popleft()
+            if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name) and not node.value.args and not node.value.keywords:
+                name=node.value.func.id
+                if not manifest.get('runtimeInitialization',False) or not _collection or module!=manifest['entryModule'] or name.startswith('_') or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
+                fn=functions[(module,name)]
+                if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
+                runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
+            if after_runtime_call and not isinstance(node,ast.Pass): fail('UNSUPPORTED_FEATURE','Python statements after runtime initializer call')
             if isinstance(node,ast.If):
                 def safe_branch(items,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','Python initializer branch depth')
@@ -289,18 +298,27 @@ def import_python_graph(manifest,sources,*,program_id=None):
     symbols={module+'.'+name:{'id':metadata[encoded[(module,name)]],'source':paths[module],'public':not name.startswith('_')} for module,name in sorted(functions)}
     graph={module:sorted(items) for module,items in sorted(imports.items())}
     state_manifest={'format':'0.1','globals':[{'name':binding['name'],'type':({'kind':'unicode','nullable':False} if binding['kind']=='unicode' else {'kind':binding['kind']})} for _,binding in sorted(global_bindings.items(),key=lambda x:x[1]['name'])]}
-    return {'program':program,'imports':graph,'symbols':symbols,'stateManifest':state_manifest,'initialValues':initial_values,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
+    return {'program':program,'imports':graph,'symbols':symbols,'stateManifest':state_manifest,'initialValues':initial_values,'initializers':runtime_steps,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
 
 
 def import_python_graph_collection(manifest,sources,entries):
     """Import selected public functions from the same closed source graph."""
     from .multi_project_v02 import validate_collection, _revision
     if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Python public entries')
-    modules={};graph=None;state_manifest=None;initial_values=None
-    for entry in entries:
+    modules={};graph=None;state_manifest=None;initial_values=None;runtime_steps=None
+    pending=list(entries);seen=set();index=0
+    while index<len(pending):
+        entry=pending[index];index+=1
         if not isinstance(entry,dict) or set(entry)!={'module','name'} or not isinstance(entry['module'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','Python public entry')
+        key=(entry['module'],entry['name'])
+        if key in seen: continue
+        if manifest.get('runtimeInitialization',False) and entry['module']!=manifest.get('entryModule'): fail('UNSUPPORTED_FEATURE','Python runtime initializers require root public entries')
+        seen.add(key)
         selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name']
-        result=import_python_graph(selected,sources)
+        result=import_python_graph(selected,sources,_collection=True)
+        if runtime_steps is None:
+            runtime_steps=result['initializers'];pending.extend(runtime_steps)
+        elif runtime_steps!=result['initializers']: fail('CONFLICT','Python runtime initialization changed')
         if graph is not None and result['imports']!=graph: fail('CONFLICT','Python source graph changed')
         graph=result['imports'];module=entry['module']
         if state_manifest is not None and (state_manifest!=result['stateManifest'] or initial_values!=result['initialValues']): fail('CONFLICT','Python source initialization changed')
@@ -313,4 +331,5 @@ def import_python_graph_collection(manifest,sources,entries):
         value=initial_values[declaration['name']];kind=declaration['type']['kind']
         stored.append({'name':declaration['name'],'type':declaration['type'],'initial':list(value.points) if kind=='unicode' else format(value.bits,'016x') if kind=='f64' else str(value) if kind in ('i32','bigint') else value})
     collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':{'format':'0.1','globals':stored}}
-    return {'collection':validate_collection(collection),'imports':graph,'stateManifest':state_manifest,'initialValues':initial_values,'status':'unverified'}
+    if runtime_steps: collection['initializers']=runtime_steps
+    return {'collection':validate_collection(collection,allow_initializers=True),'imports':graph,'stateManifest':state_manifest,'initialValues':initial_values,'status':'unverified'}

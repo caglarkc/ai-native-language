@@ -23,8 +23,9 @@ def _revision():
     while value=='0'*32: value=secrets.token_hex(16)
     return value
 
-def validate_collection(collection):
-    if not isinstance(collection,dict) or set(collection) not in ({'format','revision','modules'},{'format','revision','modules','state'}) or collection['format']!='0.1': fail('INVALID_FORMAT','collection fields')
+def validate_collection(collection,*,allow_initializers=False):
+    if not isinstance(collection,dict) or set(collection) not in ({'format','revision','modules'},{'format','revision','modules','state'},{'format','revision','modules','state','initializers'}) or collection['format']!='0.1': fail('INVALID_FORMAT','collection fields')
+    if 'initializers' in collection and not allow_initializers: fail('UNSUPPORTED_FEATURE','project initializer lowering unavailable')
     if not isinstance(collection['revision'],str) or not ID.fullmatch(collection['revision']): fail('INVALID_FORMAT','collection revision')
     if 'state' in collection:
         from .shared_project_v02 import decode_initial_state
@@ -57,6 +58,15 @@ def validate_collection(collection):
             ids.add(pid)
         if public!=sorted(set(public)): fail('INVALID_FORMAT','export ordering')
     if names!=sorted(set(names)): fail('INVALID_FORMAT','module ordering')
+    if 'initializers' in collection:
+        initializers=collection['initializers']
+        if not isinstance(initializers,list) or not 1<=len(initializers)<=1000: fail('INVALID_FORMAT','project initializers')
+        available={(module['name'],entry['name']):entry for module in modules for entry in module['exports']}
+        for item in initializers:
+            if not isinstance(item,dict) or set(item)!={'module','name'} or not all(isinstance(item[k],str) for k in item): fail('INVALID_FORMAT','project initializer entry')
+            entry=available.get((item['module'],item['name']))
+            if entry is None: fail('UNRESOLVED_BINDING','project initializer entry')
+            if any(op['op']=='input' for op in entry['program']['instructions']): fail('INVALID_PROGRAM','initializer requires arguments')
     return collection
 
 def import_collection(specs,sources):
@@ -84,7 +94,7 @@ def import_collection(specs,sources):
     return validate_collection({'format':'0.1','revision':_revision(),'modules':modules})
 
 def encode_collection(collection):
-    validate_collection(collection);raw=canonical(collection)
+    validate_collection(collection,allow_initializers=True);raw=canonical(collection)
     if len(raw)>128*1024*1024: fail('RESOURCE_LIMIT','collection size')
     return _MAGIC+hashlib.sha256(raw).digest()+raw
 
@@ -94,7 +104,7 @@ def decode_collection(data):
     if hashlib.sha256(raw).digest()!=checksum: fail('INTEGRITY_FAILURE','collection hash')
     value=parse(raw)
     if canonical(value)!=raw: fail('INVALID_FORMAT','noncanonical collection')
-    return validate_collection(value)
+    return validate_collection(value,allow_initializers=True)
 
 class MultiProject:
     """Process-local collection edits; no crash/concurrency or ledger persistence."""
