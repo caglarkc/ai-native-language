@@ -235,6 +235,13 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 setter='{ _receiver:JSObj, _value:Dynamic -> _f'+op['callee']+'('+args+') }' if op['mode']=='set' else 'null'
                 out.append(indent+'_heap.jsObjectDefineCallableAccessor('+v(op['object'])+', '+v(op['key'])+'!!, '+text(op['mode'])+', JSCallback('+getter+', '+setter+', '+str(len(names))+'))');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
+            elif kind=='jsIteratorNewUser':
+                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                sequence+=1;names=[]
+                for i,key in enumerate(op['captures']):
+                    name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'val '+name+' = '+v(key));names.append(name)
+                args=', '.join(['_heap','_receiver']+names);next_fn='{ _receiver:JSObj -> _f'+op['nextFunction']+'('+args+') }';close_fn='null' if op['closeFunction'] is None else '{ _receiver:JSObj -> _f'+op['closeFunction']+'('+args+') }'
+                t=Type('jsiterator');expression='_heap.jsUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
             elif kind=='jsIteratorClose': out.append(indent+'_heap.jsIteratorClose('+v(op['iterator'])+')');continue
@@ -298,7 +305,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '  internal class JSBuiltin(val name:String,val owner:Heap); internal class JSProtoAccessor',
            '  internal class JSCallback(val getter:((JSObj)->Dynamic)?,val setter:((JSObj,Dynamic)->Unit)?,val captures:Int)',
            '  internal data class JSAccessor(val getter:Any?,val setter:Any?) { private fun size(x:Any?):Int = when(x) { null -> 0; is String -> x.length; else -> 1+(x as JSCallback).captures }; val units:Int get()=size(getter)+size(setter) }',
-           '  internal class JSIter(val id:Int,val owner:Heap,val keys:List<String>) { var index=0; var done=false }',
+           '  internal class JSIter(val id:Int,val owner:Heap,val keys:List<String>) { var receiver:JSObj?=null; var next:((JSObj)->Dynamic)?=null; var close:((JSObj)->Dynamic)?=null; var index=0; var done=false }',
            '  private fun _dynamicRefIs(x:Dynamic,tags:Set<String>,allowed:Set<String>):Boolean = tags.contains(x.tag) && x.value is Obj && allowed.contains(x.value.kind)',
            '  private fun _dynamicRefUnbox(x:Dynamic,tags:Set<String>,allowed:Set<String>):Obj { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj }',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
@@ -325,9 +332,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '    fun jsObjectDelete(o:JSObj,key:String):Boolean { jsCheck(o); log("js_property_delete",o.id); val old=o.properties.remove(key); if(old!=null) { o.nonEnumerable.remove(key); keyUnits-=key.length; if(old is JSAccessor) jsAccessorUnits-=old.units }; return true }',
            '    private fun jsIndex(k:String):Long? { if(k.isEmpty() || k.length>10 || k.length>1 && k[0]==\'0\' || k.any { it<\'0\' || it>\'9\' }) return null; val n=k.toLong(); return if(n<4294967295L) n else null }',
            '    fun jsObjectKeys(o:JSObj):JSIter { jsCheck(o); val keys=o.properties.keys.filter { !o.nonEnumerable.contains(it) }; val units=keys.sumOf { it.length+1 }; if(sequence>=10000 || jsIteratorUnits+units>1000000) error("RESOURCE_LIMIT"); val ordered=keys.filter { jsIndex(it)!=null }.sortedBy { jsIndex(it) }+keys.filter { jsIndex(it)==null }; val it=JSIter(++sequence,this,ordered); jsIteratorUnits+=units; log("js_keys_iterator",o.id); return it }',
-           '    fun jsIteratorNext(it:JSIter):Dynamic { require(it.owner===this); log("js_iterator_next",it.id); if(it.done || it.index>=it.keys.size) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null) }; return Dynamic('+text(repr(Type('text')))+',it.keys[it.index++]) }',
+           '    fun jsUserIteratorNew(receiver:JSObj,next:(JSObj)->Dynamic,close:((JSObj)->Dynamic)?,captures:Int):JSIter { jsCheck(receiver); if(sequence>=10000 || jsIteratorUnits+1+captures>1000000) error("RESOURCE_LIMIT"); val it=JSIter(++sequence,this,emptyList()); it.receiver=receiver; it.next=next; it.close=close; jsIteratorUnits+=1+captures; log("js_user_iterator",receiver.id); return it }',
+           '    fun jsIteratorNext(it:JSIter):Dynamic { require(it.owner===this); log("js_iterator_next",it.id); if(it.next!=null) { if(it.done) return Dynamic('+text(repr(Type('jsundefined')))+',null); val result=it.next!!(it.receiver!!); if(jsKind(result)!="jsobject") throw VMThrow("javascript.TypeError"); val obj=result.value as JSObj; if(jsTruthy(jsObjectGet(obj,"done"))) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null) }; return jsObjectGet(obj,"value") }; if(it.done || it.index>=it.keys.size) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null) }; return Dynamic('+text(repr(Type('text')))+',it.keys[it.index++]) }',
            '    fun jsIteratorDone(it:JSIter):Boolean { require(it.owner===this); return it.done }',
-           '    fun jsIteratorClose(it:JSIter) { require(it.owner===this); log("js_iterator_close",it.id); it.done=true }',
+           '    fun jsIteratorClose(it:JSIter) { require(it.owner===this); log("js_iterator_close",it.id); if(!it.done && it.close!=null) { val result=it.close!!(it.receiver!!); if(jsKind(result)!="jsobject") throw VMThrow("javascript.TypeError") }; it.done=true }',
            '    private var addressCount=0; private val addressEpoch=java.util.IdentityHashMap<Any,Int>(); private val addressDead=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any,Boolean>()); private val addresses=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Addr,Boolean>())',
            '    private val ownedRoots=java.util.IdentityHashMap<Obj,Obj>(); private val ownedGraphs=java.util.IdentityHashMap<Obj,Set<Obj>>(); private val ownedEdges=java.util.IdentityHashMap<Obj,MutableSet<String>>()',
            '    fun checkOwnedAlive(o:Obj) { if(ownedRoots.containsKey(o) && addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior") }',
