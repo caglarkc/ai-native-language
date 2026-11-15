@@ -453,11 +453,11 @@ class Extract {
         TreePath tp=new TreePath(ep,target);Element e=trees.getElement(tp);
         if(visibleVariables.contains(e)) {
           String typ=type(tp),value;
-          if(operator==null) { TreePath rp=new TreePath(ep,rhs);if(!typ.equals(type(rp))) throw new IllegalArgumentException("CFG assignment conversion");value=expression(rp,0); }
+          if(operator==null) { TreePath rp=new TreePath(ep,rhs);if(!exactOrWiden(rp,typ)) throw new IllegalArgumentException("CFG assignment conversion");value=expression(rp,0); }
           else {
             if(!Set.of("int","long").contains(typ)) throw new IllegalArgumentException("CFG arithmetic type");
             String right;if(rhs==null) right="{\"kind\":\"literal\",\"type\":"+q(typ)+",\"value\":\"1\"}";
-            else { TreePath rp=new TreePath(ep,rhs);if(!typ.equals(type(rp))) throw new IllegalArgumentException("CFG arithmetic conversion");right=expression(rp,0); }
+            else { TreePath rp=new TreePath(ep,rhs);if(!exactOrWiden(rp,typ)) throw new IllegalArgumentException("CFG arithmetic conversion");right=expression(rp,0); }
             value="{\"kind\":\"binary\",\"type\":"+q(typ)+",\"op\":"+q(operator)+",\"left\":"+expression(tp,0)+",\"right\":"+right+"}";
           }
           return "{\"kind\":\"assign\",\"name\":"+q(e.getSimpleName().toString())+",\"expression\":"+value+"}";
@@ -559,7 +559,7 @@ class Extract {
       TreePath ap=new TreePath(path,assignment);TreePath target=new TreePath(ap,assignment.getVariable());Element element=trees.getElement(target);
       if(staticFields.containsKey(element)) {
         if(assignment.getVariable() instanceof MemberSelectTree select) { TreePath receiver=new TreePath(target,select.getExpression()); if(!trees.getElement(receiver).equals(element.getEnclosingElement())) throw new IllegalArgumentException("static field receiver"); }
-        TreePath value=new TreePath(ap,assignment.getExpression());if(!type(target).equals(type(value))) throw new IllegalArgumentException("static field conversion");
+        TreePath value=new TreePath(ap,assignment.getExpression());if(!exactOrWiden(value,type(target))) throw new IllegalArgumentException("static field conversion");
         return "{\"kind\":\"globalStore\",\"type\":"+q(type(target))+",\"name\":"+q(staticFields.get(element))+",\"value\":"+expression(value,0)+"}";
       }
     }

@@ -298,9 +298,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if node['kind']=='sequence':
             for item in node['items']: region.extend(statement(item,scope,depth+1))
         elif node['kind']=='globalStore':
-            value,t=expression(node['value'],region,scope)
-            if t!=mapping[node['type']]: fail('INVALID_PROGRAM','Java global type')
-            region.append({'op':'globalStore','name':node['name'],'type':descriptor(t),'value':value})
+            value,t=expression(node['value'],region,scope);expected=mapping[node['type']]
+            value=coerce(value,t,expected,region)
+            region.append({'op':'globalStore','name':node['name'],'type':descriptor(expected),'value':value})
         elif node['kind']=='local':
             name=node['name']
             if name in scope: fail('INVALID_PROGRAM','duplicate Java local')
