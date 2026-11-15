@@ -61,3 +61,19 @@ def signed_i64_decimal(region, ident, number):
     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicodeConcat','id':signed,'left':minus,'right':magnitude}],'term':{'kind':'yield','value':signed}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':magnitude}}];blocks.sort(key=lambda b:b['id'])
     region.append({'op':'cfg','id':result,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks})
     return result
+
+
+def floor_i64_divmod(region, ident, left, right, *, remainder=False):
+    """Floor signed i64 division/modulo using wrapping P arithmetic."""
+    zero,one,quotient,product,rest,rest_zero,left_negative,right_negative,same_sign,opposite=(ident() for _ in range(10))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'}, {'op':'const','id':one,'type':{'kind':'i64'},'value':'1'},
+                   {'op':'div','id':quotient,'left':left,'right':right},{'op':'mul','id':product,'left':quotient,'right':right},
+                   {'op':'sub','id':rest,'left':left,'right':product},{'op':'eq','id':rest_zero,'left':rest,'right':zero},
+                   {'op':'lt','id':left_negative,'left':left,'right':zero},{'op':'lt','id':right_negative,'left':right,'right':zero},
+                   {'op':'eq','id':same_sign,'left':left_negative,'right':right_negative},{'op':'not','id':opposite,'value':same_sign}])
+    entry,nonzero,plain,adjust,no_adjust,result=(ident() for _ in range(6));adjusted=ident()
+    base=rest if remainder else quotient
+    adjustment={'op':'add','id':adjusted,'left':rest,'right':right} if remainder else {'op':'sub','id':adjusted,'left':quotient,'right':one}
+    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':rest_zero,'trueTarget':plain,'trueArgs':[],'falseTarget':nonzero,'falseArgs':[]}},{'id':plain,'params':[],'body':[],'term':{'kind':'yield','value':base}},
+            {'id':nonzero,'params':[],'body':[],'term':{'kind':'branch','condition':opposite,'trueTarget':adjust,'trueArgs':[],'falseTarget':no_adjust,'falseArgs':[]}},{'id':adjust,'params':[],'body':[adjustment],'term':{'kind':'yield','value':adjusted}},{'id':no_adjust,'params':[],'body':[],'term':{'kind':'yield','value':base}}]
+    blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'i64'},'entry':entry,'args':[],'blocks':blocks});return result

@@ -605,6 +605,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language=='lua' and operator in ('//','%'):
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!='i64' or rt!='i64': fail('UNSUPPORTED_FEATURE','Lua division conversion')
+                from .numeric_lower_v02 import floor_i64_divmod
+                return floor_i64_divmod(region,ident,left,right,remainder=operator=='%'),'i64'
             if language=='lua' and operator in ('+','-','*'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='i64' or rt!='i64': fail('UNSUPPORTED_FEATURE','Lua arithmetic conversion')

@@ -1477,3 +1477,5 @@ Kotlin bounded source profiles now support non-null `String` parameters, returns
 Rust `i32`/`i64` suffixed decimal literals and Kotlin/C# long-suffixed decimal literals now lower with explicit width and bounded ranges. Three small P smokes returned 42. Other bases, separators, unsigned types, context-dependent inference and many extreme literal forms remain restricted; target execution was not checked.
 
 The Lua i64 profile now lowers integer addition, subtraction, multiplication and unary negation with fixed-width wrap, enabling counter-based table loops. P smokes built a three-element sequence and checked i64 maximum plus one wraps to minimum. Float promotion, division/modulo, non-i64 Lua builds, general numeric coercion and target execution remain open.
+
+Lua i64 `//` and `%` now lower through a reusable floor division/remainder helper with sign correction and fixed-width wrap. P smokes covered all sign combinations and i64-minimum divided by -1; a Node smoke checked -7 % 3 = 2. Division-by-zero still surfaces P’s error representation rather than Lua’s native error wording; float operations and other target execution remain open.
