@@ -33,7 +33,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         elif isinstance(item,list): pending.extend(item)
     has_js |= _shared_js
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    if has_js and has_bigint: fail('UNSUPPORTED_FEATURE','C JavaScript bigint dynamic lowering')
+    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
     encoded_program=json.dumps(program,sort_keys=True)
     if ('"jsPrimitiveGet"' in encoded_program or '"jsToObject"' in encoded_program) and '"try"' in encoded_program: fail('UNSUPPORTED_FEATURE','primitive property runtime errors inside try')
@@ -581,7 +581,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         for kind,symbol in (('add','+'),('sub','-'),('mul','*')): lines.append('static int'+bits+'_t _'+kind+bits+'(int'+bits+'_t a,int'+bits+'_t b) { return _bits'+bits+'((uint'+bits+'_t)a '+symbol+' (uint'+bits+'_t)b); }')
         lines.append('static int'+bits+'_t _div'+bits+'(Context *c,int'+bits+'_t a,int'+bits+'_t b) { if (!b) { c->error="java.lang.ArithmeticException"; return 0; } if (a==INT'+bits+'_MIN && b == -1) return INT'+bits+'_MIN; return a/b; }')
     if has_js:
-        js_tags=('jsundefined','jsnull','jsobject','bool','i32','f64','text','jsfunction')
+        js_tags=('jsundefined','jsnull','jsobject','bool','i32','f64','text','jsfunction')+(('bigint',) if has_bigint else ())
         js_cases=' '.join('if(strcmp(d->tag,'+c_string(repr(Type(k)))+')==0) { '+('if(!d->value.data.f || d->value.data.f->owner!=c) { c->error="INVALID_INPUT"; return 0; } ' if k=='jsfunction' else '')+'return '+str(i+1)+'; }' for i,k in enumerate(js_tags))
         lines.extend([
           'static int _js_kind(Context *c,Dynamic *d) { if(!d) { c->error="INVALID_INPUT"; return 0; } '+js_cases+' c->error="UNSUPPORTED_JS_VALUE"; return 0; }',
@@ -645,6 +645,23 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         fn=functions[fid];captures=[f'_captures[{i}].data.{variant(p["type"])}' for i,p in enumerate(fn['params'][1+arity:])]
         args=['_ctx','_receiver']+['_args['+str(i)+']' for i in range(arity)]+captures
         lines.append('static Dynamic *_jsf'+fid+'(Context *_ctx,JSObj *_receiver,Dynamic **_args,Value *_captures) { '+callback_guard+'return _f'+fid+'('+', '.join(args)+'); }')
+    if has_js and has_bigint:
+        for i,line in enumerate(lines):
+            if line.startswith('static bool _js_truthy('): line=line.replace('if(k==8) return true;', 'if(k==8) return true; if(k==9) return d->value.data.z && mpz_sgn(d->value.data.z->value)!=0;')
+            if line.startswith('static const Text *_js_typeof('): line=line.replace('k==8 ? "function" : "string"', 'k==8 ? "function" : k==9 ? "bigint" : "string"')
+            if line.startswith('static const Text *_js_to_property_key('): line=line.replace('if(k==7) return d->value.data.t;', 'if(k==7) return d->value.data.t; if(k==9) { if(!d->value.data.z) { c->error="INVALID_INPUT"; return NULL; } char raw[4100]; mpz_get_str(raw,10,d->value.data.z->value); size_t size=strlen(raw); uint32_t *chars=(uint32_t*)_alloc(c,size*sizeof(uint32_t)); for(size_t i=0;i<size;i++) chars[i]=(unsigned char)raw[i]; return _new_text(c,chars,size); }')
+            if line.startswith('static bool _js_strict_equal('): line=line.replace('if(ak==4) return a->value.data.b==b->value.data.b;', 'if(ak==9) return a->value.data.z && b->value.data.z && mpz_cmp(a->value.data.z->value,b->value.data.z->value)==0; if(ak==4) return a->value.data.b==b->value.data.b;')
+            if line.startswith('static JSObj *_js_to_object('):
+                line=line.replace('(kind==5 || kind==6)?2:-1', '(kind==5 || kind==6)?2:kind==9?3:-1')
+                line=line.replace('const char *labels[]={"String","Boolean","Number"};', 'const char *labels[]={"String","Boolean","Number","BigInt"};')
+                line=line.replace('{"Number#toString","Number#valueOf"}};', '{"Number#toString","Number#valueOf"},{"BigInt#toString","BigInt#valueOf"}};')
+            if line.startswith('static Dynamic *_js_call_builtin('):
+                line=line.replace('len==6 && strncmp(name,"Number",6)==0 ? 5 : 0', 'len==6 && strncmp(name,"Number",6)==0 ? 5 : len==6 && strncmp(name,"BigInt",6)==0 ? 9 : 0')
+                line=line.replace('category==5 && count>0', '(category==5 || category==9) && count>0')
+                line=line.replace('const char *label=labels[rk];', 'const char *label=rk==9 ? "BigInt" : labels[rk];')
+                line=line.replace('else if(o->boxed) label=labels[_js_kind(c,o->boxed)];', 'else if(o->boxed) { int bk=_js_kind(c,o->boxed); label=bk==9 ? "BigInt" : labels[bk]; }')
+            if line.startswith('static Dynamic *_js_primitive_get('): line=line.replace('kind==4 || kind==5 || kind==6', 'kind==4 || kind==5 || kind==6 || kind==9')
+            lines[i]=line
     if has_jump: lines.append('typedef struct { const char *target; size_t depth; Value args['+str(max(1,max_jump_args))+']; Value *refs['+str(max(1,max_jump_args))+']; } JumpState;')
     def frame(region):
         if not has_jump: return []
