@@ -13,8 +13,9 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20):
+def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False):
     if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C source language')
+    if type(project_handles) is not bool: fail('INVALID_FORMAT','C project handle mode')
     if not isinstance(source,str): fail('INVALID_FORMAT','C source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','C source Unicode')
@@ -136,7 +137,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
-    if entry_signature[2].startswith(('struct:','array:','refalias:','scalarref:')) or is_pointer(entry_signature[2]) or any(t.startswith(('struct:','array:','refalias:','scalarref:')) or is_pointer(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
+    def unsupported_entry(kind):
+        return kind.startswith(('struct:','array:','refalias:','scalarref:','ptr:')) or kind.startswith('scalarptr:') and not project_handles
+    if unsupported_entry(entry_signature[2]) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
@@ -862,7 +865,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 cleanup.extend([{'op':'load','id':array,'object':frame_id,'field':name},{'op':'const','id':null,'type':nullable,'value':None},{'op':'eq','id':is_null,'left':array,'right':null},{'op':'if','condition':is_null,'then':[],'else':live_cleanup}])
             lowered=[{'op':'try','body':lowered,'handlers':{},'finally':cleanup}]
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
-    entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
+    entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':sorted([{'name':field,'type':descriptor('cell:'+kind if boxed else kind)} for field,kind,_,boxed in fields],key=lambda item:item['name'])} for name,(nominal,fields) in structs.items()]
     for kind,nominal in cell_classes.items():
         name='__C_cell_'+kind

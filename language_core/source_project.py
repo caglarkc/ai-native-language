@@ -64,12 +64,13 @@ def capabilities():
 
 
 def validate_manifest(manifest, sources):
-    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','rustSourceMode','rustProjectHandles','rustNominalNamespace','rustUsizeBits','rWarningEffect','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
+    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','rustSourceMode','rustProjectHandles','cProjectHandles','rustNominalNamespace','rustUsizeBits','rWarningEffect','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
     if manifest['format']!='0.1': fail('UNSUPPORTED_VERSION','source manifest')
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];entry=manifest['entry']
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if 'rWarningEffect' in manifest and ((language,semantic,profile)!=('r','0.2','r-i32-syntax') or not isinstance(manifest['rWarningEffect'],str) or not manifest['rWarningEffect'] or _size(manifest['rWarningEffect'])>4096): fail('INVALID_FORMAT','R warning effect symbol')
+    if 'cProjectHandles' in manifest and ((language,semantic,profile) not in (('c','0.2','c-region'),('cpp','0.2','cpp-region')) or type(manifest['cProjectHandles']) is not bool): fail('INVALID_FORMAT','C project handle mode')
     if 'rustUsizeBits' in manifest and ((language,semantic,profile)!=('rust','0.2','rust-scalar-syntax') or type(manifest['rustUsizeBits']) is not int or manifest['rustUsizeBits'] not in (32,64)): fail('INVALID_FORMAT','Rust usize target width')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
     if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
@@ -187,8 +188,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
         from .import_c_project_v02 import import_c_translation_units
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','C context is not UTF-8')
-        program=import_c_translation_units(context,language=language,entry_source=record['path'],entry_name=manifest['entry'],program_id=program_id,clang=clang)
-    elif semantic=='0.2' and language in ('c','cpp'): program=import_c02(source,clang=clang,program_id=program_id,language=language,entry_name=manifest['entry'])
+        program=import_c_translation_units(context,language=language,entry_source=record['path'],entry_name=manifest['entry'],program_id=program_id,clang=clang,project_handles=manifest.get('cProjectHandles',False))
+    elif semantic=='0.2' and language in ('c','cpp'): program=import_c02(source,clang=clang,program_id=program_id,language=language,entry_name=manifest['entry'],project_handles=manifest.get('cProjectHandles',False))
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
     if language=='go' and symbol_metadata is not None and len(manifest['sources'])==1:
         for symbol in symbol_metadata.values(): symbol['source']=record['path']
