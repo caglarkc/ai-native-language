@@ -20,7 +20,15 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    if has_cfg_jump: lines[-1:-1]=['class _CfgJump(BaseException):', '    def __init__(self, target, args): self.target, self.args_ = target, args', '']
     lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
     if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
@@ -122,6 +130,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load':
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+v(op['id'])+' = _heap.load('+v(op['object'])+', '+repr(op['field'])+')')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+repr(op['field'])+', '+v(op['value'])+')')
+            elif kind=='cfgJump': lines.append(prefix+'raise _CfgJump('+repr(op['target'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='throw': lines.append(prefix+'raise VMThrow('+repr(op['type'])+')')
             elif kind=='returnUnit': lines.append(prefix+'return Completion.returning()')
             elif kind=='return': lines.append(prefix+'return Completion.returning('+v(op['value'])+')')
@@ -134,15 +143,24 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 entry=blocks[op['entry']]
                 if entry['params']: lines.append(prefix+', '.join(v(x['id']) for x in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
                 lines.append(prefix+pc+' = '+str(numbers[op['entry']]));lines.append(prefix+'while True:')
+                if has_cfg_jump: lines.append(indent+'    try:')
+                branch_indent=indent+('        ' if has_cfg_jump else '    ')
                 for index,block in enumerate(op['blocks']):
-                    local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(indent+'    '+('if' if index==0 else 'elif')+' '+pc+' == '+str(index)+':')
-                    emit(block['body'],local,indent+'        ');term=block['term'];level=indent+'        '
+                    local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(branch_indent+('if' if index==0 else 'elif')+' '+pc+' == '+str(index)+':')
+                    emit(block['body'],local,branch_indent+'    ');term=block['term'];level=branch_indent+'    '
                     if term['kind']=='yield': lines.append(level+v(op['id'])+' = '+v(term['value']));lines.append(level+'break')
                     elif term['kind']=='yieldUnit': lines.append(level+'break')
                     elif term['kind']=='jump': edge(term['target'],term['args'],level)
                     else:
                         lines.append(level+'if '+v(term['condition'])+':');edge(term['trueTarget'],term['trueArgs'],level+'    ');lines.append(level+'else:');edge(term['falseTarget'],term['falseArgs'],level+'    ')
-                lines.append(indent+'    else:');lines.append(indent+'        raise RuntimeError("invalid CFG program counter")')
+                lines.append(branch_indent+'else:');lines.append(branch_indent+'    raise RuntimeError("invalid CFG program counter")')
+                if has_cfg_jump:
+                    lines.append(indent+'    except _CfgJump as _jump:')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'        ';lines.append(level+('if' if index==0 else 'elif')+' _jump.target == '+repr(block['id'])+':')
+                        if block['params']: lines.append(level+'    '+', '.join(v(x['id']) for x in block['params'])+' = _jump.args_')
+                        lines.append(level+'    '+pc+' = '+str(index))
+                    lines.append(indent+'        else:');lines.append(indent+'            raise')
                 if kind=='cfg': scope[op['id']]=op['type']
             elif kind=='loop':
                 loop_scope=dict(scope)

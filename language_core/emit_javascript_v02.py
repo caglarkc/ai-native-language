@@ -26,6 +26,13 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     def q(value): return json.dumps(value,ensure_ascii=True,separators=(',',':'))
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind+('?' if t.nullable else '')
     lines=['class PException { constructor(type,ancestors,message) { this.type=type; this.ancestors=Object.freeze([...ancestors]); this.message=Object.freeze([...message]); Object.freeze(this); } }', 'class VMThrow extends Error { constructor(value) { const exceptionValue=value instanceof PException ? value : null; super(exceptionValue ? exceptionValue.type : value); this.type=exceptionValue ? exceptionValue.type : value; this.exceptionValue=exceptionValue; } }', 'const _parents = new Map([["java.lang.ArithmeticException","java.lang.RuntimeException"],["java.lang.NullPointerException","java.lang.RuntimeException"],["java.lang.NegativeArraySizeException","java.lang.RuntimeException"],["java.lang.ArrayIndexOutOfBoundsException","java.lang.IndexOutOfBoundsException"],["java.lang.StringIndexOutOfBoundsException","java.lang.IndexOutOfBoundsException"],["java.lang.IndexOutOfBoundsException","java.lang.RuntimeException"],["java.lang.RuntimeException","java.lang.Exception"],["java.lang.Exception","java.lang.Throwable"]]);', 'function _matches(thrown,caught) { if(thrown instanceof PException) return thrown.type===caught || thrown.ancestors.includes(caught); while (thrown) { if (thrown === caught) return true; thrown = _parents.get(thrown); } return false; }', 'function _div(a,b,bits) { if (b === 0n) throw new VMThrow("java.lang.ArithmeticException"); return BigInt.asIntN(bits,a / b); }', 'function _text(s) { if (s === null) throw new VMThrow("java.lang.NullPointerException"); return s; }', 'function _unicodeAt(s,i) { if (i < 0n) i += BigInt(s.length); if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("python.IndexError"); return Object.freeze([s[Number(i)]]); }', 'function _codePointLength(s) { s = _text(s); let n = 0; for (let i = 0; i < s.length; i++, n++) if (s[i] >= 0xd800 && s[i] <= 0xdbff && i + 1 < s.length && s[i+1] >= 0xdc00 && s[i+1] <= 0xdfff) i++; return BigInt(n); }', 'function _codePointAt(s,index) { s = _text(s); if (index < 0n) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); let n = 0n; for (let i = 0; i < s.length; n++) { const width = s[i] >= 0xd800 && s[i] <= 0xdbff && i + 1 < s.length && s[i+1] >= 0xdc00 && s[i+1] <= 0xdfff ? 2 : 1; if (n === index) return Object.freeze(s.slice(i,i+width)); i += width; } throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); }', 'function _charAt(s,i) { s = _text(s); if (i < 0n || i >= BigInt(s.length)) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return BigInt(s[Number(i)]); }', 'function _concat(a,b) { if (a.length + b.length > 1000000) throw new Error("RESOURCE_LIMIT"); return Object.freeze(a.concat(b)); }', 'function _textEq(a,b) { return a === null || b === null ? a === b : a.length === b.length && a.every((x,i) => x === b[i]); }', 'function _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+') {']
@@ -43,6 +50,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         lines.insert(-1, 'function _effectValue(x,kind) { if (kind === "bytes") { if (!Array.isArray(x) || x.length>1000000 || Array.from(x).some(v=>!Number.isInteger(v)||v<0||v>255)) throw new TypeError("invalid effect result"); return Object.freeze([...x]); } if (kind === "bool") { if (typeof x!=="boolean") throw new TypeError("invalid effect result"); return x; } let bits=kind === "i32" ? 32n : 64n; if (typeof x!=="bigint" || x < -(1n << (bits-1n)) || x >= (1n << (bits-1n))) throw new TypeError("invalid effect result"); return x; }')
         lines.insert(-1, 'function _bindEffects(spec,b) { if (!b || !(b.artifacts instanceof Map) || !(b.adapters instanceof Map) || !(b.permissions instanceof Set) || b.artifacts.size!==spec.length || b.adapters.size!==spec.length) throw new TypeError("invalid effect bindings"); const out=new Map(); const crypto=require("node:crypto"); for (const e of spec) { if (!b.permissions.has(e.permission)) throw new Error("effect permission denied"); const data=b.artifacts.get(e.symbol), adapter=b.adapters.get(e.symbol); if (!Buffer.isBuffer(data) || crypto.createHash("sha256").update(data).digest("hex")!==e.artifactSha256) throw new Error("adapter integrity failure"); if (typeof adapter!=="function") throw new TypeError("invalid adapter"); out.set(e.symbol,adapter); } return out; }')
+    if has_cfg_jump: lines.insert(0,'class _CfgJump { constructor(target,args) { this.target=target; this.args=args; } }')
     def emit(region,scope,indent):
         for op in region:
             kind=op['op'];prefix=indent
@@ -131,6 +139,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load':
                 t=scope[op['object']];scope[op['id']]=classes[t.nominal][op['field']];lines.append(prefix+'let '+v(op['id'])+' = _heap.load('+v(op['object'])+', '+q(op['field'])+');')
             elif kind=='store': lines.append(prefix+'_heap.store('+v(op['object'])+', '+q(op['field'])+', '+v(op['value'])+');')
+            elif kind=='cfgJump': lines.append(prefix+'throw new _CfgJump('+q(op['target'])+', ['+', '.join(v(x) for x in op['args'])+']);')
             elif kind=='throw': lines.append(prefix+'throw new VMThrow('+q(op['type'])+');')
             elif kind=='returnUnit': lines.append(prefix+'return {kind:"return",value:null};')
             elif kind=='return': lines.append(prefix+'return {kind:"return",value:'+v(op['value'])+'};')
@@ -147,16 +156,28 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                 entry=blocks[op['entry']]
                 if entry['params']: lines.append(prefix+'['+', '.join(v(x['id']) for x in entry['params'])+'] = ['+', '.join(v(x) for x in op['args'])+'];')
                 lines.append(prefix+'let '+pc+' = '+str(numbers[op['entry']])+';');lines.append(prefix+'while (true) {')
+                if has_cfg_jump: lines.append(indent+'  try {')
+                branch_indent=indent+('    ' if has_cfg_jump else '  ')
                 for index,block in enumerate(op['blocks']):
-                    local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(indent+'  '+('if' if index==0 else 'else if')+' ('+pc+' === '+str(index)+') {')
-                    emit(block['body'],local,indent+'    ');term=block['term'];level=indent+'    '
+                    local=dict(scope);local.update({param['id']:param['type'] for param in block['params']});lines.append(branch_indent+('if' if index==0 else 'else if')+' ('+pc+' === '+str(index)+') {')
+                    emit(block['body'],local,branch_indent+'  ');term=block['term'];level=branch_indent+'  '
                     if term['kind']=='yield': lines.append(level+v(op['id'])+' = '+v(term['value'])+';');lines.append(level+'break;')
                     elif term['kind']=='yieldUnit': lines.append(level+'break;')
                     elif term['kind']=='jump': edge(term['target'],term['args'],level)
                     else:
                         lines.append(level+'if ('+v(term['condition'])+') {');edge(term['trueTarget'],term['trueArgs'],level+'  ');lines.append(level+'} else {');edge(term['falseTarget'],term['falseArgs'],level+'  ');lines.append(level+'}')
+                    lines.append(branch_indent+'}')
+                lines.append(branch_indent+'else { throw new Error("invalid CFG program counter"); }')
+                if has_cfg_jump:
+                    lines.append(indent+'  } catch (_jump) {')
+                    lines.append(indent+'    if (!(_jump instanceof _CfgJump)) throw _jump;')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';lines.append(level+('if' if index==0 else 'else if')+' (_jump.target === '+q(block['id'])+') {')
+                        if block['params']: lines.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = _jump.args;')
+                        lines.append(level+'  '+pc+' = '+str(index)+';');lines.append(level+'}')
+                    lines.append(indent+'    else { throw _jump; }')
                     lines.append(indent+'  }')
-                lines.append(indent+'  else { throw new Error("invalid CFG program counter"); }');lines.append(prefix+'}')
+                lines.append(prefix+'}')
                 if kind=='cfg': scope[op['id']]=op['type']
             elif kind=='loop':
                 loop_scope=dict(scope)

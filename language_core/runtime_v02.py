@@ -54,6 +54,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
             seen.add(name);result.append((name,entry['body'],True,entry.get('bind')))
         return result
+    cfg_stack=[]
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -279,23 +280,26 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     expected=blocks[target]['params']
                     if len(args)!=len(expected) or any(not compatible(resolve(local,arg),param['type']) for arg,param in zip(args,expected)): fail('INVALID_PROGRAM','CFG branch signature')
                 edge(op['entry'],op['args'],scope)
-                for block in op['blocks']:
-                    local=TypeScope(scope)
-                    for param in block['params']: local[param['id']]=param['type']
-                    check(block['body'],local,depth+1,expected_return);term=block['term']
-                    if not isinstance(term,dict): fail('INVALID_PROGRAM','CFG terminator')
-                    if term.get('kind')=='yield':
-                        record(term,('kind','value'))
-                        if kind=='cfgUnit' or not compatible(resolve(local,term['value']),result_type): fail('INVALID_PROGRAM','CFG result type')
-                    elif term.get('kind')=='yieldUnit':
-                        record(term,('kind',))
-                        if kind!='cfgUnit': fail('INVALID_PROGRAM','CFG unit result')
-                    elif term.get('kind')=='jump': record(term,('kind','target','args'));edge(term['target'],term['args'],local)
-                    elif term.get('kind')=='branch':
-                        record(term,('kind','condition','trueTarget','trueArgs','falseTarget','falseArgs'))
-                        if resolve(local,term['condition'])!=Type('bool'): fail('INVALID_PROGRAM','CFG condition')
-                        edge(term['trueTarget'],term['trueArgs'],local);edge(term['falseTarget'],term['falseArgs'],local)
-                    else: fail('UNSUPPORTED_FEATURE','CFG terminator')
+                cfg_stack.append(blocks)
+                try:
+                    for block in op['blocks']:
+                        local=TypeScope(scope)
+                        for param in block['params']: local[param['id']]=param['type']
+                        check(block['body'],local,depth+1,expected_return);term=block['term']
+                        if not isinstance(term,dict): fail('INVALID_PROGRAM','CFG terminator')
+                        if term.get('kind')=='yield':
+                            record(term,('kind','value'))
+                            if kind=='cfgUnit' or not compatible(resolve(local,term['value']),result_type): fail('INVALID_PROGRAM','CFG result type')
+                        elif term.get('kind')=='yieldUnit':
+                            record(term,('kind',))
+                            if kind!='cfgUnit': fail('INVALID_PROGRAM','CFG unit result')
+                        elif term.get('kind')=='jump': record(term,('kind','target','args'));edge(term['target'],term['args'],local)
+                        elif term.get('kind')=='branch':
+                            record(term,('kind','condition','trueTarget','trueArgs','falseTarget','falseArgs'))
+                            if resolve(local,term['condition'])!=Type('bool'): fail('INVALID_PROGRAM','CFG condition')
+                            edge(term['trueTarget'],term['trueArgs'],local);edge(term['falseTarget'],term['falseArgs'],local)
+                        else: fail('UNSUPPORTED_FEATURE','CFG terminator')
+                finally: cfg_stack.pop()
                 if kind=='cfg': new_id(op['id']);scope[op['id']]=result_type
             elif kind=='loop':
                 record(op,('op','state','condition','test','body','next'));state=op['state'];next_values=op['next']
@@ -322,6 +326,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if bind is not None: new_id(bind);local[bind]=Type('exception')
                     check(body,local,depth+1,expected_return)
                 check(op['finally'],TypeScope(scope),depth+1,expected_return)
+            elif kind=='cfgJump':
+                record(op,('op','target','args'))
+                target=next((blocks[op['target']] for blocks in reversed(cfg_stack) if isinstance(op['target'],str) and op['target'] in blocks),None)
+                if target is None or not isinstance(op['args'],list) or len(op['args'])!=len(target['params']) or any(not compatible(resolve(scope,arg),param['type']) for arg,param in zip(op['args'],target['params'])): fail('UNRESOLVED_BINDING','CFG abrupt jump target')
             elif kind=='throw':
                 record(op,('op','type'))
                 if not isinstance(op['type'],str) or not op['type']: fail('INVALID_PROGRAM','exception type')
@@ -395,6 +403,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
     else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
+    class _CfgJump:
+        kind='jump'
+        def __init__(self,target,args): self.target=target;self.args=args
     def execute(region,scope,depth=0):
         nonlocal remaining,input_index
         if depth>128: fail('RESOURCE_LIMIT','call or region depth')
@@ -508,6 +519,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])
+                elif kind=='cfgJump': return _CfgJump(op['target'],[scope[x] for x in op['args']])
                 elif kind=='throw': return Completion.throwing(op['type'])
                 elif kind=='returnUnit': return Completion.returning()
                 elif kind=='return': return Completion.returning(scope[op['value']])
@@ -518,6 +530,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         remaining-=1;block=blocks[current];local=dict(scope)
                         for param,value in zip(block['params'],args): local[param['id']]=value
                         outcome=execute(block['body'],local,depth+1)
+                        if isinstance(outcome,_CfgJump):
+                            if outcome.target not in blocks: return outcome
+                            current=outcome.target;args=outcome.args;continue
                         if outcome.kind!='normal': return outcome
                         term=block['term']
                         if term['kind']=='yield': scope[op['id']]=local[term['value']];break
