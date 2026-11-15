@@ -5,6 +5,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_swift_v02 import emit_swift
+from .schema_v02 import materialize
 
 
 def emit_swift_project(collection):
@@ -36,5 +37,20 @@ def emit_swift_project(collection):
         elif kind=='i64': expression='.i64('+('Int64.min' if value==-(1<<63) else str(value))+')'
         else: fail('UNSUPPORTED_FEATURE','Swift project global initializer')
         values.append(key+': '+expression)
-    init='\npublic func newInitializedProject() throws -> ProjectState { return try ProjectState(['+', '.join(values)+']) }\n'
-    return {'source':prefix+'\n'.join(parts)+init,'public':names,'status':'unverified'}
+    def swift(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=['public func objectHandle(_ state:ProjectState,_ object:Obj) throws -> ObjectHandle { guard state.heap.objects[ObjectIdentifier(object)] === object else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }', 'public func newObject(_ state:ProjectState,_ kind:String,_ fields:[String:Value]) throws -> ObjectHandle {']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in ('bool','i32','i64','f64','unicode') or t.nullable for t in fields.values()): continue
+        keys=', '.join(swift(name) for name in fields)
+        api.append('  if kind == '+swift(cid)+' { guard Set(fields.keys)==Set<String>(['+keys+']) else { throw VMError.thrown("INVALID_INPUT") }')
+        for name,t in fields.items():
+            if t.kind=='unicode': api.append('    guard case let .unicode(value)? = fields['+swift(name)+'], let value=value, value.count<=1000000, value.allSatisfy({ $0>=0 && $0<=1114111 }) else { throw VMError.thrown("INVALID_INPUT") }')
+            else: api.append('    guard case .'+t.kind+'? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }')
+        api.append('    guard let object=try state.heap.allocate(kind,fields) else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }')
+    api.extend(['  throw VMError.thrown("UNSUPPORTED_OBJECT_CLASS")','}', 'public func objectFields(_ state:ProjectState,_ handle:ObjectHandle) throws -> [String:Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; return handle.value.fields }'])
+    init='\npublic func newInitializedProject() throws -> ProjectState { return try ProjectState(['+(', '.join(values) if values else ':')+']) }\n'
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

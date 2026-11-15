@@ -19,7 +19,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Void'}
@@ -223,11 +225,11 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
            'public final class Dict { let id:Int; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int) { self.id=id } }',
            'fileprivate final class Heap {',
-           '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]',
+           '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]; var objects:[ObjectIdentifier:Obj]=[:]',
            '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
            '    func objectClass(_ o:Obj?) throws -> String { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; return o.kind }',
-           '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,kind,fields); log("allocate",o.id,kind); return o }',
+           '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,kind,fields); objects[ObjectIdentifier(o)]=o; log("allocate",o.id,kind); return o }',
            '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
            '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
            '    func dictNew() throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence); log("dict_new",d.id); return d }',
@@ -287,6 +289,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
             else: lines.append('    if case let .unicode(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 && a.allSatisfy({ $0>=0 && $0<=1114111 }) { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
         lines.extend(['  default: throw VMError.thrown("INVALID_GLOBAL")','} }',
+          'public final class ObjectHandle { fileprivate let owner:Heap; fileprivate let value:Obj; fileprivate init(_ owner:Heap,_ value:Obj) { self.owner=owner; self.value=value } }',
           'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
           '  public init(_ initial:[String:Value]) throws { if initial.count != '+str(len(global_manifest['globals']))+' { throw VMError.thrown("INVALID_GLOBAL") }'])
         for declaration in global_manifest['globals']:
@@ -300,7 +303,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     execute_args=list(args)
     if global_manifest is not None: execute_args+=['_ _state:ProjectState']
     lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    values=', '.join(v(op['id']) for op in inputs)
+    values=', '.join(v(op['id'])+('.value' if op['type'].kind=='ref' else '') for op in inputs)
+    args=['_ '+v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
@@ -313,6 +317,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
     if global_manifest is not None: lines.append('    if projectState.contract != '+text(contract)+' { return Outcome(result:.failure(.thrown("INVALID_GLOBAL")),events:[]) }; let _state=projectState; let heap=projectState.heap; let eventStart=heap.events.count')
     else: lines.append('    let heap=Heap()')
+    for op in inputs:
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+            lines.append('    if '+arg+'.owner !== heap || !['+', '.join(text(cid) for cid in allowed)+'].contains('+arg+'.value.kind) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
     lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]

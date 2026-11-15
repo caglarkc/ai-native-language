@@ -681,3 +681,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart shared ProjectState `dynamicValue` ile scalar etiketli heterojen listeler iki public girişte Unicode/bool smoke true/true verdi. Dynamic referanslar, dictionary public ABI ve kapsamlı doğrulama eksiktir.
 
 - Dart shared ProjectState için scalar/dynamic DictionaryHandle, `newDictionary`/`dictionaryItems` ve public input/return dönüşümü eklendi. Unicode/bool dynamic sözlük iki public girişte Dart smoke true/true verdi. Nullable/nested dictionary değerleri, dynamic referans, hostile-host ve kapsamlı doğrulama açık.
+
+- Swift ortak ProjectState/heap scalar alanlı `ObjectHandle`, `newObject`, `objectFields` ve sahipliği doğrulayan `objectHandle` eklendi; iki public giriş değiştirilen alanı Swift smoke'ta 42/42 okudu. Boş başlangıç state'inde Swift boş sözlük literal hatası giderildi. Nullable/karmaşık alan, public list/dict, dynamic referanslar ve kapsamlı doğrulama açık.
