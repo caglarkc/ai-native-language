@@ -817,11 +817,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if rust_mutable_methods[key] and obj not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust mutable receiver')
                 values=[(obj,('borrow_mut:' if rust_mutable_methods[key] else 'borrow:')+rust_nominal(obj_type))]
                 for arg in children(field(node,'arguments')):
-                    if rust_mutable_methods[key]:
-                        pending=[arg]
-                        while pending:
-                            part=pending.pop();pending.extend(children(part))
-                            if part['type'] in ('identifier','self') and text(part)==text(receiver): fail('UNSUPPORTED_FEATURE','Rust mutable receiver argument borrow')
+                    # The receiver stays borrowed while arguments are evaluated.
+                    # Without borrow analysis, even an apparently read-only
+                    # argument may invoke a nested mutable helper on it.
+                    pending=[arg]
+                    while pending:
+                        part=pending.pop();pending.extend(children(part))
+                        if part['type'] in ('identifier','self') and text(part)==text(receiver): fail('UNSUPPORTED_FEATURE','Rust receiver argument borrow')
                     value,kind=expression(arg,region,scope,depth+1)
                     if kind.startswith('class:'): value=rust_copy(value,kind,region)
                     values.append((value,kind))
