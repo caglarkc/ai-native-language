@@ -279,6 +279,46 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         region=[];value,t=expression(node,region,scope)
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         region.append({'op':'return','value':value});return region
+    def csharp_block(node,scope,mutable,returns,depth=0,*,loop=False):
+        if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','C# block form')
+        region=[]
+        for statement in children(node):
+            kind=statement['type'];parts=children(statement)
+            if kind=='local_declaration_statement':
+                if loop or len(parts)!=1 or parts[0]['type']!='variable_declaration' or raw[statement['start']:parts[0]['start']].decode('utf-8').strip(): fail('UNSUPPORTED_FEATURE','C# local scope')
+                declaration=parts[0];items=children(declaration);type_node=field(declaration,'type')
+                if len(items)!=2 or items[1]['type']!='variable_declarator': fail('UNSUPPORTED_FEATURE','C# local declaration')
+                variable=items[1];name_node=field(variable,'name');values=[x for x in children(variable) if x is not name_node]
+                if len(values)!=1 or name_node['type']!='identifier' or raw[name_node['end']:values[0]['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','C# local initializer')
+                name=text(name_node);expected=check_type(type_node)
+                if name in scope or name in functions: fail('UNSUPPORTED_FEATURE','C# local shadowing')
+                value,t=expression(values[0],region,scope,depth+1)
+                if t!=expected: fail('UNSUPPORTED_FEATURE','C# local conversion')
+                scope[name]=(value,t);mutable[name]=True
+            elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
+                target=field(parts[0],'left');value_node=field(parts[0],'right');name=text(target)
+                if target['type']!='identifier' or raw[target['end']:value_node['start']].decode('utf-8').strip()!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','C# local assignment')
+                value,t=expression(value_node,region,scope,depth+1)
+                if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','C# assignment conversion')
+                scope[name]=(value,t)
+            elif kind=='while_statement':
+                condition=field(statement,'condition');body_node=field(statement,'body')
+                if body_node['type']!='block': fail('UNSUPPORTED_FEATURE','C# loop body')
+                names=list(scope);state=[];inner={}
+                for name in names:
+                    value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
+                condition_region=[];test,t=expression(condition,condition_region,inner,depth+1)
+                if t!='bool': fail('INVALID_PROGRAM','C# loop condition')
+                body_scope=dict(inner);body=csharp_block(body_node,body_scope,dict(mutable),returns,depth+1,loop=True)
+                region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
+                for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+            elif kind=='return_statement' and not loop:
+                if len(parts)!=1: fail('UNSUPPORTED_FEATURE','C# return form')
+                value,t=expression(parts[0],region,scope,depth+1)
+                if t!=returns: fail('UNSUPPORTED_FEATURE','C# return conversion')
+                region.append({'op':'return','value':value})
+            else: fail('UNSUPPORTED_FEATURE','C# statement')
+        return region
     def kotlin_block(node,scope,mutable,returns,depth=0,*,loop=False):
         if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin block form')
         region=[]
@@ -325,6 +365,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         body=record['body'];parts=children(body)
         if language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
             lowered=kotlin_block(parts[0],scope,{name:False for name in scope},returns)
+        elif language=='csharp' and body['type']=='block' and len(parts)>1:
+            lowered=csharp_block(body,scope,{name:True for name in scope},returns)
         else: lowered=return_region(body,scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
