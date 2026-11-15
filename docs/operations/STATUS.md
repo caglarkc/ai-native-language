@@ -693,3 +693,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ shared Project `newList`/`listItems`, bool/i32/i64/f64 typed listeleri şema düzeninde taşır; iki giriş arasında append/okuma C11/C++17 smoke'ta 42/8 ve iki öğe verdi. Dynamic/nested listeler, dictionary ABI, hostile-host ve kapsamlı doğrulama hâlâ eksik; handle ömrü Project ile sınırlıdır.
 
 - C/C++ shared Project `newDynamic` ve proje sahipliği denetimiyle scalar etiketli heterojen listeler desteklenir; Unicode/bool iki public girişte C11/C++17 smoke true/true verdi. Unicode kopyası project arena ömrüne bağlıdır. Dynamic referanslar, bigint, dictionary public ABI, hostile-host ve kapsamlı doğrulama eksiktir.
+
+- C/C++ shared Project scalar/dynamic typed `newDictionary`/`dictionaryItems` ve heap/tag doğrulanan dictionary girdisi sunar. Unicode/bool dynamic sözlük iki public girişte C11/C++17 smoke true/true verdi. Dictionary item anahtar/değer referansları project arena ömrüne bağlıdır; bigint/nested değerler, hostile-host ve kapsamlı doğrulama açık.

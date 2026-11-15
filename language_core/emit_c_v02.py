@@ -23,7 +23,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -205,7 +206,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
             elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx)';checked=True
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'unicode':5,'bigint':8,'f64':9,'dynamic':11}[op['element'].kind])+')';checked=True
             elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
             elif kind=='dictKeyAt': t=Type('unicode');expression='_dict_key_at(_ctx, '+v(op['dict'])+', '+v(op['index'])+')';checked=True
             elif kind=='dictContains': t=Type('bool');expression='_dict_contains(_ctx, '+v(op['dict'])+', '+v(op['key'])+')';checked=True
@@ -251,10 +252,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
            'struct PException { const char *type; size_t count; const char **ancestors; const Text *message; };',
            'struct Dynamic { const char *tag; Value value; Dynamic *next; };',
-           'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
+           'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; int tag; DictEntry *entries; Dict *next; };',
            'struct Obj { size_t id; size_t size; const char *kind; Value *fields; Obj *next; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
+           'typedef struct { const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; Dict *dictionaries; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
            'static Value _value_e(PException *x) { Value v=_zero(); v.tag=12; v.data.e=x; return v; }',
@@ -316,7 +317,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     cleanup='if(a->info.cleanup) a->info.cleanup(a+1); ' if has_bigint else ''
     lines.append('static void _dealloc(Context *c,void *p) { Allocation *a=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=a) link=&(*link)->'+link+'; if(!*link) abort(); *link=a->'+link+'; '+cleanup+'free(a); }')
     lines.extend([
-      'static Dict *_dict_new(Context *c) { if(c->sequence>=10000) abort(); Dict *d=(Dict*)_alloc(c,sizeof(Dict)); d->id=++c->sequence; d->size=0; d->capacity=0; d->entries=(DictEntry*)_alloc(c,0); _log(c,"dict_new",d->id,NULL,0); return d; }',
+      'static Dict *_dict_new(Context *c,int tag) { if(c->sequence>=10000) abort(); Dict *d=(Dict*)_alloc(c,sizeof(Dict)); d->id=++c->sequence; d->tag=tag; d->next=c->dictionaries; c->dictionaries=d; d->size=0; d->capacity=0; d->entries=(DictEntry*)_alloc(c,0); _log(c,"dict_new",d->id,NULL,0); return d; }',
       'static size_t _dict_index(Dict *d,const Text *key) { if(!key) abort(); for(size_t i=0;i<d->size;i++) if(_equal(d->entries[i].key,key)) return i; return d->size; }',
       'static int32_t _dict_length(Context *c,Dict *d) { if(!d) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"dict_length",d->id,NULL,0); return (int32_t)d->size; }',
       'static const Text *_dict_key_at(Context *c,Dict *d,int32_t i) { if(!d) { c->error="java.lang.NullPointerException"; return NULL; } if(i<0 || (size_t)i>=d->size) { c->error="python.IndexError"; return NULL; } _log(c,"dict_key_at",d->id,NULL,i); return _new_text(c,d->entries[i].key->units,d->entries[i].key->size); }',
@@ -375,6 +376,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join('strcmp(owned->kind,'+c_string(cid)+')!=0' for cid in allowed)
             lines.append('  { Obj *owned=ctxp->objects; while(owned && owned!='+arg+') owned=owned->next; if(!owned || ('+condition+')) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
+    for op in inputs:
+        if op['type'].kind=='dict':
+            arg=v(op['id']);tag={'bool':1,'i32':2,'i64':3,'unicode':5,'bigint':8,'f64':9,'dynamic':11}[op['type'].element.kind]
+            lines.append('  { Dict *owned=ctxp->dictionaries; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
         lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
