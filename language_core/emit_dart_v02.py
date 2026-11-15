@@ -19,7 +19,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -211,7 +211,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
            'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
            'class Obj { final int id; final String kind; final Heap owner; final Map<String,Object?> fields; Obj(this.id,this.kind,this.owner,this.fields); }',
-           'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
+           'class Arr { final int id; final String kind; final Heap owner; final List<Object?> values; Arr(this.id,this.kind,this.owner,this.values); }',
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
@@ -226,7 +226,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Object? dictGet(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_get",d.id,List<int>.of(k)]); return d.values[key]; }',
            '  void dictSet(Dict? d,List<int>? k,Object? v) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","), fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw StateError("RESOURCE_LIMIT"); log(["dict_set",d.id,List<int>.of(k)]); d.values[key]=v; if(fresh) { elements++; keyUnits+=k.length; } }',
            '  void dictDelete(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_delete",d.id,List<int>.of(k)]); d.values.remove(key); elements--; keyUnits-=k.length; }',
-           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : kind=="dynamic" ? Dynamic('+text(repr(Type('bool')))+',false) : null; final a=Arr(++sequence,List<Object?>.filled(n,value,growable:true)); elements+=n; log(["array_new",a.id,n]); return a; }',
+           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : kind=="dynamic" ? Dynamic('+text(repr(Type('bool')))+',false) : null; final a=Arr(++sequence,kind,this,List<Object?>.filled(n,value,growable:true)); elements+=n; log(["array_new",a.id,n]); return a; }',
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
@@ -271,6 +271,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 upper='255' if kind=='bytes' else '65535' if kind=='text' else '1114111';lines.append('    if(value is! List<int> || value.length>1000000 || value.any((x)=>x<0 || x>'+upper+')) throw ArgumentError("invalid global"); return List<int>.unmodifiable(value);')
             lines.append('  }')
         lines.extend(['  throw ArgumentError("unknown global");', '}',
+          'class ArrayHandle { final Heap _owner; final Arr _value; ArrayHandle._(this._owner,this._value); }',
           'class DictionaryHandle { final Heap _owner; final Dict _value; DictionaryHandle._(this._owner,this._value); }',
           'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
           'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> globals={}; final String contract='+text(contract)+';',
@@ -285,7 +286,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
-    args=[('ObjectHandle ' if op['type'].kind=='ref' else 'DictionaryHandle ' if op['type'].kind=='dict' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[('ObjectHandle ' if op['type'].kind=='ref' else 'DictionaryHandle ' if op['type'].kind=='dict' else 'ArrayHandle ' if op['type'].kind=='array' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['ProjectState projectState']; values+=(', ' if values else '')+'projectState'
     if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
@@ -306,8 +307,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || '+arg+'._value.kind!='+text(dict_kind(op['type'].element))+') throw ArgumentError("invalid dictionary handle");')
+    for op in inputs:
+        if op['type'].kind=='array':
+            arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || '+arg+'._value.kind!='+text(op['type'].element.kind)+') throw ArgumentError("invalid array handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+('._value' if op['type'].kind in ('ref','dict') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+('._value' if op['type'].kind in ('ref','dict','array') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
