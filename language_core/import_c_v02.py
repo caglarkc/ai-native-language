@@ -85,8 +85,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     functions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
-        if returns.startswith('ptr:') or any(t.startswith('ptr:') for t in kinds): fail('UNSUPPORTED_FEATURE','C pointer function ABI')
+        if returns.startswith('ptr:'): fail('UNSUPPORTED_FEATURE','C pointer return ABI')
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
+        frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
         current=[scope]
