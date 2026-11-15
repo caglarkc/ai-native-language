@@ -731,3 +731,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go `dynamicRefIs`/`dynamicRefUnbox` ve `NewDynamicObject`, sahipli nesne referanslarını scalar/dynamic list/dict içinde taşır; nominal/somut sınıf ve yabancı heap sınırları denetlenir. Base etiketli Child override Go smoke'ta 7 verdi. Diğer nested alanlar ve kapsamlı doğrulama açık.
 
 - Dart `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject`, project-owned nesnelerin dynamic list/dict içinde somut alt türle daraltılmasını sağlar; Base etiketli Child override Dart smoke'ta 7 verdi. Genel nested alan ve hostile-host/kapsamlı doğrulama açık.
+
+- Swift `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject`, proje heap'ine ait nesnenin dynamic list/dict içinde gerçek alt türüne göre daraltılmasını sağlar; Base etiketli Child override Swift smoke'ta 7 verdi (CFG derleyici uyarısı mevcut). Genel nested alan/hostile-host ve kapsamlı doğrulama açık.

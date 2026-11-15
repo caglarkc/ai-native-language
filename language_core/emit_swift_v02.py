@@ -19,7 +19,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable object input ABI')
@@ -174,6 +174,12 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', .'+variant(scope[op['value']])+'('+v(op['value'])+'))'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)]
+                allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments=v(op['value'])+', ['+', '.join(text(x) for x in tags)+'], ['+', '.join(text(x) for x in allowed)+']'
+                if kind=='dynamicRefIs': t=Type('bool');expression='_dynamicRefIs('+arguments+')'
+                else: t=op['type'];expression='try _dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(try _dynamicUnbox('+v(op['value'])+', '+text(repr(t))+'))'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew('+text(op['element'].kind)+')'
@@ -214,6 +220,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), f64(UInt64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), dict(Dict?), dynamic(Dynamic), exception(PException), unit }',
            'public final class Dynamic { let tag:String; let value:Value; init(_ tag:String,_ value:Value) { self.tag=tag; self.value=value } }',
+           'private func _dynamicRefIs(_ x:Dynamic,_ tags:[String],_ allowed:[String]) -> Bool { guard tags.contains(x.tag), case let .ref(o?)=x.value else { return false }; return allowed.contains(o.kind) }',
+           'private func _dynamicRefUnbox(_ x:Dynamic,_ tags:[String],_ allowed:[String]) throws -> Obj? { guard _dynamicRefIs(x,tags,allowed), case let .ref(o?)=x.value else { throw VMError.thrown("python.TypeError") }; return o }',
            'private func _dynamicUnbox(_ x:Dynamic,_ tag:String) throws -> Value { if x.tag != tag { throw VMError.thrown("python.TypeError") }; return x.value }',
            'public struct PException { public let type:String; public let ancestors:[String]; public let message:[Int32] }',
            'public enum VMError: Error { case thrown(String), object(PException) }',
