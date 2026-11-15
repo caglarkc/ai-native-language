@@ -372,6 +372,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             return expression(target,region,scope,depth+1),member
         if not receivers and re.fullmatch(r'this\s*\.\s*',raw[node['start']:member['start']].decode('utf-8')) and '@this' in scope: return scope['@this'],member
         fail('UNSUPPORTED_FEATURE','C# member receiver')
+    def integer_literal(value,negative=False):
+        suffix=''
+        if language in ('kotlin','csharp') and value.endswith(('L','l')):
+            if language=='kotlin' and value.endswith('l'): fail('UNSUPPORTED_FEATURE','Kotlin integer suffix')
+            suffix='i64';value=value[:-1]
+        elif language=='rust':
+            match=re.fullmatch(r'((?:0|[1-9][0-9]*))_?(i32|i64)',value)
+            if match: value,suffix=match.groups()
+        kind=suffix or default;bits=32 if kind=='i32' else 64
+        if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>19: fail('UNSUPPORTED_FEATURE','source integer literal')
+        number=int(value);limit=1<<(bits-1)
+        if number>=limit and not (negative and number==limit and (kind=='i32' or language=='rust' and suffix=='i64')): fail('UNSUPPORTED_FEATURE','source integer range')
+        if negative and language in ('php','lua') and number==limit: fail('UNSUPPORTED_FEATURE','source integer range')
+        return kind,-number if negative else number
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
@@ -504,10 +518,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
 
         if kind in ('integer_literal','number_literal','integer','number'):
-            if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>19: fail('UNSUPPORTED_FEATURE','source integer literal')
-            n=int(value);bits=32 if default=='i32' else 64
-            if n>=1<<(bits-1): fail('UNSUPPORTED_FEATURE','source integer range')
-            out=ident();region.append({'op':'const','id':out,'type':{'kind':default},'value':str(n)});return out,default
+            numeric,n=integer_literal(value)
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
         if kind in ('parenthesized_expression',):
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source parentheses')
@@ -527,9 +539,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.append({'op':'loop','state':[{'id':cursor,'initial':one,'result':final}],'condition':condition,'test':test,'body':[{'op':'add','id':next_value,'left':cursor,'right':one}],'next':[next_value]})
                 region.append({'op':'sub','id':out,'left':final,'right':one});return out,'i64'
             if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
-                literal=text(parts[0]);bits=32 if default=='i32' else 64
-                if not re.fullmatch(r'(?:0|[1-9][0-9]*)',literal) or len(literal)>19 or int(literal)>1<<(bits-1) or language in ('php','lua') and int(literal)==1<<(bits-1): fail('UNSUPPORTED_FEATURE','source integer range')
-                out=ident();region.append({'op':'const','id':out,'type':{'kind':default},'value':str(-int(literal))});return out,default
+                numeric,n=integer_literal(text(parts[0]),negative=True)
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
             if prefix in ('!','not'):
                 value_id,t=expression(parts[0],region,scope,depth+1)
                 if language=='lua': value_id=lua_truth(value_id,t,region)
