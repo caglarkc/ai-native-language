@@ -1,6 +1,6 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,15 +15,14 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','bigint','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -44,6 +43,10 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='const':
                 t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
             elif k in ('text','unicode','bytes'): t=Type(k);expr='['+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+']'
+            elif k=='f64': t=Type('f64');expr="new F64(hex2bin('"+op['bits']+"'))"
+            elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
+            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
             elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -120,7 +123,11 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             else: fail('UNSUPPORTED_FEATURE','PHP 0.2 operation '+k)
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr+';')
         return out
-    lines=['<?php','declare(strict_types=1);','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
+    lines=['<?php','declare(strict_types=1);',
+           'class F64 { private string $bits; function __construct(string $bits) { if(strlen($bits)!==8) throw new InvalidArgumentException("invalid f64"); $this->bits=$bits; } function bits():string { return $this->bits; } function value():float { return unpack("E",$this->bits)[1]; } }',
+           'function _f64_neg($a) { $b=$a->bits(); $b[0]=chr(ord($b[0]) ^ 128); return new F64($b); }',
+           'function _f64_op($a,$b,$k) { $x=$a->value(); $y=$b->value(); if($k==="f64Div" && $y==0.0) throw new VMThrow("python.ZeroDivisionError"); switch($k) { case "f64Add": $z=$x+$y; break; case "f64Sub": $z=$x-$y; break; case "f64Mul": $z=$x*$y; break; case "f64Div": $z=$x/$y; break; default: throw new RuntimeException("INVALID_PROGRAM"); } return new F64(pack("E",$z)); }',
+           'function _f64_compare($a,$b,$k) { $x=$a->value(); $y=$b->value(); switch($k) { case "f64Eq": return $x==$y; case "f64Lt": return $x<$y; case "f64Le": return $x<=$y; case "f64Gt": return $x>$y; case "f64Ge": return $x>=$y; default: throw new RuntimeException("INVALID_PROGRAM"); } }','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
            'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
            'class Heap { public int $sequence=0,$elements=0; public array $events=[]; public array $effects=[]; public array $globals=[];',
@@ -128,7 +135,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
            '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
-           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64" || $kind==="bigint") ? gmp_init(0) : null); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
+           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64" || $kind==="bigint") ? gmp_init(0) : ($kind==="f64" ? new F64(str_repeat("\\0",8)) : null)); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
            '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
            '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
            '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',
@@ -159,7 +166,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  if($name==='+name+') {')
             if nullable: lines.append('    if($value===null) return null;')
-            if kind=='bigint': lines.append('    return _big($value);')
+            if kind=='f64': lines.append('    if(!($value instanceof F64)) throw new InvalidArgumentException("invalid global"); return $value;')
+            elif kind=='bigint': lines.append('    return _big($value);')
             elif kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind in ('i32','i64'):
                 bits=32 if kind=='i32' else 64;lines.append('    if(!($value instanceof GMP) || gmp_cmp($value,gmp_neg(gmp_pow(2,'+str(bits-1)+')))<0 || gmp_cmp($value,gmp_pow(2,'+str(bits-1)+'))>=0) throw new InvalidArgumentException("invalid global"); return $value;')
