@@ -146,6 +146,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return result
         if kind!='i32': fail('UNSUPPORTED_FEATURE','Python list index type')
         return value
+    def bool_as_integer(value,kind,region):
+        result=list_index_value(value,'bool',region)
+        if kind=='bigint':
+            converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted
+        return result
     def list_index(obj,index,region):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -317,6 +322,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
+            if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):
+                if lt=='bool': left=bool_as_integer(left,'bigint',region);lt='bigint'
+                if rt=='bool': right=bool_as_integer(right,'bigint',region);rt='bigint'
             if lt==rt=='unicode' and isinstance(node.op,ast.Add): operation='unicodeConcat';result_type='unicode'
             elif lt==rt=='f64' and type(node.op) in (ast.Add,ast.Sub,ast.Mult,ast.Div): operation={ast.Add:'f64Add',ast.Sub:'f64Sub',ast.Mult:'f64Mul',ast.Div:'f64Div'}[type(node.op)];result_type='f64'
             elif lt==rt=='bigint' and not isinstance(node.op,ast.Div): operation={ast.Add:'add',ast.Sub:'sub',ast.Mult:'mul',ast.FloorDiv:'floorDiv',ast.Mod:'mod'}[type(node.op)];result_type='bigint'
@@ -331,8 +339,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return result,'bool'
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
-            if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
             comparison=node.ops[0]
+            if lt in ('bool',integer_profile) and rt in ('bool',integer_profile) and (lt!=rt or lt=='bool' and not isinstance(comparison,(ast.Eq,ast.NotEq))):
+                if lt=='bool': left=bool_as_integer(left,integer_profile,region);lt=integer_profile
+                if rt=='bool': right=bool_as_integer(right,integer_profile,region);rt=integer_profile
+            if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
             if lt=='f64':
                 operation={ast.Eq:'f64Eq',ast.NotEq:'f64Eq',ast.Lt:'f64Lt',ast.LtE:'f64Le',ast.Gt:'f64Gt',ast.GtE:'f64Ge'}[type(comparison)];result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
                 if isinstance(comparison,ast.NotEq):
