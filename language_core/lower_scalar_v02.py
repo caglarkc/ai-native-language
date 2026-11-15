@@ -119,7 +119,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if k=='sliceReslice':
             source,kind=expression(node['array'],region,scope,depth+1)
             if kind!=t or not t.startswith('slice:'): fail('INVALID_PROGRAM','Scalar reslice type')
-            data=ident();offset=ident();low=ident();new_offset=ident();length=ident();cap=ident();result=ident();region.extend([{'op':'load','id':data,'object':source,'field':'data'},{'op':'load','id':offset,'object':source,'field':'offset'},{'op':'const','id':low,'type':{'kind':'i32'},'value':str(node['low'])},{'op':'add','id':new_offset,'left':offset,'right':low},{'op':'const','id':length,'type':{'kind':'i32'},'value':str(node['length'])}])
+            data=ident();offset=ident();low=ident();new_offset=ident();length=ident();cap=ident();result=ident();region.extend([{'op':'load','id':data,'object':source,'field':'data'},{'op':'load','id':offset,'object':source,'field':'offset'},{'op':'const','id':low,'type':{'kind':'i32'},'value':str(node['low'])},{'op':'add','id':new_offset,'left':offset,'right':low}])
+            if node['length']<0:
+                oldlength=ident();region.extend([{'op':'load','id':oldlength,'object':source,'field':'length'},{'op':'sub','id':length,'left':oldlength,'right':low}])
+            else: region.append({'op':'const','id':length,'type':{'kind':'i32'},'value':str(node['length'])})
             if node['capacity']<0:
                 oldcap=ident();region.extend([{'op':'load','id':oldcap,'object':source,'field':'capacity'},{'op':'sub','id':cap,'left':oldcap,'right':low}])
             else: region.append({'op':'const','id':cap,'type':{'kind':'i32'},'value':str(node['capacity'])})

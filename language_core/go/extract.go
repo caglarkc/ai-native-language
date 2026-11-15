@@ -46,12 +46,14 @@ func (e *extractor) constantIndex(x ast.Expr) int {
 func (e *extractor) sliceLower(x ast.Expr) int {
     if p,ok:=x.(*ast.ParenExpr);ok { return e.sliceLower(p.X) }
     if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];if _,ok:=obj.(*types.Nil);ok { return 0 };lower,ok:=e.lowerBounds[obj];if !ok { reject() };return lower }
+    if slice,ok:=x.(*ast.SliceExpr);ok && slice.High==nil { lower:=e.sliceLower(slice.X);low:=0;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if low>lower { reject() };return lower-low }
     if call,ok:=x.(*ast.CallExpr);ok { if id,ok:=call.Fun.(*ast.Ident);ok { if builtin,ok:=e.info.Uses[id].(*types.Builtin);ok && builtin.Name()=="append" { lower:=e.sliceLower(call.Args[0]);count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };count=e.sliceLower(call.Args[1]) };return lower+count } } }
     length,_:=e.sliceLimits(x);if length<0 { reject() };return length
 }
 func (e *extractor) sliceUpper(x ast.Expr) int {
     if p,ok:=x.(*ast.ParenExpr);ok { return e.sliceUpper(p.X) }
     if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];if _,ok:=obj.(*types.Nil);ok { return 0 };upper,ok:=e.upperBounds[obj];if !ok { reject() };return upper }
+    if slice,ok:=x.(*ast.SliceExpr);ok && slice.High==nil { upper:=e.sliceUpper(slice.X);low:=0;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if low>e.sliceLower(slice.X) { reject() };return upper-low }
     if call,ok:=x.(*ast.CallExpr);ok { if id,ok:=call.Fun.(*ast.Ident);ok { if builtin,ok:=e.info.Uses[id].(*types.Builtin);ok && builtin.Name()=="append" { upper:=e.sliceUpper(call.Args[0]);count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };count=e.sliceUpper(call.Args[1]) };return upper+count } } }
     length,_:=e.sliceLimits(x);if length<0 { reject() };return length
 }
@@ -59,7 +61,7 @@ func (e *extractor) sliceLimits(x ast.Expr) (int,int) {
     if p,ok:=x.(*ast.ParenExpr);ok { return e.sliceLimits(p.X) }
     if literal,ok:=x.(*ast.CompositeLit);ok { if len(literal.Elts)>1000000 { reject() };for _,item:=range literal.Elts { if _,ok:=item.(*ast.KeyValueExpr);ok { reject() } };return len(literal.Elts),len(literal.Elts) }
     if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];if _,ok:=obj.(*types.Nil);ok { return 0,0 };length,exists:=e.bounds[obj];capacity,valid:=e.capacities[obj];if exists && valid { return length,capacity } }
-    if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);if length<0 { reject() };low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=length };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
+    if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=e.sliceLower(slice.X) };if high<0 { if slice.High!=nil || low>e.sliceLower(slice.X) || slice.Slice3 { reject() };if max<0 { return -1,-1 };return -1,max-low };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
     if call,ok:=x.(*ast.CallExpr);ok { name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="make" && (len(call.Args)==2 || len(call.Args)==3) { length:=e.constantIndex(call.Args[1]);capacity:=length;if len(call.Args)==3 { capacity=e.constantIndex(call.Args[2]) };if length>capacity { reject() };return length,capacity }
         if builtin.Name()=="append" && len(call.Args)>=2 { length,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 { reject() };count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() };count,_=e.sliceLimits(call.Args[1]);if count>1000000 { reject() };if count<0 { if e.sliceUpper(call.Args[0])+e.sliceUpper(call.Args[1])<=capacity { return -1,capacity };if e.sliceLower(call.Args[0])+e.sliceLower(call.Args[1])>capacity { return -1,-1 };return -1,-1 } };if length<0 { if e.sliceUpper(call.Args[0])+count<=capacity { return -1,capacity };if e.sliceLower(call.Args[0])+count>capacity { return -1,-1 };return -1,-1 };length+=count;if length>1000000 { reject() };if length>capacity { return length,-1 };return length,capacity }
