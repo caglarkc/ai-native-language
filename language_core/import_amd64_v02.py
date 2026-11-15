@@ -21,6 +21,9 @@ def import_amd64(source,*,signature,entry_name=None,program_id=None,clang=None,t
     if len(raw)>1024*1024: fail('RESOURCE_LIMIT','assembly source size')
     if not isinstance(signature,dict) or set(signature)!={'params','returns'} or not isinstance(signature['params'],list) or len(signature['params'])>6 or any(x not in ('i32','i64','bool') for x in signature['params']) or signature['returns'] not in ('i32','i64','bool'): fail('INVALID_FORMAT','assembly signature')
     lines=[x.split('#',1)[0].strip() for x in source.splitlines()];lines=[x for x in lines if x]
+    if any(re.match(r'(?:j(?:mp|e|ne|l|ge|g|le))\s+',line) or re.fullmatch(r'\.L[A-Za-z0-9_.$]*:',line) for line in lines):
+        from .import_amd64_cfg_v02 import import_amd64_cfg
+        return import_amd64_cfg(source,signature=signature,entry_name=entry_name,program_id=program_id,clang=clang,timeout=timeout)
     label=None;global_name=None;instructions=[];ended=False
     for line in lines:
         match=re.fullmatch(r'\.globl\s+('+_NAME+r')',line)
