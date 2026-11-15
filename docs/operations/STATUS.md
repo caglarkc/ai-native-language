@@ -1989,3 +1989,5 @@ Kotlin and C# source generation includes selected Object.prototype builtin ident
 Rust source generation includes selected Object.prototype builtin-function identity and calls. Only source generation was checked; rustc is unavailable and the resulting borrow checking and execution remain unverified. Remaining builtins, primitive receiver boxing and general callable semantics are open.
 
 PHP and Lua source generation includes selected Object.prototype builtin identities and calls. Only source generation was checked; neither runtime is available. Lua's existing JavaScript+bigint restriction remains, as do the primitive receiver and general callable limitations.
+
+R source generation includes selected Object.prototype builtin identities and calls. Only generation was checked; R is unavailable locally. Remaining builtins, primitive receiver boxing, symbols and general callable semantics remain open.
