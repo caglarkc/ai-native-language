@@ -557,7 +557,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             return None,'rustunit'
         if language=='rust' and kind=='array_expression':
             items=children(node)
-            if not items or any(part['field']=='length' for part in node['children']): fail('UNSUPPORTED_FEATURE','Rust array initializer form')
+            lengths=[part['node'] for part in node['children'] if part['field']=='length']
+            if lengths:
+                if len(lengths)!=1 or len(items)!=2 or lengths[0]['type']!='integer_literal' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(lengths[0])): fail('UNSUPPORTED_FEATURE','Rust repeated array length')
+                length=int(text(lengths[0]))
+                if length>1000000 or rust_usize_bits is None and length>65535: fail('RESOURCE_LIMIT','Rust repeated array length')
+                item,t=expression(items[0],region,scope,depth+1)
+                if t not in ('i32','i64','bool'): fail('UNSUPPORTED_FEATURE','Rust repeated array element')
+                size=ident();zero=ident();one=ident();out=ident();cursor=ident();final=ident();test=ident();next_index=ident()
+                region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':str(length)},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':out,'element':descriptor(t),'length':size},{'op':'loop','state':[{'id':cursor,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'arrayStore','array':out,'index':cursor,'value':item},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]}]);return out,'rustarray:'+t+':'+str(length)
+            if not items: fail('UNSUPPORTED_FEATURE','Rust array initializer form')
             values=[expression(item,region,scope,depth+1) for item in items];element=values[0][1]
             if element not in ('i32','i64','bool') or any(t!=element for _,t in values) or len(values)>1000000: fail('UNSUPPORTED_FEATURE','Rust array element type')
             if rust_usize_bits is None and len(values)>65535: fail('UNSUPPORTED_FEATURE','Rust array target width unspecified')
