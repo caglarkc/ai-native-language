@@ -224,6 +224,13 @@ class Extract {
         return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
       }
     }
+    if(extended && instanceOwner!=null && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("super") && call.getTypeArguments().isEmpty()) {
+      Element selected=trees.getElement(path);
+      if(!(selected instanceof ExecutableElement method) || method.getModifiers().contains(Modifier.STATIC) || !nestedClasses.containsKey(method.getEnclosingElement().toString()) || !javaTypes.isSubtype(instanceOwner.asType(),method.getEnclosingElement().asType()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("super method binding");
+      StringJoiner args=new StringJoiner(",","[","]");args.add("{\"kind\":\"parameter\",\"type\":"+q(instanceOwner.toString())+",\"name\":\"@this\"}");
+      for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!type(argument).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("super argument conversion"); args.add(expression(argument,depth+1)); }
+      return "{\"kind\":\"call\",\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
+    }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty()) {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && nestedClasses.containsKey(method.getEnclosingElement().toString()) && !method.getModifiers().contains(Modifier.STATIC)) {

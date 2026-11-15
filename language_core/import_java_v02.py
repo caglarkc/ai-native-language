@@ -84,6 +84,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if child==parent: return True
             seen.add(child);child=class_parents.get(child)
         return False
+    names_by_id={value:name for name,value in class_ids.items()}
+    def compatible_java(actual,expected):
+        if actual==expected: return True
+        return actual.startswith('ref:') and expected.startswith('ref:') and is_subclass(names_by_id[actual[4:]],names_by_id[expected[4:]])
     records={item['name']:item for item in parsed.get('classes',[])}
     def build_layout(name,active=None):
         if name in class_fields: return
@@ -203,7 +207,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='call':
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]
-            if [t for _,t in operands]!=expected or returns!=typ: fail('INVALID_PROGRAM','Java call type')
+            if len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)) or returns!=typ: fail('INVALID_PROGRAM','Java call type')
             check_instance_receiver(x,operands,region)
             result=ident();candidates=virtual_candidates(x)
             if candidates: region.append({'op':'virtualCall','id':result,'receiver':operands[0][0],'candidates':candidates,'args':[value for value,_ in operands[1:]]})
@@ -244,7 +248,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         elif node['kind']=='returnUnit': region.append({'op':'returnUnit'})
         elif node['kind']=='callUnit':
             call=node['expression'];callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
-            if returns!='unit' or [t for _,t in operands]!=expected: fail('INVALID_PROGRAM','Java unit call')
+            if returns!='unit' or len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)): fail('INVALID_PROGRAM','Java unit call')
             check_instance_receiver(call,operands,region)
             if virtual_candidates(call): fail('UNSUPPORTED_FEATURE','Java void virtual method')
             region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
