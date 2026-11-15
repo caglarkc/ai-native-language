@@ -4,16 +4,15 @@ Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_java(program):
-    reject_byte_strings(program)
     classes, instructions = materialize(program)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
@@ -154,6 +153,9 @@ def emit_java(program):
             elif kind=='text':
                 t=Type('text');typ='String'
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='bytes': t=Type('bytes');typ='byte[]';expression='new byte[]{'+', '.join('(byte)'+str(x) for x in op['units'])+'}'
+            elif kind=='bytesConcat': t=Type('bytes');typ='byte[]';expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');typ='int';expression=v(op['text'])+'.length'
             elif kind=='unicode': t=Type('unicode');typ='int[]';expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
             elif kind=='unicodeConcat': t=Type('unicode');typ='int[]';expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');typ='int';expression=v(op['text'])+'.length'
@@ -189,7 +191,7 @@ def emit_java(program):
                 operand=scope[op['left']];typename(operand)
                 if operand.kind=='unit': fail('UNSUPPORTED_FEATURE','Java 0.2 binary operand')
                 t=Type('bool') if kind in ('eq','lt') else operand;typ=typename(t)
-                expression=('java.util.Arrays.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('java.util.Arrays.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else ('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 fn=functions[op['callee']];t=fn['returns'];typename(t)
                 expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
@@ -219,6 +221,7 @@ def emit_java(program):
            '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
            '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
            '  }',
+           '  private static byte[] _bytesConcat(byte[] a, byte[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); byte[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.length; if (index<0 || index>=s.length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static String _concat(String a, String b) { if ((long)a.length()+b.length()>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); return a+b; }',
@@ -232,7 +235,7 @@ def emit_java(program):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind=='unicode' else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
     lines.append('  public static Result run('+', '.join(args)+') {')
@@ -241,6 +244,8 @@ def emit_java(program):
             arg=v(op['id']); condition=(arg+' != null && ' if op['type'].nullable else '')+arg+'.length() > 1000000'
             if not op['type'].nullable: condition=arg+' == null || '+condition
             lines.append('    if ('+condition+') throw new IllegalArgumentException("invalid text input");')
+        elif op['type'].kind=='bytes':
+            arg=v(op['id']);lines.append('    if ('+arg+' == null || '+arg+'.length > 1000000) throw new IllegalArgumentException("invalid byte input");')
         elif op['type'].kind=='unicode':
             arg=v(op['id']); check=arg+' != null' if op['type'].nullable else 'true'
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid Unicode input");')
