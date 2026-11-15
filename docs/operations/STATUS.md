@@ -2057,3 +2057,5 @@ Kotlin and C# generators now include the limited Symbol.iterator and user-iterat
 PHP and Lua generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded; neither runtime is installed, so these generated paths remain unexecuted and unverified. Other iterator and symbol limitations above still apply.
 
 R source generation now includes the limited Symbol.iterator and user-iterator operations. A small source-generation check succeeded; R is unavailable here, so emitted execution remains unverified. General symbols, abrupt IteratorClose and shared project iterator lifetime remain open.
+
+Rust source generation now includes the limited Symbol.iterator and user-iterator operations, dispatching callbacks outside the heap borrow. Source generation succeeded; Rust compilation and borrow-checking were unavailable and remain unverified. All 17 target generators can now produce this limited iterator profile, but their runtime semantics are not comprehensively validated, and symbol accessors, general symbols and abrupt-loop IteratorClose remain open.
