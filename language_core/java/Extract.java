@@ -96,7 +96,7 @@ class Extract {
     }
   }
   static boolean supportedImports(CompilationUnitTree unit) {
-    for(ImportTree imp:unit.getImports()) if(imp.isStatic() || imp.getQualifiedIdentifier().toString().endsWith(".*")) return false;
+    for(ImportTree imp:unit.getImports()) if(imp.isStatic()) return false;
     return true;
   }
   static boolean supportedType(String t) {
@@ -599,7 +599,7 @@ class Extract {
       CompilationUnitTree unit=null; List<CompilationUnitTree> units=new ArrayList<>();
       for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
-      if((!multi && (unit.getPackageName()!=null || !unit.getImports().isEmpty())) || (multi && !supportedImports(unit)) || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
+      if((!multi && unit.getPackageName()!=null) || !supportedImports(unit) || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
       if(extended) for(CompilationUnitTree scanUnit:units) {
         if(!multi && scanUnit!=unit) continue;
         if(scanUnit.getTypeDecls().size()!=1 || !(scanUnit.getTypeDecls().get(0) instanceof ClassTree scanClass)) throw new IllegalArgumentException("class form");
