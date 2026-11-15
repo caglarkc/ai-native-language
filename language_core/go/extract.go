@@ -60,6 +60,13 @@ func (e *extractor) sliceIndex(n *ast.IndexExpr,depth int) (map[string]any,int64
     v:=e.info.Types[n.Index].Value;if v==nil { reject() };index,ok:=constant.Int64Val(v);if !ok || index<0 || index>=int64(bound) { reject() }
     return e.expr(n.X,depth+1),index
 }
+func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
+    name,ok:=call.Fun.(*ast.Ident);if !ok || call.Ellipsis.IsValid() || len(call.Args)!=2 { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok || builtin.Name()!="copy" { reject() }
+    if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() }
+    left,right:=e.expr(call.Args[0],depth+1),e.expr(call.Args[1],depth+1);if left["type"]!=right["type"] || !strings.HasPrefix(left["type"].(string),"slice:") { reject() }
+    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n>256 { reject() }
+    return map[string]any{"kind":"sliceCopy","type":"i32","destination":left,"source":right,"count":n}
+}
 func zeroValue(t types.Type) map[string]any {
     k:=kind(t)
     if strings.HasPrefix(k,"struct:") {
@@ -142,9 +149,10 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         }
         if n.Ellipsis.IsValid() { reject() }
         if _,ok:=e.info.Uses[name].(*types.TypeName); ok && t=="i32" && len(n.Args)==1 {
-            call,ok:=n.Args[0].(*ast.CallExpr); if !ok || len(call.Args)!=1 { reject() }
+            call,ok:=n.Args[0].(*ast.CallExpr); if !ok { reject() }
             builtin,ok:=call.Fun.(*ast.Ident); if !ok { reject() }; object,ok:=e.info.Uses[builtin].(*types.Builtin)
-            if !ok || (object.Name()!="len" && object.Name()!="cap") { reject() }; value:=e.expr(call.Args[0],depth+1); if value["type"]!="bytes" && !strings.HasPrefix(value["type"].(string),"slice:") || object.Name()=="cap" && !strings.HasPrefix(value["type"].(string),"slice:") { reject() }
+            if ok && object.Name()=="copy" { return e.sliceCopy(call,depth+1) }
+            if !ok || (object.Name()!="len" && object.Name()!="cap") || len(call.Args)!=1 { reject() }; value:=e.expr(call.Args[0],depth+1); if value["type"]!="bytes" && !strings.HasPrefix(value["type"].(string),"slice:") || object.Name()=="cap" && !strings.HasPrefix(value["type"].(string),"slice:") { reject() }
             k:="length";if object.Name()=="cap" { _,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 { reject() };k="capacity" };return map[string]any{"kind":k,"type":"i32","value":value}
         }
         obj:=e.info.Uses[name]; callee,ok:=e.functions[obj]; if !ok { reject() }
@@ -181,6 +189,8 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     switch n:=s.(type) {
     case *ast.BlockStmt:
         return e.sequence(n.List,depth+1)
+    case *ast.ExprStmt:
+        call,ok:=n.X.(*ast.CallExpr);if !ok { reject() };return map[string]any{"kind":"effect","value":e.sliceCopy(call,depth+1)}
     case *ast.ReturnStmt:
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
     case *ast.IfStmt:

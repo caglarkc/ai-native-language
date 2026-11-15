@@ -119,6 +119,15 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             for n,(value,_) in enumerate(values):
                 delta=ident();base=ident();physical=ident();value=slice_box(value,element,region);region.extend([{'op':'const','id':delta,'type':{'kind':'i32'},'value':str(n)},{'op':'add','id':base,'left':length,'right':delta},{'op':'add','id':physical,'left':offset,'right':base},{'op':'arrayStore','array':data,'index':physical,'value':value}])
             count=ident();new_length=ident();result=ident();region.extend([{'op':'const','id':count,'type':{'kind':'i32'},'value':str(len(values))},{'op':'add','id':new_length,'left':length,'right':count},{'op':'alloc','id':result,'class':descriptor(t)['nominal'],'fields':{'data':data,'offset':offset,'length':new_length,'capacity':cap}}]);return result,t
+        if k=='sliceCopy':
+            destination,dt=expression(node['destination'],region,scope,depth+1);source,st=expression(node['source'],region,scope,depth+1);count=node['count']
+            if dt!=st or not dt.startswith('slice:') or type(count) is not int or not 0<=count<=256: fail('INVALID_PROGRAM','Scalar slice copy')
+            src_data=ident();src_offset=ident();dst_data=ident();dst_offset=ident();region.extend([{'op':'load','id':src_data,'object':source,'field':'data'},{'op':'load','id':src_offset,'object':source,'field':'offset'},{'op':'load','id':dst_data,'object':destination,'field':'data'},{'op':'load','id':dst_offset,'object':destination,'field':'offset'}]);values=[]
+            for i in range(count):
+                index=ident();physical=ident();value=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'add','id':physical,'left':src_offset,'right':index},{'op':'arrayLoad','id':value,'array':src_data,'index':physical}]);values.append((index,value))
+            for index,value in values:
+                physical=ident();region.extend([{'op':'add','id':physical,'left':dst_offset,'right':index},{'op':'arrayStore','array':dst_data,'index':physical,'value':value}])
+            result=ident();region.append({'op':'const','id':result,'type':{'kind':'i32'},'value':str(count)});return result,'i32'
         if k=='sliceRangeLoad':
             array,kind=expression(node['array'],region,scope,depth+1);index,index_kind=expression(node['index'],region,scope,depth+1)
             if kind!='slice:'+t or index_kind!='i32': fail('INVALID_PROGRAM','Scalar slice range index')
@@ -236,6 +245,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             body_scope=dict(inner);body=statements(node['body'],body_scope,returns,depth+1,loop=True)
             region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[n][0] for n in names]})
             for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+        elif k=='effect':
+            expression(node['value'],region,scope,depth+1)
         elif k=='structWrite':
             pointer,pt=expression(node['pointer'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
             if pt!='ptr:'+t or t not in struct_fields: fail('INVALID_PROGRAM','Scalar struct pointer assignment')
