@@ -502,6 +502,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             logical={'csharp':{'&&':'and','||':'or'},'kotlin':{'&&':'and','||':'or'},'rust':{'&&':'and','||':'or'},'php':{'&&':'and','||':'or','and':'and','or':'or'},'lua':{'and':'and','or':'or'}}[language].get(operator)
             if logical is not None:
                 left,lt=expression(left_node,region,scope,depth+1)
+                if language=='lua':
+                    condition=lua_truth(left,lt,region);rhs=[];right,rt=expression(right_node,rhs,scope,depth+1);result_type=lt
+                    if lt!=rt:
+                        if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
+                        if rt!='dynamic': boxed=ident();rhs.append({'op':'dynamicBox','id':boxed,'value':right});right=boxed
+                        result_type='dynamic'
+                    entry=ident();yes=ident();no=ident();out=ident();is_and=logical=='and'
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':rhs if is_and else [],'term':{'kind':'yield','value':right if is_and else left}},{'id':no,'params':[],'body':[] if is_and else rhs,'term':{'kind':'yield','value':left if is_and else right}}]
+                    blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(result_type),'entry':entry,'args':[],'blocks':blocks});return out,result_type
                 if lt!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
                 rhs=[];right,rt=expression(right_node,rhs,scope,depth+1)
                 if rt!='bool': fail('UNSUPPORTED_FEATURE','source logical operand')
