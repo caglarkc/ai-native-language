@@ -222,6 +222,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             region=[]
             for position,item in enumerate(items):
                 k=item.get('type')
+                if k=='ThrowStatement':
+                    region.append({'op':'throw','type':'javascript.Error'});break
                 if k=='ReturnStatement':
                     if item.get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript undefined return')
                     value,t=expression(item['argument'],region,scope)
@@ -335,22 +337,45 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','ForStatement','TryStatement'): return True
+                    if item.get('type') in ('WhileStatement','ForStatement','TryStatement','ThrowStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False
-        def cfg_record(item,depth=0):
+        def cfg_record(item,depth=0,handled=False):
             if depth>64: fail('RESOURCE_LIMIT','JavaScript control depth')
             kind=item.get('type')
-            if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in item['body']]}
+            if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in item['body']]}
             if kind=='VariableDeclaration': return {'kind':'local','source':item}
             if kind=='ExpressionStatement': return {'kind':'local','source':item}
             if kind=='ReturnStatement': return {'kind':'return','source':item}
+            if kind=='ThrowStatement':
+                value=item.get('argument',{});callee=value.get('callee',{})
+                if not handled or value.get('type')!='NewExpression' or callee.get('type')!='Identifier' or callee.get('name')!='Error' or value.get('arguments') or 'Error' in global_bindings or 'Error' in signatures: fail('UNSUPPORTED_FEATURE','JavaScript throw outside closed Error handler')
+                pending=[fn['body']]+fn['params']
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('name')=='Error' or candidate.get('type')=='Identifier' and candidate in fn['params'] and candidate.get('name')=='Error': fail('UNSUPPORTED_FEATURE','JavaScript Error shadowing')
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                return {'kind':'return','source':item}
             if kind in ('BreakStatement','ContinueStatement'):
                 if item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript labeled loop control')
                 return {'kind':'break' if kind=='BreakStatement' else 'continue'}
             if kind=='TryStatement':
-                if item.get('handler') is not None or item.get('finalizer') is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG catch or missing finally')
+                handler=item.get('handler');finalizer=item.get('finalizer')
+                if handler is None and finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try form')
+                if handler is not None:
+                    param=handler.get('param')
+                    if param is not None:
+                        if param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch binding')
+                        name=param['name'];pending=[handler['body']]
+                        while pending:
+                            candidate=pending.pop()
+                            if isinstance(candidate,dict):
+                                if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript catch binding use')
+                                pending.extend(candidate.values())
+                            elif isinstance(candidate,list): pending.extend(candidate)
                 locals_declared={param['name'] for param in fn['params']};pending=[fn['body']]
                 while pending:
                     candidate=pending.pop()
@@ -358,7 +383,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                pending=[item['block'],item['finalizer']];stateful=False
+                pending=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);stateful=False
                 while pending:
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
@@ -369,13 +394,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if target['name'] in locals_declared: stateful=True
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1),'finally':cfg_record(item['finalizer'],depth+1)}
+                handlers={'javascript.Error':cfg_record(handler['body'],depth+1,handled)} if handler is not None else {}
+                return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
             if kind=='IfStatement':
-                return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1),'else':cfg_record(item['alternate'],depth+1) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
+                return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
                 if condition is None: condition={'type':'Literal','value':True}
-                body=cfg_record(item['body'],depth+1);post={'kind':'sequence','items':[]};prefix=[]
+                body=cfg_record(item['body'],depth+1,handled);post={'kind':'sequence','items':[]};prefix=[]
                 if kind=='ForStatement':
                     init=item.get('init');update=item.get('update')
                     if init is not None:
