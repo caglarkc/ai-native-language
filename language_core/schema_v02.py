@@ -77,6 +77,10 @@ def materialize(program):
                         if not isinstance(param,dict) or set(param)!={'id','type'}: fail('INVALID_PROGRAM','0.2 CFG parameter')
                         params.append({'id':param['id'],'type':_type(param['type'])})
                     out['blocks'].append({'id':block['id'],'params':params,'body':region(block['body'],depth+1),'term':block['term']})
+            elif node.get('op')=='effectCall':
+                out['type']=_type(node.get('type')); params=node.get('params')
+                if not isinstance(params,list): fail('INVALID_PROGRAM','effect parameters')
+                out['params']=[_type(t) for t in params]
             elif node.get('op')=='arrayNew': out['element']=_type(node.get('element'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')

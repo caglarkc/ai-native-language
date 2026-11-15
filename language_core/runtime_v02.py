@@ -2,7 +2,7 @@
 
 The caller supplies Type descriptors and closed instruction dictionaries.
 Graph-level serialization, migration, effect proofs and target lowering remain
-separate work. No user-provided Python callback is executed by this evaluator.
+separate work. External callbacks require an explicitly validated adapter binding.
 """
 import re
 from .codec import fail
@@ -10,7 +10,7 @@ from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Ty
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
-def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None):
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None, effect_handlers=None):
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
@@ -83,6 +83,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 else:
                     if fn['returns']==Type('unit'): fail('INVALID_PROGRAM','unit value')
                     new_id(op['id']);scope[op['id']]=fn['returns']
+            elif kind=='effectCall':
+                record(op,('op','id','symbol','args','params','type'))
+                if not isinstance(op['symbol'],str) or not op['symbol'] or len(op['symbol'].encode('utf-8'))>4096 or not isinstance(op['args'],list) or len(op['args'])>64: fail('INVALID_PROGRAM','effect call')
+                if not isinstance(op['type'],Type) or op['type'].kind not in ('bool','i32','i64','bytes'): fail('UNSUPPORTED_FEATURE','effect return type')
+                if not isinstance(op['params'],list) or len(op['params'])!=len(op['args']) or any(not isinstance(t,Type) or t.kind not in ('bool','i32','i64','bytes') for t in op['params']): fail('UNSUPPORTED_FEATURE','effect parameter types')
+                if any(resolve(scope,arg)!=t for arg,t in zip(op['args'],op['params'])): fail('INVALID_PROGRAM','effect argument type')
+                new_id(op['id']);scope[op['id']]=op['type']
             elif kind=='not':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('bool'): fail('INVALID_PROGRAM','boolean operand')
@@ -284,6 +291,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if outcome.kind=='throw': return outcome
                     if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
                     if kind=='call': scope[op['id']]=outcome.value
+                elif kind=='effectCall':
+                    if effect_handlers is None or op['id'] not in effect_handlers: fail('UNSUPPORTED_FEATURE','effect not authorized')
+                    value=effect_handlers[op['id']](*[scope[x] for x in op['args']]);heap._check(op['type'],value);scope[op['id']]=value
                 elif kind=='const': scope[op['id']]=op['value']
                 elif kind=='not': scope[op['id']]=not scope[op['value']]
                 elif kind in ('add','sub','mul','div','eq','lt'):

@@ -1,0 +1,44 @@
+"""Explicit host adapter contracts for experimental P/0.2 effect calls.
+
+The supplied callable is trusted host code: the artifact hash verifies supplied
+bytes, not the callable's implementation or determinism. No adapter is loaded
+or executed automatically.
+"""
+import hashlib
+from .codec import fail
+from .schema_v02 import materialize, _type
+from .runtime_v02 import evaluate
+
+
+def run_with_effects(program,manifest,artifacts,adapters,permissions,*,arguments=None,max_steps=100000,max_objects=10000,return_heap=False):
+    if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest['format']!='0.1' or not isinstance(manifest['effects'],list): fail('INVALID_FORMAT','effect manifest')
+    if not isinstance(artifacts,dict) or not isinstance(adapters,dict) or not isinstance(permissions,(set,frozenset)): fail('INVALID_FORMAT','effect bindings')
+    contracts={}
+    for item in manifest['effects']:
+        if not isinstance(item,dict) or set(item)!={'symbol','params','returns','artifactSha256','permission'}: fail('INVALID_FORMAT','effect contract')
+        symbol=item['symbol'];permission=item['permission'];digest=item['artifactSha256']
+        if not isinstance(symbol,str) or not symbol or len(symbol.encode('utf-8'))>4096 or not isinstance(permission,str) or not permission or len(permission.encode('utf-8'))>4096: fail('INVALID_FORMAT','effect identity')
+        if symbol in contracts: fail('CONFLICT','duplicate effect symbol')
+        if not isinstance(digest,str) or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest): fail('INVALID_FORMAT','adapter digest')
+        if not isinstance(item['params'],list) or len(item['params'])>64: fail('INVALID_FORMAT','effect parameters')
+        params=[_type(t) for t in item['params']];returns=_type(item['returns'])
+        if any(t.kind not in ('bool','i32','i64','bytes') for t in params+[returns]): fail('UNSUPPORTED_FEATURE','effect contract type')
+        if permission not in permissions: fail('UNSUPPORTED_FEATURE','effect permission denied')
+        raw=artifacts.get(symbol);callback=adapters.get(symbol)
+        if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=digest: fail('INTEGRITY_FAILURE','adapter artifact hash')
+        if not callable(callback): fail('UNRESOLVED_BINDING','effect adapter')
+        contracts[symbol]=(params,returns,callback)
+    classes,instructions=materialize(program);stack=[instructions];handlers={};used=set()
+    while stack:
+        node=stack.pop()
+        if isinstance(node,dict):
+            if node.get('op')=='effectCall':
+                symbol=node['symbol']
+                if symbol not in contracts: fail('UNRESOLVED_BINDING','effect symbol')
+                params,returns,callback=contracts[symbol]
+                if node['params']!=params or node['type']!=returns: fail('INCOMPATIBLE_BUNDLE','effect signature')
+                handlers[node['id']]=callback;used.add(symbol)
+            stack.extend(node.values())
+        elif isinstance(node,list): stack.extend(node)
+    if used!=set(contracts) or set(adapters)!=used or set(artifacts)!=used: fail('INVALID_FORMAT','unused or extra effect binding')
+    return evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,effect_handlers=handlers)
