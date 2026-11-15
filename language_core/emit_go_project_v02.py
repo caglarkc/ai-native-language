@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_go_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state'])
     prefix=None;parts=[];names={};function_ids=set()
@@ -69,5 +69,9 @@ def emit_go_project(collection):
     api.extend(['  panic("unsupported list class")','}',
       'func NewList(project *Project,kind string,items []any) *ObjectHandle { if project==nil || project.heap==nil { panic("invalid project") }; element:=_listKind(kind); h:=project.heap; checked:=make([]any,len(items)); for i,item:=range items { checked[i]=_dictionaryValue(element,item); if d,ok:=checked[i].(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } } }; if h.sequence+2>10000 || h.elements+len(items)>1000000 || len(h.events)+2+len(items)>100000 { panic("RESOURCE_LIMIT") }; data:=h.arrayNew(element,int32(len(items))); for i,item:=range checked { h.arrayStore(data,int32(i),item) }; return &ObjectHandle{owner:h,value:h.allocate(kind,[]string{"data","length"},[]any{data,int32(len(items))})} }',
       'func ListItems(project *Project,handle *ObjectHandle) []any { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil { panic("invalid list handle") }; _listKind(handle.value.kind); data,ok:=handle.value.fields["data"].(*Arr); n,valid:=handle.value.fields["length"].(int32); if !ok || !valid || data==nil || int(n)!=len(data.values) { panic("invalid list contents") }; out:=make([]any,len(data.values)); for i:=range out { value:=project.heap.arrayLoad(data,int32(i)); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; out[i]=value }; return out }'])
-    init='\nfunc NewInitializedProject() *Project { return NewProject(map[string]any{'+', '.join(values)+'}) }\n'
+    startup=''.join(' { result:='+names[step['module']+'::'+step['name']]+'(p); if result.Kind!="return" { panic(result.Value) } };' for step in collection.get('initializers',[]))
+    constructor='NewProject'
+    if startup:
+        prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
+    init='\nfunc NewInitializedProject() *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'});'+startup+' return p }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
