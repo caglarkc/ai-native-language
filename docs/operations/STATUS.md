@@ -777,3 +777,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. PHP/GMP yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
 
 - Lua shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Lua çalışma ortamı yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
+
+- R/GMP shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. R/GMP yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.

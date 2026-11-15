@@ -17,12 +17,13 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
     if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','R nullable handle input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '.v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
     def contains_return(region):
         for op in region:
@@ -101,7 +102,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];out.append(indent+'if (!('+condition+')) .throw("python.TypeError")');expr=source+'$value'
             elif k=='dynamicIs': t=Type('bool');expr='identical('+v(op['value'])+'$tag, '+text(repr(op['type']))+')'
             elif k=='dynamicUnbox': t=op['type'];expr='.dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
-            elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new('+text(op['element'].kind)+')'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new('+text(dict_kind(op['element']))+')'
             elif k=='dictLength': t=Type('i32');expr='.dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
             elif k=='dictContains': t=Type('bool');expr='.dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -243,7 +244,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
             lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$objects[[as.character('+arg+'$value$id)]],'+arg+'$value) || !('+arg+'$value$kind %in% c('+', '.join(text(cid) for cid in allowed)+'))) stop("invalid object handle"); '+arg+' <- '+arg+'$value')
         elif t.kind=='dict':
-            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$dictionaries[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(t.element.kind)+')) stop("invalid dictionary handle"); '+arg+' <- '+arg+'$value')
+            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$dictionaries[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(dict_kind(t.element))+')) stop("invalid dictionary handle"); '+arg+' <- '+arg+'$value')
     lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    .object_class <- function(o) { if(is.null(o)) .throw("java.lang.NullPointerException"); o$kind }',
