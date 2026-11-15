@@ -40,6 +40,7 @@ def emit_javascript_project(collection,*,typescript=False):
         elif kind=='f64': expression='{bits:0x'+format(value.bits,'016x')+'n}'
         elif kind=='unicode': expression=json.dumps(list(value.points))
         elif kind=='bytes': expression=json.dumps(list(value.units))
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression=json.dumps({'tag':repr(value.type),'value':None},separators=(',',':'))
         else: fail('UNSUPPORTED_FEATURE','JavaScript project global initializer')
         values.append('['+json.dumps(name,ensure_ascii=True)+','+expression+']')
     lines=parts+['function newInitializedProject() {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+']));']
