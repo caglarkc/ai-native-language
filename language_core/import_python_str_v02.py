@@ -552,12 +552,26 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.While):
                 return {'kind':'loop','condition':item.test,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
+            if isinstance(item,ast.For):
+                if integer_profile!='bigint' or not isinstance(item.target,ast.Name) or item.target.id not in scope or scope[item.target.id][1]!='bigint' or not isinstance(item.iter,ast.Call) or not isinstance(item.iter.func,ast.Name) or item.iter.func.id!='range' or len(item.iter.args)!=1 or item.iter.keywords or 'range' in scope or 'range' in global_bindings or 'range' in signatures or 'range' in class_specs: fail('UNSUPPORTED_FEATURE','Python CFG range loop')
+                token=ident();counter='__p_range_counter_'+token;limit='__p_range_limit_'+token
+                mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
+                if counter in mentioned or limit in mentioned or counter in global_bindings or limit in global_bindings or counter in signatures or limit in signatures: fail('CONFLICT','Python range temporary name')
+                def load(name): return ast.Name(id=name,ctx=ast.Load())
+                def store(name,value): return {'kind':'local','source':ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=value)}
+                initialize=[store(limit,item.iter.args[0]),store(counter,ast.Constant(value=0))]
+                body=[store(item.target.id,load(counter))]+[cfg_record(x,depth+1) for x in item.body]
+                post=store(counter,ast.BinOp(left=load(counter),op=ast.Add(),right=ast.Constant(value=1)))
+                loop={'kind':'loop','condition':ast.Compare(left=load(counter),ops=[ast.Lt()],comparators=[load(limit)]),'body':{'kind':'sequence','items':body},'post':post,'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
+                return {'kind':'sequence','items':initialize+[loop]}
             if isinstance(item,(ast.Break,ast.Continue)): return {'kind':'break' if isinstance(item,ast.Break) else 'continue'}
             if isinstance(item,ast.Pass): return {'kind':'sequence','items':[]}
             if isinstance(item,(ast.Return,ast.Raise)): return {'kind':'return','source':item}
             if isinstance(item,(ast.Assign,ast.AnnAssign,ast.Delete,ast.Expr)): return {'kind':'local','source':item}
             fail('UNSUPPORTED_FEATURE','Python CFG statement')
-        use_cfg=any(isinstance(item,ast.While) for item in ast.walk(fn)) and not any(isinstance(item,(ast.Try,ast.For)) for item in ast.walk(fn))
+        range_loops=[item for item in ast.walk(fn) if isinstance(item,ast.For)]
+        supported_ranges=all(isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range' for item in range_loops)
+        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops)) and supported_ranges and not any(isinstance(item,ast.Try) for item in ast.walk(fn))
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             body=lower_cfg(record,scope,ident=ident,expression=expr,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,depth))
