@@ -18,6 +18,7 @@ def array_address_support(ident, element):
         fail('UNSUPPORTED_FEATURE','address element type')
     token=ident(); address=ident(); ids={name:ident() for name in ('new','advance','load','store','difference','equal','less','invalidate')}
     ref=lambda c:{'kind':'ref','nominal':c,'nullable':False}
+    nullable_ref=lambda c:{'kind':'ref','nominal':c,'nullable':True}
     scalar={'kind':element}; wide={'kind':'i64'};boolean={'kind':'bool'};array={'kind':'array','element':scalar,'nullable':False};unit={'kind':'unit'}
     classes=[{'id':token,'fields':[{'name':'live','type':boolean}]}, {'id':address,'fields':[{'name':'base','type':array},{'name':'length','type':wide},{'name':'offset','type':wide},{'name':'token','type':ref(token)}]}]
     functions=[]
@@ -30,6 +31,7 @@ def array_address_support(ident, element):
     def live(body,t):
         value=op(body,'load',object=t,field='live');guard(body,op(body,'not',value=value))
     def fields(body,p):
+        null=const(body,nullable_ref(address),None);guard(body,op(body,'eq',left=p,right=null))
         base=op(body,'load',object=p,field='base');length=op(body,'load',object=p,field='length');offset=op(body,'load',object=p,field='offset');t=op(body,'load',object=p,field='token');live(body,t)
         actual=op(body,'arrayLength',array=base);actual=op(body,'i32ToI64',value=actual);same=op(body,'eq',left=length,right=actual);guard(body,op(body,'not',value=same),'c.InvalidAddressBacking')
         return base,length,offset,t
@@ -55,13 +57,18 @@ def array_address_support(ident, element):
         for x,y in ((base_a,base_b),(token_a,token_b)):
             same=op(body,'eq',left=x,right=y);guard(body,op(body,'not',value=same),'c.UnsupportedPointerComparison')
         result=op(body,operator,left=pos_a,right=pos_b);body.append({'op':'return','value':result})
+    def equal(body,a,b):
+        null=const(body,nullable_ref(address),None);a_null=op(body,'eq',left=a,right=null);b_null=op(body,'eq',left=b,right=null)
+        nonnull=[];compare(nonnull,a,b,'eq');false_body=[];false=const(false_body,boolean,False);false_body.append({'op':'return','value':false})
+        body.append({'op':'if','condition':a_null,'then':[{'op':'return','value':b_null}],'else':[{'op':'if','condition':b_null,'then':false_body,'else':nonnull}]})
     def invalidate(body,t):
         false=const(body,boolean,False);body.extend([{'op':'store','object':t,'field':'live','value':false},{'op':'returnUnit'}])
     make('new',[array,ref(token),wide],ref(address),new)
-    make('advance',[ref(address),wide],ref(address),advance)
-    make('load',[ref(address)],scalar,load)
-    make('store',[ref(address),scalar],unit,store)
-    for name,operator,result in (('difference','sub',wide),('equal','eq',boolean),('less','lt',boolean)):
-        make(name,[ref(address),ref(address)],result,lambda body,a,b,operator=operator:compare(body,a,b,operator))
+    make('advance',[nullable_ref(address),wide],ref(address),advance)
+    make('load',[nullable_ref(address)],scalar,load)
+    make('store',[nullable_ref(address),scalar],unit,store)
+    make('equal',[nullable_ref(address),nullable_ref(address)],boolean,equal)
+    for name,operator,result in (('difference','sub',wide),('less','lt',boolean)):
+        make(name,[nullable_ref(address),nullable_ref(address)],result,lambda body,a,b,operator=operator:compare(body,a,b,operator))
     make('invalidate',[ref(token)],unit,invalidate)
     return {'classes':sorted(classes,key=lambda c:c['id']),'functions':functions,'token':token,'address':address,'ids':ids}

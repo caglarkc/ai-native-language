@@ -11,6 +11,7 @@ import subprocess
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
+from .address_lowering_v02 import array_address_support
 
 
 def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20):
@@ -71,6 +72,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if language=='cpp':
             for typename,kind in (('int &','i32'),('long &','i64'),('bool &','bool')):
                 if kind in cell_classes: mapping[typename]='scalarref:'+kind
+    # Use one coherent pointer representation for a translation unit when it
+    # declares scalar pointers alongside bounded local arrays.  Unsupported
+    # combinations are rejected below rather than mixing pointer models.
+    pending=[tree];has_array=False;has_scalar_pointer=False
+    while pending:
+        item=pending.pop();pending.extend(item.get('inner',[]));typ=item.get('type',{}).get('qualType','')
+        if item.get('kind')=='VarDecl' and mapping.get(typ,'').startswith('array:'): has_array=True
+        if item.get('kind') in ('VarDecl','ParmVarDecl') and mapping.get(typ,'').startswith('scalarptr:'): has_scalar_pointer=True
+    array_pointer_mode=has_array and has_scalar_pointer
+    if array_pointer_mode and scalar_references: fail('UNSUPPORTED_FEATURE','C++ array pointers with scalar references')
+    address_models={kind:array_address_support(ident,kind) for kind in sorted(cell_classes)} if array_pointer_mode else {}
     # Only complete scalar C records and compiler-proven trivial C++ aggregates.
     for node in tree.get('inner',[]):
         if node.get('isImplicit') or node.get('kind') not in ('RecordDecl','CXXRecordDecl'): continue
@@ -95,6 +107,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     def descriptor(kind):
         if kind.startswith('array:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
         if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
+        if array_pointer_mode and kind.startswith('scalarptr:'):
+            return {'kind':'ref','nominal':address_models[kind.split(':',1)[1]]['address'],'nullable':True}
         if kind.startswith(('scalarptr:','scalarref:','cell:')):
             return {'kind':'ref','nominal':cell_classes[kind.split(':',1)[1]],'nullable':kind.startswith('scalarptr:')}
         return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:','refalias:')) else {'kind':kind}
@@ -105,7 +119,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if node.get('kind')!='FunctionDecl': fail('UNSUPPORTED_FEATURE','C top-level declaration')
         name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
         if not isinstance(name,str) or len(bodies)>1 or len(children)!=len(params)+len(bodies) or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
-        result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
+        function_type=node.get('type',{}).get('qualType','');match=re.fullmatch(r'(.+?)\s*\(.*\)',function_type)
+        result_type=match.group(1).strip() if match else ''
         if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
         try: kinds=[mapping[x['type']['qualType']] for x in params]
         except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
@@ -126,7 +141,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
-        if is_pointer(returns) or returns.startswith(('array:','refalias:','scalarref:')) or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array, reference or pointer return ABI')
+        if is_pointer(returns) and not (array_pointer_mode and returns.startswith('scalarptr:')) or returns.startswith(('array:','refalias:','scalarref:')) or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array, reference or pointer return ABI')
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
@@ -145,14 +160,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id');typ=mapping.get(children[0].get('type',{}).get('qualType'))
                 if ref in frame_locals and typ in cell_classes: addressed.add(ref)
-            if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
+            if not array_pointer_mode and item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
                 address_array_element(children[0])
             if language=='cpp' and item.get('kind')=='VarDecl' and mapping.get(item.get('type',{}).get('qualType'),'').startswith('scalarref:') and len(children)==1: address_array_element(children[0])
             if language=='cpp' and item.get('kind')=='CallExpr' and children:
                 callee=children[0].get('inner',[]);decl=callee[0].get('referencedDecl',{}).get('id') if len(callee)==1 else None
                 for source,typ in zip(children[1:],parameter_types.get(decl,[])):
                     if mapping.get(typ,'').startswith('scalarref:'): address_array_element(source)
-        prelude=[]
+        prelude=[];frame_tokens={}
+        if array_pointer_mode:
+            for element,model in address_models.items():
+                alive=ident();token=ident();prelude.extend([{'op':'const','id':alive,'type':{'kind':'bool'},'value':True},{'op':'alloc','id':token,'class':model['token'],'fields':{'live':alive}}]);frame_tokens[element]=token
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
             if param['id'] in addressed:
@@ -261,6 +279,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             _,j,other,_,_=array_location(b[1],region,depth,one_past=True)
             if element!=other: fail('UNSUPPORTED_FEATURE','C pointer comparison element')
             return i,j
+        def array_pointer(node,region,depth=0):
+            array,index,element,boxed,ref=array_location(node,region,depth,one_past=True)
+            if ref not in frame_locals or boxed or element not in address_models: fail('UNSUPPORTED_FEATURE','C array pointer lifetime')
+            wide=ident();out=ident();region.extend([{'op':'i32ToI64','id':wide,'value':index},{'op':'call','id':out,'callee':address_models[element]['ids']['new'],'args':[array,frame_tokens[element],wide]}])
+            kind='scalarptr:'+element;return pointer_value(out,kind,region),kind
+        def pointer_step(pointer,kind,index,index_type,region):
+            if not kind.startswith('scalarptr:') or index_type not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C pointer arithmetic type')
+            if index_type=='i32': wide=ident();region.append({'op':'i32ToI64','id':wide,'value':index});index=wide
+            result=ident();region.append({'op':'call','id':result,'callee':address_models[kind[10:]]['ids']['advance'],'args':[pointer,index]});return pointer_value(result,kind,region),kind
         def direct_array_dereference(node):
             parts=node.get('inner',[])
             if node.get('kind')!='UnaryOperator' or node.get('opcode')!='*' or len(parts)!=1: return None
@@ -392,6 +419,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     value=ident();region.append({'op':'i32ToI64','id':value,'value':operand});return value,'i64'
                 if kind in ('CStyleCastExpr','CXXStaticCastExpr') and n.get('castKind')=='NoOp' and typename==child_type and typename in mapping:
                     return expr(children[0],region,depth+1,condition)
+            if array_pointer_mode and kind=='ImplicitCastExpr' and n.get('castKind')=='ArrayToPointerDecay' and len(children)==1:
+                zero={'kind':'IntegerLiteral','type':{'qualType':'int'},'value':'0'}
+                return array_pointer({'kind':'ArraySubscriptExpr','inner':[n,zero]},region,depth)
             if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
                 if kind=='ImplicitCastExpr' and (n.get('castKind') not in ('LValueToRValue','NoOp') or typename!=children[0].get('type',{}).get('qualType')): fail('UNSUPPORTED_FEATURE','C implicit conversion')
                 return expr(children[0],region,depth+1,condition)
@@ -405,10 +435,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return value,t
             if kind=='ImplicitValueInitExpr' and typename in mapping:
                 t=mapping[typename];return zero_value(t,region),t
+            if array_pointer_mode and kind=='ArraySubscriptExpr' and len(children)==2 and children[0].get('castKind')!='ArrayToPointerDecay':
+                pointer,pt=expr(children[0],region,depth+1);index,it=expr(children[1],region,depth+1);pointer,pt=pointer_step(pointer,pt,index,it,region)
+                out=ident();region.append({'op':'call','id':out,'callee':address_models[pt[10:]]['ids']['load'],'args':[pointer]});return out,pt[10:]
             if kind=='ArraySubscriptExpr':
                 array,index,element,boxed,_=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index})
                 if boxed: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
                 return out,element
+            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr': return array_pointer(children[0],region,depth)
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
                 sub=children[0].get('inner',[]);base=sub[0] if sub else {};base_parts=base.get('inner',[]);index_node=sub[1] if len(sub)==2 else {}
                 while index_node.get('kind')=='ParenExpr' and len(index_node.get('inner',[]))==1: index_node=index_node['inner'][0]
@@ -417,6 +451,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 array,index,element,boxed,ref=array_location(children[0],region,depth)
                 if ref not in frame_locals or not boxed or mapping.get(typename)!='scalarptr:'+element: fail('UNSUPPORTED_FEATURE','C array element pointer lifetime')
                 cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});ptr='scalarptr:'+element;return pointer_value(cell,ptr,region),ptr
+            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind') in ('DeclRefExpr','MemberExpr'): fail('UNSUPPORTED_FEATURE','C mixed scalar and array pointer provenance')
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in current[0] or not (current[0][ref][1].startswith(('refalias:','scalarref:')) or ref in frame_locals and current[0][ref][1].startswith(('struct:','cell:'))): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
@@ -441,7 +476,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
                 if t.startswith('scalarptr:'):
-                    loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[10:]
+                    loaded=ident()
+                    if array_pointer_mode: region.append({'op':'call','id':loaded,'callee':address_models[t[10:]]['ids']['load'],'args':[value]})
+                    else: region.append({'op':'load','id':loaded,'object':value,'field':'value'})
+                    return loaded,t[10:]
                 return value,'struct:'+t[4:]
             if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
                 ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
@@ -489,12 +527,25 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 else: left,right=pair;lt=rt='i32'
                 operator=n['opcode'];equality=operator in ('==','!=')
+                if array_pointer_mode and lt==rt and lt.startswith('scalarptr:'):
+                    if operator in ('>','<='): left,right=right,left
+                    value=ident();region.append({'op':'call','id':value,'callee':address_models[lt[10:]]['ids']['equal' if equality else 'less'],'args':[left,right]})
+                    if operator in ('!=','<=','>='): inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
+                    return predicate_result(value,region,condition)
                 if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
                 if operator in ('>','<='): left,right=right,left
                 value=ident();region.append({'op':'eq' if equality else 'lt','id':value,'left':left,'right':right})
                 if operator in ('!=','<=','>='):
                     inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
                 return predicate_result(value,region,condition)
+            if array_pointer_mode and kind=='BinaryOperator' and n.get('opcode') in ('+','-') and len(children)==2 and mapping.get(typename,'').startswith('scalarptr:'):
+                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if n['opcode']=='-':
+                    if rt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C pointer decrement type')
+                    zero=ident();region.append({'op':'const','id':zero,'type':{'kind':rt},'value':'0'});right,_=checked_signed(zero,right,rt,'-',region)
+                if lt.startswith('scalarptr:'): return pointer_step(left,lt,right,rt,region)
+                if n['opcode']=='-': fail('UNSUPPORTED_FEATURE','C pointer decrement operand')
+                return pointer_step(right,rt,left,lt,region)
             if kind=='BinaryOperator' and n.get('opcode') in ('+','-') and len(children)==2:
                 pair=array_address_pair(children[0],children[1],region,depth) if n['opcode']=='-' else None
                 if pair is not None:
@@ -502,6 +553,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,right=pair;wide_left=ident();wide_right=ident();out=ident()
                     region.extend([{'op':'i32ToI64','id':wide_left,'value':left},{'op':'i32ToI64','id':wide_right,'value':right},{'op':'sub','id':out,'left':wide_left,'right':wide_right}]);return out,'i64'
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if array_pointer_mode and n['opcode']=='-' and lt==rt and lt.startswith('scalarptr:'):
+                    if mapping.get(typename)!='i64': fail('UNSUPPORTED_FEATURE','C pointer difference type')
+                    result=ident();region.append({'op':'call','id':result,'callee':address_models[lt[10:]]['ids']['difference'],'args':[left,right]});return result,'i64'
                 if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C arithmetic conversion')
                 return checked_signed(left,right,lt,n['opcode'],region)
             if kind=='BinaryOperator' and n.get('opcode') in ('*','/','%') and len(children)==2:
@@ -627,6 +681,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     cell=ident();region.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':value}});local[name]=(cell,'cell:'+t)
                 else: local[name]=(copy_struct(value,t,region),t)
                 return region
+            if array_pointer_mode and kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','++','--') and children and children[0].get('kind')=='DeclRefExpr':
+                ref=children[0].get('referencedDecl',{}).get('id');stored=local.get(ref)
+                if stored and stored[1].startswith('scalarptr:'):
+                    pointer,pt=stored
+                    if n['opcode'] in ('++','--'):
+                        delta=ident();region.append({'op':'const','id':delta,'type':{'kind':'i64'},'value':'1' if n['opcode']=='++' else '-1'});dt='i64'
+                    else:
+                        delta,dt=expr(children[1],region)
+                        if dt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C pointer increment type')
+                        if n['opcode']=='-=': zero=ident();region.append({'op':'const','id':zero,'type':{'kind':dt},'value':'0'});delta,_=checked_signed(zero,delta,dt,'-',region)
+                    local[ref]=pointer_step(pointer,pt,delta,dt,region);return region
             if kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','*=','/=','%=','++','--'):
                 target=children[0] if children else {}
                 while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
@@ -682,6 +747,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
                 target=direct_array_dereference(target) or target
                 ref=target.get('referencedDecl',{}).get('id')
+                if array_pointer_mode and target.get('kind')=='ArraySubscriptExpr' and len(target.get('inner',[]))==2 and target['inner'][0].get('castKind')!='ArrayToPointerDecay':
+                    base,index_node=target['inner'];pointer,pt=expr(base,region);index,it=expr(index_node,region);pointer,pt=pointer_step(pointer,pt,index,it,region);value,t=expr(children[1],region)
+                    if t!=pt[10:]: fail('UNSUPPORTED_FEATURE','C pointer subscript assignment type')
+                    region.append({'op':'callUnit','callee':address_models[t]['ids']['store'],'args':[pointer,value]});return region
                 if target.get('kind')=='ArraySubscriptExpr':
                     array,index,element,boxed,_=array_location(target,region);value,t=expr(children[1],region)
                     if t!=element: fail('UNSUPPORTED_FEATURE','C array assignment conversion')
@@ -705,7 +774,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     obj,pt=expr(target_children[0],region)
                     if not is_pointer(pt): fail('UNSUPPORTED_FEATURE','C pointer assignment')
                     guard_pointer(obj,pt,region);value,value_type=expr(children[1],region)
-                    if pt.startswith('scalarptr:') and value_type==pt[10:]: region.append({'op':'store','object':obj,'field':'value','value':value});return region
+                    if pt.startswith('scalarptr:') and value_type==pt[10:]:
+                        if array_pointer_mode: region.append({'op':'callUnit','callee':address_models[pt[10:]]['ids']['store'],'args':[obj,value]})
+                        else: region.append({'op':'store','object':obj,'field':'value','value':value})
+                        return region
                     if pt.startswith('ptr:') and value_type=='struct:'+pt[4:]: assign_struct(obj,value,value_type,region);return region
                     fail('UNSUPPORTED_FEATURE','C pointer assignment type')
                 if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C local assignment')
@@ -729,6 +801,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             pending.extend(item.get('inner',[]))
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 or returns=='unit' else statement(body)
         if returns=='unit': lowered.append({'op':'returnUnit'})
+        if array_pointer_mode:
+            cleanup=[{'op':'callUnit','callee':address_models[element]['ids']['invalidate'],'args':[token]} for element,token in frame_tokens.items()]
+            lowered=[{'op':'try','body':lowered,'handlers':{},'finally':cleanup}]
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':sorted([{'name':field,'type':descriptor('cell:'+kind if boxed else kind)} for field,kind,_,boxed in fields],key=lambda item:item['name'])} for name,(nominal,fields) in structs.items()]
@@ -736,6 +811,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         name='__C_cell_'+kind
         while name in structs: name='_'+name
         classes.append({'id':nominal,'name':name,'fields':[{'name':'value','type':descriptor(kind)}]})
+    for model in address_models.values(): classes.extend(model['classes'])
+    address_functions=[fn for model in address_models.values() for fn in model['functions']]
     entry_call={'op':'callUnit','callee':fid,'args':[x['id'] for x in inputs]} if returns=='unit' else {'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]}
     finish={'op':'returnUnit'} if returns=='unit' else {'op':'return','value':result}
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[entry_call,finish]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':address_functions+pointer_definitions+functions+inputs+[entry_call,finish]})
