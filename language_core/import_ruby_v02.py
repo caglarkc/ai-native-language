@@ -1,0 +1,131 @@
+"""Ripper-bound, closed-world Ruby boolean/i32 function subset to P/0.2.
+
+Entry inputs are Boolean or signed i32 Integer values. Runtime method
+monkey-patching, ambient receiver overrides and all unhandled syntax are outside
+this experimental closed-world profile and must not be assumed equivalent.
+"""
+import json
+import re
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+from .codec import fail
+from .schema_v02 import validate
+
+
+def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,timeout=20):
+    if not isinstance(source,str): fail('INVALID_FORMAT','Ruby source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','Ruby source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
+    exe=ruby or shutil.which('ruby')
+    if not exe: fail('UNSUPPORTED_FEATURE','Ruby runtime unavailable')
+    try: result=subprocess.run([exe,str(Path(__file__).parent/'ruby'/'parse.rb')],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','Ruby parser deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','Ruby runtime unavailable')
+    if result.returncode: fail('INVALID_FORMAT','Ruby parse failed')
+    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','Ruby AST size')
+    try: tree=json.loads(result.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','Ruby parser response')
+    if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','Ruby signature')
+    def sig(value):
+        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','Ruby signature')
+        return value['params'],value['returns']
+    main_sig=sig({'params':signature['params'],'returns':signature['returns']});helpers=signature.get('helpers',{})
+    if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','Ruby helper signatures')
+    if not isinstance(tree,list) or len(tree)!=2 or tree[0]!='program' or not isinstance(tree[1],list) or not tree[1] or len(tree[1])>1000 or any(not isinstance(x,list) or x[0]!='def' for x in tree[1]): fail('UNSUPPORTED_FEATURE','Ruby top-level functions')
+    nodes=tree[1];names=[n[1][1] for n in nodes]
+    if len(names)!=len(set(names)): fail('INVALID_PROGRAM','duplicate Ruby method')
+    if entry_name is None:
+        if len(names)!=1: fail('UNSUPPORTED_FEATURE','Ruby entry selection')
+        entry_name=names[0]
+    if entry_name not in names or set(helpers)!=set(names)-{entry_name}: fail('UNRESOLVED_BINDING','Ruby method signatures')
+    issued=set()
+    def ident():
+        while True:
+            x=secrets.token_hex(16)
+            if x!='0'*32 and x not in issued: issued.add(x);return x
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();signatures={}
+    for node in nodes:
+        name=node[1][1];args,returns=main_sig if name==entry_name else sig(helpers[name]);p=node[2]
+        if p[0]=='paren': p=p[1]
+        if not isinstance(p,list) or p[0]!='params' or len(p)!=8 or any(x is not None for x in p[2:]): fail('UNSUPPORTED_FEATURE','Ruby parameter form')
+        params=p[1] or []
+        if len(params)!=len(args) or any(x[0]!='@ident' for x in params): fail('INVALID_PROGRAM','Ruby parameters')
+        ids=[x[1] for x in params]
+        if len(ids)!=len(set(ids)) or set(ids)&set(names): fail('UNSUPPORTED_FEATURE','Ruby method shadowing')
+        body=node[3]
+        if body[0]!='bodystmt' or any(x is not None for x in body[2:]): fail('UNSUPPORTED_FEATURE','Ruby rescue or ensure')
+        signatures[name]=(ident(),args,returns)
+    def expression(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Ruby expression depth')
+        if not isinstance(node,list) or not node: fail('INVALID_FORMAT','Ruby expression AST')
+        k=node[0]
+        if k=='var_ref':
+            token=node[1]
+            if token[0]=='@ident':
+                if token[1] not in scope: fail('UNRESOLVED_BINDING','Ruby local')
+                return scope[token[1]]
+            if token[0]=='@kw' and token[1] in ('true','false'):
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':token[1]=='true'});return out,'bool'
+        if k=='@int':
+            raw=node[1]
+            if not re.fullmatch(r'(?:0|[1-9][0-9]*)',raw) or len(raw)>10 or int(raw)>=(1<<31): fail('UNSUPPORTED_FEATURE','Ruby integer literal')
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':raw});return out,'i32'
+        if k=='unary':
+            if node[1]=='-@' and node[2][0]=='@int':
+                raw=node[2][1]
+                if not re.fullmatch(r'(?:0|[1-9][0-9]*)',raw) or len(raw)>10 or int(raw)>1<<31: fail('UNSUPPORTED_FEATURE','Ruby integer literal')
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-int(raw))});return out,'i32'
+            if node[1]=='!':
+                value,t=expression(node[2],region,scope,depth+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','Ruby truthiness')
+                out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+        if k=='binary' and node[2] in ('==','!=','<','>','<=','>='):
+            left,lt=expression(node[1],region,scope,depth+1);right,rt=expression(node[3],region,scope,depth+1);operator=node[2]
+            if lt!=rt or operator not in ('==','!=') and lt!='i32': fail('UNSUPPORTED_FEATURE','Ruby comparison types')
+            if operator in ('>','<='): left,right=right,left
+            out=ident();region.append({'op':'eq' if operator in ('==','!=') else 'lt','id':out,'left':left,'right':right})
+            if operator in ('!=','<=','>='):
+                inverse=ident();region.append({'op':'not','id':inverse,'value':out});out=inverse
+            return out,'bool'
+        if k=='method_add_arg' and node[1][0]=='fcall' and node[2][0]=='arg_paren':
+            name=node[1][1][1];argument=node[2][1]
+            if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','Ruby call target')
+            if argument is None: nodes=[]
+            elif argument[0]=='args_add_block' and argument[2] is False: nodes=argument[1]
+            else: fail('UNSUPPORTED_FEATURE','Ruby call arguments')
+            fid,expected,returns=signatures[name];args=[expression(x,region,scope,depth+1) for x in nodes]
+            if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','Ruby call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        fail('UNSUPPORTED_FEATURE','Ruby expression')
+    def result_statement(items,scope,returns,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Ruby control depth')
+        if not isinstance(items,list) or len(items)!=1: fail('UNSUPPORTED_FEATURE','Ruby function body')
+        node=items[0];region=[]
+        if node[0]=='if':
+            value,t=expression(node[1],region,scope)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','Ruby truthiness')
+            if not isinstance(node[3],list) or node[3][0]!='else': fail('UNSUPPORTED_FEATURE','Ruby conditional else')
+            region.append({'op':'if','condition':value,'then':result_statement(node[2],dict(scope),returns,depth+1),'else':result_statement(node[3][1],dict(scope),returns,depth+1)})
+        else:
+            if node[0]=='return':
+                args=node[1]
+                if not isinstance(args,list) or args[0]!='args_add_block' or args[2] is not False or len(args[1])!=1: fail('UNSUPPORTED_FEATURE','Ruby return')
+                node=args[1][0]
+            value,t=expression(node,region,scope)
+            if t!=returns: fail('INVALID_PROGRAM','Ruby return type')
+            region.append({'op':'return','value':value})
+        return region
+    functions=[]
+    for node in nodes:
+        name=node[1][1];fid,kinds,returns=signatures[name];p=node[2][1] if node[2][0]=='paren' else node[2];parameters=p[1] or [];scope={};params=[]
+        for param,t in zip(parameters,kinds):
+            value=ident();scope[param[1]]=(value,t);params.append({'id':value,'type':{'kind':t}})
+        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':result_statement(node[3][1],scope,returns)})
+    fid,kinds,returns=signatures[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})

@@ -310,3 +310,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go byte-string düzeltmesi: P 0..255 input aralığını doğrulayamadığı için string entry parametreleri artık açık ret; byte literal ve iç değerler kabul edilir. `"é"`→[195,169] ve dış string input ret temel smoke geçti. Önceki caller-sözleşmesi yeterli güvence sayılmaz.
 
 - Go çok kaynak importer: manifestte SHA-256 bağlı, aynı package içinde en fazla 100 dosya ve seçilen entry ile go/types statik helper bağlama; iki dosya `Main(7)=8` smoke geçti. Build directive ret smoke geçti. Harici import/modül/build graph, pointer/interface/goroutine, Go panic ve toolchain byte bağı açık.
+
+- Ruby kaynak 0.2 Ripper profili: açık i32/boolean imza, kapalı dünya statik method adları, tek expression/if/else, literal/karşılaştırma ve helper çağrısı; manifest dal smoke ve sınırsız aritmetik ret geçti. Ruby method monkey-patching/ambient receiver override dışı sözleşme, genel Ruby/Integer/nesne/loop ve runtime byte bağı açık.

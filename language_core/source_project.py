@@ -18,9 +18,11 @@ from .import_c_v02 import import_c as import_c02
 from .import_javascript_ast_v02 import import_javascript
 from .import_typescript_v02 import import_typescript
 from .import_go_v02 import import_go
+from .import_ruby_v02 import import_ruby
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
+    ('ruby','0.2','ruby-i32'): 'Ripper-bound closed-world Ruby i32/boolean subset',
     ('go','0.2','go-byte-string'): 'Go scalar and internal byte-string subset; string entry inputs rejected',
     ('go','0.2','go-scalar'): 'Go typed scalar single-file subset',
     ('typescript','0.2','typescript-i32'): 'TypeScript-checked i32/boolean function subset',
@@ -54,9 +56,9 @@ def validate_manifest(manifest, sources):
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
-    if (language,semantic,profile)==('javascript','0.2','javascript-i32'):
-        if 'signature' not in manifest: fail('INVALID_FORMAT','JavaScript signature required')
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('ruby','0.2','ruby-i32')):
+        if 'signature' not in manifest: fail('INVALID_FORMAT','source signature required')
     elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
     records=manifest['sources']
     if not isinstance(records,list) or not records or len(records)>10000 or not isinstance(sources,dict): fail('INVALID_FORMAT','source records')
@@ -78,7 +80,7 @@ def validate_manifest(manifest, sources):
     entry_source=manifest.get('entrySource')
     if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
     if len(records)>1:
-        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string')): fail('UNSUPPORTED_FEATURE','multi-file source project')
+        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32')): fail('UNSUPPORTED_FEATURE','multi-file source project')
         if len(records)>100: fail('RESOURCE_LIMIT','source count')
         if entry_source is None: fail('INVALID_FORMAT','entry source required')
         if language=='java':
@@ -94,7 +96,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
-    if language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):
+    if (language,semantic,profile)==('ruby','0.2','ruby-i32'): program=import_ruby(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
+    elif language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','Go context is not UTF-8')
         program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string',source_context=context if len(context)>1 else None,entry_source=record['path'] if len(context)>1 else None)
