@@ -119,9 +119,21 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} }
         reject()
     case *ast.ForStmt:
-        if n.Cond==nil { reject() }
         out:=[]map[string]any{}; if n.Init!=nil { out=append(out,e.stmt(n.Init,depth+1)) }
-        condition:=e.expr(n.Cond,0); body:=e.stmt(n.Body,depth+1)
+        condition:=map[string]any{"kind":"literal","type":"bool","value":true}
+        if n.Cond!=nil { condition=e.expr(n.Cond,0) }
+        lines:=n.Body.List;guardedBreak:=false
+        if len(lines)>0 {
+            if guard,ok:=lines[0].(*ast.IfStmt);ok && guard.Init==nil && guard.Else==nil && len(guard.Body.List)==1 {
+                if branch,ok:=guard.Body.List[0].(*ast.BranchStmt);ok && branch.Tok==token.BREAK && branch.Label==nil {
+                    test:=e.expr(guard.Cond,0);if test["type"]!="bool" { reject() }
+                    condition=map[string]any{"kind":"binary","type":"bool","op":"and","left":condition,"right":map[string]any{"kind":"not","type":"bool","value":test}}
+                    lines=lines[1:];guardedBreak=true
+                }
+            }
+        }
+        if n.Cond==nil && !guardedBreak { reject() }
+        body:=e.sequence(lines,depth+1)
         if n.Post!=nil { body=map[string]any{"kind":"sequence","items":[]map[string]any{body,e.stmt(n.Post,depth+1)}} }
         out=append(out,map[string]any{"kind":"loop","condition":condition,"body":body})
         return map[string]any{"kind":"sequence","items":out}

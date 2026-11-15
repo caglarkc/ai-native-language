@@ -965,3 +965,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust's Tree-sitter scalar source profile now lowers explicitly typed local bindings, mutable assignment, and bounded `while` loops using existing explicit wrapping arithmetic. A Rust-style `wrapping_add` loop returned 42 in P. Rust compilation/type checking, ownership, general control flow, loop-local declarations and broader validation remain absent; unsupported forms fail closed.
 
 - Rust bounded block lowering rejects statements after an explicit return instead of silently skipping them; Rust source compilation is not available to prove unreachable code resolves and type-checks.
+
+- Go scalar loops now accept an unlabeled `if condition { break }` as the first body statement, including a conditionless `for`; it is lowered into a short-circuit loop guard so original condition, guard, body and post order is retained. A `for { if x == 42 { break }; x++ }` P smoke returned 42. Break elsewhere, labeled control, continue and broad verification remain open.
