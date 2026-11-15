@@ -69,11 +69,21 @@ def import_python(source,*,program_id=None,entry_name=None):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python addition')
             result=ident();region.append({'op':'unicodeConcat','id':result,'left':left,'right':right});return result,'unicode'
-        if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq)):
+        if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
-            if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python equality')
-            result=ident();region.append({'op':'unicodeEquals','id':result,'left':left,'right':right})
-            if isinstance(node.ops[0],ast.NotEq):
+            if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
+            comparison=node.ops[0]
+            if isinstance(comparison,(ast.Eq,ast.NotEq)):
+                if lt not in ('unicode','i32','bool'): fail('UNSUPPORTED_FEATURE','Python equality')
+                operation='unicodeEquals' if lt=='unicode' else 'eq'
+                result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
+                invert=isinstance(comparison,ast.NotEq)
+            else:
+                if lt!='i32': fail('UNSUPPORTED_FEATURE','Python ordering')
+                if isinstance(comparison,(ast.Gt,ast.LtE)): left,right=right,left
+                result=ident();region.append({'op':'lt','id':result,'left':left,'right':right})
+                invert=isinstance(comparison,(ast.LtE,ast.GtE))
+            if invert:
                 inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
             return result,'bool'
         if isinstance(node,ast.BoolOp) and isinstance(node.op,(ast.And,ast.Or)) and len(node.values)>=2:
@@ -100,7 +110,12 @@ def import_python(source,*,program_id=None,entry_name=None):
         for arg,t in zip(fn.args.args,kinds):
             if arg.arg in signatures or arg.arg in ('len','str','int','bool'): fail('UNSUPPORTED_FEATURE','call target shadowing')
             value=ident();params.append({'id':value,'type':descriptor(t)});scope[arg.arg]=(value,t)
-        def statements(items,depth=0):
+        # Python treats an assignment anywhere in a function as a local binding.
+        # Reject shadowing up front even when the assignment occurs in a branch.
+        for item in ast.walk(fn):
+            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool'}):
+                fail('UNSUPPORTED_FEATURE','call target shadowing')
+        def statements(items,scope,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','statement depth')
             region=[]
             for item in items:
@@ -108,12 +123,21 @@ def import_python(source,*,program_id=None,entry_name=None):
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value})
+                elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
+                    if depth and item.targets[0].id in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    value,t=expr(item.value,region,scope)
+                    scope[item.targets[0].id]=(value,t)
+                elif isinstance(item,ast.AnnAssign) and isinstance(item.target,ast.Name) and item.value is not None:
+                    if depth and item.target.id in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    value,t=expr(item.value,region,scope)
+                    if annotation(item.annotation)!=t: fail('INVALID_PROGRAM','local annotation mismatch')
+                    scope[item.target.id]=(value,t)
                 elif isinstance(item,ast.If):
                     condition,t=expr(item.test,region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
-                    region.append({'op':'if','condition':condition,'then':statements(item.body,depth+1),'else':statements(item.orelse,depth+1)})
+                    region.append({'op':'if','condition':condition,'then':statements(item.body,dict(scope),depth+1),'else':statements(item.orelse,dict(scope),depth+1)})
                 else: fail('UNSUPPORTED_FEATURE','Python str statement')
             return region
-        body=statements(fn.body);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+        body=statements(fn.body,scope);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
     entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

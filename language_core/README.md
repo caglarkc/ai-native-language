@@ -7,3 +7,5 @@ Bu paket F02 0.1'in kısmi uygulamasıdır; F04 görevleri ve G04 geçilmiş de�
 Dil hedefi JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R olarak korunur. Buradaki deneysel hedef üreticileri 17 hedefin veya bu dillerin tamamının desteği değildir. F03/G03 ve F04/G04 testleri not_run; model/GPU/benchmark testleri bu çalışmada yapılmadı. Sistem Java komutu runtime bulamadı; mevcut yerel JDK 21 ile üretilen fixture başarıyla derlendi.
 
 Deneysel genişletilmiş P/0.2 taslağı, codec/işlem bağı ve Java→Python/JavaScript dar kaynak zinciri için [0.2 kapsamı](../docs/spec/core-v02-proposal.md) geçerlidir. Bu biçim normatif 0.1'in yerine geçmez; mevcut P 0.1 için yalnız doğrulanmamış migration adayı hazırlanır, otomatik aktivasyon yoktur.
+
+P/0.2 için deneysel TypeScript kaynak üretimi JavaScript lowering üzerine kuruludur; `emit-typescript-v02` ES2020+ transpilation ister ve tür denetimini kapatır. Compiler/transpilation bağlama ve hedefte çalıştırma doğrulaması henüz yoktur. Bu, TypeScript dilinin tam desteği değildir.
