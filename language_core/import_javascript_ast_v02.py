@@ -653,9 +653,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
             arguments=node.get('arguments',[])
-            if len(arguments)!=1 or arguments[0].get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript Object constructor arguments')
-            value,t=expression(arguments[0],region,scope,depth+1)
+            if any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor spread')
+            values=[expression(arg,region,scope,depth+1) for arg in arguments]
+            if not arguments or nullish_literal(arguments[0],scope):
+                out=ident();parent=ident();boxed=ident()
+                region.extend([{'op':'jsObjectNew','id':out},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':boxed,'value':parent},{'op':'jsObjectSetPrototype','object':out,'prototype':boxed}])
+                return out,'jsobject'
+            value,t=values[0]
             if t=='jsobject': return value,t
+            if t=='dynamic':
+                null=ident();undefined=ident();is_null=ident();is_undefined=ident()
+                entry=ident();check_undefined=ident();create=ident();box=ident();out=ident()
+                obj=ident();parent=ident();parent_box=ident();wrapped=ident()
+                region.extend([{'op':'jsNull','id':null},{'op':'jsUndefined','id':undefined},
+                    {'op':'jsStrictEqual','id':is_null,'left':value,'right':null},
+                    {'op':'jsStrictEqual','id':is_undefined,'left':value,'right':undefined}])
+                blocks=[
+                    {'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_null,'trueTarget':create,'trueArgs':[],'falseTarget':check_undefined,'falseArgs':[]}},
+                    {'id':check_undefined,'params':[],'body':[],'term':{'kind':'branch','condition':is_undefined,'trueTarget':create,'trueArgs':[],'falseTarget':box,'falseArgs':[]}},
+                    {'id':create,'params':[],'body':[{'op':'jsObjectNew','id':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box}],'term':{'kind':'yield','value':obj}},
+                    {'id':box,'params':[],'body':[{'op':'jsToObject','id':wrapped,'value':value}],'term':{'kind':'yield','value':wrapped}}]
+                blocks.sort(key=lambda block:block['id'])
+                region.append({'op':'cfg','id':out,'type':{'kind':'jsobject'},'entry':entry,'args':[],'blocks':blocks})
+                return out,'jsobject'
             if t not in ('bool','i32','text'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
             value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
