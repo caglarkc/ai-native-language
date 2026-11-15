@@ -77,3 +77,17 @@ def floor_i64_divmod(region, ident, left, right, *, remainder=False):
     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':rest_zero,'trueTarget':plain,'trueArgs':[],'falseTarget':nonzero,'falseArgs':[]}},{'id':plain,'params':[],'body':[],'term':{'kind':'yield','value':base}},
             {'id':nonzero,'params':[],'body':[],'term':{'kind':'branch','condition':opposite,'trueTarget':adjust,'trueArgs':[],'falseTarget':no_adjust,'falseArgs':[]}},{'id':adjust,'params':[],'body':[adjustment],'term':{'kind':'yield','value':adjusted}},{'id':no_adjust,'params':[],'body':[],'term':{'kind':'yield','value':base}}]
     blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'i64'},'entry':entry,'args':[],'blocks':blocks});return result
+
+
+def signed_i64_text(region, ident, number):
+    """Format a signed i64 as ASCII UTF-16 text."""
+    temporary=[];result=signed_i64_decimal(temporary,ident,number);pending=[temporary]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if node.get('op')=='unicode': node['op']='text';node['units']=node.pop('points')
+            elif node.get('op')=='unicodeConcat': node['op']='concat'
+            if node.get('op')=='cfg' and node.get('type',{}).get('kind')=='unicode': node['type']={'kind':'text','nullable':False}
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
+    region.extend(temporary);return result

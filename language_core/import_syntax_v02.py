@@ -302,6 +302,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
+    def kotlin_to_text(value,kind,region):
+        if kind=='text': return value
+        if kind in ('i32','i64'):
+            if kind=='i32': widened=ident();region.append({'op':'i32ToI64','id':widened,'value':value});value=widened
+            from .numeric_lower_v02 import signed_i64_text
+            return signed_i64_text(region,ident,value)
+        if kind=='bool':
+            entry=ident();yes=ident();no=ident();positive=ident();negative=ident();out=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'text','id':positive,'units':[116,114,117,101]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'text','id':negative,'units':[102,97,108,115,101]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'text','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out
+        fail('UNSUPPORTED_FEATURE','Kotlin string conversion')
     def source_convert(value,actual,expected,region):
         if actual==expected: return value
         if language=='csharp' and (actual,expected)==('i32','i64'):
@@ -426,7 +435,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if not match or cursor+1+len(match.group())<len(data) and data[cursor+1+len(match.group())]>=128: fail('UNSUPPORTED_FEATURE','Kotlin template name')
                     start=absolute+1;end=start+len(match.group());synthetic={'type':'identifier','start':start,'end':end,'children':[]}
                     value_id,t=expression(synthetic,region,scope,depth+1);cursor+=1+len(match.group())
-                if t!='text': fail('UNSUPPORTED_FEATURE','Kotlin template conversion')
+                value_id=kotlin_to_text(value_id,t,region)
                 add(value_id)
             flush()
             if result is None: result=ident();region.append({'op':'text','id':result,'units':[]})
@@ -674,8 +683,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='kotlin' and operator in ('+','-','*'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
-                if operator=='+' and lt==rt=='text':
-                    out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
+                if operator=='+' and lt=='text':
+                    right=kotlin_to_text(right,rt,region);out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
                 if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin arithmetic type')
                 out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,lt
             if language=='lua' and operator in ('==','~=') and (left_node['type']=='nil' or right_node['type']=='nil'):
@@ -778,6 +787,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if [t for _,t in values]!=[t for _,t,_ in fields]: fail('INVALID_PROGRAM','Kotlin constructor signature')
                         out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':{field[0]:value[0] for field,value in zip(fields,values)}});return out,'class:'+name
                     if receiver is not None:
+                        if method=='toString' and not arguments and receiver[1] in ('i32','i64','bool','text'): return kotlin_to_text(receiver[0],receiver[1],region),'text'
                         if method=='toLong' and not arguments and receiver[1] in ('i32','i64'):
                             if receiver[1]=='i64': return receiver
                             out=ident();region.append({'op':'i32ToI64','id':out,'value':receiver[0]});return out,'i64'

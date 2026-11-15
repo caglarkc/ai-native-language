@@ -1509,3 +1509,5 @@ P now provides i64-to-i32 two’s-complement narrowing, with lowering across reg
 The Lua integer numeric-for smoke also generated compilable Go and C source; those binaries were not executed. Other target compilation and semantic checks remain deferred.
 
 Kotlin quoted templates now interpolate supported non-null String variables and String-valued `${...}` expressions, preserving evaluation order and UTF-16 units. P and Node smokes covered an emoji before interpolation; escaped dollar was checked in P. Numeric/object conversion, raw strings, general identifiers and other target execution remain open.
+
+Kotlin templates, String plus, and scalar `toString()` now format admitted Int/Long/Boolean values using UTF-16 text, including signed i64 minimum. P and Node smokes produced `a=-9223372036854775808 b=false`. Floating values, nullable/object conversions, locale-specific APIs and other target execution remain open; formatting uses portable P loops and incurs additional steps.
