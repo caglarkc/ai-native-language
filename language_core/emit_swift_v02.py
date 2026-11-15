@@ -1,6 +1,6 @@
 """Experimental Swift lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -19,17 +19,16 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','unit':'Void'}
+    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
-    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','f64':'f64','ref':'ref','array':'array','dict':'dict','dynamic':'dynamic'}[t.kind]
+    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','f64':'f64','ref':'ref','array':'array','dict':'dict','dynamic':'dynamic','exception':'exception'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -62,6 +61,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                     if top: value='.'+variant(t)+'('+value+')'
                 else: value='.unit' if top else '()'
                 out.append(indent+'return '+value);continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift nonterminal throw')
+                out.append(indent+'throw VMError.object('+v(op['value'])+')');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal throw')
                 out.append(indent+'throw VMError.thrown('+text(op['type'])+')');continue
@@ -70,13 +72,15 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 sequence+=1;uid=str(sequence)
                 out.append(indent+'var _pending'+uid+': VMError? = nil')
                 out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
-                    out.append(indent+'if let error=_pending'+uid+', case let .thrown(kind)=error {')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(kind, '+text(name)+')' if poly else 'kind == '+text(name)
-                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {')
-                        out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,dict(scope),indent+'            ',top=top));out.append(indent+'        } catch let e as VMError { _pending'+uid+' = e }');out.append(indent+'    }')
+                    out.append(indent+'if let error=_pending'+uid+' {')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matchesError(error, '+text(name)+')' if poly else '_errorKind(error) == '+text(name)
+                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'        guard case let .object('+v(bind)+') = error else { fatalError("exception payload unavailable") }');local[bind]=Type('exception')
+                        out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,local,indent+'            ',top=top));out.append(indent+'        } catch let e as VMError { _pending'+uid+' = e }');out.append(indent+'    }')
                     out.append(indent+'}')
                 if op['finally']:
                     out.append(indent+'do {');out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
@@ -157,6 +161,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='Int32('+v(op['text'])+'!.count)'
             elif kind=='unicodeAt': t=Type('unicode');expression='try _unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
+            elif kind=='exceptionNew': t=Type('exception');expression='PException(type:'+text(op['name'])+', ancestors:['+', '.join(text(x) for x in op['ancestors'])+'], message:'+v(op['message'])+'!)'
+            elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', .'+variant(scope[op['value']])+'('+v(op['value'])+'))'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(try _dynamicUnbox('+v(op['value'])+', '+text(repr(t))+'))'
@@ -196,10 +203,14 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Swift 0.2 explicit terminal return required')
         return out
-    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), f64(UInt64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), dict(Dict?), dynamic(Dynamic), unit }',
+    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), f64(UInt64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), dict(Dict?), dynamic(Dynamic), exception(PException), unit }',
            'public final class Dynamic { let tag:String; let value:Value; init(_ tag:String,_ value:Value) { self.tag=tag; self.value=value } }',
            'private func _dynamicUnbox(_ x:Dynamic,_ tag:String) throws -> Value { if x.tag != tag { throw VMError.thrown("python.TypeError") }; return x.value }',
-           'public enum VMError: Error { case thrown(String) }',
+           'public struct PException { public let type:String; public let ancestors:[String]; public let message:[Int32] }',
+           'public enum VMError: Error { case thrown(String), object(PException) }',
+           'private func _errorKind(_ e:VMError)->String { switch e { case let .thrown(x): return x; case let .object(x): return x.type } }',
+           'private func _matchesException(_ e:PException,_ caught:String)->Bool { return e.type==caught || e.ancestors.contains(caught) }',
+           'private func _matchesError(_ e:VMError,_ caught:String)->Bool { switch e { case let .thrown(x): return _matches(x,caught); case let .object(x): return _matchesException(x,caught) } }',
            'public struct Event { public let kind:String; public let id:Int; public let detail:String; public let index:Int }',
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
            'public final class Obj { let id:Int; var fields:[String:Value]; init(_ id:Int,_ fields:[String:Value]) { self.id=id; self.fields=fields } }',
@@ -245,7 +256,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['private func _big(_ x:BigInt) -> BigInt { if String(x.magnitude).count>4096 { fatalError("RESOURCE_LIMIT") }; return x }',
           'private func _bigDiv(_ a:BigInt,_ b:BigInt,_ kind:String) throws -> BigInt { if b==0 { throw VMError.thrown("python.ZeroDivisionError") }; var q=a/b; var r=a%b; if r != 0 && ((a<0) != (b<0)) { q-=1; r+=b }; return _big(kind=="floorDiv" ? q : r) }',
           'private func _unicodeAtBig(_ s:[Int32]?,_ i:BigInt) throws -> [Int32]? { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return try _unicodeAt(s,Int32(i.description)!) }'])
-    value_kinds=['bool','i32','i64','f64','text','unicode','bytes','ref','array','dict','dynamic']
+    value_kinds=['bool','i32','i64','f64','text','unicode','bytes','ref','array','dict','dynamic','exception']
     if has_bigint: value_kinds.append('bigint')
     for kind in value_kinds:
         lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')

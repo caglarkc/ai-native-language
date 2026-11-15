@@ -596,3 +596,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Payload taşıyan P exception nesnesi Go üretimine eklendi; tür/ata/mesaj, handler bağlama ve yeniden fırlatma örneği Go'da `message` döndürdü. Örtük hataların nesne payload'u, traceback/cause ve kapsamlı doğrulama hâlâ eksik.
 
 - Payload taşıyan P exception nesnesi Ruby üretimine eklendi; ata eşleşmesi, handler bağlama ve iç içe rethrow örneği `message` döndürdü. Örtük hata payload'u, traceback/cause ve kapsamlı doğrulama hâlâ eksik.
+
+- Payload taşıyan P exception nesnesi Swift üretimine eklendi; kalıtımlı yakalama ve handler içinde mesajı nesne alanına aktaran örnek `message` döndürdü. Swift'in mevcut `try` bölgesinde return kısıtı sürüyor; exception dizi varsayılanı tanımlanmadığından açık ret eklendi. Traceback/cause ve kapsamlı doğrulama yok.

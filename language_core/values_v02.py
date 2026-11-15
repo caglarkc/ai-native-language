@@ -120,7 +120,7 @@ class Type:
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
-            if self.element.kind=='bytes': fail('UNSUPPORTED_FEATURE','byte string array defaults')
+            if self.element.kind in ('bytes','exception'): fail('UNSUPPORTED_FEATURE','array element default unavailable')
             if self.element.kind in ('ref','text','unicode','array','dict') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.kind=='dict':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','dictionary element type')
