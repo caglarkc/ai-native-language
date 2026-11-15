@@ -147,7 +147,7 @@ class MultiProject:
         elif set(manifest)=={'format','entryPackage','entry','byteStrings','sources'}:
             from .import_go_graph_v02 import verify_go_graph_sources
             verify_go_graph_sources(manifest,sources)
-        elif set(manifest)=={'format','entryModule','entry','sources','signatures'}:
+        elif {'format','entryModule','entry','sources','signatures'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','signatures','runtimeInitialization','runtimeRoot'}:
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','JavaScript graph source set')
             names=[]

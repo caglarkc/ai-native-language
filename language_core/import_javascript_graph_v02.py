@@ -16,9 +16,10 @@ from .import_javascript_ast_v02 import import_javascript
 from .schema_v02 import validate
 
 
-def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
-    fields={'format','entryModule','entry','sources','signatures'}
-    if not isinstance(manifest,dict) or set(manifest)!=fields or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
+def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collection=False):
+    fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot'}
+    if not isinstance(manifest,dict) or not fields<=set(manifest) or set(manifest)-fields-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
+    if type(manifest.get('runtimeInitialization',False)) is not bool or 'runtimeRoot' in manifest and (not manifest.get('runtimeInitialization',False) or not isinstance(manifest['runtimeRoot'],str)): fail('INVALID_FORMAT','JavaScript runtime initialization')
     records=manifest['sources'];signatures=manifest['signatures']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(signatures,dict): fail('INVALID_FORMAT','JavaScript graph sources')
     executable=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_module.cjs'
@@ -41,7 +42,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
         except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
         names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
-    functions={};global_vars={};exports={};imports={};aliases={};module_globals={};module_values={};state=[]
+    functions={};global_vars={};exports={};imports={};import_order={};aliases={};module_globals={};module_values={};state=[];module_steps={}
     def static_value(node,path,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer depth')
         kind=node.get('type')
@@ -97,9 +98,14 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     for path in names:
-        exports[path]={};imports[path]=set();aliases[path]={};module_globals[path]={};module_values[path]={}
+        exports[path]={};imports[path]=set();import_order[path]=[];aliases[path]={};module_globals[path]={};module_values[path]={};module_steps[path]=[];after_runtime=False
         for decl in trees[path].get('body',[]):
             k=decl.get('type')
+            if k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='CallExpression':
+                call=decl['expression'];callee=call.get('callee',{})
+                if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or call.get('arguments')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
+                module_steps[path].append(callee['name']);after_runtime=True;continue
+            if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k=='ImportDeclaration': continue
             if k=='ExportNamedDeclaration':
                 if decl.get('source') is not None: fail('UNSUPPORTED_FEATURE','JavaScript re-export')
@@ -120,21 +126,33 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
             target=posixpath.normpath(posixpath.join(posixpath.dirname(path),specifier))
             if target not in trees: fail('UNRESOLVED_BINDING','JavaScript import source')
             imports[path].add(target)
+            if target not in import_order[path]: import_order[path].append(target)
             for spec in decl.get('specifiers',[]):
                 if spec.get('type')!='ImportSpecifier': fail('UNSUPPORTED_FEATURE','JavaScript import form')
                 public=spec['imported']['name'];local=spec['local']['name']
                 if local in aliases[path] or (path,local) in functions or local in module_globals[path]: fail('CONFLICT','JavaScript import binding')
                 if public not in exports[target]: fail('UNRESOLVED_BINDING','JavaScript imported symbol')
                 aliases[path][local]=exports[target][public]
-    visiting=set();done=set()
+    visiting=set();done=set();order=[]
     def visit(path):
         if path in visiting: fail('UNSUPPORTED_FEATURE','JavaScript cyclic module initialization')
         if path in done: return
         visiting.add(path)
-        for dep in imports[path]: visit(dep)
-        visiting.remove(path);done.add(path)
-    for path in names: visit(path)
+        for dep in import_order[path]: visit(dep)
+        visiting.remove(path);done.add(path);order.append(path)
     if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','JavaScript graph entry')
+    root=manifest.get('runtimeRoot',manifest['entryModule'])
+    if root not in trees: fail('UNRESOLVED_BINDING','JavaScript runtime root')
+    visit(root);reachable=set(done)
+    if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer requires reachable graph')
+    for path in names: visit(path)
+    runtime_steps=[]
+    for path in order:
+        for name in module_steps[path]:
+            if exports[path].get(name)!=('function',(path,name)): fail('UNSUPPORTED_FEATURE','JavaScript initializer must be exported')
+            sig=signatures[path].get(name) if isinstance(signatures[path],dict) else None
+            if not isinstance(sig,dict) or sig.get('params')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
+            runtime_steps.append({'module':path,'name':name})
     entry=exports.get(manifest['entryModule'],{}).get(manifest['entry'])
     if entry is None or entry[0]!='function': fail('UNRESOLVED_BINDING','JavaScript public entry')
     encoded={key:'p_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in functions};all_signatures={}
@@ -174,19 +192,31 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
     program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined},symbol_metadata=metadata,global_bindings=global_bindings)
     program['entryName']=manifest['entryModule']+'::'+manifest['entry'];validate(program)
     symbols={path+'::'+name:{'id':metadata[encoded[(path,name)]],'public':any(value==('function',(path,name)) for value in exports[path].values()),'source':path} for path,name in sorted(functions)}
-    return {'program':program,'imports':{p:sorted(v) for p,v in sorted(imports.items())},'symbols':symbols,'state':{'format':'0.1','globals':sorted(state,key=lambda x:x['name'])},'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
+    return {'program':program,'imports':{p:sorted(v) for p,v in sorted(imports.items())},'symbols':symbols,'state':{'format':'0.1','globals':sorted(state,key=lambda x:x['name'])},'initializers':runtime_steps,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
 
 
 def import_javascript_graph_collection(manifest,sources,entries):
     from .multi_project_v02 import validate_collection, _revision
     if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','JavaScript public entries')
-    modules={};graph=None;state=None
-    for entry in entries:
+    modules={};graph=None;state=None;runtime_steps=None
+    if manifest.get('runtimeInitialization',False) and any(not isinstance(entry,dict) or entry.get('module')!=manifest.get('entryModule') for entry in entries): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializers require root public entries')
+    pending=list(entries);seen=set();index=0
+    while index<len(pending):
+        entry=pending[index];index+=1
         if not isinstance(entry,dict) or set(entry)!={'module','name'} or not isinstance(entry['module'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','JavaScript public entry')
-        selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name'];result=import_javascript_graph(selected,sources)
+        key=(entry['module'],entry['name'])
+        if key in seen: continue
+        seen.add(key)
+        selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name']
+        if manifest.get('runtimeInitialization',False): selected['runtimeRoot']=manifest.get('runtimeRoot',manifest['entryModule'])
+        result=import_javascript_graph(selected,sources,_collection=True)
+        if runtime_steps is None: runtime_steps=result['initializers'];pending.extend(runtime_steps)
+        elif runtime_steps!=result['initializers']: fail('CONFLICT','JavaScript runtime initialization changed')
         if graph is not None and (graph!=result['imports'] or state!=result['state']): fail('CONFLICT','JavaScript source graph changed')
         graph=result['imports'];state=result['state'];module=entry['module']
         record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':graph[module]})
         record['exports'].append({'name':entry['name'],'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':selected,'symbols':result['symbols'],'program':result['program']})
     for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
-    return {'collection':validate_collection({'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':state}),'imports':graph,'status':'unverified'}
+    collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':state}
+    if runtime_steps: collection['initializers']=runtime_steps
+    return {'collection':validate_collection(collection,allow_initializers=True),'imports':graph,'status':'unverified'}
