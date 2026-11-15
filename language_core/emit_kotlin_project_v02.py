@@ -21,7 +21,9 @@ def emit_kotlin_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_kotlin(program,global_manifest=manifest);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_kotlin(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\n  private fun (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','Kotlin emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
@@ -48,12 +50,12 @@ def emit_kotlin_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
-    api=['  private fun _objectValue(kind:String,value:Any?):Any? { when(kind) { "bool" -> require(value is Boolean); "i32" -> require(value is Int); "i64" -> require(value is Long); "bigint" -> { require(value is java.math.BigInteger); _big(value) }; "f64" -> require(value is F64); "unicode" -> { require(value is IntArray && value.size<=1000000 && value.all { it>=0 && it<=1114111 }); return value.clone() }; else -> error("invalid object field") }; return value }', '  fun newObject(project:Project,kind:String,fields:Map<String,Any?>):ObjectHandle {']
+    api=['  private fun _objectValue(kind:String,value:Any?):Any? { when(kind) { "bool" -> require(value is Boolean); "i32" -> require(value is Int); "i64" -> require(value is Long); "bigint" -> { require(value is java.math.BigInteger); _big(value) }; "f64" -> require(value is F64); "unicode" -> { require(value is IntArray && value.size<=1000000 && value.all { it>=0 && it<=1114111 }); return value.clone() }; else -> error("invalid object field") }; return value }', '  private fun _objectField(project:Project,value:Any?,allowed:Set<String>,nullable:Boolean):Obj? { if(value==null && nullable) return null; require(value is ObjectHandle && value.owner===project.heap && value.value.owner===project.heap && value.value.kind in allowed); project.heap.checkOwnedAlive(value.value); return value.value }', '  fun newObject(project:Project,kind:String,fields:Map<String,Any?>):ObjectHandle {']
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
-        keys=', '.join(kt(name) for name in fields);checks=', '.join('_objectValue('+kt(t.kind)+',fields['+kt(name)+'])' for name,t in fields.items())
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        keys=', '.join(kt(name) for name in fields);checks=', '.join(('_objectField(project,fields['+kt(name)+'],setOf('+', '.join(kt(child) for child in classes if t.nominal in class_mro[child])+'),'+str(t.nullable).lower()+')') if t.kind=='ref' else '_objectValue('+kt(t.kind)+',fields['+kt(name)+'])' for name,t in fields.items())
         api.append('    if(kind=='+kt(cid)+') { require(fields.keys==setOf('+keys+')); return ObjectHandle(project.heap,project.heap.allocate(kind,listOf('+keys+'),listOf('+checks+'))) }')
-    api.extend(['    error("unsupported object class")','  }','  fun objectFields(project:Project,handle:ObjectHandle):Map<String,Any?> { require(handle.owner === project.heap); return handle.value.fields.mapValues { (_,v) -> if(v is IntArray) v.clone() else v } }'])
+    api.extend(['    error("unsupported object class")','  }','  fun objectFields(project:Project,handle:ObjectHandle):Map<String,Any?> { require(handle.owner === project.heap); project.heap.checkOwnedAlive(handle.value); return handle.value.fields.mapValues { (_,v) -> if(v is IntArray) v.clone() else if(v is Obj) ObjectHandle(project.heap,v) else v } }'])
     kinds=('bool','i32','i64','bigint','f64','unicode')
     tags='; '.join(kt(repr(Type(k)))+' -> '+kt(k) for k in kinds)
     ref_cases='; '.join(kt(repr(Type('ref',cid,nullable)))+' -> { val o=d.value as? Obj ?: error("invalid dynamic ref"); require(o.kind in setOf('+', '.join(kt(child) for child in classes if cid in class_mro[child])+')); return Dynamic(d.tag,o) }' for cid in classes for nullable in (False,True))

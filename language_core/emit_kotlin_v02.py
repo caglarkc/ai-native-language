@@ -5,7 +5,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
+def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -276,14 +277,18 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  internal class Dict(val id:Int, val kind:String, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
            '    private var addressCount=0; private val addressEpoch=java.util.IdentityHashMap<Any,Int>(); private val addressDead=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any,Boolean>()); private val addresses=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Addr,Boolean>())',
+           '    private val ownedRoots=java.util.IdentityHashMap<Obj,Obj>(); private val ownedGraphs=java.util.IdentityHashMap<Obj,Set<Obj>>(); private val ownedEdges=java.util.IdentityHashMap<Obj,MutableSet<String>>()',
+           '    fun checkOwnedAlive(o:Obj) { if(ownedRoots.containsKey(o) && addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior") }',
+           '    private fun ownedFields(o:Obj):List<String> = when(o.kind) { '+''.join(text(cid)+' -> listOf('+', '.join(text(name) for name,t in fields.items() if t.kind=='ref')+'); ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'else -> error("unsupported owned layout") }',
+           '    fun claimOwned(roots:List<Obj?>) { val plans=java.util.IdentityHashMap<Obj,Set<Obj>>(); val owners=java.util.IdentityHashMap<Obj,Obj>(); val edges=java.util.IdentityHashMap<Obj,MutableSet<String>>(); for(root in roots.filterNotNull()) { if(plans.containsKey(root)) continue; val pending=java.util.ArrayDeque<Obj>(); val nodes=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Obj,Boolean>()); pending.push(root); while(!pending.isEmpty()) { val o=pending.pop(); require(o.owner===this); if(addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior"); require(nodes.add(o)) { "aliased owned subobject" }; val owner=ownedRoots[o] ?: owners[o]; require(owner==null || owner===root) { "subobject already owned" }; owners[o]=root; for(field in ownedFields(o)) { val child=o.fields[field] as? Obj ?: error("invalid owned subobject"); require(child.owner===this); edges.getOrPut(o) { mutableSetOf() }.add(field); pending.push(child) } }; val old=ownedGraphs[root]; require(old==null || old==nodes) { "owned graph changed" }; plans[root]=nodes }; ownedRoots.putAll(owners); ownedGraphs.putAll(plans); edges.forEach { (o,f) -> ownedEdges.getOrPut(o) { mutableSetOf() }.addAll(f) } }',
            '    var sequence=0; var elements=0; var keyUnits=0; val events=mutableListOf<Any>()',
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
            '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun objectClass(o:Obj?):String { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind }',
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind,this, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
-           '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
-           '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
+           '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); log("load",o.id,field); return o.fields[field] }',
+           '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); require(ownedEdges[o]?.contains(field)!=true || o.fields[field]===value) { "owned subobject cannot be rebound" }; log("store",o.id,field); o.fields[field]=value }',
            '    fun dictNew(kind:String):Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence,kind); log("dict_new",d.id); return d }',
            '    fun dictLength(d:Dict?):Int { if(d==null) throw VMThrow("java.lang.NullPointerException"); log("dict_length",d.id); return d.values.size }',
            '    fun dictKeyAt(d:Dict?,i:Int):IntArray { if(d==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=d.values.size) throw VMThrow("python.IndexError"); log("dict_key_at",d.id,i); return d.values.keys.elementAt(i).toIntArray() }',
@@ -305,7 +310,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun addressEqual(a:Addr?,b:Addr?):Boolean { if(a==null || b==null) return a===b; addressPair(a,b); return a.offset==b.offset }',
            '    fun addressLess(a:Addr?,b:Addr?):Boolean { addressPair(a,b); return a!!.offset<b!!.offset }',
            '    fun addressDiff(a:Addr?,b:Addr?):Long { addressPair(a,b); return a!!.offset-b!!.offset }',
-           '    fun addressInvalidate(b:Any?) { if(b is Arr && b.owner===this || b is Obj && b.owner===this) addressDead.add(b!!) else error("invalid address base") }',
+           '    fun addressInvalidate(b:Any?) { if(!(b is Arr && b.owner===this || b is Obj && b.owner===this)) error("invalid address base"); if(b is Obj && ownedRoots.containsKey(b)) { require(ownedRoots[b]===b) { "cannot invalidate owned subobject" }; addressDead.addAll(ownedGraphs[b]!!) } else addressDead.add(b!!) }',
            '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); "dynamic" -> Dynamic('+text(repr(Type('bool')))+',false); else -> null }; val a=Arr(++sequence,kind,this,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
@@ -393,6 +398,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    require('+ (arg+' == null || ' if op['type'].nullable else '')+arg+'.owner === heap && heap.addressIs('+arg+'.value,'+text(op['type'].element.kind)+'))')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
+    if _owned_aggregate:
+        roots=[v(op['id'])+'?.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
+        lines.append('    heap.claimOwned(listOf('+', '.join(roots)+'))')
     lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'
