@@ -51,6 +51,14 @@ def emit_java_project(collection):
             if function_ids & ids: fail('CONFLICT','function identity collision')
             function_ids.update(ids)
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result run(', 'public static Result '+public+'(')
+            source_manifest=entry.get('sourceManifest',{})
+            if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
+                _,instructions=materialize(program)
+                refs=['_v'+op['id'] for op in instructions if op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable]
+                invocation='    _heap.claimOwned(new Obj[]{'+', '.join('('+v+'==null ? null : '+v+'.value)' for v in refs)+'});\n'
+                marker='    try { Object value=_execute_'+suffix+'('
+                if marker not in tail: fail('INVALID_PROGRAM','Java owned project entry layout')
+                tail=tail.replace(marker,invocation+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
@@ -72,13 +80,13 @@ def emit_java_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
-    api=['  public static ObjectHandle newObject(Project p,String type,java.util.Map<String,Object> fields) {', '    if(p==null || fields==null) throw new IllegalArgumentException("invalid object contract");']
+    api=['  private static Object _objectField(Project p,Object value,String[] allowed,boolean nullable) { if(value==null && nullable) return null; if(!(value instanceof ObjectHandle h) || h.heap!=p.heap || h.value.owner!=p.heap || !java.util.Arrays.asList(allowed).contains(h.value.type)) throw new IllegalArgumentException("invalid object field"); return h.value; }', '  public static ObjectHandle newObject(Project p,String type,java.util.Map<String,Object> fields) {', '    if(p==null || fields==null) throw new IllegalArgumentException("invalid object contract");']
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
         keys=', '.join(java_string(name) for name in fields)
-        checks=', '.join('_dictionaryValue('+java_string(t.kind)+',fields.get('+java_string(name)+'))' for name,t in fields.items())
+        checks=', '.join(('_objectField(p,fields.get('+java_string(name)+'),new String[]{'+', '.join(java_string(child) for child in classes if t.nominal in class_mro[child])+'},'+str(t.nullable).lower()+')') if t.kind=='ref' else '_dictionaryValue('+java_string(t.kind)+',fields.get('+java_string(name)+'))' for name,t in fields.items())
         api.append('    if(type.equals('+java_string(cid)+')) { if(fields.size()!='+str(len(fields))+' || !fields.keySet().equals(java.util.Set.of('+keys+'))) throw new IllegalArgumentException("invalid object fields"); return new ObjectHandle(p.heap,p.heap.allocate(type,new String[]{'+keys+'},new Object[]{'+checks+'})); }')
-    api.extend(['    throw new IllegalArgumentException("unsupported object class");','  }', '  public static java.util.Map<String,Object> objectFields(Project p,ObjectHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid object handle"); java.util.Map<String,Object> out=new java.util.HashMap<>(); for(var e:h.value.fields.entrySet()) { Object v=e.getValue(); if(v instanceof int[] a) v=a.clone(); out.put(e.getKey(),v); } return java.util.Collections.unmodifiableMap(out); }'])
+    api.extend(['    throw new IllegalArgumentException("unsupported object class");','  }', '  public static java.util.Map<String,Object> objectFields(Project p,ObjectHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid object handle"); p.heap.checkOwnedAlive(h.value); java.util.Map<String,Object> out=new java.util.HashMap<>(); for(var e:h.value.fields.entrySet()) { Object v=e.getValue(); if(v instanceof int[] a) v=a.clone(); else if(v instanceof Obj o) v=new ObjectHandle(p.heap,o); out.put(e.getKey(),v); } return java.util.Collections.unmodifiableMap(out); }'])
     api.append('  public static DynamicHandle dynamicObject(Project p,ObjectHandle handle,String nominal) { if(p==null || handle==null || handle.heap!=p.heap || handle.value.owner!=p.heap) throw new IllegalArgumentException("invalid object handle");')
     for cid in sorted(classes):
         allowed=[child for child in classes if cid in class_mro[child]]
