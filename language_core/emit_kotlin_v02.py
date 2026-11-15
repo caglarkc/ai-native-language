@@ -18,11 +18,12 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -182,7 +183,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'!!.clone()' if param.kind=='bytes' else v(arg))
                 expression='_effectValue(_heap.effects.getValue('+text(op['symbol'])+')(listOf('+', '.join(args)+')), '+text(t.kind)+') as '+typename(t)
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='java.math.BigInteger('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='java.math.BigInteger('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
             elif kind=='f64': t=Type('f64');expression='F64(java.lang.Long.parseUnsignedLong("'+op['bits']+'",16))'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.bits xor Long.MIN_VALUE)'
@@ -227,6 +228,13 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictGet': t=scope[op['dict']].element;expression=cast(t,'_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='dictDelete': out.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
+            elif kind=='addressFromArray': t=Type('address',element=scope[op['array']].element);expression='_heap.addressArray('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expression='_heap.addressField('+v(op['object'])+', '+text(op['field'])+')'
+            elif kind=='addressAdd': t=Type('address',element=scope[op['address']].element);expression='_heap.addressAdd('+v(op['address'])+', '+v(op['delta'])+')'
+            elif kind=='addressLoad': t=scope[op['address']].element;expression=cast(t,'_heap.addressLoad('+v(op['address'])+')')
+            elif kind=='addressStore': out.append(indent+'_heap.addressStore('+v(op['address'])+', '+v(op['value'])+')');continue
+            elif kind in ('addressEq','addressLt','addressDiff'): t=Type('i64' if kind=='addressDiff' else 'bool');expression='_heap.address'+{'addressEq':'Equal','addressLt':'Less','addressDiff':'Diff'}[kind]+'('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='addressInvalidate': out.append(indent+'_heap.addressInvalidate('+v(op['base'])+')');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
@@ -259,6 +267,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',
            '  private fun _matchesException(e:PException,caught:String):Boolean = e.type==caught || e.ancestors().contains(caught)',
            '  private fun _matchesThrow(e:VMThrow,caught:String):Boolean = if(e.payload!=null) _matchesException(e.payload,caught) else _matches(e.type,caught)',
+           '  internal class Addr(val owner:Heap,val base:Any,val field:String?,val offset:Long,val epoch:Int)',
            '  internal class Obj(val id:Int, val kind:String, val owner:Heap, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val kind:String, val owner:Heap, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
            '  private fun _dynamicRefIs(x:Dynamic,tags:Set<String>,allowed:Set<String>):Boolean = tags.contains(x.tag) && x.value is Obj && allowed.contains(x.value.kind)',
@@ -266,6 +275,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val kind:String, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
+           '    private var addressCount=0; private val addressEpoch=java.util.IdentityHashMap<Any,Int>(); private val addressDead=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any,Boolean>())',
            '    var sequence=0; var elements=0; var keyUnits=0; val events=mutableListOf<Any>()',
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
            '    val globals=mutableMapOf<String,Any?>()',
@@ -281,12 +291,25 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun dictGet(d:Dict?,k:IntArray?):Any? { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_get",d.id,key); return d.values[key] }',
            '    fun dictSet(d:Dict?,k:IntArray?,v:Any?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); val fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+key.size>1000000)) error("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values[key]=v; if(fresh) { elements++; keyUnits+=key.size } }',
            '    fun dictDelete(d:Dict?,k:IntArray?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=key.size }',
+           '    private fun epoch(b:Any):Int = addressEpoch[b] ?: 0',
+           '    private fun mint(b:Any,f:String?,i:Long):Addr { if(addressDead.contains(b)) throw VMThrow("c.UndefinedBehavior"); if(addressCount>=10000) error("RESOURCE_LIMIT"); addressCount++; return Addr(this,b,f,i,epoch(b)) }',
+           '    private fun addressCheck(p:Addr?):Long { if(p==null) throw VMThrow("c.UndefinedBehavior"); if(p.owner!==this) error("foreign address"); if(addressDead.contains(p.base) || epoch(p.base)!=p.epoch) throw VMThrow("c.UndefinedBehavior"); val n=if(p.field==null) (p.base as Arr).values.size.toLong() else 1L; if(p.offset<0 || p.offset>n) throw VMThrow("c.UndefinedBehavior"); return n }',
+           '    fun addressArray(a:Arr?,i:Long):Addr { if(a==null) throw VMThrow("c.UndefinedBehavior"); if(a.owner!==this) error("foreign array"); if(i<0 || i>a.values.size.toLong()) throw VMThrow("c.UndefinedBehavior"); return mint(a,null,i) }',
+           '    fun addressField(o:Obj?,f:String):Addr { if(o==null) throw VMThrow("c.UndefinedBehavior"); if(o.owner!==this || !o.fields.containsKey(f)) error("invalid field"); return mint(o,f,0) }',
+           '    fun addressAdd(p:Addr?,d:Long):Addr { val n=addressCheck(p); val a=p!!; if(d < -a.offset || d > n-a.offset) throw VMThrow("c.UndefinedBehavior"); return mint(a.base,a.field,a.offset+d) }',
+           '    fun addressLoad(p:Addr?):Any? { val n=addressCheck(p); val a=p!!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); return if(a.field==null) arrayLoad(a.base as Arr,a.offset.toInt()) else load(a.base as Obj,a.field) }',
+           '    fun addressStore(p:Addr?,v:Any?) { val n=addressCheck(p); val a=p!!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); if(a.field==null) arrayStore(a.base as Arr,a.offset.toInt(),v) else store(a.base as Obj,a.field,v) }',
+           '    private fun addressPair(a:Addr?,b:Addr?) { addressCheck(a); addressCheck(b); if(a!!.base!==b!!.base || a.field!=b.field) throw VMThrow("c.UnsupportedPointerComparison") }',
+           '    fun addressEqual(a:Addr?,b:Addr?):Boolean { if(a==null || b==null) return a===b; addressPair(a,b); return a.offset==b.offset }',
+           '    fun addressLess(a:Addr?,b:Addr?):Boolean { addressPair(a,b); return a!!.offset<b!!.offset }',
+           '    fun addressDiff(a:Addr?,b:Addr?):Long { addressPair(a,b); return a!!.offset-b!!.offset }',
+           '    fun addressInvalidate(b:Any?) { if(b is Arr && b.owner===this || b is Obj && b.owner===this) addressDead.add(b!!) else error("invalid address base") }',
            '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); "dynamic" -> Dynamic('+text(repr(Type('bool')))+',false); else -> null }; val a=Arr(++sequence,kind,this,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
-           '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); log("array_append",a.id,a.values.size); a.values.add(v); elements++ }',
-           '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements-- }',
+           '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); log("array_append",a.id,a.values.size); a.values.add(v); elements++; addressEpoch[a]=epoch(a)+1 }',
+           '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements--; addressEpoch[a]=epoch(a)+1 }',
            '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); log("array_store",x.id,i); x.values[i]=v }',
            '  }',
            '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',
