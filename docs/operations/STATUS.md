@@ -1925,3 +1925,5 @@ Java and Go generation now support invocation-scoped callable accessors with exp
 The supported callable-accessor source profile can capture already-initialized immutable `const` bindings by value (references retain object identity). Mutable lexical bindings, temporal-dead-zone references, general closures and shared project state remain unsupported. A small const-capture getter/setter example returned the expected value in P, Python, Node, Java and Go.
 
 Ruby and Dart generation now supports invocation-scoped callable accessors with captured-value snapshots. One const-capture getter with inherited forwarding setter ran successfully in each target. Mutable closures, shared-project callbacks and full descriptor semantics remain open.
+
+Swift generation supports invocation-scoped callable accessors and const captures; an inherited getter/setter example ran successfully. Mutable closures, callbacks across project invocations and broader testing remain open.
