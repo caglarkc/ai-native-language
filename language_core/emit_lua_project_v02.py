@@ -20,7 +20,9 @@ def emit_lua_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_lua(program,global_manifest=manifest);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -47,10 +49,10 @@ def emit_lua_project(collection):
     api.insert(2,'local function referenceKind(nominal) local tags={'+nominal+'}; if not tags[nominal] then error("unknown nominal") end; return tags[nominal] end')
     api.insert(2,'local function dynamicObject(state,handle,nominal) local tags={'+nominal+'}; if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] or not tags[nominal] then error("invalid object handle") end; return _owned_project_value(state,"dynamic",{tag=tags[nominal],value=handle.value}) end')
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
-        checks=' '.join('if fields['+lua(name)+']==nil then error("invalid field") end; out['+lua(name)+']=_project_value('+lua(t.kind)+',fields['+lua(name)+']);' for name,t in fields.items())
+        if any(t.kind not in (*kinds,'ref') or t.nullable for t in fields.values()): continue
+        checks=' '.join('if fields['+lua(name)+']==nil then error("invalid field") end; out['+lua(name)+']='+('_owned_project_value(state,'+lua(repr(Type('ref',t.nominal)))+',fields['+lua(name)+'])' if t.kind=='ref' else '_project_value('+lua(t.kind)+',fields['+lua(name)+'])')+';' for name,t in fields.items())
         api.append('  if kind=='+lua(cid)+' then local n=0; for _ in pairs(fields) do n=n+1 end; if n~='+str(len(fields))+' then error("invalid fields") end; local out={}; '+checks+' local o=state.heap:allocate(kind,out); return {owner=state.heap,value=o} end')
-    api.extend(['  error("unsupported object class")','end', 'local function objectFields(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] then error("invalid handle") end; local out={}; for k,v in pairs(handle.value.fields) do out[k]=v end; return out end', 'local function _list_kind(kind)'])
+    api.extend(['  error("unsupported object class")','end', 'local function objectFields(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] then error("invalid handle") end; state.heap:check_owned_alive(handle.value); local out={}; for k,v in pairs(handle.value.fields) do out[k]=state.heap.objects[v] and {owner=state.heap,value=v} or v end; return out end', 'local function _list_kind(kind)'])
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','f64','dynamic') or length!=Type('i32'): continue

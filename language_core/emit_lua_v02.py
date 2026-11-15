@@ -5,7 +5,8 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -243,11 +244,14 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={},objects={},dictionaries={},arrays={}}',
            '  local addresses, address_epoch, address_dead, address_count = {}, {}, {}, 0',
            '  local field_types={'+', '.join('['+text(cid)+']={'+', '.join('['+text(name)+']='+text(t.kind) for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'}' for cid,fields in classes.items())+'}',
+           '  local owned_roots,owned_graphs,owned_edges={},{},{}; local owned_layouts={'+', '.join('['+text(cid)+']={'+', '.join(text(name) for name,t in fields.items() if t.kind=='ref')+'}' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'}',
+           '  function h:check_owned_alive(o) if owned_roots[o] and address_dead[o] then _throw("c.UndefinedBehavior") end end',
+           '  function h:claim_owned(roots) local plans,owners,edges={},{},{}; for _,root in ipairs(roots) do if not plans[root] then local pending,nodes={root},{}; while #pending>0 do local o=table.remove(pending); if not self.objects[o] then error("invalid owned object") end; if address_dead[o] then _throw("c.UndefinedBehavior") end; if nodes[o] then error("aliased subobject") end; local owner=owned_roots[o] or owners[o]; if owner and owner~=root then error("subobject already owned") end; nodes[o]=true; owners[o]=root; local fields=owned_layouts[o.kind]; if not fields then error("unsupported owned layout") end; for _,field in ipairs(fields) do local child=o.fields[field]; if not self.objects[child] then error("invalid owned subobject") end; edges[o]=edges[o] or {}; edges[o][field]=true; pending[#pending+1]=child end end; local old=owned_graphs[root]; if old then for o in pairs(old) do if not nodes[o] then error("owned graph changed") end end; for o in pairs(nodes) do if not old[o] then error("owned graph changed") end end end; plans[root]=nodes end end; for o,root in pairs(owners) do owned_roots[o]=root end; for root,nodes in pairs(plans) do owned_graphs[root]=nodes end; for o,fields in pairs(edges) do owned_edges[o]=owned_edges[o] or {}; for f in pairs(fields) do owned_edges[o][f]=true end end end',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
            '  function h:object_class(o) if not o then _throw("java.lang.NullPointerException") end; return o.kind end',
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self.objects[o]=true; self:log({"allocate",o.id,kind}); return o end',
-           '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
-           '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
+           '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:check_owned_alive(o); self:log({"load",o.id,f}); return o.fields[f] end',
+           '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:check_owned_alive(o); if owned_edges[o] and owned_edges[o][f] and o.fields[f]~=v then error("owned subobject cannot be rebound") end; self:log({"store",o.id,f}); o.fields[f]=v end',
            '  function h:dict_new(kind) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,kind=kind,values={},present={},keys={},order={},n=0}; self.dictionaries[d]=true; self:log({"dict_new",d.id}); return d end',
            '  function h:dict_length(d) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_length",d.id}); return d.n end',
            '  function h:dict_key_at(d,i) if not d then _throw("java.lang.NullPointerException") end; if i<0 or i>=d.n then _throw("python.IndexError") end; self:log({"dict_key_at",d.id,i}); local result={}; for j,x in ipairs(d.keys[d.order[i+1]]) do result[j]=x end; return result end',
@@ -270,7 +274,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:address_load(p) local a,n=self:address_check(p); if a.offset==n then _throw("c.UndefinedBehavior") end; if a.field then return address_value(self:load(a.base,a.field),a.kind) end; return address_value(self:array_load(a.base,a.offset),a.kind) end',
            '  function h:address_store(p,v) local a,n=self:address_check(p); if a.offset==n then _throw("c.UndefinedBehavior") end; v=address_value(v,a.kind); if a.field then self:store(a.base,a.field,v) else self:array_store(a.base,a.offset,v) end end',
            '  function h:address_compare(p,q,op) if op=="eq" and (not p or not q) then return p==q end; local a=self:address_check(p); local b=self:address_check(q); if a.base~=b.base or a.field~=b.field then _throw("c.UnsupportedPointerComparison") end; if op=="eq" then return a.offset==b.offset elseif op=="lt" then return a.offset<b.offset end; return a.offset-b.offset end',
-           '  function h:address_invalidate(base) if not self.arrays[base] and not self.objects[base] then error("invalid address base") end; address_dead[base]=true end',
+           '  function h:address_invalidate(base) if not self.arrays[base] and not self.objects[base] then error("invalid address base") end; local owner=owned_roots[base]; if owner then if owner~=base then error("cannot invalidate owned subobject") end; for o in pairs(owned_graphs[base]) do address_dead[o]=true end else address_dead[base]=true end end',
            '  function h:array_append(a,v) if not a then _throw("java.lang.NullPointerException") end; if a.n>=1000000 or self.elements>=1000000 then error("RESOURCE_LIMIT") end; self:log({"array_append",a.id,a.n}); a.n=a.n+1; a.values[a.n]=v; self.elements=self.elements+1; address_epoch[a]=(address_epoch[a] or 0)+1 end',
            '  function h:array_pop(a) if not a then _throw("java.lang.NullPointerException") end; if a.n==0 then _throw("java.lang.ArrayIndexOutOfBoundsException") end; self:log({"array_pop",a.id,a.n-1}); a.values[a.n]=nil; a.n=a.n-1; self.elements=self.elements-1; address_epoch[a]=(address_epoch[a] or 0)+1 end',
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
@@ -342,6 +346,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  if '+condition+' then error("invalid input") end')
         if t.kind in ('text','unicode','bytes'):
             lines.append('  if '+arg+' ~= nil then local copy={}; local count=0; if #'+arg+'>1000000 then error("invalid input") end; for k,x in pairs('+arg+') do if math.type(k)~="integer" or k<1 or k>#'+arg+' or math.type(x)~="integer" or x<0 or x>'+upper+' then error("invalid input") end; count=count+1; copy[k]=x end; if count~=#'+arg+' then error("invalid input") end; '+arg+'=copy end')
+    if _owned_aggregate:
+        roots=['_in'+str(i) for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
+        lines.append('  do local roots={}; '+''.join('if '+root+'~=nil then roots[#roots+1]='+root+' end; ' for root in roots)+'_heap:claim_owned(roots) end')
     if functions: lines.append('  local '+', '.join('_f'+x for x in functions))
     for fn in functions.values():
         lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
