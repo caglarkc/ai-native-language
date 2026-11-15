@@ -1067,3 +1067,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby target emission routes validated CFG jumps through `ensure` using a private control exception separate from VMThrow. Local Ruby smokes returned 42 after break/cleanup, 7 when cleanup returned, and 3 when a restricted try-body local update was carried across break. Wider exception and ABI behavior remains unverified.
 
 - Ruby Ripper scalar loops now accept bounded `begin ... ensure` around break/next/return, with no rescue clauses, no ensure-local writes and no cleanup reads of locals changed by the body. P and emitted Ruby smokes returned 42 for break/ensure and 7 when ensure returned. General rescue, state reconciliation and Ruby language semantics remain open.
+
+- Kotlin target source generation now emits private CFG control exceptions and native try/finally return precedence for supported P control regions. A Python-source break/finally-return example generated Kotlin source, but no Kotlin compiler/runtime is available here; syntax, exception precedence and wider compatibility remain unverified.

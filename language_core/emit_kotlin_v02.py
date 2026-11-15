@@ -37,7 +37,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
-        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try' and has_completion:
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or terminal(op['body']) and all(terminal(body) for body in handlers)
+        return op['op'] in ('return','returnUnit','throw','throwValue','cfgJump') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     def contains_return(region):
         for op in region:
             k=op['op']
@@ -49,6 +52,13 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
+    pending=[instructions];has_completion=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_completion=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -62,6 +72,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value']) if kind=='return' else 'return null' if top else 'return'));continue
+            if kind=='cfgJump':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin nonterminal CFG jump')
+                out.append(indent+'throw _CfgJump('+text(op['target'])+', listOf('+', '.join(v(x) for x in op['args'])+'))');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin nonterminal throw')
                 out.append(indent+'throw VMThrow('+v(op['value'])+'.type, '+v(op['value'])+')');continue
@@ -69,7 +82,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+')');continue
             if kind=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Kotlin return in try region')
+                if contains_return([op]) and not has_completion: fail('UNSUPPORTED_FEATURE','Kotlin return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
@@ -113,17 +126,29 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                     for i,param in enumerate(params): out.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i))
                     out.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'continue@cfg'+uid]);return out
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg))
-                out.extend([indent+'var _pc'+uid+' = '+str(numbers[op['entry']]),indent+'cfg'+uid+'@ while (true) {',indent+'  when (_pc'+uid+') {'])
+                out.extend([indent+'var _pc'+uid+' = '+str(numbers[op['entry']]),indent+'cfg'+uid+'@ while (true) {'])
+                if has_completion: out.append(indent+'  try {')
+                switch_indent=indent+('    ' if has_completion else '  ')
+                out.append(switch_indent+'when (_pc'+uid+') {')
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    '+str(numbers[block['id']])+' -> {');out.extend(lower(block['body'],local,indent+'      ',top=top));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'  '+str(numbers[block['id']])+' -> {');out.extend(lower(block['body'],local,switch_indent+'    ',top=top));term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'break@cfg'+uid])
                     elif term['kind']=='yieldUnit': out.append(level+'break@cfg'+uid)
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
                         out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
-                    out.append(indent+'    }')
-                out.extend([indent+'    else -> error("invalid CFG program counter")',indent+'  }',indent+'}'])
+                    out.append(switch_indent+'  }')
+                out.extend([switch_indent+'  else -> error("invalid CFG program counter")',switch_indent+'}'])
+                if has_completion:
+                    out.append(indent+'  } catch (_jump'+uid+': _CfgJump) {')
+                    out.append(indent+'    when (_jump'+uid+'.target) {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'      ';out.append(level+text(block['id'])+' -> {')
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_jump'+uid+'.args['+str(i)+']'))
+                        out.append(level+'  _pc'+uid+' = '+str(index));out.append(level+'}')
+                    out.extend([indent+'      else -> throw _jump'+uid,indent+'    }',indent+'  }'])
+                out.append(indent+'}')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':
@@ -283,6 +308,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    require(initial.containsKey('+name+')); h.globals['+name+']=_globalCheck('+name+',initial['+name+'])')
         lines.extend(['    return Project(h,'+text(contract)+')','  }', '  private fun _globalRead(h:Heap,name:String):Any? { require(h.globals.containsKey(name)); h.log("global_load",name); return _globalCheck(name,h.globals[name]) }', '  private fun _globalWrite(h:Heap,name:String,value:Any?) { val x=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=x }'])
+    if has_completion: lines.insert(1,'  private class _CfgJump(val target: String, val args: List<Any?>) : RuntimeException()')
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append(v(p['id'])+': '+typename(p['type']))
