@@ -58,7 +58,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
     def descriptor(kind):
-        return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':False} if kind.startswith(('struct:','ptr:')) else {'kind':kind}
+        return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:')) else {'kind':kind}
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
         if node.get('kind') in ('RecordDecl','CXXRecordDecl'): continue
@@ -82,7 +82,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
     if entry_signature[2].startswith(('struct:','ptr:')) or any(t.startswith(('struct:','ptr:')) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct or pointer public ABI')
-    functions=[]
+    functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
         if returns.startswith('ptr:'): fail('UNSUPPORTED_FEATURE','C pointer return ABI')
@@ -91,6 +91,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
         current=[scope]
+        def pointer_value(value,kind,region):
+            if kind not in pointer_wrappers:
+                wrapper=ident();argument=ident();pointer_wrappers[kind]=wrapper
+                pointer_definitions.append({'op':'function','id':wrapper,'params':[{'id':argument,'type':descriptor(kind)}],'returns':descriptor(kind),'body':[{'op':'return','value':argument}]})
+            out=ident();region.append({'op':'call','id':out,'callee':pointer_wrappers[kind],'args':[value]});return out
+        def pointer_is_null(value,kind,region):
+            null=ident();result=ident();region.extend([{'op':'const','id':null,'type':descriptor(kind),'value':None},{'op':'eq','id':result,'left':value,'right':null}]);return result
+        def guard_pointer(value,kind,region):
+            is_null=pointer_is_null(value,kind,region);region.append({'op':'if','condition':is_null,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]})
         def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
@@ -131,6 +140,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
+            if condition and typename in mapping and mapping[typename].startswith('ptr:'):
+                value,t=expr(n,region,depth+1);empty=pointer_is_null(value,t,region);out=ident();region.append({'op':'not','id':out,'value':empty});return out,'bool'
+            if kind=='ImplicitCastExpr' and n.get('castKind')=='NullToPointer' and typename in mapping and mapping[typename].startswith('ptr:') and len(children)==1:
+                out=ident();region.append({'op':'const','id':out,'type':descriptor(mapping[typename]),'value':None});return out,mapping[typename]
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('int','long'):
@@ -163,10 +176,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
-                value,t=current[0][ref];return value,'ptr:'+t[7:]
+                value,t=current[0][ref];ptr='ptr:'+t[7:];return pointer_value(value,ptr,region),ptr
             if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
                 if not t.startswith('ptr:'): fail('UNSUPPORTED_FEATURE','C pointer dereference')
+                guard_pointer(value,t,region)
                 return value,'struct:'+t[4:]
             if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
                 ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
@@ -187,6 +201,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='MemberExpr' and len(children)==1:
                 obj,t=expr(children[0],region,depth+1)
                 fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if n.get('isArrow') else 'struct:') else []
+                if n.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
                 matches=[item for item in fields if item[2]==n.get('referencedMemberDecl') and item[0]==n.get('name')]
                 if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
                 out=ident();region.append({'op':'load','id':out,'object':obj,'field':matches[0][0]});return out,matches[0][1]
@@ -232,7 +247,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
                         {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
                         {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
-                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':yt},'entry':entry,'args':[],'blocks':blocks});return out,yt
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(yt),'entry':entry,'args':[],'blocks':blocks});return out,yt
             if kind=='CallExpr' and children:
                 callee=children[0]
                 if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
@@ -336,6 +351,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 target=children[0];ref=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
                     obj,t=expr(target['inner'][0],region);fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if target.get('isArrow') else 'struct:') else []
+                    if target.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
                     matches=[item for item in fields if item[2]==target.get('referencedMemberDecl') and item[0]==target.get('name')]
                     if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct assignment target')
                     value,value_type=expr(children[1],region)
@@ -361,4 +377,4 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in fields]} for name,(nominal,fields) in structs.items()]
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
