@@ -14,7 +14,7 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None,aggregate_ownership=False):
+def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None,aggregate_ownership=False,boxed_fields=None):
     if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C source language')
     if type(project_handles) is not bool: fail('INVALID_FORMAT','C project handle mode')
     if type(aggregate_ownership) is not bool or aggregate_ownership and not project_handles: fail('INVALID_FORMAT','C aggregate ownership policy')
@@ -23,6 +23,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         try: namespace_size=len(nominal_namespace.encode('utf-8'))
         except UnicodeError: fail('INVALID_FORMAT','C nominal namespace')
         if namespace_size>4096: fail('INVALID_FORMAT','C nominal namespace')
+    if boxed_fields is None: boxed_fields=[]
+    if not isinstance(boxed_fields,list) or len(boxed_fields)>1000 or any(not isinstance(x,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*',x) for x in boxed_fields) or boxed_fields!=sorted(set(boxed_fields)) or boxed_fields and nominal_namespace is None: fail('INVALID_FORMAT','C boxed field policy')
+    forced_fields=set(boxed_fields)
     if not isinstance(source,str): fail('INVALID_FORMAT','C source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','C source Unicode')
@@ -77,6 +80,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if typ in ('int *','long *','_Bool *','bool *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool','bool *':'bool'}[typ])
             if language=='cpp' and typ in ('int &','long &','bool &'):
                 scalar_references=True;cell_kinds.add({'int &':'i32','long &':'i64','bool &':'bool'}[typ])
+        forced_kinds={};found_forced=set()
+        for record in tree.get('inner',[]):
+            if record.get('kind') not in ('RecordDecl','CXXRecordDecl') or not record.get('completeDefinition'): continue
+            for member in record.get('inner',[]):
+                key=str(record.get('name'))+'.'+str(member.get('name'))
+                if key not in forced_fields: continue
+                kind=mapping.get(member.get('type',{}).get('qualType'))
+                if member.get('kind')!='FieldDecl' or kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','C boxed field type')
+                forced_kinds[key]=kind;found_forced.add(key)
+        if found_forced!=forced_fields: fail('UNRESOLVED_BINDING','C boxed field declaration')
+        cell_kinds.update(forced_kinds.values())
         if scalar_references: cell_kinds.update(('i32','i64','bool'))
         for kind in sorted(cell_kinds): cell_classes[kind]=nominal_id('cell',kind)
         for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool'),('bool *','bool')):
@@ -105,7 +119,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
-            boxed=member['id'] in addressed_fields and mapping[typ] in ('bool','i32','i64')
+            boxed=(member['id'] in addressed_fields or name+'.'+field_name in forced_fields) and mapping[typ] in ('bool','i32','i64')
             fields.append((field_name,mapping[typ],member['id'],boxed))
         kind='struct:'+name;structs[name]=(nominal_id('struct',name),fields);mapping['struct '+name]=kind
         mapping['struct '+name+' *']='ptr:'+name
