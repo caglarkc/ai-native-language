@@ -151,17 +151,31 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     def unsupported_entry(kind,*,result=False):
         if kind.startswith(('array:','refalias:','scalarref:')): return True
         if kind.startswith('struct:'): return not project_handles
-        if kind.startswith('ptr:'): return result or not project_handles
+        if kind.startswith('ptr:'): return not project_handles
         return kind.startswith('scalarptr:') and not project_handles
     if unsupported_entry(entry_signature[2],result=True) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
-    public_pointer_structs={t[4:] for t in entry_signature[1] if t.startswith('ptr:')}
+    public_pointer_structs={t[4:] for t in [*entry_signature[1],entry_signature[2]] if t.startswith('ptr:')}
     public_value_structs={t[7:] for t in [*entry_signature[1],entry_signature[2]] if t.startswith('struct:')}
     for name in public_pointer_structs | public_value_structs:
         if any(kind not in ('bool','i32','i64') or boxed for _,kind,_,boxed in structs[name][1]): fail('UNSUPPORTED_FEATURE','C public struct pointer layout')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
-        if is_pointer(returns) and not (array_pointer_mode and returns.startswith('scalarptr:')) or returns.startswith(('array:','refalias:','scalarref:')) or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array, reference or pointer return ABI')
+        if is_pointer(returns) and not (array_pointer_mode and returns.startswith('scalarptr:') or project_handles and returns.startswith('ptr:') and returns[4:] in public_pointer_structs) or returns.startswith(('array:','refalias:','scalarref:')) or any(t.startswith('array:') for t in kinds): fail('UNSUPPORTED_FEATURE','C array, reference or pointer return ABI')
+        if returns.startswith('ptr:'):
+            # Returned struct addresses may only forward an input pointer or
+            # null.  Local/subobject addresses require a distinct lifetime ABI.
+            pointer_params={param['id'] for param,kind in zip(parameters,kinds) if kind==returns}
+            pending_returns=[body]
+            while pending_returns:
+                item=pending_returns.pop();pending_returns.extend(item.get('inner',[]))
+                if item.get('kind')!='ReturnStmt': continue
+                values=item.get('inner',[])
+                if len(values)!=1: fail('UNSUPPORTED_FEATURE','C struct pointer return')
+                value=values[0]
+                while value.get('kind') in ('ParenExpr','ImplicitCastExpr') and value.get('castKind')!='NullToPointer' and len(value.get('inner',[]))==1: value=value['inner'][0]
+                if value.get('castKind')=='NullToPointer': continue
+                if value.get('kind')!='DeclRefExpr' or value.get('referencedDecl',{}).get('id') not in pointer_params: fail('UNSUPPORTED_FEATURE','C escaping struct pointer return')
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
@@ -223,6 +237,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             null=ident();result=ident();region.extend([{'op':'const','id':null,'type':descriptor(kind),'value':None},{'op':'addressEq' if array_pointer_mode and kind.startswith('scalarptr:') else 'eq','id':result,'left':value,'right':null}]);return result
         def guard_pointer(value,kind,region):
             is_null=pointer_is_null(value,kind,region);region.append({'op':'if','condition':is_null,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]})
+        def check_return_pointer(value,kind,region):
+            if not kind.startswith('ptr:') or kind[4:] not in public_pointer_structs: return
+            is_null=pointer_is_null(value,kind,region);probe=ident();first=structs[kind[4:]][1][0][0]
+            region.append({'op':'if','condition':is_null,'then':[],'else':[{'op':'addressFromField','id':probe,'object':value,'field':first}]})
         def frame_addressable(node):
             kind=node.get('kind');parts=node.get('inner',[])
             if kind in ('MemberExpr','ParenExpr','ImplicitCastExpr') and len(parts)==1: return frame_addressable(parts[0])
@@ -688,6 +706,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             elif n.get('kind')=='ReturnStmt' and len(children)==1:
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
+                check_return_pointer(value,t,region)
                 region.append({'op':'returnUnit'} if t=='unit' else {'op':'return','value':copy_struct(value,t,region)})
             elif n.get('kind')=='IfStmt' and len(children)==3:
                 condition,t=expr(children[0],region,condition=True)
@@ -728,6 +747,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if len(children)!=1: fail('UNSUPPORTED_FEATURE','C return')
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
+                check_return_pointer(value,t,region)
                 region.append({'op':'returnUnit'} if t=='unit' else {'op':'return','value':copy_struct(value,t,region)});return region
             if kind=='CallExpr':
                 expr(n,region);return region
