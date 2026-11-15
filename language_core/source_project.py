@@ -94,7 +94,7 @@ def validate_manifest(manifest, sources):
     entry_source=manifest.get('entrySource')
     if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
     if len(records)>1:
-        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')): fail('UNSUPPORTED_FEATURE','multi-file source project')
+        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string')): fail('UNSUPPORTED_FEATURE','multi-file source project profile unavailable')
         if len(records)>100: fail('RESOURCE_LIMIT','source count')
         if entry_source is None: fail('INVALID_FORMAT','entry source required')
         if language=='java':
