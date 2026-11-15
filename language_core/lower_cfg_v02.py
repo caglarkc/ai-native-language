@@ -40,7 +40,14 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
             if kind in ('local','globalSet','arraySet','objectSet','structWrite','effect'):
                 block['body'].extend(leaf(item,scope,depth+1));continue
             if kind=='return':
-                block['body'].extend(leaf(item,scope,depth+1));block['term']={'kind':'yieldUnit'};return
+                result=leaf(item,scope,depth+1)
+                if item.get('cleanupOnReturn'):
+                    if not result or result[-1].get('op') not in ('return','returnUnit'): fail('INVALID_PROGRAM','CFG return cleanup')
+                    terminal=result.pop()
+                    for loop in reversed(loop_stack):
+                        if len(loop)>2 and loop[2] is not None: result.extend(leaf(loop[2],scope,depth+1))
+                    result.append(terminal)
+                block['body'].extend(result);block['term']={'kind':'yieldUnit'};return
             if kind in ('break','continue'):
                 if not loop_stack: fail('INVALID_PROGRAM','Scalar loop control')
                 if kind=='break' and len(loop_stack[-1])>2 and loop_stack[-1][2] is not None:

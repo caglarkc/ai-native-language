@@ -110,6 +110,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         kind=node.get('type')
         if kind=='BlockStatement': return all(safe_user_iterator_body(x) for x in node.get('body',[]))
         if kind in ('EmptyStatement','BreakStatement','ContinueStatement'): return node.get('label') is None
+        if kind=='ReturnStatement': return node.get('argument') is not None and expression_safe(node['argument'])
         if kind=='IfStatement': return expression_safe(node.get('test')) and safe_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or safe_user_iterator_body(node['alternate']))
         if kind=='ExpressionStatement':
             e=node.get('expression',{});return e.get('type')=='AssignmentExpression' and e.get('operator')=='=' and e.get('left',{}).get('type')=='Identifier' and expression_safe(e.get('right'))
@@ -784,7 +785,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1,handled) for x in item['body']]}
             if kind=='VariableDeclaration': return {'kind':'local','source':item}
             if kind=='ExpressionStatement': return {'kind':'local','source':item}
-            if kind=='ReturnStatement': return {'kind':'return','source':item}
+            if kind=='ReturnStatement': return {'kind':'return','source':item,'cleanupOnReturn':True}
             if kind=='ThrowStatement':
                 value=item.get('argument',{});callee=value.get('callee',{})
                 if not handled or value.get('type')!='NewExpression' or callee.get('type')!='Identifier' or callee.get('name')!='Error' or value.get('arguments') or 'Error' in global_bindings or 'Error' in signatures: fail('UNSUPPORTED_FEATURE','JavaScript throw outside closed Error handler')
