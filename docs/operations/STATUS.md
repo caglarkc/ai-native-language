@@ -939,3 +939,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin's bounded scalar local/while profile accepts same-type primitive `+=`, `-=`, and `*=` on mutable locals with fixed-width operations. A Tree-sitter-to-P loop smoke returned 42; no Kotlin compiler execution, overloaded operators, general scope/control flow, or broad validation was performed.
 
 - Kotlin primitive mutable locals additionally support statement-position prefix/postfix increment and decrement, including bounded while bodies; Tree-sitter-to-P smoke returned 42. Expression-position increments and Kotlin compiler verification remain open.
+
+- Python conditional lowering distinguishes global stores from local SSA updates, allowing supported global assignments in loop branches without incorrectly requiring a local merge. A module-initializer loop with conditional global updates returned 42 in P. Multi-local loop joins and broader control-flow validation remain open.

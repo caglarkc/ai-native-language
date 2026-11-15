@@ -509,9 +509,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         if target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
                         narrowed=ident();yes_scope=dict(scope);yes_scope[name]=(narrowed,target);yes=[{'op':'dynamicRefUnbox' if target.startswith('object:') else 'dynamicUnbox','id':narrowed,'value':scope[name][0],'type':descriptor(target)}]+statements(item.body,yes_scope,depth+1,branch=True,loop=loop)
                         region.append({'op':'if','condition':condition,'then':yes,'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)});continue
-                    assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) for node in ast.walk(item))
+                    assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) and node.id not in global_bindings for node in ast.walk(item))
                     if assigned and loop:
-                        changed={node.id for node in ast.walk(item) if isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del))}
+                        changed={node.id for node in ast.walk(item) if isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) and node.id not in global_bindings}
                         if len(changed)!=1: fail('UNSUPPORTED_FEATURE','loop branch multi-variable assignment')
                         name=next(iter(changed))
                         if name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
