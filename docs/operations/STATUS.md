@@ -1131,3 +1131,5 @@ The Go typed source path now supports a bounded function-level `defer func() { .
 Go, Swift, Java and Dart target terminal analysis now shares reachability-aware CFG exit detection, including possible nested abrupt jump targets. Java and Dart also emit a defensive unreachable exit for syntactically present but unreachable normal exits. A Swift defer/return example returned 1 in generated Swift; a Java try/return/finally example returned 1 in generated Java and Dart. This does not replace comprehensive completion testing.
 
 C and C++ also use reachability-aware CFG termination for non-jump regions, with a defensive unreachable exit. A Java source with return inside try and mutation in finally compiled and ran through both C and C++, returning the pre-cleanup value 1. Abrupt CFG jumps remain unsupported in C/C++ and AMD64.
+
+P validation and the updated target emitters now use the same CFG normal-exit reachability helper, including nested abrupt-jump discovery; a basic cleanup/break evaluation still returned 42. Backend-specific termination rules remain and broader validation is deferred.

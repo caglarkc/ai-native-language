@@ -5,6 +5,7 @@ Graph-level serialization, migration, effect proofs and target lowering remain
 separate work. External callbacks require an explicitly validated adapter binding.
 """
 import re
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, exception_matches
 
@@ -389,28 +390,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op')=='stateScope' and terminates(op['body']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
-            if op.get('op')=='cfgUnit':
-                blocks={block['id']:block for block in op['blocks']};pending=[op['entry']];seen=set();completes=False
-                while pending:
-                    key=pending.pop()
-                    if key in seen: continue
-                    seen.add(key);block=blocks[key]
-                    # An abrupt jump may be nested inside try/finally or another
-                    # CFG and can override a return. Include every possible
-                    # jump to this graph before considering normal completion.
-                    scan=[block['body']]
-                    while scan:
-                        node=scan.pop()
-                        if isinstance(node,dict):
-                            if node.get('op')=='cfgJump' and node.get('target') in blocks: pending.append(node['target'])
-                            scan.extend(node.values())
-                        elif isinstance(node,list): scan.extend(node)
-                    if terminates(block['body']): continue
-                    term=block['term'];kind=term['kind']
-                    if kind=='yieldUnit': completes=True;break
-                    if kind=='jump': pending.append(term['target'])
-                    elif kind=='branch': pending.extend((term['trueTarget'],term['falseTarget']))
-                if not completes: return True
+            if op.get('op')=='cfgUnit' and cfg_terminates(op,terminates): return True
         return False
     for fn in functions.values():
         local=TypeScope()
