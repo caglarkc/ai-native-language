@@ -149,6 +149,24 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     value=('function',key) if key in functions else ('global',key) if key in global_vars else None
                     if value is None or public in exports[path]: fail('UNRESOLVED_BINDING','JavaScript export')
                     exports[path][public]=value
+    # Keep the narrow object-only contract only when every source assignment
+    # is syntactically an ordinary object or a nullish literal. Other writes
+    # require the general dynamic global contract.
+    for (path,_),fn in functions.items():
+        pending=[fn['body']]
+        while pending:
+            node=pending.pop()
+            if isinstance(node,dict):
+                if node.get('type')=='AssignmentExpression' and node.get('left',{}).get('type')=='Identifier':
+                    binding=module_globals[path].get(node['left'].get('name'));rhs=node.get('right',{})
+                    if binding and binding.get('objectOnly'):
+                        safe=rhs.get('type')=='ObjectExpression' or rhs.get('type')=='Literal' and rhs.get('value') is None and rhs.get('raw')=='null'
+                        if not safe: binding['objectOnly']=False
+                pending.extend(node.values())
+            elif isinstance(node,list): pending.extend(node)
+    for item in state:
+        if item.get('constraint')=='js-object-or-nullish' and not global_vars[next(key for key,binding in global_vars.items() if binding['name']==item['name'])].get('objectOnly'):
+            del item['constraint']
     for path in names:
         for decl in trees[path]['body']:
             if decl.get('type')!='ImportDeclaration': continue

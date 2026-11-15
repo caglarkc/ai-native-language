@@ -380,6 +380,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 lines.append('    if($tag==='+text(repr(Type('bool')))+' && is_bool($v) || $tag==='+text(repr(Type('f64')))+' && $v instanceof F64) return new Dynamic($tag,$v);')
                 for k,bits in [('i32',32),('i64',64)]:
                     lines.append('    if($tag==='+text(repr(Type(k)))+' && $v instanceof GMP && gmp_cmp($v,gmp_neg(gmp_pow(2,'+str(bits-1)+')))>=0 && gmp_cmp($v,gmp_pow(2,'+str(bits-1)+'))<0) return new Dynamic($tag,$v);')
+                lines.append('    if($tag==='+text(repr(Type('text')))+' && is_array($v) && array_is_list($v) && count($v)<=1000000) { foreach($v as $unit) if(!is_int($unit) || $unit<0 || $unit>65535) throw new InvalidArgumentException("invalid dynamic text"); return new Dynamic($tag,$v); }')
                 lines.append('    throw new InvalidArgumentException("unsupported dynamic global");')
             elif kind=='f64': lines.append('    if(!($value instanceof F64)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind=='bigint': lines.append('    return _big($value);')

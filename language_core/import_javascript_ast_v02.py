@@ -462,6 +462,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     result=ident();region.append({'op':'length','id':result,'text':value});return result,'i32'
                 if kind.startswith('array:'):
                     result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
+            if kind=='dynamic':
+                key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind=='text' and node.get('computed'):
                 key=js_property_key(node,region,scope,depth);value=dynamic_value(value,kind,region);result=ident();region.append({'op':'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind.startswith('object:'):
@@ -583,6 +585,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
             base,kind=object_global(*expression(callee['object'],region,scope,depth+1),callee['object'],region,scope)
+            if kind=='dynamic':
+                if callee.get('computed') and iterator_symbol(prop,scope): fail('UNSUPPORTED_FEATURE','dynamic symbol method lookup')
+                key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsPrimitiveGet','id':function,'value':base,'key':key})
+                arguments=node.get('arguments',[])
+                if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript dynamic call arguments')
+                values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
+                result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':base,'args':values});return result,'dynamic'
             if kind=='jsobject':
                 function=ident()
                 if callee.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':function,'object':base})
@@ -660,7 +669,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
-            if item.get('type')=='AssignmentExpression' and item.get('left',{}).get('type')=='Identifier' and global_bindings.get(item['left'].get('name'),{}).get('objectOnly') is True:
+            if item.get('type')=='AssignmentExpression' and item.get('left',{}).get('type')=='Identifier' and global_bindings.get(item['left'].get('name'),{}).get('kind')=='dynamic':
                 rhs=item.get('right',{})
                 if rhs.get('type')=='ObjectExpression': global_literal_ids.add(id(rhs))
                 elif rhs.get('type')=='Identifier': dynamic_names.add(rhs['name'])
@@ -785,8 +794,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         binding=global_bindings[var]
                         if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
                         value,t=expression(assignment['right'],region,scope)
-                        if binding.get('objectOnly') is True:
-                            if t!='jsobject' and not (t=='dynamic' and nullish_literal(assignment['right'],scope)): fail('UNSUPPORTED_FEATURE','JavaScript object global assignment')
+                        if binding['kind']=='dynamic':
+                            if binding.get('objectOnly') is True and t!='jsobject' and not (t=='dynamic' and nullish_literal(assignment['right'],scope)): fail('UNSUPPORTED_FEATURE','JavaScript object global assignment')
                             value=dynamic_value(value,t,region);t='dynamic'
                         if t!=binding['kind']: fail('INVALID_PROGRAM','JavaScript global type')
                         region.append({'op':'globalStore','name':binding['name'],'type':{'kind':t},'value':value});continue
