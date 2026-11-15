@@ -4,6 +4,8 @@ from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_lua_v02 import emit_lua
+from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_lua_project(collection):
@@ -26,6 +28,29 @@ def emit_lua_project(collection):
         elif kind in ('i32','i64'): expression='math.mininteger' if value==-(1<<63) else str(value)
         else: fail('UNSUPPORTED_FEATURE','Lua project global initializer')
         values.append('['+key+']='+expression)
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() return _entry_'+first+'.newProject({'+', '.join(values)+'}) end']
+    def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    kinds=('bool','i32','i64','f64','unicode');tags=', '.join('['+lua(repr(Type(k)))+']='+lua(k) for k in kinds);kindtags=', '.join('['+lua(k)+']='+lua(repr(Type(k))) for k in kinds)
+    api=['local function _project_value(kind,v) if kind=="dynamic" then local tags={'+tags+'}; if type(v)~="table" or not tags[v.tag] then error("invalid dynamic") end; return {tag=v.tag,value=_project_value(tags[v.tag],v.value)} elseif kind=="bool" then if type(v)~="boolean" then error("invalid value") end elseif kind=="i32" or kind=="i64" then if math.type(v)~="integer" or (kind=="i32" and (v < -2147483648 or v > 2147483647)) then error("invalid value") end elseif kind=="f64" then if type(v)~="string" or #v~=8 then error("invalid value") end elseif kind=="unicode" then if type(v)~="table" or #v>1000000 then error("invalid value") end; local copy={}; local n=0; for k,x in pairs(v) do if math.type(k)~="integer" or k<1 or k>#v or math.type(x)~="integer" or x<0 or x>1114111 then error("invalid value") end; n=n+1; copy[k]=x end; if n~=#v then error("invalid value") end; return copy else error("unsupported value kind") end; return v end',
+      'local function dynamicValue(kind,value) local tags={'+kindtags+'}; if not tags[kind] then error("invalid dynamic kind") end; return {tag=tags[kind],value=_project_value(kind,value)} end',
+      'local function newObject(state,kind,fields) if type(state)~="table" or type(fields)~="table" then error("invalid object") end']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
+        checks=' '.join('if fields['+lua(name)+']==nil then error("invalid field") end; out['+lua(name)+']=_project_value('+lua(t.kind)+',fields['+lua(name)+']);' for name,t in fields.items())
+        api.append('  if kind=='+lua(cid)+' then local n=0; for _ in pairs(fields) do n=n+1 end; if n~='+str(len(fields))+' then error("invalid fields") end; local out={}; '+checks+' local o=state.heap:allocate(kind,out); return {owner=state.heap,value=o} end')
+    api.extend(['  error("unsupported object class")','end', 'local function objectFields(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] then error("invalid handle") end; local out={}; for k,v in pairs(handle.value.fields) do out[k]=v end; return out end', 'local function _list_kind(kind)'])
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','f64','dynamic') or length!=Type('i32'): continue
+        api.append('  if kind=='+lua(cid)+' then return '+lua(data.element.kind)+' end')
+    api.extend(['  error("unsupported list class")','end',
+      'local function newList(state,kind,items) local element=_list_kind(kind); if type(items)~="table" or #items>1000000 then error("invalid list") end; local count=0; for k in pairs(items) do if math.type(k)~="integer" or k<1 or k>#items then error("invalid list") end; count=count+1 end; if count~=#items then error("invalid list") end; local checked={}; for i=1,#items do checked[i]=_project_value(element,items[i]) end; local h=state.heap; if h.sequence+2>10000 or h.elements+#checked>1000000 or #h.events+#checked+2>100000 then error("RESOURCE_LIMIT") end; local data=h:array_new(element,#checked); for i,v in ipairs(checked) do h:array_store(data,i-1,v) end; local obj=h:allocate(kind,{data=data,length=#checked}); return {owner=h,value=obj} end',
+      'local function listItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] then error("invalid handle") end; local o=handle.value; _list_kind(o.kind); local a=o.fields.data; if type(a)~="table" or o.fields.length~=a.n then error("invalid list") end; local out={}; for i=1,a.n do out[i]=a.values[i] end; return out end',
+      'local function newDictionary(state,kind,entries) if type(entries)~="table" or not ({bool=true,i32=true,i64=true,f64=true,unicode=true,dynamic=true})[kind] then error("invalid dictionary") end; local count=0; for k in pairs(entries) do if math.type(k)~="integer" or k<1 or k>#entries then error("invalid dictionary") end; count=count+1 end; if count~=#entries then error("invalid dictionary") end; local checked={}; local units=0; for i,p in ipairs(entries) do local key=_project_value("unicode",p[1]); units=units+#key; checked[i]={key,_project_value(kind,p[2])} end; local h=state.heap; if h.sequence+1>10000 or h.elements+#checked>1000000 or h.key_units+units>1000000 or #h.events+#checked+1>100000 then error("RESOURCE_LIMIT") end; local d=h:dict_new(kind); for _,p in ipairs(checked) do h:dict_set(d,p[1],p[2]) end; return {owner=h,value=d} end',
+      'local function dictionaryItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.dictionaries[handle.value] then error("invalid handle") end; local d=handle.value; local out={}; for i=0,d.n-1 do local key=state.heap:dict_key_at(d,i); out[#out+1]={key,_project_value(d.kind,state.heap:dict_get(d,key))} end; return out end'])
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() return _entry_'+first+'.newProject({'+', '.join(values)+'}) end','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=_entry_'+public.removeprefix('run_')+'.run')
-    return {'source':'\n'.join(parts)+'\nreturn {'+', '.join(fields)+'}\n','public':names,'status':'unverified'}
+    return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':names,'status':'unverified'}

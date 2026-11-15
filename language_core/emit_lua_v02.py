@@ -20,7 +20,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
+    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Lua nullable handle input ABI')
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -98,7 +100,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dynamicBox': t=Type('dynamic');expr='{tag='+text(repr(scope[op['value']]))+',value='+v(op['value'])+'}'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
-            elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new()'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new('+text(op['element'].kind)+')'
             elif k=='dictLength': t=Type('i32');expr='_heap:dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='_heap:dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
             elif k=='dictContains': t=Type('bool');expr='_heap:dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -187,13 +189,13 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _cp_at(s,index) s=_text(s); local i,n=1,0; while i<=#s do local w=_width(s,i); if n==index then local r={s[i]}; if w==2 then r[2]=s[i+1] end; return r end; i=i+w; n=n+1 end; _throw("java.lang.StringIndexOutOfBoundsException") end',
            'local function _unicode_at(s,i) if i<0 then i=i+#s end; if i<0 or i>=#s then _throw("python.IndexError") end; return {s[i+1]} end',
            'local function _matches(t,c) if type(t)=="table" then if t.type==c then return true end; for _,x in ipairs(t.ancestors) do if x==c then return true end end; return false end; local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
-           'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={}}',
+           'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={},objects={},dictionaries={}}',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
            '  function h:object_class(o) if not o then _throw("java.lang.NullPointerException") end; return o.kind end',
-           '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
+           '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self.objects[o]=true; self:log({"allocate",o.id,kind}); return o end',
            '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
-           '  function h:dict_new() if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,values={},present={},keys={},order={},n=0}; self:log({"dict_new",d.id}); return d end',
+           '  function h:dict_new(kind) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,kind=kind,values={},present={},keys={},order={},n=0}; self.dictionaries[d]=true; self:log({"dict_new",d.id}); return d end',
            '  function h:dict_length(d) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_length",d.id}); return d.n end',
            '  function h:dict_key_at(d,i) if not d then _throw("java.lang.NullPointerException") end; if i<0 or i>=d.n then _throw("python.IndexError") end; self:log({"dict_key_at",d.id,i}); local result={}; for j,x in ipairs(d.keys[d.order[i+1]]) do result[j]=x end; return result end',
            '  function h:dict_contains(d,k) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_contains",d.id,k}); return not not d.present[table.concat(k,",")] end',
@@ -251,6 +253,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; local eventStart=#_heap.events')
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
+        if t.kind=='ref':
+            allowed=[cid for cid in classes if t.nominal in classes.mro[cid]];tests=' and '.join(arg+'.value.kind~='+text(cid) for cid in allowed)
+            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value');continue
+        if t.kind=='dict':
+            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.dictionaries['+arg+'.value] or '+arg+'.value.kind~='+text(t.element.kind)+' then error("invalid dictionary handle") end; '+arg+'='+arg+'.value');continue
         if t.kind=='bigint':
             lines.append('  '+arg+' = _big_parse('+arg+')');continue
         if t.kind=='f64': condition='type('+arg+') ~= "string" or #'+arg+' ~= 8'
@@ -269,7 +276,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
         lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'    '));lines.append('    return nil');lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
-    lines.extend(['  local ok,value=pcall(_execute)', '  if ok then return {kind="return",value=value,events=_heap.events} end', '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    lines.extend(['  local ok,value=pcall(_execute)', ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
     if global_manifest is not None:
         lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
         lines[-1]='return {run=run,newProject=newProject}'

@@ -715,3 +715,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust shared Project için scalar/dynamic DictionaryHandle, `new_dictionary`, `dictionary_items`, `dictionary_handle` ve heap/kind girdi doğrulama kaynak üretimi eklendi; iki girişli dynamic sözlük kaynağı üretildi. Rust derleyicisi yok; borrow kontrolü, exception etkileşimi, derleme/çalıştırma doğrulanmadı. bigint/nested dictionary ve kapsamlı test açık.
 
 - PHP/GMP multi-entry Project için scalar ObjectHandle, scalar/dynamic list ve dictionary handle kaynak üretimi eklendi; ayrıca f64 public input denetimi düzeltildi. İki girişli dynamic dictionary kaynağı üretildi; PHP/GMP çalışma ortamı bulunmadığından sözdizimi/çalıştırma doğrulanmadı. Nested/dynamic referans, hostile-host ve kapsamlı test açık.
+
+- Lua multi-entry shared heap için scalar nesne ve scalar/dynamic liste/sözlük handle kaynak üretimi eklendi; iki girişli dynamic dictionary kaynağı üretildi. Lua çalışma ortamı yok; sözdizimi ve çalışma doğrulanmadı. bigint/nested değerler, hostile-host ve kapsamlı doğrulama açık.
