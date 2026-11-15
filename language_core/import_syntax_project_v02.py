@@ -41,7 +41,7 @@ def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=No
         current,units=namespace_units(language,units,raw)
         if namespace is None: namespace=current
         elif namespace!=current: fail('UNRESOLVED_BINDING','source bundle namespace')
-        if not units or any(node['type']!=expected for node in units): fail('UNSUPPORTED_FEATURE','source bundle declarations')
+        if not units or any(node['type']!=expected and not (language=='kotlin' and node['type']=='class_declaration') for node in units): fail('UNSUPPORTED_FEATURE','source bundle declarations')
         for node in units:
             names=[x['node'] for x in node['children'] if x['field']=='name']
             if len(names)!=1: fail('UNSUPPORTED_FEATURE','source bundle function name')
@@ -49,7 +49,7 @@ def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=No
             if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name): fail('UNSUPPORTED_FEATURE','source bundle function name')
             piece=raw[node['start']:node['end']].decode('utf-8')
             if language=='lua' and not re.match(r'^function\s+',piece): fail('UNSUPPORTED_FEATURE','Lua file-local function')
-            if path==entry_source: entry_names.append(name.lower() if language=='php' else name)
+            if path==entry_source and node['type']==expected: entry_names.append(name.lower() if language=='php' else name)
             parts.append(piece)
     key=entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name
     if key is not None and key not in entry_names: fail('UNRESOLVED_BINDING','source bundle entry')

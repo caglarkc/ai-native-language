@@ -1,8 +1,8 @@
 """Tree-sitter bound closed scalar source profiles, not a type checker.
 
-Only simple same-file static functions with exact primitive types and no
-side effects are admitted. Unsupported syntax fails closed; language runtimes,
-external linkage and dependency artifacts remain unverified.
+The closed scalar profiles include a bounded Kotlin class/heap subset.
+Unsupported syntax fails closed; language runtimes, external linkage and
+dependency artifacts remain unverified.
 """
 import json
 import re
@@ -41,11 +41,35 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def text(n):
         try: return raw[n['start']:n['end']].decode('utf-8')
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
+    class_specs={};method_owners={}
     def check_type(node):
-        name=text(node);kind=_PROFILES[language].get(name)
+        name=text(node);kind=('class:'+name if name in class_specs else _PROFILES[language].get(name))
         if kind is None: fail('UNSUPPORTED_FEATURE','source primitive type')
         return kind
     units=children(root)
+    if language=='kotlin':
+        functions_only=[];class_nodes=[node for node in units if node['type']=='class_declaration']
+        if len(class_nodes)>100: fail('RESOURCE_LIMIT','Kotlin class count')
+        for node in class_nodes:
+            parts=children(node);name=text(field(node,'name'))
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in class_specs or any(part['type'] not in ('identifier','primary_constructor','class_body') for part in parts): fail('UNSUPPORTED_FEATURE','Kotlin class form')
+            constructors=[part for part in parts if part['type']=='primary_constructor'];bodies=[part for part in parts if part['type']=='class_body']
+            if len(constructors)!=1 or len(bodies)>1 or len(children(constructors[0]))!=1 or children(constructors[0])[0]['type']!='class_parameters': fail('UNSUPPORTED_FEATURE','Kotlin primary constructor')
+            fields=[]
+            for param in children(children(constructors[0])[0]):
+                bits=children(param)
+                if param['type']!='class_parameter' or len(bits)!=2 or [bit['type'] for bit in bits]!=['identifier','user_type']: fail('UNSUPPORTED_FEATURE','Kotlin class parameter')
+                field_name=text(bits[0]);type_name=text(bits[1]);kind=_PROFILES['kotlin'].get(type_name)
+                prefix=raw[param['start']:bits[0]['start']].decode('utf-8').strip()
+                if prefix not in ('val','var') or kind is None or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(item[0]==field_name for item in fields) or not re.fullmatch(prefix+r'\s+'+re.escape(field_name)+r'\s*:\s*'+re.escape(type_name),text(param)): fail('UNSUPPORTED_FEATURE','Kotlin class field')
+                fields.append((field_name,kind,prefix=='var'))
+            if len(fields)>100: fail('RESOURCE_LIMIT','Kotlin class field count')
+            class_specs[name]=fields
+            if bodies:
+                for method in children(bodies[0]):
+                    if method['type']!='function_declaration': fail('UNSUPPORTED_FEATURE','Kotlin class member')
+                    method_owners[id(method)]=name;functions_only.append(method)
+        units=[node for node in units if node['type']!='class_declaration']+functions_only
     if language=='csharp':
         if len(units)!=1 or units[0]['type']!='class_declaration': fail('UNSUPPORTED_FEATURE','C# static class')
         cls=units[0];mods=[text(x) for x in children(cls) if x['type']=='modifier']
@@ -69,7 +93,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     for node in units:
         name_node=field(node,'name');name=text(name_node)
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name): fail('UNSUPPORTED_FEATURE','source function name')
-        key=name.lower() if language=='php' else name
+        owner=method_owners.get(id(node));key=(owner+'.'+name) if owner else name.lower() if language=='php' else name
         if key in names: fail('INVALID_PROGRAM','duplicate source function')
         names.add(key)
         if language=='csharp':
@@ -114,11 +138,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if not re.fullmatch(r'\$?[A-Za-z_][A-Za-z0-9_]*',var): fail('UNSUPPORTED_FEATURE','source parameter name')
             params.append((var,kind))
         if len(params)>64 or len({x for x,_ in params})!=len(params): fail('INVALID_PROGRAM','source parameters')
-        records.append({'name':name,'key':key,'params':params,'returns':return_kind,'body':body})
+        if owner: params.insert(0,('@this','class:'+owner))
+        records.append({'name':name,'key':key,'owner':owner,'params':params,'returns':return_kind,'body':body})
+    if any(record['owner'] is None and record['name'] in class_specs for record in records): fail('UNSUPPORTED_FEATURE','Kotlin constructor name collision')
     if entry_name is None:
         if len(records)!=1: fail('UNSUPPORTED_FEATURE','source entry selection')
         entry_name=records[0]['name']
-    selected=[x for x in records if x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
+    selected=[x for x in records if x['owner'] is None and x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -134,7 +160,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
+    revision=ident();class_ids={name:ident() for name in class_specs}
+    def descriptor(kind):
+        return {'kind':'ref','nominal':class_ids[kind[6:]],'nullable':False} if kind.startswith('class:') else {'kind':kind}
+    functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     default='i64' if language in ('php','lua') else 'i32'
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
@@ -142,8 +171,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if kind in ('identifier','variable_name'):
-            if value not in scope: fail('UNRESOLVED_BINDING','source variable')
+            if value not in scope:
+                receiver=scope.get('@this');fields=class_specs.get(receiver[1][6:],[]) if receiver else []
+                match=[item for item in fields if item[0]==value]
+                if not match: fail('UNRESOLVED_BINDING','source variable')
+                out=ident();region.append({'op':'load','id':out,'object':receiver[0],'field':value});return out,match[0][1]
             return scope[value]
+        if language=='kotlin' and kind=='navigation_expression':
+            parts=children(node)
+            if len(parts)!=2 or parts[1]['type']!='identifier' or raw[parts[0]['end']:parts[1]['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Kotlin property access')
+            receiver,t=expression(parts[0],region,scope,depth+1);name=text(parts[1]);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            match=[item for item in fields if item[0]==name]
+            if not match: fail('UNRESOLVED_BINDING','Kotlin class field')
+            out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
+
         if kind in ('integer_literal','number_literal','integer','number'):
             if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>19: fail('UNSUPPORTED_FEATURE','source integer literal')
             n=int(value);bits=32 if default=='i32' else 64
@@ -236,15 +277,48 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
             if language=='kotlin':
+                bits=children(node)
+                if len(bits)==2 and bits[1]['type']=='value_arguments':
+                    target=bits[0];arguments=children(bits[1]);receiver=None;method=None
+                    if target['type']=='navigation_expression':
+                        nav=children(target)
+                        if len(nav)!=2 or nav[1]['type']!='identifier' or raw[nav[0]['end']:nav[1]['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Kotlin method target')
+                        receiver=expression(nav[0],region,scope,depth+1);method=text(nav[1])
+                    elif target['type']=='identifier' and text(target) in class_specs:
+                        name=text(target);values=[]
+                        if name in scope: fail('UNSUPPORTED_FEATURE','Kotlin constructor shadowing')
+                        for arg in arguments:
+                            nested=children(arg)
+                            if arg['type']!='value_argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','Kotlin constructor argument')
+                            values.append(expression(nested[0],region,scope,depth+1))
+                        fields=class_specs[name]
+                        if [t for _,t in values]!=[t for _,t,_ in fields]: fail('INVALID_PROGRAM','Kotlin constructor signature')
+                        out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':{field[0]:value[0] for field,value in zip(fields,values)}});return out,'class:'+name
+                    if receiver is not None:
+                        if not receiver[1].startswith('class:'): fail('INVALID_PROGRAM','Kotlin method receiver')
+                        key=receiver[1][6:]+'.'+method
+                        if key not in functions: fail('UNRESOLVED_BINDING','Kotlin method')
+                        values=[receiver]
+                        for arg in arguments:
+                            nested=children(arg)
+                            if arg['type']!='value_argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','Kotlin method argument')
+                            values.append(expression(nested[0],region,scope,depth+1))
+                        fid,expected,returns=functions[key]
+                        if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','Kotlin method signature')
+                        out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
+            if language=='kotlin':
                 parts=children(node)
                 if len(parts)!=2 or parts[0]['type']!='identifier' or parts[1]['type']!='value_arguments': fail('UNSUPPORTED_FEATURE','Kotlin call')
                 target=parts[0];arguments=parts[1]
             else:
                 target=field(node,'name' if language=='lua' else 'function');arguments=field(node,'arguments')
             if target['type'] not in ('identifier','name'): fail('UNSUPPORTED_FEATURE','dynamic call')
-            name=text(target);key=name.lower() if language=='php' else name
+            name=text(target);key=name.lower() if language=='php' else name;parts=[]
+            if language=='kotlin' and '@this' in scope:
+                receiver=scope['@this'];owner=receiver[1][6:];member=owner+'.'+name
+                if any(field[0]==name for field in class_specs[owner]): fail('UNSUPPORTED_FEATURE','Kotlin callable property')
+                if member in functions: key=member;parts.append(receiver)
             if name in scope or key not in functions: fail('UNRESOLVED_BINDING','source call target')
-            parts=[]
             for arg in children(arguments):
                 if arg['type'] in ('argument','value_argument'):
                     nested=children(arg)
@@ -337,6 +411,20 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             elif kind=='assignment':
                 left=field(statement,'left');right=field(statement,'right');name=text(left)
                 operator=raw[left['end']:right['start']].decode('utf-8').strip()
+                receiver=None;field_name=None
+                if left['type']=='navigation_expression':
+                    nav=children(left)
+                    if len(nav)!=2 or nav[1]['type']!='identifier' or raw[nav[0]['end']:nav[1]['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Kotlin property assignment')
+                    receiver=expression(nav[0],region,scope,depth+1);field_name=text(nav[1])
+                elif left['type']=='identifier' and name not in scope and '@this' in scope:
+                    receiver=scope['@this'];field_name=name
+                if receiver is not None:
+                    fields=class_specs.get(receiver[1][6:],[]) if receiver[1].startswith('class:') else []
+                    selected_field=[item for item in fields if item[0]==field_name]
+                    if operator!='=' or len(selected_field)!=1 or not selected_field[0][2]: fail('UNSUPPORTED_FEATURE','Kotlin mutable property assignment')
+                    value,t=expression(right,region,scope,depth+1)
+                    if t!=selected_field[0][1]: fail('INVALID_PROGRAM','Kotlin property assignment type')
+                    region.append({'op':'store','object':receiver[0],'field':field_name,'value':value});continue
                 if left['type']!='identifier' or operator not in ('=','+=','-=','*=') or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Kotlin local assignment')
                 value,t=expression(right,region,scope,depth+1)
                 if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','Kotlin assignment conversion')
@@ -627,7 +715,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
         for (name,_),kind in zip(record['params'],kinds):
-            value=ident();scope[name]=(value,kind);params.append({'id':value,'type':{'kind':kind}})
+            value=ident();scope[name]=(value,kind);params.append({'id':value,'type':descriptor(kind)})
         body=record['body'];parts=children(body)
         if language=='rust' and body['type']=='block' and len(parts)>1:
             pending=[body];has_loop=False
@@ -658,6 +746,6 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
-        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
-    entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
+    entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
