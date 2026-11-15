@@ -282,3 +282,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java çok kaynak genişletmesi: ayrı sınıfların statik sınıf nitelikli çağrıları javac bağlı kimlik ve sınıf-nitelikli imzalarla P'ye alınır. Cross-class `Other.g(7)=8` ve tek kaynak helper `inc(4)=5` temel smoke geçti. İlk deneme Java extractor derleme hatası verdi; method name erişimi düzeltilip tekrarlandı. Package/import, genel sınıf/instance üyeleri, build graph ve gerçek proje importu açık.
 
 - P/0.2 düzenleme genişletmesi: CFG block hash/revision korumalı terminator ve index üzerinden instruction insert/replace/delete (kimliksiz effect dahil), class replacement eklendi. CFG sabiti replace smoke sonucu 9; yapı geçerliliği ve geçmiş ID denetimleri commit öncesi uygulanır. Root kimliksiz instruction edit, tam kapsamlı çakışma/crash/concurrency incelemesi açık.
+
+- Java çok kaynak attribution profili package ve açık, wildcard/static olmayan import bildirimlerini de kabul eder. `p.Main` → `q.Other.g(7)=8` iki paketli temel smoke geçti. Sınırlı statik çağrı semantiği dışında package metadata/linkage, wildcard/static import, genel sınıf üyeleri ve build graph hâlâ açık.

@@ -84,7 +84,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif (language,semantic,profile)==('java','0.2','java-region'):
         try: context={PurePosixPath(r['path']).name:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','Java context is not UTF-8')
-        program=java02(source,filename,java=java,program_id=program_id,entry_signature=manifest['entry'],source_context=context if len(context)>1 else None)
+        program=java02(source,filename,java=java,program_id=program_id,entry_signature=manifest['entry'],source_context=context)
     elif (language,semantic,profile)==('python','0.1','python-portable'): program=python01(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-heap'): program=python_heap02(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])

@@ -41,7 +41,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     try: parsed=json.loads(done.stdout)
     except (ValueError,UnicodeError): fail('INVALID_FORMAT','extractor response')
     methods=parsed.get('methods',[])
-    entries=[m for m in methods if m['public'] and (entry_signature is None or (m['signature']==entry_signature or source_context is not None and m['signature']==filename[:-5]+'.'+entry_signature))]
+    entries=[m for m in methods if m['public'] and (entry_signature is None or (m['signature']==entry_signature or source_context is not None and m['signature'].endswith('.'+entry_signature)))]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one public entry signature')
     issued=set()
     def ident():
