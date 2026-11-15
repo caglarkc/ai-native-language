@@ -116,7 +116,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         classes.append({'id':class_ids[item['name']],'name':item['name'],**({'parent':class_ids[item['parent']]} if item.get('parent') else {}),'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
     classes.sort(key=lambda item:item['id'])
     signatures={m['signature']:(ident(),[mapping[p['type']] for p in m['params']],mapping[m['type']]) for m in methods}
-    nonnull_ids=set();virtual_wrappers={};upcast_wrappers={};wrapper_definitions=[]
+    nonnull_ids=set();nonnull_text_ids=set();virtual_wrappers={};upcast_wrappers={};wrapper_definitions=[]
     def coerce(value,actual,expected,region):
         if actual==expected: return value
         if (actual,expected)==('i32','i64'):
@@ -164,6 +164,17 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         region.append({'op':'const','id':null,'type':descriptor(kind),'value':None})
         region.append({'op':'eq','id':test,'left':receiver,'right':null})
         region.append({'op':'if','condition':test,'then':[{'op':'throw','type':'java.lang.NullPointerException'}],'else':[]})
+    def java_string(value,kind,region):
+        if kind=='text':
+            if value not in nonnull_text_ids: fail('UNSUPPORTED_FEATURE','Java nullable string concatenation')
+            return value
+        if kind in ('i32','i64'):
+            if kind=='i32': value=coerce(value,'i32','i64',region)
+            from .numeric_lower_v02 import signed_i64_text
+            result=signed_i64_text(region,ident,value);nonnull_text_ids.add(result);return result
+        if kind=='bool':
+            entry=ident();yes=ident();no=ident();positive=ident();negative=ident();result=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'text','id':positive,'units':[116,114,117,101]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'text','id':negative,'units':[102,97,108,115,101]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'text','nullable':False},'entry':entry,'args':[],'blocks':blocks});nonnull_text_ids.add(result);return result
+        fail('UNSUPPORTED_FEATURE','Java string conversion')
     def expression(x,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         kind=x['kind'];typ=mapping[x['type']]
@@ -174,7 +185,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             return scope[x['name']]
         if kind=='literal':
             result=ident()
-            if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)})
+            if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)});nonnull_text_ids.add(result)
             else: region.append({'op':'const','id':result,'type':{'kind':typ},'value':x['value']=='true' if typ=='bool' else x['value']})
             return result,typ
         if kind=='arrayNew':
@@ -244,6 +255,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             result=ident();region.append({'op':'textEquals','id':result,'left':left,'right':right});return result,'bool'
         if kind=='binary':
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
+            if typ=='text' and x['op']=='add':
+                left=java_string(left,lt,region);right=java_string(right,rt,region);result=ident();region.append({'op':'concat','id':result,'left':left,'right':right});nonnull_text_ids.add(result);return result,'text'
             if lt!=rt:
                 if {lt,rt}!={'i32','i64'}: fail('UNSUPPORTED_FEATURE','Java conversion')
                 if lt=='i32': left=coerce(left,lt,'i64',region)

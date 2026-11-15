@@ -233,7 +233,7 @@ class Extract {
     if(t instanceof BinaryTree b) {
       String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; default -> throw new IllegalArgumentException("binary operator");};
       TreePath lp=new TreePath(path,b.getLeftOperand()), rp=new TreePath(path,b.getRightOperand());
-      if(!type(lp).equals(type(rp)) && !(Set.of("int","long").contains(type(lp)) && Set.of("int","long").contains(type(rp)))) throw new IllegalArgumentException("implicit numeric promotion");
+      if(!type(lp).equals(type(rp)) && !(Set.of("int","long").contains(type(lp)) && Set.of("int","long").contains(type(rp))) && !(ty.equals("java.lang.String") && op.equals("add") && Set.of("java.lang.String","int","long","boolean").contains(type(lp)) && Set.of("java.lang.String","int","long","boolean").contains(type(rp)))) throw new IllegalArgumentException("implicit numeric promotion");
       if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
     }
