@@ -548,6 +548,17 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return region
         def cfg_record(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
+            if isinstance(item,ast.Try):
+                if item.orelse: fail('UNSUPPORTED_FEATURE','Python CFG try else')
+                if any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings for n in ast.walk(item)): fail('UNSUPPORTED_FEATURE','Python CFG try local mutation')
+                handlers={};seen=set()
+                for handler in item.handlers:
+                    if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in seen: fail('UNSUPPORTED_FEATURE','Python CFG exception handler')
+                    seen.add(handler.type.id)
+                    for thrown in sorted(exception_names):
+                        key='python.'+thrown
+                        if catches(thrown,handler.type.id) and key not in handlers: handlers[key]={'kind':'sequence','items':[cfg_record(x,depth+1) for x in handler.body]}
+                return {'kind':'try','body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'handlers':handlers,'finally':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.finalbody]}}
             if isinstance(item,ast.If):
                 return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.While):
@@ -571,7 +582,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             fail('UNSUPPORTED_FEATURE','Python CFG statement')
         range_loops=[item for item in ast.walk(fn) if isinstance(item,ast.For)]
         supported_ranges=all(isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range' for item in range_loops)
-        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops)) and supported_ranges and not any(isinstance(item,ast.Try) for item in ast.walk(fn))
+        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops)) and supported_ranges
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             body=lower_cfg(record,scope,ident=ident,expression=expr,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,depth))

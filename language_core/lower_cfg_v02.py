@@ -12,7 +12,8 @@ def flatten_sequence(items, depth=0):
     return result
 
 
-def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:{'kind':kind}):
+def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:{'kind':kind},_continuation=None,_loops=(),_nesting=0):
+    if _nesting>32: fail('RESOURCE_LIMIT','nested CFG depth')
     # Each edge carries all live scalar bindings. Unique source binding IDs
     # keep lexical block locals distinct; joins retain only incoming names.
     blocks=[]
@@ -24,7 +25,10 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
         blocks.append(block);return block,local
     def edge(block,target,scope,names):
         if block['term'] is not None: fail('INVALID_PROGRAM','Scalar CFG terminator')
-        block['term']={'kind':'jump','target':target['id'],'args':[scope[name][0] for name in names]}
+        args=[scope[name][0] for name in names]
+        if any(target is existing for existing in blocks): block['term']={'kind':'jump','target':target['id'],'args':args}
+        else:
+            block['body'].append({'op':'cfgJump','target':target['id'],'args':args});block['term']={'kind':'yieldUnit'}
     def compile_items(items,block,scope,continuation,loop_stack,depth=0):
         if depth>128: fail('RESOURCE_LIMIT','Scalar CFG depth')
         items=flatten_sequence(items)
@@ -47,6 +51,15 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items([item['then']],yes,ys,(join,names),loop_stack,depth+1)
                 compile_items([item['else']],no,ns,(join,names),loop_stack,depth+1)
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
+            if kind=='try':
+                names=list(scope);join,joined=block_for(scope)
+                inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1)
+                protected=inner(item['body'],(join,names))
+                cleanup=inner(item.get('finally',{'kind':'sequence','items':[]}),None)
+                handlers={name:inner(body,(join,names)) for name,body in item.get('handlers',{}).items()}
+                block['body'].append({'op':'try','body':protected,'handlers':handlers,'finally':cleanup})
+                block['term']={'kind':'yieldUnit'}
+                compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='loop':
                 names=list(scope);header,hs=block_for(scope);body,bs=block_for(scope);post,ps=block_for(scope);after,ats=block_for(scope)
                 otherwise,else_scope=block_for(scope) if 'else' in item else (after,ats)
@@ -64,6 +77,6 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
         if continuation is None: block['term']={'kind':'yieldUnit'}
         else: edge(block,continuation[0],scope,continuation[1])
     entry,scope=block_for(initial_scope)
-    compile_items([node],entry,scope,None,[])
+    compile_items([node],entry,scope,_continuation,list(_loops))
     blocks.sort(key=lambda b:b['id'])
     return [{'op':'cfgUnit','entry':entry['id'],'args':[value for value,_ in initial_scope.values()],'blocks':blocks}]

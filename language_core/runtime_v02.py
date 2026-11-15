@@ -358,7 +358,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             functions[op['id']]=op
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
             if op.get('op')=='cfgUnit':
