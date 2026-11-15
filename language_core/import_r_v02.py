@@ -1,0 +1,148 @@
+"""R Tree-sitter source subset for scalar P/0.2 under explicit input domains.
+
+The R profile admits finite whole numeric doubles in i32 range excluding negative zero, and booleans;
+NA/NaN, alternate dispatch, environment overrides and arithmetic are excluded.
+This grammar parser is not R's parser or a type checker.
+"""
+import json
+import re
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+from .codec import fail
+from .schema_v02 import validate
+
+
+def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeout=20):
+    if not isinstance(source,str): fail('INVALID_FORMAT','R source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','R source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
+    exe=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_r.cjs'
+    if not exe or not (parser.parent/'node_modules'/'@davisvaughan'/'tree-sitter-r'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','R grammar dependency unavailable')
+    try: result=subprocess.run([exe,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','R grammar deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','R parser unavailable')
+    if result.returncode: fail('UNSUPPORTED_FEATURE','R syntax or grammar')
+    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','R AST size')
+    try: tree=json.loads(result.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','R parser response')
+    if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','R signature')
+    def sig(value):
+        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','R signature')
+        return value['params'],value['returns']
+    main_sig=sig({'params':signature['params'],'returns':signature['returns']});helpers=signature.get('helpers',{})
+    if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','R helper signatures')
+    def children(n): return [x['node'] for x in n['children']]
+    def field(n,name):
+        values=[x['node'] for x in n['children'] if x['field']==name]
+        if len(values)!=1: fail('UNSUPPORTED_FEATURE','R AST field')
+        return values[0]
+    def text(n): return raw[n['start']:n['end']].decode('ascii')
+    units=children(tree)
+    if not units or len(units)>1000: fail('UNSUPPORTED_FEATURE','R functions')
+    records=[];names=set()
+    for node in units:
+        if node['type']!='binary_operator' or node.get('operator')!='<-': fail('UNSUPPORTED_FEATURE','R top-level assignment')
+        lhs=field(node,'lhs');rhs=field(node,'rhs')
+        if lhs['type']!='identifier' or rhs['type']!='function_definition': fail('UNSUPPORTED_FEATURE','R function form')
+        name=text(lhs)
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',name) or name=='return' or name in names: fail('INVALID_PROGRAM','R function name')
+        names.add(name);params=[]
+        for param in children(field(rhs,'parameters')):
+            if param['type']=='comma': continue
+            if param['type']!='parameter' or len(children(param))!=1: fail('UNSUPPORTED_FEATURE','R parameter form')
+            var=field(param,'name')
+            if var['type']!='identifier' or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*',text(var)): fail('UNSUPPORTED_FEATURE','R parameter name')
+            params.append(text(var))
+        if len(params)>64 or len(set(params))!=len(params): fail('INVALID_PROGRAM','R parameters')
+        records.append({'name':name,'params':params,'body':field(rhs,'body')})
+    if entry_name is None:
+        if len(records)!=1: fail('UNSUPPORTED_FEATURE','R entry selection')
+        entry_name=records[0]['name']
+    if entry_name not in names or set(helpers)!=names-{entry_name}: fail('UNRESOLVED_BINDING','R helper signatures')
+    issued=set()
+    def ident():
+        while True:
+            x=secrets.token_hex(16)
+            if x!='0'*32 and x not in issued: issued.add(x);return x
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();functions={}
+    for r in records:
+        kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
+        if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')
+        functions[r['name']]=(ident(),kinds,returns)
+    def expression(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','R expression depth')
+        k=node['type'];value=text(node)
+        if k=='identifier':
+            if value not in scope: fail('UNRESOLVED_BINDING','R variable')
+            return scope[value]
+        if k in ('true','false'):
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':k=='true'});return out,'bool'
+        if k=='float':
+            if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>10 or int(value)>=1<<31: fail('UNSUPPORTED_FEATURE','R numeric literal')
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':value});return out,'i32'
+        if k=='unary_operator':
+            op=node.get('operator');child=field(node,'rhs')
+            if op=='-' and child['type']=='float':
+                raw_value=text(child)
+                if not re.fullmatch(r'(?:0|[1-9][0-9]*)',raw_value) or len(raw_value)>10 or int(raw_value)>1<<31: fail('UNSUPPORTED_FEATURE','R numeric literal')
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-int(raw_value))});return out,'i32'
+            if op=='!':
+                value_id,t=expression(child,region,scope,depth+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','R logical operand')
+                out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
+        if k=='binary_operator' and node.get('operator') in ('==','!=','<','>','<=','>='):
+            operator=node['operator'];left,lt=expression(field(node,'lhs'),region,scope,depth+1);right,rt=expression(field(node,'rhs'),region,scope,depth+1)
+            if lt!=rt or operator not in ('==','!=') and lt!='i32': fail('UNSUPPORTED_FEATURE','R comparison types')
+            if operator in ('>','<='): left,right=right,left
+            out=ident();region.append({'op':'eq' if operator in ('==','!=') else 'lt','id':out,'left':left,'right':right})
+            if operator in ('!=','<=','>='):
+                inverse=ident();region.append({'op':'not','id':inverse,'value':out});out=inverse
+            return out,'bool'
+        if k=='call':
+            target=field(node,'function')
+            if target['type']!='identifier': fail('UNSUPPORTED_FEATURE','R dynamic call')
+            name=text(target)
+            if name in scope or name not in functions: fail('UNRESOLVED_BINDING','R call binding')
+            args=[]
+            for arg in children(field(node,'arguments')):
+                if arg['type']=='comma': continue
+                if arg['type']!='argument' or len(children(arg))!=1: fail('UNSUPPORTED_FEATURE','R argument form')
+                arg_value=field(arg,'value')
+                if text(arg).strip()!=text(arg_value).strip(): fail('UNSUPPORTED_FEATURE','R named argument')
+                args.append(expression(arg_value,region,scope,depth+1))
+            fid,expected,returns=functions[name]
+            if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','R call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        fail('UNSUPPORTED_FEATURE','R expression')
+    def statement(node,scope,returns,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','R control depth')
+        if node['type']=='braced_expression':
+            parts=children(node)
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','R body form')
+            return statement(parts[0],scope,returns,depth+1)
+        region=[]
+        if node['type']=='if_statement':
+            condition,t=expression(field(node,'condition'),region,scope)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','R truthiness')
+            region.append({'op':'if','condition':condition,'then':statement(field(node,'consequence'),dict(scope),returns,depth+1),'else':statement(field(node,'alternative'),dict(scope),returns,depth+1)});return region
+        if node['type']=='call' and text(field(node,'function'))=='return':
+            args=[x for x in children(field(node,'arguments')) if x['type']!='comma']
+            if len(args)!=1 or args[0]['type']!='argument': fail('UNSUPPORTED_FEATURE','R return')
+            node=field(args[0],'value')
+        value,t=expression(node,region,scope)
+        if t!=returns: fail('INVALID_PROGRAM','R return type')
+        region.append({'op':'return','value':value});return region
+    definitions=[]
+    for record in records:
+        fid,kinds,returns=functions[record['name']];scope={};params=[]
+        for name,t in zip(record['params'],kinds):
+            value=ident();scope[name]=(value,t);params.append({'id':value,'type':{'kind':t}})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(record['body'],scope,returns)})
+    fid,kinds,returns=functions[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
