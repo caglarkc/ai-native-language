@@ -1493,3 +1493,5 @@ R modeled `assign` now rejects an empty computed binding name before changing th
 The bounded PHP string profile now lowers the unshadowed built-in `strlen` on byte-string operands via P byte length and integer widening; a P smoke counted four bytes including NUL and UTF-8 bytes. Scalar coercions and arbitrary library binding remain restricted; other target execution was not checked.
 
 Lua integer numeric `for` now lowers to shared CFG with once-evaluated start/end/step, positive or negative steps, separate visible loop variable, break and overflow-safe completion. P smokes covered ascending/descending, nesting, mutation of the visible variable, boundaries and zero-step rejection; one Node smoke summed 1..3 to 6. Floating numeric loops, lexical shadowing, empty-body parsing, exact Lua error payload and other target execution remain open.
+
+Empty Lua numeric-for and while bodies are now represented as empty CFG sequences; two small P smokes returned normally. Other numeric-for limitations above remain.

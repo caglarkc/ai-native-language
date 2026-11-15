@@ -1068,6 +1068,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def dynamic_cfg(node,scope,returns):
         def convert(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','source CFG depth')
+            def loop_body(node):
+                bodies=[part['node'] for part in node['children'] if part['field']=='body']
+                if not bodies and language=='lua': return {'type':'block','children':[]}
+                if len(bodies)!=1: fail('UNSUPPORTED_FEATURE','source loop body')
+                return bodies[0]
             kind=item['type'];parts=children(item)
             if kind in ('block','compound_statement'): return {'kind':'sequence','items':[convert(x,depth+1) for x in parts]}
             if language=='php' and kind=='try_statement':
@@ -1084,7 +1089,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source CFG else')
                 return convert(parts[0],depth+1)
             if language=='lua' and kind=='for_statement':
-                clause=field(item,'clause');body=field(item,'body')
+                clause=field(item,'clause');body=loop_body(item)
                 if clause['type']!='for_numeric_clause' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Lua numeric for form')
                 name_node=field(clause,'name')
                 if name_node['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(name_node)): fail('UNSUPPORTED_FEATURE','Lua numeric for binding')
@@ -1096,7 +1101,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 update={'kind':'local','source':{'synthetic':'forUpdate','meta':meta}}
                 cleanup={'kind':'local','source':{'synthetic':'forCleanup','meta':meta}}
                 return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'forCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1)]},'post':update},cleanup]}
-            if kind=='while_statement': return {'kind':'loop','condition':field(item,'condition'),'body':convert(field(item,'body'),depth+1)}
+            if kind=='while_statement': return {'kind':'loop','condition':field(item,'condition'),'body':convert(loop_body(item),depth+1)}
             if kind=='if_statement':
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','source CFG branch')
