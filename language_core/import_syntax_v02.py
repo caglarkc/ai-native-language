@@ -1618,7 +1618,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             kind=item['type'];parts=children(item)
             if kind=='block':
                 return {'kind':'sequence','items':[convert(x,depth+1,nested,not nested and i==len(parts)-1) for i,x in enumerate(parts)]}
-            if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','loop_expression','if_expression','break_expression','continue_expression'):
+            if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','loop_expression','for_expression','if_expression','break_expression','continue_expression'):
                 tail_value=implicit and parts[0]['type']=='if_expression' and not text(item).rstrip().endswith(';')
                 return convert(parts[0],depth+1,nested,tail_value)
             if kind=='while_expression':
@@ -1629,6 +1629,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
                 return {'kind':'loop','condition':{'synthetic':'rustTrue'},'body':convert(body,depth+1,True)}
+            if kind=='for_expression':
+                pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');bounds=children(source)
+                if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2 or raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()!='..': fail('UNSUPPORTED_FEATURE','Rust exclusive range loop')
+                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'start':bounds[0],'end':bounds[1]}
+                init={'kind':'local','source':{'synthetic':'rustForInit','meta':meta}}
+                sync={'kind':'local','source':{'synthetic':'rustForSync','meta':meta}}
+                update={'kind':'local','source':{'synthetic':'rustForUpdate','meta':meta}}
+                cleanup={'kind':'local','source':{'synthetic':'rustForCleanup','meta':meta}}
+                return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'rustForCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1,True)]},'post':update},cleanup]}
             if kind=='if_expression':
                 if implicit and returns!='rustunit': return {'kind':'return','source':item}
                 condition=field(item,'condition');consequence=field(item,'consequence')
@@ -1654,11 +1663,29 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             for name,(value,kind) in local.items():
                 if kind.startswith('borrow_mut:') or mutable.get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
         def leaf(item,local,depth):
+            source=item['source']
+            if source.get('synthetic','').startswith('rustFor'):
+                meta=source['meta'];kind=source['synthetic'];region=[]
+                if kind=='rustForInit':
+                    if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust range loop shadowing')
+                    start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
+                    if st!=et or st not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
+                    local[meta['name']]=(start,st);local[meta['counter']]=(start,st);local[meta['limit']]=(end,st);mutable[meta['name']]=False
+                elif kind=='rustForSync': local[meta['name']]=local[meta['counter']]
+                elif kind=='rustForUpdate':
+                    cursor,t=local[meta['counter']];one=ident();value=ident();region.extend([{'op':'const','id':one,'type':descriptor(t),'value':'1'},{'op':'add','id':value,'left':cursor,'right':one}]);local[meta['counter']]=(value,t)
+                elif kind=='rustForCleanup':
+                    for name in ('name','counter','limit'): local.pop(meta[name],None)
+                    mutable.pop(meta['name'],None)
+                else: fail('UNSUPPORTED_FEATURE','Rust range lowering')
+                return region
             refresh_mutable(local);wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return rust_block(wrapper,local,mutable,returns,depth)
         def condition(node,region,local):
             if node.get('synthetic')=='rustTrue':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
+            if node.get('synthetic')=='rustForCondition':
+                meta=node['meta'];value=ident();region.append({'op':'lt','id':value,'left':local[meta['counter']][0],'right':local[meta['limit']][0]});return value,'bool'
             refresh_mutable(local);return expression(node,region,local)
         return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     def kotlin_cfg(node,scope,mutable,returns):
@@ -1706,7 +1733,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_expression','loop_expression') or item['type']=='if_expression' and returns=='rustunit' or item['type']=='expression_statement' and any(child['type']=='if_expression' for child in children(item)): has_loop=True;break
+                if item['type'] in ('while_expression','loop_expression','for_expression') or item['type']=='if_expression' and returns=='rustunit' or item['type']=='expression_statement' and any(child['type']=='if_expression' for child in children(item)): has_loop=True;break
                 pending.extend(children(item))
             rust_mutable={name:record['parameterMutable'].get(name,False) or name=='@this' and record['receiverMutable'] for name in scope}
             lowered=rust_cfg(body,scope,rust_mutable,returns) if has_loop else rust_block(body,scope,rust_mutable,returns)
