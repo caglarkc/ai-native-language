@@ -975,3 +975,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python function and module-runtime while lowering accepts a first-body `if condition: break` without loop `else`, implemented as an ordered short-circuit guard. A bigint module initializer loop returned 42 in P. Break elsewhere, loop `else`, general exception interactions and broad target verification remain open.
 
 - JavaScript/TypeScript bounded while/for lowering accepts an initial unlabeled `if (condition) break` and preserves test, guard, body and update order, including conditionless `for`. A JavaScript module-runtime loop with strict equality returned 42 in P; loose equality remains rejected. Other break positions, labels, continue and TypeScript target execution remain open.
+
+- Python while lowering accepts a first-body `if condition: continue` without loop `else`; the remainder executes only on the false path and the condition is rechecked in order. A module smoke with a state-changing guard skipped one iteration and returned 42. Multi-local branch joins, other continue positions and comprehensive verification remain open.

@@ -501,6 +501,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         if not guard.orelse and len(guard.body)==1 and isinstance(guard.body[0],ast.Break):
                             test_node=ast.BoolOp(op=ast.And(),values=[item.test,ast.UnaryOp(op=ast.Not(),operand=guard.test)])
                             body_items=body_items[1:]
+                        elif not guard.orelse and len(guard.body)==1 and isinstance(guard.body[0],ast.Continue):
+                            body_items=[ast.If(test=guard.test,body=[],orelse=body_items[1:])]
                     test,t=expr(test_node,condition,inner)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
                     body_scope=dict(inner);body=statements(body_items,body_scope,depth+1,loop=True)
