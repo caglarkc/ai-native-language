@@ -6,7 +6,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, Type, VMThrow, bounded_bigint, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -35,13 +35,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     def handler_items(handlers):
         if isinstance(handlers,dict):
             if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
-            return [(name,body,False) for name,body in handlers.items()]
+            return [(name,body,False,None) for name,body in handlers.items()]
         if not isinstance(handlers,list): fail('INVALID_PROGRAM','handlers')
         result=[];seen=set()
         for entry in handlers:
-            record(entry,('type','body'));name=entry['type']
+            record(entry,('type','body','bind') if 'bind' in entry else ('type','body'));name=entry['type']
             if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
-            seen.add(name);result.append((name,entry['body'],True))
+            seen.add(name);result.append((name,entry['body'],True,entry.get('bind')))
         return result
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
@@ -177,6 +177,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='arrayStore':
                     if not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array element type')
                 else: new_id(op['id']);scope[op['id']]=Type('i32') if kind=='arrayLength' else array.element
+            elif kind=='exceptionNew':
+                record(op,('op','id','name','ancestors','message'));names=[op['name']]+op['ancestors'] if isinstance(op['ancestors'],list) else []
+                if not names or len(names)>64 or any(not isinstance(x,str) or not x or len(x)>4096 for x in names) or len(set(names))!=len(names) or resolve(scope,op['message'])!=Type('unicode'): fail('INVALID_PROGRAM','exception construction')
+                new_id(op['id']);scope[op['id']]=Type('exception')
+            elif kind in ('exceptionMessage','exceptionIs'):
+                record(op,('op','id','value','name') if kind=='exceptionIs' else ('op','id','value'))
+                if resolve(scope,op['value'])!=Type('exception') or kind=='exceptionIs' and (not isinstance(op['name'],str) or not op['name']): fail('INVALID_PROGRAM','exception operand')
+                new_id(op['id']);scope[op['id']]=Type('bool') if kind=='exceptionIs' else Type('unicode')
+            elif kind=='throwValue':
+                record(op,('op','value'))
+                if resolve(scope,op['value'])!=Type('exception'): fail('INVALID_PROGRAM','exception throw')
             elif kind=='dynamicBox':
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
@@ -280,7 +291,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
                 checked=handler_items(handlers)
                 check(op['body'],TypeScope(scope),depth+1,expected_return)
-                for _,body,_ in checked: check(body,TypeScope(scope),depth+1,expected_return)
+                for _,body,_,bind in checked:
+                    local=TypeScope(scope)
+                    if bind is not None: new_id(bind);local[bind]=Type('exception')
+                    check(body,local,depth+1,expected_return)
                 check(op['finally'],TypeScope(scope),depth+1,expected_return)
             elif kind=='throw':
                 record(op,('op','type'))
@@ -310,9 +324,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             functions[op['id']]=op
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
-            if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_ in handler_items(op['handlers']))): return True
+            if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
         return False
     for fn in functions.values():
         local=TypeScope()
@@ -419,6 +433,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='exceptionNew': scope[op['id']]=ExceptionValue(op['name'],tuple(op['ancestors']),scope[op['message']])
+                elif kind=='exceptionMessage': scope[op['id']]=scope[op['value']].message
+                elif kind=='exceptionIs': scope[op['id']]=exception_matches(scope[op['value']],op['name'])
+                elif kind=='throwValue': return Completion.throwing(scope[op['value']])
                 elif kind=='dynamicBox': scope[op['id']]=DynamicValue(value_types[op['value']],scope[op['value']])
                 elif kind=='dynamicIs': scope[op['id']]=scope[op['value']].type==op['type']
                 elif kind=='dynamicUnbox':
@@ -476,13 +494,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='try':
                     pending=execute(op['body'],dict(scope),depth+1)
                     if pending.kind=='throw':
-                        for name,body,polymorphic in handler_items(op['handlers']):
-                            if exception_matches(pending.value,name) if polymorphic else pending.value==name:
-                                pending=execute(body,dict(scope),depth+1);break
+                        for name,body,polymorphic,bind in handler_items(op['handlers']):
+                            if exception_matches(pending.value,name) if polymorphic else (pending.value.type_name if isinstance(pending.value,ExceptionValue) else pending.value)==name:
+                                local=dict(scope)
+                                if bind is not None:
+                                    if not isinstance(pending.value,ExceptionValue): fail('UNSUPPORTED_FEATURE','exception payload unavailable')
+                                    local[bind]=pending.value
+                                pending=execute(body,local,depth+1);break
                     final=execute(op['finally'],dict(scope),depth+1)
                     if final.kind!='normal': return final
                     if pending.kind!='normal': return pending
-            except VMThrow as error: return Completion.throwing(error.type_name)
+            except VMThrow as error: return Completion.throwing(error.exception_value or error.type_name)
         return Completion.normal()
     result=execute(instructions,{'__types__':value_types})
     return (result,heap.events(),heap) if return_heap else (result,heap.events())

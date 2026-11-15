@@ -10,8 +10,9 @@ from .codec import fail
 
 class VMThrow(Exception):
     def __init__(self, type_name):
-        self.type_name=type_name
-        super().__init__(type_name)
+        self.exception_value=type_name if isinstance(type_name,ExceptionValue) else None
+        self.type_name=type_name.type_name if self.exception_value is not None else type_name
+        super().__init__(self.type_name)
 
 @dataclass(frozen=True)
 class Text:
@@ -115,7 +116,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','dynamic','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -127,7 +128,17 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+
+@dataclass(frozen=True)
+class ExceptionValue:
+    """Explicit exception type ancestry and immutable Unicode message."""
+    type_name: str
+    ancestors: tuple[str,...]
+    message: UnicodeText
+    def __post_init__(self):
+        names=(self.type_name,)+self.ancestors if isinstance(self.ancestors,tuple) else ()
+        if not names or len(names)>64 or len(set(names))!=len(names) or any(not isinstance(x,str) or not x or len(x)>4096 for x in names) or not isinstance(self.message,UnicodeText): fail('INVALID_PROGRAM','exception value')
 
 @dataclass(frozen=True)
 class DynamicValue:
@@ -159,6 +170,7 @@ class Heap:
         if value is None:
             if t.kind in ('ref','text','unicode','array','dict') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
+        if t.kind=='exception' and isinstance(value,ExceptionValue): return
         if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
@@ -277,7 +289,7 @@ class Completion:
     value: object = None
     def __post_init__(self):
         if self.kind not in ('normal','return','throw'): fail('INVALID_PROGRAM','completion kind')
-        if self.kind=='throw' and (not isinstance(self.value,str) or not self.value): fail('INVALID_PROGRAM','exception type')
+        if self.kind=='throw' and not isinstance(self.value,ExceptionValue) and (not isinstance(self.value,str) or not self.value): fail('INVALID_PROGRAM','exception type')
     @classmethod
     def normal(cls,value=None): return cls('normal',value)
     @classmethod
@@ -317,7 +329,9 @@ _EXCEPTION_PARENT={
 
 def exception_matches(thrown,caught):
     """Known Java exception hierarchy; unknown names match only exactly."""
-    if not isinstance(thrown,str) or not isinstance(caught,str): fail('INVALID_PROGRAM','exception type')
+    if not isinstance(caught,str): fail('INVALID_PROGRAM','exception type')
+    if isinstance(thrown,ExceptionValue): return thrown.type_name==caught or caught in thrown.ancestors
+    if not isinstance(thrown,str): fail('INVALID_PROGRAM','exception type')
     while thrown:
         if thrown==caught: return True
         thrown=_EXCEPTION_PARENT.get(thrown)

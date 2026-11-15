@@ -2,10 +2,10 @@
 import keyword
 from .codec import fail
 from .emit_python_v02 import emit_python
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_exception_objects
 
 def emit_python_str(program):
-    _,instructions=materialize(program);name=program.get('entryName')
+    _,instructions=materialize(program);reject_exception_objects(instructions);name=program.get('entryName')
     if not isinstance(name,str) or not name.isidentifier() or keyword.iskeyword(name) or name in ('_execute','_wrap','_div','_fop','_big_div','bounded_bigint','_text','UnicodeText','Text','Float64','Heap','Type','VMThrow','Completion','exception_matches','len','type','int','bool','str','isinstance','ValueError','RuntimeError','IndexError','TypeError','ZeroDivisionError'): fail('UNSUPPORTED_FEATURE','Python entry name')
     inputs=[op for op in instructions if op['op']=='input']
     if any(op['type'].kind not in ('unicode','i32','bigint','f64','bool') or op['type'].nullable for op in inputs): fail('UNSUPPORTED_FEATURE','Python string adapter inputs')

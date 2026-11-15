@@ -20,7 +20,7 @@ def _type(value,depth=0):
     if depth>32: fail('RESOURCE_LIMIT','array type depth')
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
-    if kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','unit') and set(value)=={'kind'}: return Type(kind)
+    if kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
     if kind in ('array','dict') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
@@ -96,8 +96,8 @@ def materialize(program):
                 elif isinstance(handlers,list):
                     out['handlers']=[]
                     for handler in handlers:
-                        if not isinstance(handler,dict) or set(handler)!={'type','body'}: fail('INVALID_PROGRAM','0.2 handler')
-                        out['handlers'].append({'type':handler['type'],'body':region(handler['body'],depth+1)})
+                        if not isinstance(handler,dict) or set(handler) not in ({'type','body'},{'type','body','bind'}): fail('INVALID_PROGRAM','0.2 handler')
+                        out['handlers'].append({**({'bind':handler['bind']} if 'bind' in handler else {}),'type':handler['type'],'body':region(handler['body'],depth+1)})
                 else: fail('INVALID_PROGRAM','0.2 handlers')
                 out['finally']=region(node.get('finally'),depth+1)
             elif node.get('op')=='if': out['then']=region(node.get('then'),depth+1);out['else']=region(node.get('else'),depth+1)
@@ -161,3 +161,15 @@ def reject_dict_abi(instructions, *, allow_scalar_handles=False):
     outputs={op['id'] for op in instructions if op.get('op')=='dictNew'}
     if not allow_scalar_handles and any(op.get('op')=='return' and op.get('value') in outputs for op in instructions):
         fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned handles')
+
+
+def reject_exception_objects(instructions):
+    """Targets must opt in before emitting payload-bearing exceptions."""
+    pending=[instructions]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if node.get('op') in ('exceptionNew','exceptionMessage','exceptionIs','throwValue') or 'bind' in node and 'body' in node and 'type' in node:
+                fail('UNSUPPORTED_FEATURE','exception object lowering unavailable')
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)

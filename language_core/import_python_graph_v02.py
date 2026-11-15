@@ -139,12 +139,14 @@ def import_python_graph(manifest,sources,*,program_id=None):
         if cls.bases:
             if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python base class binding')
             alias=cls.bases[0].id;base=bindings[module].get(alias,(module,alias))
-            if base not in classes: fail('UNRESOLVED_BINDING','Python base class')
-            prior=trees[module].body[:trees[module].body.index(original)]
-            if base[0]==module:
-                if classes[base] not in prior: fail('UNRESOLVED_BINDING','Python base initialized later')
-            elif not any(isinstance(item,ast.ImportFrom) and item.module==base[0] and any((a.asname or a.name)==alias and a.name==base[1] for a in item.names) for item in prior): fail('UNRESOLVED_BINDING','Python base imported later')
-            add_class(base);cls.bases=[ast.Name(id=class_encoded[base],ctx=ast.Load())]
+            builtin_exceptions={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError','LookupError','ArithmeticError','Exception','BaseException'}
+            if alias not in builtin_exceptions:
+                if base not in classes: fail('UNRESOLVED_BINDING','Python base class')
+                prior=trees[module].body[:trees[module].body.index(original)]
+                if base[0]==module:
+                    if classes[base] not in prior: fail('UNRESOLVED_BINDING','Python base initialized later')
+                elif not any(isinstance(item,ast.ImportFrom) and item.module==base[0] and any((a.asname or a.name)==alias and a.name==base[1] for a in item.names) for item in prior): fail('UNRESOLVED_BINDING','Python base imported later')
+                add_class(base);cls.bases=[ast.Name(id=class_encoded[base],ctx=ast.Load())]
         rewritten.append(cls);class_visiting.remove(key);class_done.add(key)
     for key in sorted(classes): add_class(key)
     for (module,name),original in sorted(functions.items()):

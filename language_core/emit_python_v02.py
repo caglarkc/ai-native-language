@@ -19,7 +19,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
     lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
     if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
@@ -76,6 +76,11 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='codePointLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_length()')
             elif kind=='codePointAt': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_at('+v(op['index'])+')')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
+            elif kind=='exceptionNew':
+                scope[op['id']]=Type('exception');lines.append(prefix+v(op['id'])+' = ExceptionValue('+repr(op['name'])+', '+repr(tuple(op['ancestors']))+', '+v(op['message'])+')')
+            elif kind=='exceptionMessage': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['value'])+'.message')
+            elif kind=='exceptionIs': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = exception_matches('+v(op['value'])+', '+repr(op['name'])+')')
+            elif kind=='throwValue': lines.append(prefix+'raise VMThrow('+v(op['value'])+')')
             elif kind=='dynamicBox':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = DynamicValue('+repr(scope[op['value']])+', '+v(op['value'])+')')
             elif kind=='dynamicIs':
@@ -147,10 +152,13 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
                 if op['handlers']:
                     lines.append(prefix+'except VMThrow as _error:')
-                    handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
-                    for index,(name,body,polymorphic) in enumerate(handlers):
-                        condition='exception_matches(_error.type_name, '+repr(name)+')' if polymorphic else '_error.type_name == '+repr(name)
-                        lines.append(indent+'    '+('if' if index==0 else 'elif')+' '+condition+':');emit(body,dict(scope),indent+'        ')
+                    handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
+                    for index,(name,body,polymorphic,bind) in enumerate(handlers):
+                        condition='exception_matches(_error.exception_value or _error.type_name, '+repr(name)+')' if polymorphic else '_error.type_name == '+repr(name)
+                        lines.append(indent+'    '+('if' if index==0 else 'elif')+' '+condition+':');local=dict(scope)
+                        if bind is not None:
+                            local[bind]=Type('exception');lines.append(indent+'        if _error.exception_value is None: raise RuntimeError("exception payload unavailable")');lines.append(indent+'        '+v(bind)+' = _error.exception_value')
+                        emit(body,local,indent+'        ')
                     lines.append(indent+'    else:');lines.append(indent+'        raise')
                 lines.append(prefix+'finally:');emit(op['finally'],dict(scope),indent+'    ')
             else: fail('UNSUPPORTED_FEATURE','0.2 operation lowering')
@@ -180,5 +188,5 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
     for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
-    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
+    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'
