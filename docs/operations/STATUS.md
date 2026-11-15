@@ -592,3 +592,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Payload taşıyan P exception nesnesi JavaScript/TypeScript üretimine eklendi; mesaj, ata eşleşmesi, handler bağlama ve rethrow içeren örnek Node'da `message` verdi. TypeScript derleyicisi çalıştırılmadı; örtük yerleşik hataların payload'u, traceback/cause ve kapsamlı doğrulama hâlâ eksik.
 
 - Payload taşıyan P exception nesnesi Java üretimine eklendi; public sonuçta immutable tür/ata/mesaj erişimi, handler bağlama ve rethrow vardır. Kalıtımlı yakalama ve iç içe rethrow örneği JDK 17'de `message` döndürdü. Yerleşik örtük hataların payload'u, traceback/cause ve kapsamlı doğrulama hâlâ eksik.
+
+- Payload taşıyan P exception nesnesi Go üretimine eklendi; tür/ata/mesaj, handler bağlama ve yeniden fırlatma örneği Go'da `message` döndürdü. Örtük hataların nesne payload'u, traceback/cause ve kapsamlı doğrulama hâlâ eksik.

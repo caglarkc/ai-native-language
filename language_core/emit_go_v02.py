@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -24,11 +24,10 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','dynamic':'Dynamic','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','dynamic':'Dynamic','exception':'*PException','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -37,7 +36,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -61,6 +60,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 if in_try: lines.append(indent+'panic(completion{value:'+ (v(op['value']) if kind=='return' else 'nil') +'})')
                 else: lines.append(indent+('return '+v(op['value']) if kind=='return' else 'return nil' if top else 'return'))
                 continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
+                lines.append(indent+'panic(vmThrow{kind:'+v(op['value'])+'.kind,payload:'+v(op['value'])+'})');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
                 lines.append(indent+'panic(vmThrow{kind:'+go_string(op['type'])+'})');continue
@@ -69,15 +71,17 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 lines.append(indent+'\tdefer func() {')
                 lines.extend(lower(op['finally'],dict(scope),indent+'\t\t',top=top,in_try=True))
                 lines.append(indent+'\t}()')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
                 if handlers:
                     lines.append(indent+'\tdefer func() {')
                     lines.append(indent+'\t\tif _panic := recover(); _panic != nil {')
                     lines.append(indent+'\t\t\t_error, _ok := _panic.(vmThrow); if !_ok { panic(_panic) }')
-                    for i,(name,body,polymorphic) in enumerate(handlers):
-                        test='_matches(_error.kind, '+go_string(name)+')' if polymorphic else '_error.kind == '+go_string(name)
-                        lines.append(indent+'\t\t\t'+('if' if i==0 else '} else if')+' '+test+' {')
-                        lines.extend(lower(body,dict(scope),indent+'\t\t\t\t',top=top,in_try=True))
+                    for i,(name,body,polymorphic,bind) in enumerate(handlers):
+                        test='_matchesThrow(_error, '+go_string(name)+')' if polymorphic else '_error.kind == '+go_string(name)
+                        lines.append(indent+'\t\t\t'+('if' if i==0 else '} else if')+' '+test+' {');local=dict(scope)
+                        if bind is not None:
+                            lines.append(indent+'\t\t\t\tif _error.payload==nil { panic("exception payload unavailable") }');lines.append(indent+'\t\t\t\t'+v(bind)+' := _error.payload; _ = '+v(bind));local[bind]=Type('exception')
+                        lines.extend(lower(body,local,indent+'\t\t\t\t',top=top,in_try=True))
                     lines.append(indent+'\t\t\t} else { panic(_panic) }')
                     lines.append(indent+'\t\t}')
                     lines.append(indent+'\t}()')
@@ -159,6 +163,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew': t=Type('exception');expression='&PException{kind:'+go_string(op['name'])+', ancestors:[]string{'+', '.join(go_string(x) for x in op['ancestors'])+'}, message:append([]int32{}, '+v(op['message'])+'.Points...)}'
+            elif kind=='exceptionMessage': t=Type('unicode');expression='&Unicode{Points:append([]int32{}, '+v(op['value'])+'.message...)}'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+go_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(scope[op['value']]))+',value:'+v(op['value'])+'}'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+go_string(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+go_string(repr(t))+').('+typename(t)+')'
@@ -197,57 +204,60 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             define(t,op['id'],expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Go 0.2 explicit terminal return required')
         return lines
-    lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
+    lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string; payload *PException }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
+           'type PException struct { kind string; ancestors []string; message []int32 }',
+           'func (e *PException) Type() string { return e.kind }; func (e *PException) Ancestors() []string { return append([]string{},e.ancestors...) }; func (e *PException) Message() *Unicode { return &Unicode{Points:append([]int32{},e.message...)} }',
+           'func _matchesException(e *PException,caught string) bool { if e.kind==caught { return true }; for _,x:=range e.ancestors { if x==caught { return true } }; return false }; func _matchesThrow(e vmThrow,caught string) bool { if e.payload!=nil { return _matchesException(e.payload,caught) }; return _matches(e.kind,caught) }',
            'type Dynamic struct { tag string; value any }',
-           'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{"python.TypeError"}) }; return x.value }',
+           'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{kind:"python.TypeError"}) }; return x.value }',
            'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
            'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
-           'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
-           'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
+           'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
+           'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
            'func _dictKey(k *Unicode) string { if k==nil { panic("INVALID_PROGRAM") }; b:=make([]byte,0,4*len(k.Points)); for _,x:=range k.Points { u:=uint32(x); b=append(b,byte(u>>24),byte(u>>16),byte(u>>8),byte(u)) }; return string(b) }',
            'func (h *Heap) dictNew(kind string) *Dict { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; d:=&Dict{id:h.sequence,kind:kind,values:map[string]any{}}; h.log("dict_new",d.id); return d }',
-           'func (h *Heap) dictLength(d *Dict) int32 { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("dict_length",d.id); return int32(len(d.values)) }',
-           'func (h *Heap) dictKeyAt(d *Dict,i int32) *Unicode { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int(i)>=len(d.order) { panic(vmThrow{"python.IndexError"}) }; key:=d.order[i]; points:=make([]int32,0,len(key)/4); for j:=0;j<len(key);j+=4 { points=append(points,int32(uint32(key[j])<<24 | uint32(key[j+1])<<16 | uint32(key[j+2])<<8 | uint32(key[j+3]))) }; h.log("dict_key_at",d.id,i); return &Unicode{points} }',
-           'func (h *Heap) dictContains(d *Dict,k *Unicode) bool { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; _,ok:=d.values[_dictKey(k)]; h.log("dict_contains",d.id,append([]int32{},k.Points...)); return ok }',
-           'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return _dictionaryValue(d.kind,v) }',
-           'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; v=_dictionaryValue(d.kind,v); h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points); d.order=append(d.order,key) } }',
-           'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); for i,x:=range d.order { if x==key { d.order=append(d.order[:i],d.order[i+1:]...); break } }; h.elements--; h.keyUnits-=len(k.Points) }',
-           'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil); case "dict": value=(*Dict)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
-           'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
-           'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{"java.lang.ArrayIndexOutOfBoundsException"}) } }',
+           'func (h *Heap) dictLength(d *Dict) int32 { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("dict_length",d.id); return int32(len(d.values)) }',
+           'func (h *Heap) dictKeyAt(d *Dict,i int32) *Unicode { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if i<0 || int(i)>=len(d.order) { panic(vmThrow{kind:"python.IndexError"}) }; key:=d.order[i]; points:=make([]int32,0,len(key)/4); for j:=0;j<len(key);j+=4 { points=append(points,int32(uint32(key[j])<<24 | uint32(key[j+1])<<16 | uint32(key[j+2])<<8 | uint32(key[j+3]))) }; h.log("dict_key_at",d.id,i); return &Unicode{points} }',
+           'func (h *Heap) dictContains(d *Dict,k *Unicode) bool { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; _,ok:=d.values[_dictKey(k)]; h.log("dict_contains",d.id,append([]int32{},k.Points...)); return ok }',
+           'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{kind:"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return _dictionaryValue(d.kind,v) }',
+           'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; v=_dictionaryValue(d.kind,v); h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points); d.order=append(d.order,key) } }',
+           'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{kind:"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); for i,x:=range d.order { if x==key { d.order=append(d.order[:i],d.order[i+1:]...); break } }; h.elements--; h.keyUnits-=len(k.Points) }',
+           'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{kind:"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil); case "dict": value=(*Dict)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
+           'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
+           'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) } }',
            'func (h *Heap) arrayLoad(a *Arr, i int32) any { h.arrayIndex(a,i); h.log("array_load",a.id,i); return a.values[i] }',
-           'func (h *Heap) arrayAppend(a *Arr,value any) { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if len(a.values)>=1000000 || h.elements>=1000000 { panic("RESOURCE_LIMIT") }; h.log("array_append",a.id,len(a.values)); a.values=append(a.values,value); h.elements++ }',
+           'func (h *Heap) arrayAppend(a *Arr,value any) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if len(a.values)>=1000000 || h.elements>=1000000 { panic("RESOURCE_LIMIT") }; h.log("array_append",a.id,len(a.values)); a.values=append(a.values,value); h.elements++ }',
            'func (h *Heap) arrayStore(a *Arr, i int32, value any) { h.arrayIndex(a,i); h.log("array_store",a.id,i); a.values[i]=value }',
            'type Text struct { Units []uint16 }', 'type Unicode struct { Points []int32 }',
-           'func _text(s *Text) *Text { if s == nil { panic(vmThrow{"java.lang.NullPointerException"}) }; return s }',
+           'func _text(s *Text) *Text { if s == nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; return s }',
            'func _textEqual(a, b *Text) bool { if a == nil || b == nil { return a == b }; if len(a.Units)!=len(b.Units) { return false }; for i,x := range a.Units { if x!=b.Units[i] { return false } }; return true }',
            'func _unicodeEqual(a, b *Unicode) bool { if a == nil || b == nil { return a == b }; if len(a.Points)!=len(b.Points) { return false }; for i,x := range a.Points { if x!=b.Points[i] { return false } }; return true }',
            'func _concat(a, b *Text) *Text { if len(a.Units)+len(b.Units)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]uint16,0,len(a.Units)+len(b.Units)); out=append(out,a.Units...); out=append(out,b.Units...); return &Text{out} }',
            'func _bytesConcat(a, b string) string { if len(a)+len(b)>1000000 { panic("RESOURCE_LIMIT") }; return a+b }',
            'func _unicodeConcat(a, b *Unicode) *Unicode { if len(a.Points)+len(b.Points)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]int32,0,len(a.Points)+len(b.Points)); out=append(out,a.Points...); out=append(out,b.Points...); return &Unicode{out} }',
-           'func _unicodeAt(s *Unicode, i int32) *Unicode { n:=int64(i); if n<0 { n+=int64(len(s.Points)) }; if n<0 || n>=int64(len(s.Points)) { panic(vmThrow{"python.IndexError"}) }; return &Unicode{[]int32{s.Points[n]}} }',
-           'func _charAt(s *Text, i int32) int32 { s=_text(s); if i<0 || int64(i)>=int64(len(s.Units)) { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; return int32(s.Units[i]) }',
+           'func _unicodeAt(s *Unicode, i int32) *Unicode { n:=int64(i); if n<0 { n+=int64(len(s.Points)) }; if n<0 || n>=int64(len(s.Points)) { panic(vmThrow{kind:"python.IndexError"}) }; return &Unicode{[]int32{s.Points[n]}} }',
+           'func _charAt(s *Text, i int32) int32 { s=_text(s); if i<0 || int64(i)>=int64(len(s.Units)) { panic(vmThrow{kind:"java.lang.StringIndexOutOfBoundsException"}) }; return int32(s.Units[i]) }',
            'func _width(s *Text, i int) int { if s.Units[i]>=0xd800 && s.Units[i]<=0xdbff && i+1<len(s.Units) && s.Units[i+1]>=0xdc00 && s.Units[i+1]<=0xdfff { return 2 }; return 1 }',
            'func _codePointLength(s *Text) int32 { s=_text(s); n:=int32(0); for i:=0;i<len(s.Units); { i+=_width(s,i); n++ }; return n }',
-           'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }',
-           'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }',
-           'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
+           'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{kind:"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{kind:"java.lang.StringIndexOutOfBoundsException"}) }',
+           'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }',
+           'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{kind:"java.lang.ArithmeticException"}) }; return a / b }']
     if has_f64:
         lines.insert(1,'import "math"')
         lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "f64": value=F64(0);') for line in lines]
         lines.extend(['type F64 uint64',
-          'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64Div": z=x/y; default: panic("INVALID_PROGRAM") }; return F64(math.Float64bits(z)) }',
+          'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{kind:"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64Div": z=x/y; default: panic("INVALID_PROGRAM") }; return F64(math.Float64bits(z)) }',
           'func _f64Compare(a,b F64,k string) bool { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); switch k { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: panic("INVALID_PROGRAM") } }'])
     if has_bigint:
         lines.insert(1,'import "math/big"')
         lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "bigint": value=big.NewInt(0);') for line in lines]
         lines.extend(['func _big(x *big.Int) *big.Int { if x==nil || len(new(big.Int).Abs(x).String())>4096 { panic("RESOURCE_LIMIT") }; return x }',
           'func _bigParse(s string) *big.Int { x,ok:=new(big.Int).SetString(s,10); if !ok { panic("INVALID_PROGRAM") }; return _big(x) }',
-          'func _bigDiv(a,b *big.Int,kind string) *big.Int { if b.Sign()==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; q,r:=new(big.Int),new(big.Int); q.QuoRem(a,b,r); if r.Sign()!=0 && a.Sign()!=b.Sign() { q.Sub(q,big.NewInt(1)); r.Add(r,b) }; if kind=="floorDiv" { return _big(q) }; return _big(r) }',
-          'func _unicodeAtBig(s *Unicode,i *big.Int) *Unicode { if !i.IsInt64() || i.Int64() < -2147483648 || i.Int64()>2147483647 { panic(vmThrow{"python.IndexError"}) }; return _unicodeAt(s,int32(i.Int64())) }'])
+          'func _bigDiv(a,b *big.Int,kind string) *big.Int { if b.Sign()==0 { panic(vmThrow{kind:"python.ZeroDivisionError"}) }; q,r:=new(big.Int),new(big.Int); q.QuoRem(a,b,r); if r.Sign()!=0 && a.Sign()!=b.Sign() { q.Sub(q,big.NewInt(1)); r.Add(r,b) }; if kind=="floorDiv" { return _big(q) }; return _big(r) }',
+          'func _unicodeAtBig(s *Unicode,i *big.Int) *Unicode { if !i.IsInt64() || i.Int64() < -2147483648 || i.Int64()>2147483647 { panic(vmThrow{kind:"python.IndexError"}) }; return _unicodeAt(s,int32(i.Int64())) }'])
     if effect_manifest is not None:
         lines.insert(1, 'import ("crypto/sha256"; "encoding/hex")')
         lines.append('func _effectValue(x any, kind string) any { switch kind { case "bool": if _,ok:=x.(bool); ok { return x }; case "i32": if _,ok:=x.(int32); ok { return x }; case "i64": if _,ok:=x.(int64); ok { return x }; case "bytes": if v,ok:=x.(string); ok && len(v)<=1000000 { return v } }; panic("invalid effect result") }')
@@ -317,7 +327,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='dict':
             arg=v(op['id']);lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)+' { panic("invalid dictionary handle") }')
     if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { value=&DictionaryHandle{owner:_heap,value:d} }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
+    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { value=&DictionaryHandle{owner:_heap,value:d} }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
