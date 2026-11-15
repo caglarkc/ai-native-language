@@ -49,7 +49,7 @@ class SharedProject:
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
-        self._types={};self._values={};self._entries={};classes={};parents={}
+        self._types={};self._values={};self._entries={};self._programs={};classes={};parents={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
             name=declaration['name']
@@ -68,7 +68,7 @@ class SharedProject:
                 for child,parent in getattr(own,'parents',{}).items():
                     if child in parents and parents[child]!=parent: fail('INCOMPATIBLE_BUNDLE','shared parent conflict')
                     parents[child]=parent
-                self._entries[(module['name'],entry['name'])]=(own,instructions)
+                self._entries[(module['name'],entry['name'])]=(own,instructions);self._programs[(module['name'],entry['name'])]=entry['program']
                 stack=[instructions]
                 while stack:
                     node=stack.pop()
@@ -160,10 +160,23 @@ class SharedProject:
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self._check_value(t,value)
         self.heap._log(('global_store',name));self._values[name]=value
-    def run(self,module,name,*,arguments=None,max_steps=100000):
-        if (module,name) not in self._entries: fail('UNRESOLVED_BINDING','public entry')
-        classes,instructions=self._entries[(module,name)];before=len(self.heap.events())
-        result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self,max_bigint_digits=self._max_bigint_digits)
+    def run(self,module,name,*,arguments=None,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
+        key=(module,name)
+        if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
+        classes,instructions=self._entries[key];before=len(self.heap.events());handlers=None
+        bindings=(effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
+        if any(item is not None for item in bindings):
+            if any(item is None for item in bindings): fail('INVALID_FORMAT','complete effect binding required')
+            from .effects_v02 import validate_effect_manifest,bind_effects
+            validate_effect_manifest(self._programs[key],effect_manifest)
+            adapters=bind_effects(effect_manifest,effect_artifacts,effect_adapters,effect_permissions);handlers={};stack=[instructions]
+            while stack:
+                node=stack.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': handlers[node['id']]=adapters[node['symbol']]
+                    stack.extend(node.values())
+                elif isinstance(node,list): stack.extend(node)
+        result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self,effect_handlers=handlers,max_bigint_digits=self._max_bigint_digits)
         return result,events[before:]
     def globals(self): return copy.deepcopy(self._values)
 
