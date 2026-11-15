@@ -4,6 +4,7 @@ The closed profiles include bounded Kotlin, C#, PHP, Rust and Lua object subsets
 Unsupported syntax fails closed; language runtimes, external linkage and
 dependency artifacts remain unverified.
 """
+import hashlib
 import json
 import re
 import secrets
@@ -21,9 +22,10 @@ from .csharp_string_v02 import csharp_quoted_string
 _PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool','string':'text'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
-def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False):
+def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False,nominal_namespace=None):
     if language not in _PROFILES: fail('UNSUPPORTED_FEATURE','source language')
     if type(project_handles) is not bool or project_handles and language!='rust': fail('INVALID_FORMAT','source object entry mode')
+    if nominal_namespace is not None and (language!='rust' or not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','source nominal namespace')
     if not isinstance(source,str): fail('INVALID_FORMAT','source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -303,7 +305,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
+    revision=ident()
+    def class_id(name):
+        if nominal_namespace is None: return ident()
+        value=hashlib.sha256(('rust-class\0'+nominal_namespace+'\0'+hashlib.sha256(raw).hexdigest()+'\0'+name).encode('utf-8')).hexdigest()[:32]
+        if value=='0'*32 or value in issued: fail('CONFLICT','Rust nominal identity collision')
+        issued.add(value);return value
+    class_ids={name:class_id(name) for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
     def descriptor(kind):
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):

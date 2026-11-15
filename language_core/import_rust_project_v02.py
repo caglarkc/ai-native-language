@@ -14,7 +14,7 @@ from .codec import fail
 from .import_syntax_v02 import import_syntax
 
 
-def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20,project_handles=False):
+def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20,project_handles=False,nominal_namespace=None):
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or root_source not in sources or entry_source not in sources: fail('INVALID_FORMAT','Rust source context')
     helper=Path(__file__).parent/'tree_sitter'/'parse.py';dependencies=Path(__file__).resolve().parent.parent/'.agent-local'/'tree-sitter'
     if not dependencies.is_dir(): fail('UNSUPPORTED_FEATURE','Tree-sitter dependencies unavailable')
@@ -63,7 +63,7 @@ def import_rust_include(sources,*,root_source,entry_source,entry_name,program_id
     if visited!=set(sources): fail('UNRESOLVED_BINDING','unused Rust source')
     if entry_name is not None and entry_name not in entry_names: fail('UNRESOLVED_BINDING','Rust entry source')
     if entry_name is None and function_count!=1: fail('UNSUPPORTED_FEATURE','choose Rust entry')
-    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=entry_name,program_id=program_id,timeout=timeout,project_handles=project_handles)
+    return import_syntax('\n'.join(pieces)+'\n',language='rust',entry_name=entry_name,program_id=program_id,timeout=timeout,project_handles=project_handles,nominal_namespace=nominal_namespace)
 
 
 def import_rust_modules(sources,*,root_source,entry_source,entry_name,program_id=None,timeout=20):
