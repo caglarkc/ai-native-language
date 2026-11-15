@@ -64,21 +64,48 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
   if(stmt is IfStatement && stmt.elseStatement!=null) return {'kind':'if','condition':expression(stmt.expression,vars,functions),'then':statement(stmt.thenStatement,vars,functions,depth+1),'else':statement(stmt.elseStatement!,vars,functions,depth+1)};
   reject();
 }
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   try {
-    final bytes=await stdin.fold<List<int>>([], (a,b) { if(a.length+b.length>1048576) reject(); return a..addAll(b); });
-    final source=utf8.decode(bytes,allowMalformed:false); final path='${Directory.current.path}/input.dart';
-    final overlay=OverlayResourceProvider(PhysicalResourceProvider.INSTANCE); overlay.setOverlay(path,content:source,modificationStamp:0);
-    final r=await resolveFile(path:path,resourceProvider:overlay);
-    if(r is! ResolvedUnitResult || r.diagnostics.any((d)=>d.severity==Severity.error) || r.unit.directives.isNotEmpty || r.unit.declarations.isEmpty || r.unit.declarations.length>1000) reject();
-    final functions=<Object,String>{};
-    for(final d in r.unit.declarations) {
-      if(d is! FunctionDeclaration || d.isGetter || d.isSetter || d.externalKeyword!=null || d.augmentKeyword!=null || d.functionExpression.typeParameters!=null || d.declaredFragment==null || d.metadata.isNotEmpty) reject();
-      functions[d.declaredFragment!.element]=d.name.lexeme;
+    final multi=args.length==1 && args[0]=='multi'; if(args.isNotEmpty && !multi) reject();
+    final limit=multi?33554432:1048576;
+    final bytes=await stdin.fold<List<int>>([], (a,b) { if(a.length+b.length>limit) reject(); return a..addAll(b); });
+    final raw=utf8.decode(bytes,allowMalformed:false); final overlay=OverlayResourceProvider(PhysicalResourceProvider.INSTANCE);
+    final paths=<String,String>{}; String root;
+    if(multi) {
+      final data=jsonDecode(raw); if(data is! Map || data['root'] is! String || data['files'] is! List || (data['files'] as List).isEmpty || (data['files'] as List).length>100) reject();
+      root=data['root'] as String;
+      for(final item in data['files'] as List) {
+        if(item is! Map || item['path'] is! String || item['source'] is! String) reject();
+        final name=item['path'] as String, source=item['source'] as String;
+        if(!RegExp(r'^[A-Za-z_][A-Za-z0-9_]*\.dart$').hasMatch(name) || paths.containsKey(name) || utf8.encode(source).length>1048576) reject();
+        final path='${Directory.current.path}/$name';paths[name]=path;overlay.setOverlay(path,content:source,modificationStamp:0);
+      }
+      if(!paths.containsKey(root)) reject();
+    } else {
+      root='input.dart';final path='${Directory.current.path}/$root';paths[root]=path;overlay.setOverlay(path,content:raw,modificationStamp:0);
     }
+    final r=await resolveFile(path:paths[root]!,resourceProvider:overlay);
+    if(r is! ResolvedUnitResult || r.diagnostics.any((d)=>d.severity==Severity.error)) reject();
+    List<ResolvedUnitResult> units;
+    if(multi) {
+      final library=await r.session.getResolvedLibrary(paths[root]!);
+      if(library is! ResolvedLibraryResult || library.units.length!=paths.length) reject();
+      units=library.units;
+      if(units.any((u)=>!paths.values.contains(u.path) || u.diagnostics.any((d)=>d.severity==Severity.error))) reject();
+      for(final u in units) {
+        if(u.path==paths[root]) { if(u.unit.directives.any((d)=>d is! PartDirective)) reject(); }
+        else { if(u.unit.directives.length!=1 || u.unit.directives.first is! PartOfDirective) reject(); }
+      }
+    } else { if(r.unit.directives.isNotEmpty) reject(); units=[r]; }
+    final functions=<Object,String>{}, declarations=<FunctionDeclaration>[]; final sourceOf=<Object,String>{};
+    for(final u in units) for(final d in u.unit.declarations) {
+      if(d is! FunctionDeclaration || d.isGetter || d.isSetter || d.externalKeyword!=null || d.augmentKeyword!=null || d.functionExpression.typeParameters!=null || d.declaredFragment==null || d.metadata.isNotEmpty) reject();
+      functions[d.declaredFragment!.element]=d.name.lexeme;declarations.add(d);sourceOf[d.declaredFragment!.element]=paths.entries.firstWhere((e)=>e.value==u.path).key;
+    }
+    if(declarations.isEmpty || declarations.length>1000) reject();
     final out=<Object>[];
-    for(final d in r.unit.declarations) {
-      final fn=d as FunctionDeclaration; final ps=fn.functionExpression.parameters;
+    for(final fn in declarations) {
+      final ps=fn.functionExpression.parameters;
       if(ps==null || ps.parameters.length>64 || fn.functionExpression.body.isAsynchronous || fn.functionExpression.body.isGenerator) reject();
       final params=<Map<String,Object?>>[]; final vars=<Object,String>{};
       for(final p in ps.parameters) {
@@ -89,7 +116,7 @@ Future<void> main() async {
       if(body is BlockFunctionBody) { bodyNode=statement(body.block,vars,functions); }
       else if(body is ExpressionFunctionBody) { bodyNode={'kind':'return','value':expression(body.expression,vars,functions)}; }
       else { reject(); }
-      out.add({'name':fn.name.lexeme,'public':!fn.name.lexeme.startsWith('_'),'params':params,'returns':kind(fn.returnType?.type),'body':bodyNode});
+      out.add({'name':fn.name.lexeme,'public':!fn.name.lexeme.startsWith('_'),'params':params,'returns':kind(fn.returnType?.type),'body':bodyNode,'source':sourceOf[fn.declaredFragment!.element]});
     }
     final result=jsonEncode({'functions':out}); if(utf8.encode(result).length>8388608) reject();stdout.write(result);
   } catch (_) { stderr.writeln('unsupported Dart source'); exitCode=2; }
