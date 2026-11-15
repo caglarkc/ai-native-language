@@ -17,7 +17,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
@@ -25,7 +26,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','address','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     pending=[instructions];has_cfg_jump=False;has_state=False
     while pending:
         item=pending.pop()
@@ -101,6 +102,13 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dictGet': t=scope[op['dict']].element;expr='$_heap->dictGet('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'$_heap->dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif k=='dictDelete': out.append(indent+'$_heap->dictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
+            elif k=='addressFromArray': t=Type('address',element=scope[op['array']].element);expr='$_heap->addressArray('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expr='$_heap->addressField('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='addressAdd': t=Type('address',element=scope[op['address']].element);expr='$_heap->addressAdd('+v(op['address'])+', '+v(op['delta'])+')'
+            elif k=='addressLoad': t=scope[op['address']].element;expr='$_heap->addressLoad('+v(op['address'])+')'
+            elif k=='addressStore': out.append(indent+'$_heap->addressStore('+v(op['address'])+', '+v(op['value'])+');');continue
+            elif k in ('addressEq','addressLt','addressDiff'): t=Type('i64' if k=='addressDiff' else 'bool');expr='$_heap->addressCompare('+v(op['left'])+', '+v(op['right'])+', '+text({'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[k])+')'
+            elif k=='addressInvalidate': out.append(indent+'$_heap->addressInvalidate('+v(op['base'])+');');continue
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='$_heap->arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='gmp_init($_heap->arrayLength('+v(op['array'])+'),10)'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='$_heap->arrayLoad('+v(op['array'])+', '+v(op['index'])+')'
@@ -201,7 +209,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'class Obj { public int $id; public string $kind; public array $fields; function __construct($id,$kind,$fields) { $this->id=$id; $this->kind=$kind; $this->fields=$fields; } }',
            'class Arr { public int $id; public string $kind; public array $values; function __construct($id,$kind,$values) { $this->id=$id; $this->kind=$kind; $this->values=$values; } }',
            'class PDict { public int $id; public string $kind; public array $values=[]; function __construct($id,$kind) { $this->id=$id; $this->kind=$kind; } }',
-           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[]; public array $objects=[]; public array $dictionaries=[]; public array $arrays=[];',
+           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[]; public array $objects=[]; public array $dictionaries=[]; public array $arrays=[]; private array $addresses=[],$addressEpoch=[],$addressDead=[];',
            '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
            '  function objectClass($o) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); return $o->kind; }',
            '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$kind,$fields); $this->objects[spl_object_id($o)]=$o; $this->log(["allocate",$o->id,$kind]); return $o; }',
@@ -218,8 +226,17 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
            '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
            '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',
-           '  function arrayAppend($a,$v) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(count($a->values)>=1000000 || $this->elements>=1000000) throw new RuntimeException("RESOURCE_LIMIT"); $this->log(["array_append",$a->id,count($a->values)]); $a->values[]=$v; $this->elements++; }',
-           '  function arrayPop($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $n=count($a->values); if($n===0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); $this->log(["array_pop",$a->id,$n-1]); array_pop($a->values); $this->elements--; }',
+           '  private function addressMint($base,$field,$offset) { $id=spl_object_id($base); if(isset($this->addressDead[$id])) throw new VMThrow("c.UndefinedBehavior"); if(count($this->addresses)>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $p=new stdClass(); $this->addresses[spl_object_id($p)]=[$p,$base,$field,$offset,$this->addressEpoch[$id]??0]; return $p; }',
+           '  private function addressCheck($p) { if($p===null) throw new VMThrow("c.UndefinedBehavior"); if(!is_object($p) || !isset($this->addresses[spl_object_id($p)]) || $this->addresses[spl_object_id($p)][0]!==$p) throw new InvalidArgumentException("invalid address"); $a=$this->addresses[spl_object_id($p)]; $id=spl_object_id($a[1]); if(isset($this->addressDead[$id]) || ($this->addressEpoch[$id]??0)!==$a[4]) throw new VMThrow("c.UndefinedBehavior"); $n=$a[2]===null ? count($a[1]->values) : 1; if($a[3]<0 || $a[3]>$n) throw new VMThrow("c.UndefinedBehavior"); return [$a,$n]; }',
+           '  function addressArray($a,$i) { if($a===null) throw new VMThrow("c.UndefinedBehavior"); if(!isset($this->arrays[spl_object_id($a)]) || $this->arrays[spl_object_id($a)]!==$a) throw new InvalidArgumentException("foreign array"); $n=count($a->values); if(gmp_cmp($i,0)<0 || gmp_cmp($i,$n)>0) throw new VMThrow("c.UndefinedBehavior"); return $this->addressMint($a,null,gmp_intval($i)); }',
+           '  function addressField($o,$f) { if($o===null) throw new VMThrow("c.UndefinedBehavior"); if(!isset($this->objects[spl_object_id($o)]) || $this->objects[spl_object_id($o)]!==$o || !array_key_exists($f,$o->fields)) throw new InvalidArgumentException("invalid field"); return $this->addressMint($o,$f,0); }',
+           '  function addressAdd($p,$d) { [$a,$n]=$this->addressCheck($p); if(gmp_cmp($d,-$a[3])<0 || gmp_cmp($d,$n-$a[3])>0) throw new VMThrow("c.UndefinedBehavior"); return $this->addressMint($a[1],$a[2],$a[3]+gmp_intval($d)); }',
+           '  function addressLoad($p) { [$a,$n]=$this->addressCheck($p); if($a[3]===$n) throw new VMThrow("c.UndefinedBehavior"); return $a[2]===null ? $this->arrayLoad($a[1],gmp_init($a[3])) : $this->load($a[1],$a[2]); }',
+           '  function addressStore($p,$v) { [$a,$n]=$this->addressCheck($p); if($a[3]===$n) throw new VMThrow("c.UndefinedBehavior"); if($a[2]===null) $this->arrayStore($a[1],gmp_init($a[3]),$v); else $this->store($a[1],$a[2],$v); }',
+           '  function addressCompare($p,$q,$op) { if($op==="eq" && ($p===null || $q===null)) return $p===$q; [$a,$na]=$this->addressCheck($p); [$b,$nb]=$this->addressCheck($q); if($a[1]!==$b[1] || $a[2]!==$b[2]) throw new VMThrow("c.UnsupportedPointerComparison"); return $op==="eq" ? $a[3]===$b[3] : ($op==="lt" ? $a[3]<$b[3] : gmp_init($a[3]-$b[3])); }',
+           '  function addressInvalidate($base) { $id=spl_object_id($base); if(($this->arrays[$id]??null)!==$base && ($this->objects[$id]??null)!==$base) throw new InvalidArgumentException("invalid address base"); $this->addressDead[$id]=true; }',
+           '  function arrayAppend($a,$v) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(count($a->values)>=1000000 || $this->elements>=1000000) throw new RuntimeException("RESOURCE_LIMIT"); $this->log(["array_append",$a->id,count($a->values)]); $a->values[]=$v; $this->elements++; $id=spl_object_id($a); $this->addressEpoch[$id]=($this->addressEpoch[$id]??0)+1; }',
+           '  function arrayPop($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $n=count($a->values); if($n===0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); $this->log(["array_pop",$a->id,$n-1]); array_pop($a->values); $this->elements--; $id=spl_object_id($a); $this->addressEpoch[$id]=($this->addressEpoch[$id]??0)+1; }',
            '  function arrayStore($a,$i,$v) { $j=$this->check($a,$i); $this->log(["array_store",$a->id,$j]); $a->values[$j]=$v; }', '}',
            'function _text($s) { if($s===null) throw new VMThrow("java.lang.NullPointerException"); return $s; }',
            'function _concat($a,$b) { if(count($a)+count($b)>1000000) throw new RuntimeException("RESOURCE_LIMIT"); return array_merge($a,$b); }',
