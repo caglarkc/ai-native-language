@@ -547,21 +547,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             def cfg_condition(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='forOfCondition':
                     array,kind=local[node['array']];index,index_kind=local[node['counter']]
-                    if not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
-                    length=ident();test=ident();region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
+                    if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
+                    length=ident();test=ident();region.extend([{'op':'codePointLength','id':length,'text':array} if kind=='text' else {'op':'arrayLength','id':length,'array':array},{'op':'lt','id':test,'left':index,'right':length}]);return test,'bool'
                 value,t=expression(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='forOfInit':
                     array,kind=expression(item['source'],region,local,depth)
-                    if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
-                    element=kind.split(':')[1];zero=ident();initial=ident()
+                    if kind!='text' and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
+                    element='text' if kind=='text' else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
                     region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=(initial,element);mutable[item['binding']]=item['mutable'];return region
                 if synthetic=='forOfValue':
                     array,kind=local[item['array']];index,index_kind=local[item['counter']]
-                    if not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
-                    element=kind.split(':')[1];value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':index});local[item['binding']]=(array_unbox(value,element,region),element);return region
+                    if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
+                    element='text' if kind=='text' else kind.split(':')[1];value=ident()
+                    if kind=='text': region.append({'op':'codePointAt','id':value,'text':array,'index':index})
+                    else: region.append({'op':'arrayLoad','id':value,'array':array,'index':index});value=array_unbox(value,element,region)
+                    local[item['binding']]=(value,element);return region
                 if synthetic=='forOfAdvance':
                     index,t=local[item['counter']]
                     if t!='i32': fail('INVALID_PROGRAM','JavaScript for-of index')
