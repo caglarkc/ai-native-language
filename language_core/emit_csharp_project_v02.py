@@ -21,7 +21,9 @@ def emit_csharp_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='Run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_csharp(program,global_manifest=manifest);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_csharp(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','C# emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
@@ -49,6 +51,7 @@ def emit_csharp_project(collection):
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=['  private static object _objectValue(string kind,object value) { if(kind=="bool" && value is bool || kind=="i32" && value is int || kind=="i64" && value is long || kind=="f64" && value is F64) return value; if(kind=="bigint" && value is System.Numerics.BigInteger) return _big((System.Numerics.BigInteger)value); if(kind=="unicode" && value is int[]) { var a=(int[])value; if(a.Length>1000000) throw new System.ArgumentException(); foreach(var x in a) if(x<0 || x>1114111) throw new System.ArgumentException(); return a.Clone(); } throw new System.ArgumentException("invalid field"); }',
+      '  private static object _objectField(Project p,object value,string[] allowed,bool nullable) { if(value==null && nullable) return null; var h=value as ObjectHandle; if(h==null || h.owner!=p.heap || h.value==null || h.value.Owner!=p.heap || System.Array.IndexOf(allowed,h.value.Kind)<0) throw new System.ArgumentException("invalid object field"); p.heap.CheckOwnedAlive(h.value); return h.value; }',
       '  public static ObjectHandle NewObject(Project project,string kind,System.Collections.Generic.Dictionary<string,object> fields) { if(project==null || fields==null) throw new System.ArgumentException();']
     kinds=('bool','i32','i64','bigint','f64','unicode')
     tag_checks=' '.join('if(d.Tag=='+cs(repr(Type(k)))+') return new Dynamic(d.Tag,_objectValue('+cs(k)+',d.Value));' for k in kinds)
@@ -57,10 +60,10 @@ def emit_csharp_project(collection):
     ref_cases=' '.join('if(kind=='+cs(repr(Type('ref',cid)))+') { var o=value is ObjectHandle ? ((ObjectHandle)value).value : value as Obj; if(o==null || !('+ ' || '.join('o.Kind=='+cs(child) for child in classes if cid in class_mro[child])+')) throw new System.ArgumentException(); return o; }' for cid in classes)
     api[0]=api[0].replace('{ if(kind=="bool"', '{ '+branch+ref_cases+' if(kind=="bool"')
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
-        keys=', '.join(cs(name) for name in fields);checks=', '.join('_objectValue('+cs(t.kind)+',fields['+cs(name)+'])' for name,t in fields.items());exists=' || '.join('!fields.ContainsKey('+cs(name)+')' for name in fields) or 'false'
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        keys=', '.join(cs(name) for name in fields);checks=', '.join(('_objectField(project,fields['+cs(name)+'],new string[]{'+', '.join(cs(child) for child in classes if t.nominal in class_mro[child])+'},'+str(t.nullable).lower()+')') if t.kind=='ref' else '_objectValue('+cs(t.kind)+',fields['+cs(name)+'])' for name,t in fields.items());exists=' || '.join('!fields.ContainsKey('+cs(name)+')' for name in fields) or 'false'
         api.append('    if(kind=='+cs(cid)+') { if(fields.Count!='+str(len(fields))+' || '+exists+') throw new System.ArgumentException(); return new ObjectHandle { owner=project.heap,value=project.heap.Allocate(kind,new string[]{'+keys+'},new object[]{'+checks+'}) }; }')
-    api.extend(['    throw new System.ArgumentException("unsupported object class");','  }', '  public static System.Collections.Generic.Dictionary<string,object> ObjectFields(Project project,ObjectHandle handle) { if(project==null || handle==null || handle.owner!=project.heap) throw new System.ArgumentException(); var result=new System.Collections.Generic.Dictionary<string,object>(); foreach(var item in handle.value.Fields) result.Add(item.Key,item.Value is int[] ? ((int[])item.Value).Clone() : item.Value); return result; }', '  private static string _listKind(string kind) {'])
+    api.extend(['    throw new System.ArgumentException("unsupported object class");','  }', '  public static System.Collections.Generic.Dictionary<string,object> ObjectFields(Project project,ObjectHandle handle) { if(project==null || handle==null || handle.owner!=project.heap) throw new System.ArgumentException(); project.heap.CheckOwnedAlive(handle.value); var result=new System.Collections.Generic.Dictionary<string,object>(); foreach(var item in handle.value.Fields) result.Add(item.Key,item.Value is int[] ? ((int[])item.Value).Clone() : item.Value is Obj ? new ObjectHandle { owner=project.heap,value=(Obj)item.Value } : item.Value); return result; }', '  private static string _listKind(string kind) {'])
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
