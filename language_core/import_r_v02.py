@@ -97,6 +97,19 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         body=[{'op':'dictGet','id':parent_value,'dict':cursor,'key':parent_key},{'op':'dynamicUnbox','id':next_env,'value':parent_value,'type':descriptor('env')}]
         region.append({'op':'loop','state':[{'id':cursor,'initial':obj,'result':final}],'condition':condition,'test':test,'body':body,'next':[next_env]})
         present=ident();region.append({'op':'dictContains','id':present,'dict':final,'key':key});return final,present
+    def environment_read(obj,key,region):
+        exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
+        region.append({'op':'dictContains','id':exists,'dict':obj,'key':key})
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':obj,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
+        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
+    def environment_index(node,region,scope):
+        target=field(node,'function');args=[x for x in children(field(node,'arguments')) if x['type']!='comma']
+        if target['type']!='identifier' or text(target) not in scope or scope[text(target)][1]!='env' or len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=1: fail('UNSUPPORTED_FEATURE','R environment subscript')
+        key_node=field(args[0],'value')
+        if key_node['type']!='string' or len(text(key_node))<=2: fail('UNSUPPORTED_FEATURE','R environment subscript name')
+        key,t=expression(key_node,region,scope)
+        if t!='unicode': fail('UNSUPPORTED_FEATURE','R environment subscript name')
+        return scope[text(target)][0],key
     for r in records:
         kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
         if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')
@@ -109,14 +122,13 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if member['type']!='identifier': fail('UNSUPPORTED_FEATURE','R list field')
             obj,t=expression(target,region,scope,depth+1);name=text(member)
             if t=='env':
-                key=ident();exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
-                region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':exists,'dict':obj,'key':key}])
-                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':obj,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
-                blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
+                key=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]});return environment_read(obj,key,region),'dynamic'
             fields=class_fields.get(t[5:],[]) if t.startswith('list:') else []
             matches=[item for item in fields if item[0]==name]
             if len(matches)!=1: fail('UNSUPPORTED_FEATURE','R missing or partially matched list field')
             out=ident();region.append({'op':'load','id':out,'object':obj,'field':name});return out,matches[0][1]
+        if k=='subset2':
+            obj,key=environment_index(node,region,scope);return environment_read(obj,key,region),'dynamic'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='list2env':
             if 'list2env' in scope or 'list2env' in functions or 'emptyenv' in scope or 'emptyenv' in functions: fail('UNSUPPORTED_FEATURE','R masked environment constructor')
             args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
@@ -318,6 +330,11 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                         else:
                             loaded=ident();region.append({'op':'load','id':loaded,'object':obj,'field':field_name});copied[field_name]=loaded
                     replacement=ident();region.append({'op':'alloc','id':replacement,'class':class_ids[t.split(':',1)[1]],'fields':copied});scope[text(target)]=(replacement,t)
+                elif left['type']=='subset2':
+                    if implicit and index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
+                    obj,key=environment_index(left,region,scope);value,kind=expression(right,region,scope)
+                    if kind!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
+                    region.append({'op':'dictSet','dict':obj,'key':key,'value':value})
                 else: fail('UNSUPPORTED_FEATURE','R assignment target')
                 if implicit and index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
             elif implicit and index==len(parts)-1: region.extend(statement(item,scope,returns))
