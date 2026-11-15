@@ -540,3 +540,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dinamik P dictionary Swift ve Dart VM üreticilerine bağlandı; ekle/sil/oku örneği ikisinde 7 döndürdü. Swift'in mevcut Event biçimi dictionary anahtarını taşımıyor; olay izi eşdeğerliği iddia edilmez. Heap doğrulaması nullable dictionary dizilerini ve Go'nun bu dizilerde null varsayılanını da düzenler; kapsamlı test yapılmadı.
 
 - Dinamik P dictionary C# ve Kotlin kaynak üreticilerine bağlandı; Python ekle/sil/oku örneğinin kaynakları üretildi. Derleyiciler yerel olarak bulunmadığından bu iki hedef çalıştırılmadı; kapsamlı testler ve olay eşdeğerliği doğrulanmadı.
+
+- Dinamik P dictionary Rust kaynak üreticisine bağlandı; Python örneğinden kaynak üretildi, yerel Rust derleyicisi bulunmadığı için derlenmedi/çalıştırılmadı. Rust'un mevcut string olay biçimi dictionary anahtarını taşımıyor; iz eşdeğerliği ve kapsamlı testler doğrulanmadı.
