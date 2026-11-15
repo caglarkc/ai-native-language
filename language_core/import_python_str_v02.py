@@ -293,6 +293,19 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
             name=node.func.id
             if name in scope or name in global_bindings: fail('UNRESOLVED_BINDING','binding shadows call target')
+            if name=='bool' and len(node.args)<=1:
+                if not node.args:
+                    result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':False});return result,'bool'
+                value,kind=expr(node.args[0],region,scope,depth+1);return truthy(value,kind,region),'bool'
+            if name=='int' and len(node.args)<=1:
+                if not node.args:
+                    result=ident();region.append({'op':'const','id':result,'type':{'kind':integer_profile},'value':'0'});return result,integer_profile
+                value,kind=expr(node.args[0],region,scope,depth+1)
+                if kind=='bool': return bool_as_integer(value,integer_profile,region),integer_profile
+                if kind==integer_profile: return value,kind
+                fail('UNSUPPORTED_FEATURE','Python int conversion')
+            if name=='str' and not node.args:
+                result=ident();region.append({'op':'unicode','id':result,'points':[]});return result,'unicode'
             if name in custom_exceptions:
                 if len(node.args)>1: fail('UNSUPPORTED_FEATURE','Python exception arguments')
                 if node.args:
@@ -304,6 +317,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 result=ident();region.append({'op':'exceptionNew','id':result,'name':'python.'+name,'ancestors':ancestors,'message':message});return result,'exception'
             if name=='str' and len(node.args)==1:
                 value,kind=expr(node.args[0],region,scope,depth+1)
+                if kind=='unicode': return value,kind
+                if kind=='bool':
+                    entry=ident();yes=ident();no=ident();truth=ident();false=ident();result=ident()
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':truth,'points':[84,114,117,101]}],'term':{'kind':'yield','value':truth}},{'id':no,'params':[],'body':[{'op':'unicode','id':false,'points':[70,97,108,115,101]}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':descriptor('unicode'),'entry':entry,'args':[],'blocks':blocks});return result,'unicode'
                 if kind!='exception': fail('UNSUPPORTED_FEATURE','Python str conversion')
                 result=ident();region.append({'op':'exceptionMessage','id':result,'value':value});return result,'unicode'
             if name in class_specs:
