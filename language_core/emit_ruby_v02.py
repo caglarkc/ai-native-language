@@ -79,6 +79,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textOrElse': t=Type('text');expr='('+v(op['text'])+'.nil? ? '+v(op['fallback'])+' : '+v(op['text'])+')'
             elif kind=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') == '+v(op['right'])
             elif kind=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expr=v(op['text'])+'.length'

@@ -97,6 +97,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='charAt': t=Type('i32');expr='_char_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
             elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textOrElse': t=Type('text');expr='('+v(op['text'])+' or '+v(op['fallback'])+')'
             elif k=='textEquals': t=Type('bool');expr='_equal(_text('+v(op['left'])+'), '+v(op['right'])+')'
             elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='#'+v(op['text'])

@@ -220,6 +220,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textOrElse': t=Type('text');expression='_textOrElse('+v(op['text'])+', '+v(op['fallback'])+')'
             elif kind=='textEquals': t=Type('bool');expression='_textEqual(_text('+v(op['left'])+'), '+v(op['right'])+')'
             elif kind=='unicodeConcat': t=Type('unicode');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
@@ -307,6 +308,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _textEqual(a, b *Text) bool { if a == nil || b == nil { return a == b }; if len(a.Units)!=len(b.Units) { return false }; for i,x := range a.Units { if x!=b.Units[i] { return false } }; return true }',
            'func _unicodeEqual(a, b *Unicode) bool { if a == nil || b == nil { return a == b }; if len(a.Points)!=len(b.Points) { return false }; for i,x := range a.Points { if x!=b.Points[i] { return false } }; return true }',
            'func _concat(a, b *Text) *Text { if len(a.Units)+len(b.Units)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]uint16,0,len(a.Units)+len(b.Units)); out=append(out,a.Units...); out=append(out,b.Units...); return &Text{out} }',
+           'func _textOrElse(a,b *Text) *Text { if a==nil { return b }; return a }',
            'func _bytesUnicode(a string) *Unicode { p:=make([]int32,len(a)); for i:=0;i<len(a);i++ { p[i]=int32(a[i]) }; return &Unicode{Points:p} }',
            'func _bytesConcat(a, b string) string { if len(a)+len(b)>1000000 { panic("RESOURCE_LIMIT") }; return a+b }',
            'func _unicodeConcat(a, b *Unicode) *Unicode { if len(a.Points)+len(b.Points)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]int32,0,len(a.Points)+len(b.Points)); out=append(out,a.Points...); out=append(out,b.Points...); return &Unicode{out} }',

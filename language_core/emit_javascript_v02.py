@@ -105,6 +105,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt('+v(op['text'])+'.length);')
             elif kind=='unicodeAt': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = _unicodeAt('+v(op['text'])+', '+v(op['index'])+');')
             elif kind=='unicodeEquals': scope[op['id']]=Type('bool');lines.append(prefix+'let '+v(op['id'])+' = _textEq('+v(op['left'])+', '+v(op['right'])+');')
+            elif kind=='textOrElse': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['text'])+' === null ? '+v(op['fallback'])+' : '+v(op['text'])+';')
             elif kind=='textEquals': scope[op['id']]=Type('bool');lines.append(prefix+'let '+v(op['id'])+' = _textEq(_text('+v(op['left'])+'), '+v(op['right'])+');')
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+'let '+v(op['id'])+' = _concat('+v(op['left'])+', '+v(op['right'])+');')
             elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt(_text('+v(op['text'])+').length);')

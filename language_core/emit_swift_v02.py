@@ -225,6 +225,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='charAt': t=Type('i32');expression='try _charAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='codePointLength': t=Type('i32');expression='try _codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expression='try _codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textOrElse': t=Type('text');expression='('+v(op['text'])+' ?? '+v(op['fallback'])+'!)'
             elif kind=='textEquals': t=Type('bool');expression='try _text('+v(op['left'])+') == '+v(op['right'])
             elif kind=='unicodeConcat': t=Type('unicode');expression='try _unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expression='Int32('+v(op['text'])+'!.count)'

@@ -196,6 +196,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if any(resolve(scope,x).kind!='unicode' or resolve(scope,x).nullable for x in values): fail('INVALID_PROGRAM','Unicode input')
                 if kind=='unicodeAt' and resolve(scope,op['index'])!=Type('i32'): fail('INVALID_PROGRAM','Unicode index')
                 new_id(op['id']);scope[op['id']]=Type('bool' if kind=='unicodeEquals' else 'i32' if kind=='unicodeLength' else 'unicode')
+            elif kind=='textOrElse':
+                record(op,('op','id','text','fallback'))
+                if resolve(scope,op['text']).kind!='text' or resolve(scope,op['fallback'])!=Type('text'): fail('INVALID_PROGRAM','text fallback input')
+                new_id(op['id']);scope[op['id']]=Type('text')
             elif kind=='textEquals':
                 record(op,('op','id','left','right'))
                 if resolve(scope,op['left']).kind!='text' or resolve(scope,op['right']).kind!='text': fail('INVALID_PROGRAM','text equality input')
@@ -521,6 +525,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='unicodeLength': scope[op['id']]=len(scope[op['text']].points)
                 elif kind=='unicodeAt': scope[op['id']]=scope[op['text']].at(scope[op['index']])
                 elif kind=='unicodeEquals': scope[op['id']]=scope[op['left']]==scope[op['right']]
+                elif kind=='textOrElse': scope[op['id']]=scope[op['fallback']] if scope[op['text']] is None else scope[op['text']]
                 elif kind=='textEquals':
                     if scope[op['left']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['left']]==scope[op['right']]

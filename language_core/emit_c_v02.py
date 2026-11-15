@@ -266,6 +266,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='charAt': t=Type('i32');expression='_char_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='codePointLength': t=Type('i32');expression='_cp_length(_ctx, '+v(op['text'])+')';checked=True
             elif kind=='codePointAt': t=Type('text');expression='_cp_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
+            elif kind=='textOrElse': t=Type('text');expression='('+v(op['text'])+' ? '+v(op['text'])+' : '+v(op['fallback'])+')'
             elif kind=='textEquals': t=Type('bool');expression='_text_equals(_ctx, '+v(op['left'])+', '+v(op['right'])+')';checked=True
             elif kind=='bytesConcat': t=Type('bytes');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'

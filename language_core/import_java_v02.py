@@ -166,8 +166,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         region.append({'op':'if','condition':test,'then':[{'op':'throw','type':'java.lang.NullPointerException'}],'else':[]})
     def java_string(value,kind,region):
         if kind=='text':
-            if value not in nonnull_text_ids: fail('UNSUPPORTED_FEATURE','Java nullable string concatenation')
-            return value
+            if value in nonnull_text_ids: return value
+            fallback=ident();result=ident();region.extend([{'op':'text','id':fallback,'units':[110,117,108,108]},{'op':'textOrElse','id':result,'text':value,'fallback':fallback}]);nonnull_text_ids.add(result);return result
         if kind in ('i32','i64'):
             if kind=='i32': value=coerce(value,'i32','i64',region)
             from .numeric_lower_v02 import signed_i64_text

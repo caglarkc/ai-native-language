@@ -203,6 +203,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
             elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textOrElse': t=Type('text');expression='('+v(op['text'])+' ?: '+v(op['fallback'])+')'
             elif kind=='textEquals': t=Type('bool');expression='_text('+v(op['left'])+') == '+v(op['right'])
             elif kind=='unicodeConcat': t=Type('unicode');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='unicodeLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'

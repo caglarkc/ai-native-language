@@ -93,6 +93,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='charAt': t=Type('i32');expr='gmp::as.bigz(.char_at('+v(op['text'])+', '+v(op['index'])+'))'
             elif k=='codePointLength': t=Type('i32');expr='gmp::as.bigz(.cp_length('+v(op['text'])+'))'
             elif k=='codePointAt': t=Type('text');expr='.cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textOrElse': t=Type('text');expr='if(is.null('+v(op['text'])+')) '+v(op['fallback'])+' else '+v(op['text'])
             elif k=='textEquals': t=Type('bool');expr='identical(.text('+v(op['left'])+'), '+v(op['right'])+')'
             elif k=='bytesConcat': t=Type('bytes');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'

@@ -73,6 +73,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='charAt': t=Type('i32');expr='gmp_init(_char_at('+v(op['text'])+', '+v(op['index'])+'),10)'
             elif k=='codePointLength': t=Type('i32');expr='gmp_init(_cp_length('+v(op['text'])+'),10)'
             elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textOrElse': t=Type('text');expr='('+v(op['text'])+' ?? '+v(op['fallback'])+')'
             elif k=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') === '+v(op['right'])
             elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='bytesLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'

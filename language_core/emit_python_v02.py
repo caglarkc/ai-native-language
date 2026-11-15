@@ -88,6 +88,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.points)')
             elif kind=='unicodeAt': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.at('+v(op['index'])+')')
             elif kind=='unicodeEquals': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+' == '+v(op['right']))
+            elif kind=='textOrElse': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['fallback'])+' if '+v(op['text'])+' is None else '+v(op['text']))
             elif kind=='textEquals': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _text('+v(op['left'])+') == '+v(op['right']))
             elif kind=='concat': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='length': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len(_text('+v(op['text'])+').units)')

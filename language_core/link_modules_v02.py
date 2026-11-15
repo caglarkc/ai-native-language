@@ -9,7 +9,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, _revision
 from .schema_v02 import validate
 
-_PURE={'input','function','const','bytes','bytesConcat','bytesLength','bytesToUnicode','i32ToI64','i64ToI32','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge','globalLoad','globalStore','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
+_PURE={'input','function','const','bytes','bytesConcat','bytesLength','bytesToUnicode','i32ToI64','i64ToI32','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','textOrElse','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge','globalLoad','globalStore','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
 
 
 # These nodes retain their local IDs and are validated again after linking.
