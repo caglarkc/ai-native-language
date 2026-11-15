@@ -68,7 +68,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if method.name.startswith('__') or method.name in methods or method.name in fields or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python method form')
             generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
         class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'methods':methods,'method_sources':[x for x in cls.body if x is not init]}
-    exception_names={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError'}
+    exception_parents={'IndexError':'LookupError','KeyError':'LookupError','ZeroDivisionError':'ArithmeticError','OverflowError':'ArithmeticError','LookupError':'Exception','ArithmeticError':'Exception','ValueError':'Exception','TypeError':'Exception','AssertionError':'Exception','RuntimeError':'Exception','Exception':'BaseException','BaseException':None}
+    exception_names=set(exception_parents)
+    def catches(thrown,caught):
+        while thrown is not None:
+            if thrown==caught: return True
+            thrown=exception_parents[thrown]
+        return False
     if (exception_names | set(class_specs)).intersection(global_bindings) or exception_names.intersection(class_specs): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
     signatures={};names=set()
     for fn in nodes:
@@ -232,10 +238,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 elif isinstance(item,ast.Try):
                     if item.orelse or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)): fail('UNSUPPORTED_FEATURE','Python try local binding or else')
                     if any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python finally return')
-                    handlers={}
+                    handlers={};seen=set()
                     for handler in item.handlers:
-                        if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in handlers: fail('UNSUPPORTED_FEATURE','Python exception handler')
-                        handlers[handler.type.id]=statements(handler.body,dict(scope),depth+1,branch=True,loop=loop)
+                        if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in seen: fail('UNSUPPORTED_FEATURE','Python exception handler')
+                        seen.add(handler.type.id)
+                        for thrown in sorted(exception_names):
+                            if catches(thrown,handler.type.id) and thrown not in handlers: handlers[thrown]=statements(handler.body,dict(scope),depth+1,branch=True,loop=loop)
                     region.append({'op':'try','body':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'handlers':{'python.'+name:body for name,body in handlers.items()},'finally':statements(item.finalbody,dict(scope),depth+1,branch=True,loop=loop)})
                 elif isinstance(item,ast.Return) and item.value is not None:
                     value,t=expr(item.value,region,scope)
