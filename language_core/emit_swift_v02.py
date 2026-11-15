@@ -36,7 +36,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
-        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try' and has_cfg_jump:
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or terminal(op['body']) and all(terminal(body) for body in handlers)
+        return op['op'] in ('return','returnUnit','throw','throwValue','cfgJump') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     def contains_return(region):
         for op in region:
             k=op['op']
@@ -48,8 +51,15 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
-    def lower(region,scope,indent,*,top=False,required=False):
+    def lower(region,scope,indent,*,top=False,required=False,in_try=False):
         nonlocal sequence
         out=[]
         for index,op in enumerate(region):
@@ -62,9 +72,12 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='.'+variant(t)+'('+value+')'
-                else: value='.unit' if top else '()'
-                out.append(indent+'return '+value);continue
+                    if top: value=('Value.' if in_try else '.')+variant(t)+'('+value+')'
+                else: value=('Value.unit' if in_try else '.unit') if top else '()'
+                out.append(indent+('throw _ReturnSignal(value: '+value+')' if in_try else 'return '+value));continue
+            if kind=='cfgJump':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift nonterminal CFG jump')
+                out.append(indent+'throw _CfgJump(target: '+text(op['target'])+', args: ['+', '.join(v(x)+' as Any' for x in op['args'])+'])');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift nonterminal throw')
                 out.append(indent+'throw VMError.object('+v(op['value'])+')');continue
@@ -72,33 +85,50 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal throw')
                 out.append(indent+'throw VMError.thrown('+text(op['type'])+')');continue
             if kind=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Swift return in try region')
+                if not has_cfg_jump:
+                    if contains_return([op]): fail('UNSUPPORTED_FEATURE','Swift return in try region')
+                    sequence+=1;uid=str(sequence)
+                    out.append(indent+'var _pending'+uid+': VMError? = nil')
+                    out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,in_try=in_try));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
+                    handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
+                    if handlers:
+                        out.append(indent+'if let error=_pending'+uid+' {')
+                        for i,(name,body,poly,bind) in enumerate(handlers):
+                            test='_matchesError(error, '+text(name)+')' if poly else '_errorKind(error) == '+text(name)
+                            out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {');local=dict(scope)
+                            if bind is not None:
+                                out.append(indent+'        guard case let .object('+v(bind)+') = error else { fatalError("exception payload unavailable") }');local[bind]=Type('exception')
+                            out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,local,indent+'            ',top=top,in_try=in_try));out.append(indent+'        } catch let e as VMError { _pending'+uid+' = e }');out.append(indent+'    }')
+                        out.append(indent+'}')
+                    if op['finally']:
+                        out.append(indent+'do {');out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,in_try=in_try));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
+                    out.append(indent+'if let error=_pending'+uid+' { throw error }');continue
                 sequence+=1;uid=str(sequence)
-                out.append(indent+'var _pending'+uid+': VMError? = nil')
-                out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
+                out.append(indent+'var _pending'+uid+': Error? = nil')
+                out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,in_try=True));out.append(indent+'} catch { _pending'+uid+' = error }')
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
-                    out.append(indent+'if let error=_pending'+uid+' {')
+                    out.append(indent+'if let error = _pending'+uid+' as? VMError {')
                     for i,(name,body,poly,bind) in enumerate(handlers):
                         test='_matchesError(error, '+text(name)+')' if poly else '_errorKind(error) == '+text(name)
                         out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {');local=dict(scope)
                         if bind is not None:
                             out.append(indent+'        guard case let .object('+v(bind)+') = error else { fatalError("exception payload unavailable") }');local[bind]=Type('exception')
-                        out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,local,indent+'            ',top=top));out.append(indent+'        } catch let e as VMError { _pending'+uid+' = e }');out.append(indent+'    }')
+                        out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,local,indent+'            ',top=top,in_try=True));out.append(indent+'        } catch { _pending'+uid+' = error }');out.append(indent+'    }')
                     out.append(indent+'}')
                 if op['finally']:
-                    out.append(indent+'do {');out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
-                out.append(indent+'if let error=_pending'+uid+' { throw error }');continue
+                    out.append(indent+'do {');out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,in_try=True));out.append(indent+'} catch { _pending'+uid+' = error }')
+                out.append(indent+'if let error = _pending'+uid+' { throw error }');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 unreachable continuation')
-                out.append(indent+'if '+v(op['condition'])+' {');out.extend(lower(op['then'],dict(scope),indent+'    ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'    ',top=top));out.append(indent+'}');continue
+                out.append(indent+'if '+v(op['condition'])+' {');out.extend(lower(op['then'],dict(scope),indent+'    ',top=top,in_try=in_try));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'    ',top=top,in_try=in_try));out.append(indent+'}');continue
             if kind=='loop':
                 sequence+=1;uid=str(sequence);local=dict(scope)
                 for item in op['state']:
                     t=scope[item['initial']];local[item['id']]=t;out.append(indent+'var '+v(item['id'])+': '+typename(t)+' = '+v(item['initial']))
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','Swift 0.2 unconditional loop condition completion')
-                out.append(indent+'while true {');out.extend(lower(op['condition'],local,indent+'    ',top=top));out.append(indent+'    if !'+v(op['test'])+' { break }')
-                inner=dict(local);out.extend(lower(op['body'],inner,indent+'    ',top=top))
+                out.append(indent+'while true {');out.extend(lower(op['condition'],local,indent+'    ',top=top,in_try=in_try));out.append(indent+'    if !'+v(op['test'])+' { break }')
+                inner=dict(local);out.extend(lower(op['body'],inner,indent+'    ',top=top,in_try=in_try))
                 if not terminal(op['body']):
                     for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'    let _next'+uid+'_'+str(i)+' = '+v(value))
                     for i,item in enumerate(op['state']): out.append(indent+'    '+v(item['id'])+' = _next'+uid+'_'+str(i))
@@ -120,16 +150,28 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                     for i,p in enumerate(params): lines.append(level+v(p['id'])+' = _edge'+uid+'_'+str(i))
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'continue cfg'+uid]);return lines
                 for p,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(p['id'])+' = '+v(arg))
-                out.extend([indent+'var _pc'+uid+' = '+str(numbers[op['entry']]),indent+'cfg'+uid+': while true {',indent+'    switch _pc'+uid+' {'])
+                out.extend([indent+'var _pc'+uid+' = '+str(numbers[op['entry']]),indent+'cfg'+uid+': while true {'])
+                if has_cfg_jump: out.append(indent+'    do {')
+                switch_indent=indent+('        ' if has_cfg_jump else '    ')
+                out.append(switch_indent+'switch _pc'+uid+' {')
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+':');out.extend(lower(block['body'],local,indent+'        ',top=top));term=block['term'];level=indent+'        '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'case '+str(numbers[block['id']])+':');out.extend(lower(block['body'],local,switch_indent+'    ',top=top,in_try=in_try));term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'break cfg'+uid])
                     elif term['kind']=='yieldUnit': out.append(level+'break cfg'+uid)
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
                         out.append(level+'if '+v(term['condition'])+' {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'    '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'    '));out.append(level+'}')
-                out.extend([indent+'    default: fatalError("invalid CFG program counter")',indent+'    }',indent+'}'])
+                out.extend([switch_indent+'default: fatalError("invalid CFG program counter")',switch_indent+'}'])
+                if has_cfg_jump:
+                    out.append(indent+'    } catch let _jump'+uid+' as _CfgJump {')
+                    out.append(indent+'        switch _jump'+uid+'.target {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'        ';out.append(level+'case '+text(block['id'])+':')
+                        for i,param in enumerate(block['params']): out.append(level+'    '+v(param['id'])+' = _jump'+uid+'.args['+str(i)+'] as! '+typename(param['type']))
+                        out.append(level+'    _pc'+uid+' = '+str(index))
+                    out.extend([indent+'        default: throw _jump'+uid,indent+'        }',indent+'    }'])
+                out.append(indent+'}')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':
@@ -307,14 +349,23 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck('+name+',value) }')
         lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
+    if has_cfg_jump: lines.extend(['private struct _CfgJump: Error { let target: String; let args: [Any] }','private struct _ReturnSignal: Error { let value: Any }'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
-        lines.append('private func _f'+fn['id']+'(_ _heap: Heap'+''.join(', '+p for p in params)+(', _ _state:ProjectState' if global_manifest is not None else '')+') throws -> '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
+        lines.append('private func _f'+fn['id']+'(_ _heap: Heap'+''.join(', '+p for p in params)+(', _ _state:ProjectState' if global_manifest is not None else '')+') throws -> '+typename(fn['returns'])+' {')
+        if has_cfg_jump: lines.append('    do {')
+        lines.extend(lower(fn['body'],scope,'        ' if has_cfg_jump else '    ',required=True))
+        if has_cfg_jump: lines.extend(['        fatalError("unreachable region end")','    } catch let signal as _ReturnSignal { return signal.value as! '+typename(fn['returns'])+' }'])
+        lines.append('}')
     args=['_ '+v(op['id'])+': '+typename(op['type']) for op in inputs]
     execute_args=list(args)
     if global_manifest is not None: execute_args+=['_ _state:ProjectState']
-    lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {')
+    if has_cfg_jump: lines.append('    do {')
+    lines.extend(lower(instructions,{},'        ' if has_cfg_jump else '    ',top=True,required=True))
+    if has_cfg_jump: lines.extend(['        fatalError("unreachable region end")','    } catch let signal as _ReturnSignal { return signal.value as! Value }'])
+    lines.append('}')
     values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
     args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array') else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
