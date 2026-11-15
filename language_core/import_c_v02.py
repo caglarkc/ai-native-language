@@ -74,13 +74,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     # Use one coherent pointer representation for a translation unit when it
     # declares scalar pointers alongside bounded local arrays.  Unsupported
     # combinations are rejected below rather than mixing pointer models.
-    pending=[tree];has_array=False;has_scalar_pointer=False
+    pending=[tree];has_scalar_pointer=False
     while pending:
         item=pending.pop();pending.extend(item.get('inner',[]));typ=item.get('type',{}).get('qualType','')
-        if item.get('kind')=='VarDecl' and mapping.get(typ,'').startswith('array:'): has_array=True
         if item.get('kind') in ('VarDecl','ParmVarDecl') and mapping.get(typ,'').startswith('scalarptr:'): has_scalar_pointer=True
         if item.get('kind')=='FunctionDecl' and re.match(r'^(?:int|long|_Bool|bool) \*\s*\(',typ): has_scalar_pointer=True
-    array_pointer_mode=has_array and has_scalar_pointer
+    array_pointer_mode=has_scalar_pointer
     if array_pointer_mode and scalar_references: fail('UNSUPPORTED_FEATURE','C++ array pointers with scalar references')
     frame_classes=[]
     # Only complete scalar C records and compiler-proven trivial C++ aggregates.
@@ -173,8 +172,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if stmt.get('kind')!='DeclStmt': continue
                 for item in stmt.get('inner',[]):
                     kind=mapping.get(item.get('type',{}).get('qualType'),'')
-                    if item.get('kind')=='VarDecl' and kind.startswith('array:'):
-                        frame_fields[item['id']]=("a"+str(len(frame_fields)),kind)
+                    if item.get('kind')=='VarDecl' and kind.startswith(('array:','struct:')):
+                        frame_fields[item['id']]=('a'+str(len(frame_fields)),kind)
+                    elif item.get('id') in addressed and kind in cell_classes:
+                        frame_fields[item['id']]=('a'+str(len(frame_fields)),'cell:'+kind)
+            for param,kind in zip(parameters,kinds):
+                if param['id'] in addressed and kind in cell_classes:
+                    frame_fields[param['id']]=('a'+str(len(frame_fields)),'cell:'+kind)
+                elif kind.startswith('struct:'):
+                    frame_fields[param['id']]=('a'+str(len(frame_fields)),kind)
             if frame_fields:
                 frame_class=ident();frame_id=ident();fields=[];values={}
                 for name,kind in frame_fields.values():
@@ -184,6 +190,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
             if param['id'] in addressed:
                 cell=ident();prelude.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':pid}});scope[param['id']]=(cell,'cell:'+t)
+                if param['id'] in frame_fields: prelude.append({'op':'store','object':frame_id,'field':frame_fields[param['id']][0],'value':cell})
+            elif param['id'] in frame_fields: prelude.append({'op':'store','object':frame_id,'field':frame_fields[param['id']][0],'value':pid})
         current=[scope]
         def pointer_value(value,kind,region):
             if kind not in pointer_wrappers:
@@ -462,7 +470,19 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 array,index,element,boxed,ref=array_location(children[0],region,depth)
                 if ref not in frame_locals or not boxed or mapping.get(typename)!='scalarptr:'+element: fail('UNSUPPORTED_FEATURE','C array element pointer lifetime')
                 cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});ptr='scalarptr:'+element;return pointer_value(cell,ptr,region),ptr
-            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind') in ('DeclRefExpr','MemberExpr'): fail('UNSUPPORTED_FEATURE','C mixed scalar and array pointer provenance')
+            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
+                ref=children[0].get('referencedDecl',{}).get('id')
+                if ref not in frame_fields or ref not in current[0] or not current[0][ref][1].startswith('cell:'): fail('UNSUPPORTED_FEATURE','C scalar pointer lifetime')
+                obj,t=current[0][ref];element=t.split(':',1)[1];out=ident();region.append({'op':'addressFromField','id':out,'object':obj,'field':'value'});ptr='scalarptr:'+element
+                if mapping.get(typename)!=ptr: fail('UNSUPPORTED_FEATURE','C scalar pointer type')
+                return pointer_value(out,ptr,region),ptr
+            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
+                if not frame_addressable(children[0]): fail('UNSUPPORTED_FEATURE','C struct field pointer lifetime')
+                obj,member=field_location(children[0],region,depth);field_name,element,_,boxed=member
+                if not boxed or element not in cell_classes: fail('UNSUPPORTED_FEATURE','C struct field address type')
+                cell=ident();out=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':field_name},{'op':'addressFromField','id':out,'object':cell,'field':'value'}]);ptr='scalarptr:'+element
+                if mapping.get(typename)!=ptr: fail('UNSUPPORTED_FEATURE','C struct field pointer type')
+                return pointer_value(out,ptr,region),ptr
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in current[0] or not (current[0][ref][1].startswith(('refalias:','scalarref:')) or ref in frame_locals and current[0][ref][1].startswith(('struct:','cell:'))): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
@@ -815,9 +835,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if returns=='unit': lowered.append({'op':'returnUnit'})
         if frame_id is not None:
             cleanup=[]
+            def invalidate_record(region,obj,kind):
+                for field,field_type,_,boxed in structs[kind[7:]][1]:
+                    if boxed:
+                        cell=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':field},{'op':'addressInvalidate','base':cell}])
+                    elif field_type.startswith('struct:'):
+                        nested=ident();region.append({'op':'load','id':nested,'object':obj,'field':field});invalidate_record(region,nested,field_type)
             for name,kind in frame_fields.values():
                 nullable=descriptor(kind);nullable['nullable']=True;array=ident();null=ident();is_null=ident()
-                cleanup.extend([{'op':'load','id':array,'object':frame_id,'field':name},{'op':'const','id':null,'type':nullable,'value':None},{'op':'eq','id':is_null,'left':array,'right':null},{'op':'if','condition':is_null,'then':[],'else':[{'op':'addressInvalidate','base':array}]}])
+                live_cleanup=[]
+                if kind.startswith('struct:'): invalidate_record(live_cleanup,array,kind)
+                else: live_cleanup.append({'op':'addressInvalidate','base':array})
+                cleanup.extend([{'op':'load','id':array,'object':frame_id,'field':name},{'op':'const','id':null,'type':nullable,'value':None},{'op':'eq','id':is_null,'left':array,'right':null},{'op':'if','condition':is_null,'then':[],'else':live_cleanup}])
             lowered=[{'op':'try','body':lowered,'handlers':{},'finally':cleanup}]
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
