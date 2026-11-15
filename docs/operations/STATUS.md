@@ -1733,3 +1733,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - JavaScript native address loads/stores now revalidate scalar values even when backing heap internals were altered through a host-visible project object. A Node smoke confirmed a valid load and rejected an invalid backing value; the wider project state API remains experimental.
 
 - Go P/0.2 emitter now generates the native bounded array/field address operations, including heap ownership, explicit invalidation and resize generations; native address inputs remain rejected pending an owned-handle ABI. Only source generation and Python syntax were checked. Go compilation/execution and broader conformance are deferred.
+
+- Java and Go source emission now represents nullable native address constants as null/nil; source generation was checked, compilation remains deferred.

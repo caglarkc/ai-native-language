@@ -232,7 +232,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 t=op['type']; typ=typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE', 'Java 0.2 constant')
                 value=op['value']
-                expression='new java.math.BigInteger('+java_string(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
+                expression='new java.math.BigInteger('+java_string(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text':
                 t=Type('text');typ='String'
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'

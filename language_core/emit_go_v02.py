@@ -200,7 +200,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='const':
                 t=op['type'];typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
-                value=op['value'];expression='_bigParse('+go_string(str(value))+')' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+                value=op['value'];expression='_bigParse('+go_string(str(value))+')' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits']+')'
             elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
