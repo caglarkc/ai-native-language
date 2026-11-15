@@ -297,6 +297,16 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsObjectSetPrototype':
                 record(op,('op','object','prototype'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['prototype'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object prototype')
+            elif kind=='jsIteratorNewUser':
+                record(op,('op','id','receiver','nextFunction','closeFunction','captures'))
+                if resolve(scope,op['receiver'])!=Type('jsobject') or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript user iterator')
+                expected=[Type('jsobject')]+[resolve(scope,x) for x in op['captures']]
+                for index,callee in enumerate((op['nextFunction'],op['closeFunction'])):
+                    if index==1 and callee is None: continue
+                    if not isinstance(callee,str) or callee not in functions: fail('UNRESOLVED_BINDING','JavaScript iterator function')
+                    fn=functions[callee]
+                    if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript iterator function signature')
+                new_id(op['id']);scope[op['id']]=Type('jsiterator')
             elif kind=='jsObjectKeys':
                 record(op,('op','id','object'))
                 if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript object operand')
@@ -641,6 +651,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],make_accessor(fn,depth),tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
+                elif kind=='jsIteratorNewUser':
+                    if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                    def make_iterator(fn,call_depth):
+                        def callback(*args):
+                            local={'__types__':value_types}
+                            for param,arg in zip(fn['params'],args): local[param['id']]=arg
+                            outcome=execute(fn['body'],local,call_depth+1)
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','iterator function did not return')
+                            return outcome.value
+                        return callback
+                    next_fn=make_iterator(functions[op['nextFunction']],depth);close_fn=make_iterator(functions[op['closeFunction']],depth) if op['closeFunction'] is not None else None
+                    scope[op['id']]=heap.js_user_iterator_new(scope[op['receiver']],next_fn,close_fn,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectKeys': scope[op['id']]=heap.js_keys_iterator(scope[op['object']])
                 elif kind=='jsIteratorNext': scope[op['id']]=heap.js_iterator_next(scope[op['iterator']])
                 elif kind=='jsIteratorDone': scope[op['id']]=heap.js_iterator_done(scope[op['iterator']])

@@ -485,15 +485,36 @@ class Heap:
         size=sum(len(k)+1 for k in ordered)
         if self._js_iterator_key_units+size>1000000: fail('RESOURCE_LIMIT','JavaScript iterator key limit')
         identifier=self._js_allocate_id();self._log(('js_keys_iterator',ref.object_id));self._js_iterator_key_units+=size;self._js_iterators[identifier]={'keys':ordered,'index':0,'done':False};return Ref(self._heap_id,identifier)
+    def js_user_iterator_new(self,receiver,next_callback,close_callback,captures):
+        self._js_object(receiver)
+        if not callable(next_callback) or close_callback is not None and not callable(close_callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript user iterator')
+        units=1+len(captures)
+        if self._js_iterator_key_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript iterator limit')
+        identifier=self._js_allocate_id();self._log(('js_user_iterator',receiver.object_id));self._js_iterator_key_units+=units
+        self._js_iterators[identifier]={'receiver':receiver,'next':JSCallableAccessor(next_callback,captures),'close':JSCallableAccessor(close_callback,captures) if close_callback is not None else None,'done':False}
+        return Ref(self._heap_id,identifier)
     def js_iterator_next(self,ref):
         self._check(Type('jsiterator'),ref);it=self._js_iterators[ref.object_id]
         self._log(('js_iterator_next',ref.object_id))
+        if 'next' in it:
+            if it['done']: return DynamicValue(Type('jsundefined'),None)
+            if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired user iterator frame')
+            result=it['next'].invoke(it['receiver']);kind,obj=self._js_value(result)
+            if kind!='jsobject': raise VMThrow('javascript.TypeError')
+            done=self.js_object_get(obj,Text.from_string('done'))
+            if self.js_truthy(done): it['done']=True;return DynamicValue(Type('jsundefined'),None)
+            return self.js_object_get(obj,Text.from_string('value'))
         if it['done'] or it['index']>=len(it['keys']): it['done']=True;return DynamicValue(Type('jsundefined'),None)
         key=it['keys'][it['index']];it['index']+=1;return DynamicValue(Type('text',nullable=False),Text(key))
     def js_iterator_done(self,ref):
         self._check(Type('jsiterator'),ref);return self._js_iterators[ref.object_id]['done']
     def js_iterator_close(self,ref):
-        self._check(Type('jsiterator'),ref);self._log(('js_iterator_close',ref.object_id));self._js_iterators[ref.object_id]['done']=True
+        self._check(Type('jsiterator'),ref);self._log(('js_iterator_close',ref.object_id));it=self._js_iterators[ref.object_id]
+        if not it['done'] and it.get('close') is not None:
+            if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired user iterator frame')
+            result=it['close'].invoke(it['receiver']);kind,_=self._js_value(result)
+            if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        it['done']=True
     def allocate_array(self,element,length):
         if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
         Type('array',nullable=False,element=element)
