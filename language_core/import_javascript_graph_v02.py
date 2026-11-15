@@ -118,12 +118,16 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     elif kind=='IfStatement':
                         supported_step(statement['consequent'],depth+1)
                         if statement.get('alternate') is not None: supported_step(statement['alternate'],depth+1)
-                    elif kind=='WhileStatement': supported_step(statement['body'],depth+1)
-                    elif kind=='ForStatement':
-                        if statement.get('test') is None: fail('UNSUPPORTED_FEATURE','JavaScript initializer for condition')
-                        for part in (statement.get('init'),statement.get('update')):
-                            if part is not None: supported_step({'type':'ExpressionStatement','expression':part},depth+1)
-                        supported_step(statement['body'],depth+1)
+                    elif kind in ('WhileStatement','ForStatement'):
+                        body=statement['body'];lines=body.get('body',[]) if body.get('type')=='BlockStatement' else [body];guarded=False
+                        if lines and lines[0].get('type')=='IfStatement':
+                            guard=lines[0];yes=guard.get('consequent',{});yes=yes.get('body',[]) if yes.get('type')=='BlockStatement' else [yes]
+                            if guard.get('alternate') is None and len(yes)==1 and yes[0].get('type')=='BreakStatement' and yes[0].get('label') is None: lines=lines[1:];guarded=True
+                        if kind=='ForStatement':
+                            if statement.get('test') is None and not guarded: fail('UNSUPPORTED_FEATURE','JavaScript initializer for condition')
+                            for part in (statement.get('init'),statement.get('update')):
+                                if part is not None: supported_step({'type':'ExpressionStatement','expression':part},depth+1)
+                        for child in lines: supported_step(child,depth+1)
                     elif kind=='ExpressionStatement':
                         assignment=statement.get('expression',{});target=assignment.get('left',{})
                         if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')

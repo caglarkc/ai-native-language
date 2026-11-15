@@ -224,10 +224,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     region.append({'op':'if','condition':condition,'then':statements(yes,dict(scope),dict(mutable),depth+1,branch=True,loop=loop),'else':statements(no,dict(scope),dict(mutable),depth+1,branch=True,loop=loop)})
                 elif k in ('WhileStatement','ForStatement'):
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop in branch')
-                    body_items=body_list(item['body'])
+                    body_items=body_list(item['body']);test_node=item.get('test');guarded_break=False
+                    if body_items and body_items[0].get('type')=='IfStatement':
+                        guard=body_items[0];yes=body_list(guard.get('consequent'))
+                        if guard.get('alternate') is None and len(yes)==1 and yes[0].get('type')=='BreakStatement' and yes[0].get('label') is None:
+                            test_node={'type':'LogicalExpression','operator':'&&','left':test_node or {'type':'Literal','value':True},'right':{'type':'UnaryExpression','operator':'!','argument':guard['test']}}
+                            body_items=body_items[1:];guarded_break=True
                     if k=='ForStatement':
                         init=item.get('init');update=item.get('update')
-                        if item.get('test') is None: fail('UNSUPPORTED_FEATURE','JavaScript for condition')
+                        if item.get('test') is None and not guarded_break: fail('UNSUPPORTED_FEATURE','JavaScript for condition')
                         if init is not None:
                             if init.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                             region.extend(statements([{'type':'ExpressionStatement','expression':init}],scope,mutable,depth+1,loop=loop))
@@ -237,7 +242,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     names=list(scope);state=[];inner={}
                     for variable in names:
                         initial,t=scope[variable];slot=ident();done=ident();state.append({'id':slot,'initial':initial,'result':done});inner[variable]=(slot,t)
-                    condition=[];test,t=expression(item['test'],condition,inner)
+                    condition=[];test,t=expression(test_node,condition,inner)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
                     body_scope=dict(inner);body=statements(body_items,body_scope,dict(mutable),depth+1,loop=True)
                     region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[x][0] for x in names]})

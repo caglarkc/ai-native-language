@@ -973,3 +973,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - The Java P/0.2 bounded while form accepts an unlabeled `if (condition) { break; }` as its first body statement and lowers it to an ordered short-circuit guard. JDK 17 extraction and P smoke for a `while (true)` loop returned 42. Other break positions, labels, continue and general control flow remain unsupported; legacy 0.1 stays on its prior form.
 
 - Python function and module-runtime while lowering accepts a first-body `if condition: break` without loop `else`, implemented as an ordered short-circuit guard. A bigint module initializer loop returned 42 in P. Break elsewhere, loop `else`, general exception interactions and broad target verification remain open.
+
+- JavaScript/TypeScript bounded while/for lowering accepts an initial unlabeled `if (condition) break` and preserves test, guard, body and update order, including conditionless `for`. A JavaScript module-runtime loop with strict equality returned 42 in P; loose equality remains rejected. Other break positions, labels, continue and TypeScript target execution remain open.
