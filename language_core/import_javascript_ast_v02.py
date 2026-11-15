@@ -421,7 +421,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node['operator']=='delete' and node.get('argument',{}).get('type')=='MemberExpression':
                 target=node['argument'];obj,kind=expression(target['object'],region,scope,depth+1)
                 if kind!='jsobject' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript delete target')
-                key=js_property_key(target,region,scope,depth);out=ident();region.append({'op':'jsObjectDelete','id':out,'object':obj,'key':key});return out,'bool'
+                out=ident()
+                if target.get('computed') and iterator_symbol(target.get('property',{}),scope): region.append({'op':'jsObjectDeleteIteratorSymbol','id':out,'object':obj})
+                else:
+                    key=js_property_key(target,region,scope,depth);region.append({'op':'jsObjectDelete','id':out,'object':obj,'key':key})
+                return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
             left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
             right_region=[];right,rt=expression(node['right'],right_region,scope,depth+1)
@@ -494,6 +498,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     proto,pt=expression(arguments[0],region,scope,depth+1);proto=dynamic_value(proto,pt,region);out=ident();region.append({'op':'jsObjectNew','id':out});region.append({'op':'jsObjectSetPrototype','object':out,'prototype':proto});return out,'jsobject'
                 obj,ot=expression(arguments[0],region,scope,depth+1)
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object receiver')
+                if method=='hasOwn' and iterator_symbol(arguments[1],scope):
+                    out=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':out,'object':obj});return out,'bool'
                 value,vt=expression(arguments[1],region,scope,depth+1)
                 if method=='setPrototypeOf': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)});return obj,'jsobject'
                 value=property_key_value(value,vt,region)
