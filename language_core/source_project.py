@@ -14,9 +14,11 @@ from .import_python import import_python as python01
 from .import_python_v02 import import_python as python_heap02
 from .import_python_str_v02 import import_python as python_unicode02
 from .import_c import import_c
+from .import_javascript_v02 import import_javascript
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
+    ('javascript','0.2','javascript-i32'): 'JavaScript closed i32/boolean function subset',
     ('java','0.1','java-scalar'): 'Java single-file bound scalar subset',
     ('java','0.2','java-region'): 'Java single-file bound region subset',
     ('python','0.1','python-portable'): 'Python portable numeric bridge subset',
@@ -38,13 +40,16 @@ def capabilities():
 
 
 def validate_manifest(manifest, sources):
-    if not isinstance(manifest,dict) or set(manifest) not in ({'format','language','semantic','profile','entry','sources'},{'format','language','semantic','profile','entry','entrySource','sources'}): fail('INVALID_FORMAT','source manifest fields')
+    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','signature','sources'}: fail('INVALID_FORMAT','source manifest fields')
     if manifest['format']!='0.1': fail('UNSUPPORTED_VERSION','source manifest')
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];entry=manifest['entry']
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if (language,semantic,profile)==('javascript','0.2','javascript-i32'):
+        if 'signature' not in manifest: fail('INVALID_FORMAT','JavaScript signature required')
+    elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
     records=manifest['sources']
     if not isinstance(records,list) or not records or len(records)>10000 or not isinstance(sources,dict): fail('INVALID_FORMAT','source records')
     names=[];total=0
@@ -80,7 +85,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
-    if (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
+    if (language,semantic,profile)==('javascript','0.2','javascript-i32'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
+    elif (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
     elif (language,semantic,profile)==('java','0.2','java-region'):
         try: context={PurePosixPath(r['path']).name:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','Java context is not UTF-8')

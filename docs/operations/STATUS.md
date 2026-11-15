@@ -286,3 +286,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java çok kaynak attribution profili package ve açık, wildcard/static olmayan import bildirimlerini de kabul eder. `p.Main` → `q.Other.g(7)=8` iki paketli temel smoke geçti. Sınırlı statik çağrı semantiği dışında package metadata/linkage, wildcard/static import, genel sınıf üyeleri ve build graph hâlâ açık.
 
 - Python Unicode importer: döngü dışındaki if/else yerel yeniden atamalarında devam kodu dallara çoğaltılarak bağlanır; iki dalda `A!`/`A?` Python adapter temel smoke geçti. Kontrol genişletmesi sınırlandırıldı; loop içinde dal ataması, while-else, break/continue ve sınırsız Python int hâlâ açık.
+
+- JavaScript P/0.2 kaynak importer başlangıcı: manifestte açık i32/boolean imza, tam dosya tek function/return kapalı grammar, identity/literal, eşitlik/sıralama, bool not ve `(a +/- b) | 0`; -0 dışı i32 Number input sözleşmesi. i32 taşma ve return-newline ret temel smoke geçti. Genel JS parser, modül/objeler/floating Number ve diğer kaynak diller açık.
