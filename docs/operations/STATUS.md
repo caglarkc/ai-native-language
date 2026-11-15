@@ -753,3 +753,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript shared dictionary ABI, `referenceKind` ile proje sahipli nominal nesne/liste değerlerini ve alt türlerini destekler; `dict[str,list[int]]` içindeki listeye bir girişte eklenen öğe diğer girişte Node smoke'ta 42/8 görüldü. TypeScript aynı kaynak üretimini kullanır, derlenmedi. Nullable/nested dictionary ve genel nested array ABI'si ile hostile-host/kapsamlı doğrulama açık.
 
 - Java shared dictionary ABI `referenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi JDK 17 smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.
+
+- Go shared dictionary ABI `ReferenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Go smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.

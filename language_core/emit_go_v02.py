@@ -24,7 +24,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Go nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -34,6 +34,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind+('?' if t.nullable else '')
     def go_string(value): return 'string([]byte{'+', '.join(str(x) for x in value.encode('utf-8'))+'})'
     def terminal(region):
         if not region: return False
@@ -183,7 +184,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+go_string(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+go_string(repr(t))+').('+typename(t)+')'
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+go_string(op['element'].kind+('?' if op['element'].nullable else ''))+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+go_string(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -288,6 +289,10 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     dynamic_kinds=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
     dynamic_switch='; '.join('case '+go_string(repr(Type(kind)))+': return Dynamic{tag:d.tag,value:_dictionaryValue('+go_string(kind)+',d.value)}' for kind in dynamic_kinds)
     dynamic_switch+='; '+ '; '.join('case '+go_string(repr(Type('ref',cid,nullable)))+': if o,ok:=d.value.(*Obj); ok && o!=nil && _classAllowed(o.kind,[]string{'+', '.join(go_string(child) for child in classes if cid in classes.mro[child])+'}) { return d }; panic("invalid dynamic reference")' for cid in classes for nullable in (False,True)) if classes else ''
+    if global_manifest is not None:
+        for cid in classes:
+            allowed=[child for child in classes if cid in classes.mro[child]]
+            cases.append('case '+go_string(repr(Type('ref',cid)))+': if h,ok:=v.(*ObjectHandle); ok { if h==nil { panic("invalid object reference") }; v=h.value }; o,ok:=v.(*Obj); if !ok || o==nil || !_classAllowed(o.kind,[]string{'+', '.join(go_string(child) for child in allowed)+'}) { panic("invalid object reference") }; return o')
     cases.append('case "dynamic": var d Dynamic; switch x:=v.(type) { case Dynamic: d=x; case *DynamicHandle: if x==nil { panic("invalid dynamic value") }; d=x.value; default: panic("invalid dynamic value") }; switch d.tag { '+dynamic_switch+' }; panic("invalid dynamic tag")')
     lines.append('func _classAllowed(kind string,allowed []string) bool { for _,item:=range allowed { if kind==item { return true } }; return false }')
     lines.append('func _dynamicRefIs(d Dynamic,tags,allowed []string) bool { if !_classAllowed(d.tag,tags) { return false }; o,ok:=d.value.(*Obj); return ok && o!=nil && _classAllowed(o.kind,allowed) }')
@@ -299,12 +304,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        allowed=['bool','i32','i64','unicode','dynamic']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
+        allowed=['bool','i32','i64','unicode','dynamic']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])+[repr(Type('ref',cid)) for cid in classes]
         allow_expr=' && '.join('kind!='+go_string(x) for x in allowed)
+        lines.append('func ReferenceKind(nominal string) string { '+''.join('if nominal=='+go_string(cid)+' { return '+go_string(repr(Type('ref',cid)))+' }; ' for cid in classes)+'panic("unknown nominal") }')
         lines.extend(['type Project struct { heap *Heap; contract string }',
           'type ObjectHandle struct { owner *Heap; value *Obj }', 'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
-          'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; v:=_dictionaryValue(kind,e.Value); if d,ok:=v.(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:v}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
-          'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); value:=h.dictGet(handle.value,k); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; out=append(out,DictionaryEntry{Key:k.Points,Value:value}) }; return out }',
+          'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; v:=_dictionaryValue(kind,e.Value); if o,ok:=v.(*Obj); ok && o.owner!=h { panic("foreign object") }; if d,ok:=v.(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:v}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
+          'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); value:=h.dictGet(handle.value,k); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if o,ok:=value.(*Obj); ok { value=&ObjectHandle{owner:h,value:o} }; out=append(out,DictionaryEntry{Key:k.Points,Value:value}) }; return out }',
           'func _globalCheck(name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
@@ -350,7 +356,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     else: lines.append('\t_heap := &Heap{events:[]any{}}')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)+' { panic("invalid dictionary handle") }')
+            arg=v(op['id']);lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value.kind!='+go_string(dict_kind(op['type'].element))+' { panic("invalid dictionary handle") }')
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join(arg+'.value.kind!='+go_string(cid) for cid in allowed)
             lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value==nil || ('+condition+') { panic("invalid object handle") }')
