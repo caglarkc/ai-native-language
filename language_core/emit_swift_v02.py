@@ -20,9 +20,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable object input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Void'}
@@ -315,8 +313,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     execute_args=list(args)
     if global_manifest is not None: execute_args+=['_ _state:ProjectState']
     lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    values=', '.join(v(op['id'])+('.value' if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
-    args=['_ '+v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
+    args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array') else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
@@ -332,13 +330,13 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
-            lines.append('    if '+arg+'.owner !== heap || !['+', '.join(text(cid) for cid in allowed)+'].contains('+arg+'.value.kind) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+            lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || !['+', '.join(text(cid) for cid in allowed)+'].contains('+arg+'.value.kind) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(dict_kind(op['type'].element))+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+            arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(dict_kind(op['type'].element))+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
     for op in inputs:
         if op['type'].kind=='array':
-            arg=v(op['id']);lines.append('    if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+            arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
     lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
