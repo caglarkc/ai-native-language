@@ -1905,3 +1905,5 @@ Ruby generation supports the same restricted forwarding descriptors and own data
 Dart generation now includes the same restricted forwarding accessors and data definitions. One inherited getter/setter program ran successfully. General accessor bodies, default prototypes, other targets and broad testing remain open.
 
 Swift generation supports the restricted forwarding descriptors and data definitions; one inherited getter/setter program ran successfully. General JavaScript descriptors, default prototype and broader testing remain pending.
+
+Kotlin and C# generation now includes restricted forwarding accessors and data definitions. Source generation was checked; Kotlin and C# compilers were unavailable, so emitted programs have not been compiled or run. Full descriptors, default prototypes and remaining targets are open.
