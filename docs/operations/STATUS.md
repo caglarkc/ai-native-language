@@ -332,3 +332,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby P/0.2 emitter `bytes` için dondurulmuş 0..255 integer dizisi ABI'si ile literal/concat/length/equality ve giriş sınırı üretir. Go→P→Ruby temel smoke `[0,195,169,255,255]` ve 256 ret geçti; genel eşdeğerlik ve kapsamlı test yapılmadı.
 
 - Dart P/0.2 emitter `bytes` için değiştirilemez 0..255 integer listesi ABI'si, literal/concat/length/equality ve giriş sınırı üretir. Go→P→Dart VM `[0,195,169,255,255]` ve 256 ret temel smoke geçti; Dart Web ve kapsamlı doğrulama açık.
+
+- Swift P/0.2 emitter `bytes` için değer semantiği olan `[UInt8]` ABI'si, literal/concat/length/equality ve giriş uzunluğu kontrolü üretir. Go→P→Swift derleme/çalıştırma temel smoke uzunluk 5, son byte 255; kapsamlı doğrulama açık.

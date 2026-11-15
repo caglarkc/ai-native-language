@@ -1,21 +1,20 @@
 """Experimental Swift lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_swift(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','ref':'Obj?','array':'Arr?','unit':'Void'}
+    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','ref':'Obj?','array':'Arr?','unit':'Void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
-    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','ref':'ref','array':'array'}[t.kind]
+    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','ref':'ref','array':'array'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -113,6 +112,9 @@ def emit_swift(program):
             if kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='['+', '.join(str(x) for x in op['units'])+']'
+            elif kind=='bytes': t=Type('bytes');expression='['+', '.join(str(x) for x in op['units'])+']'
+            elif kind=='bytesConcat': t=Type('bytes');expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expression='Int32('+v(op['text'])+'.count)'
             elif kind=='unicode': t=Type('unicode');expression='['+', '.join(str(x) for x in op['points'])+']'
             elif kind=='concat': t=Type('text');expression='try _concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='Int32(try _text('+v(op['text'])+').count)'
@@ -149,7 +151,7 @@ def emit_swift(program):
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Swift 0.2 explicit terminal return required')
         return out
-    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), text([UInt16]?), unicode([Int32]?), ref(Obj?), array(Arr?), unit }',
+    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), unit }',
            'public enum VMError: Error { case thrown(String) }',
            'public struct Event { public let kind:String; public let id:Int; public let detail:String; public let index:Int }',
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
@@ -174,11 +176,12 @@ def emit_swift(program):
            'private func _width(_ s:[UInt16],_ i:Int) -> Int { return s[i]>=0xd800 && s[i]<=0xdbff && i+1<s.count && s[i+1]>=0xdc00 && s[i+1]<=0xdfff ? 2 : 1 }',
            'private func _codePointLength(_ s:[UInt16]?) throws -> Int32 { let s=try _text(s); var i=0; var n:Int32=0; while i<s.count { i += _width(s,i); n += 1 }; return n }',
            'private func _codePointAt(_ s:[UInt16]?,_ index:Int32) throws -> [UInt16]? { let s=try _text(s); if index<0 { throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }; var i=0; var n:Int32=0; while i<s.count { let w=_width(s,i); if n==index { return Array(s[i..<i+w]) }; i+=w; n+=1 }; throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }',
+           'private func _bytesConcat(_ a:[UInt8],_ b:[UInt8]) -> [UInt8] { if a.count+b.count>1000000 { fatalError("RESOURCE_LIMIT") }; return a+b }',
            'private func _unicodeConcat(_ a:[Int32]?,_ b:[Int32]?) throws -> [Int32]? { let a=a!; let b=b!; if a.count+b.count>1000000 { fatalError("RESOURCE_LIMIT") }; return a+b }',
            'private func _unicodeAt(_ s:[Int32]?,_ i:Int32) throws -> [Int32]? { let s=s!; var n=Int64(i); if n<0 { n+=Int64(s.count) }; if n<0 || n>=Int64(s.count) { throw VMError.thrown("python.IndexError") }; return [s[Int(n)]] }',
            'private func _div32(_ a:Int32,_ b:Int32) throws -> Int32 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int32.min && b == -1 { return Int32.min }; return a/b }',
            'private func _div64(_ a:Int64,_ b:Int64) throws -> Int64 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int64.min && b == -1 { return Int64.min }; return a/b }']
-    for kind in ('bool','i32','i64','text','unicode','ref','array'):
+    for kind in ('bool','i32','i64','text','unicode','bytes','ref','array'):
         lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')
     for fn in functions.values():
         scope={};params=[]
@@ -190,6 +193,7 @@ def emit_swift(program):
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
+        if kind=='bytes': lines.append('    if '+arg+'.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
         if kind in ('text','unicode'):
             if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
             lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
