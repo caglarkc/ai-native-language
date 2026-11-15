@@ -120,3 +120,36 @@ def replace_range(region, ident, array, length, start, end, snapshot, count):
                    {'op':'if','condition':active,'then':[shift_loop,write_loop],'else':[]},
                    {'op':'add','id':size,'left':base,'right':count}])
     return size
+
+
+def normalize_reverse_bound(region, ident, value, kind, length):
+    """Clamp an explicit negative-step bound to [-1, length-1]."""
+    zero, minus_one = ident(), ident()
+    region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},
+                   {'op':'const','id':minus_one,'type':{'kind':kind},'value':'-1'}])
+    limit=length
+    if kind=='bigint':
+        limit=ident();region.append({'op':'i32ToBigint','id':limit,'value':length})
+    maximum=ident();region.append({'op':'add','id':maximum,'left':limit,'right':minus_one})
+    negative,shifted=ident(),ident();region.append({'op':'lt','id':negative,'left':value,'right':zero})
+    value=_choose(region,ident,negative,shifted,value,kind,[{'op':'add','id':shifted,'left':value,'right':limit}])
+    below=ident();region.append({'op':'lt','id':below,'left':value,'right':minus_one});value=_choose(region,ident,below,minus_one,value,kind)
+    above=ident();region.append({'op':'lt','id':above,'left':maximum,'right':value});value=_choose(region,ident,above,maximum,value,kind)
+    if kind=='bigint':
+        converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':value});value=converted
+    return value
+
+
+def stride_copy(region, ident, array, element, start, end, step):
+    """Copy a proved i32-indexed progression into a new dynamic-length array."""
+    zero,one,delta,result,cursor,count,cursor_final,count_final,test,value,next_cursor,next_count=(ident() for _ in range(12))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
+                   {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
+                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
+                   {'op':'arrayNew','id':result,'element':element,'length':zero},
+                   {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
+                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'body':[{'op':'arrayLoad','id':value,'array':array,'index':cursor},{'op':'arrayAppend','array':result,'value':value},
+                            {'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_count,'left':count,'right':one}],
+                    'next':[next_cursor,next_count]}])
+    return result,count_final
