@@ -19,7 +19,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable object input ABI')
@@ -30,6 +30,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
     def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','f64':'f64','ref':'ref','array':'array','dict':'dict','dynamic':'dynamic','exception':'exception'}[t.kind]
     def terminal(region):
@@ -182,7 +183,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='try _dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(try _dynamicUnbox('+v(op['value'])+', '+text(repr(t))+'))'
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew('+text(op['element'].kind)+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew('+text(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');expression='try _heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='try _heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='try _heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -333,7 +334,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if '+arg+'.owner !== heap || !['+', '.join(text(cid) for cid in allowed)+'].contains('+arg+'.value.kind) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+            arg=v(op['id']);lines.append('    if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(dict_kind(op['type'].element))+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
     lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]

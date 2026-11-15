@@ -759,3 +759,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby shared dictionary input ABI `reference_kind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Ruby smoke'ta 42/8 verdi. Dictionary return hâlâ reddedilir; nested dict/array, hostile-host ve kapsamlı doğrulama açık.
 
 - Dart shared dictionary ABI `referenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Dart smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.
+
+- Swift shared dictionary ABI `referenceKind`/`referenceValue` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Swift smoke'ta 42/8 verdi (CFG uyarıları mevcut). Nullable/nested dict/array ve kapsamlı doğrulama açık.
