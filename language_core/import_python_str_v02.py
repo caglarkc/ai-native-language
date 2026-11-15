@@ -137,6 +137,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         return parent in class_specs[child]['mro']
     def compatible_type(actual,expected):
         return actual==expected or actual.startswith('object:') and expected.startswith('object:') and subtype(actual[7:],expected[7:])
+    def list_index_value(value,kind,region):
+        if kind=='bigint':
+            result=ident();region.append({'op':'bigintToIndex','id':result,'value':value});return result
+        if kind=='bool':
+            entry=ident();yes=ident();no=ident();one=ident();zero=ident();result=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}],'term':{'kind':'yield','value':one}},{'id':no,'params':[],'body':[{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}],'term':{'kind':'yield','value':zero}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return result
+        if kind!='i32': fail('UNSUPPORTED_FEATURE','Python list index type')
+        return value
     def list_index(obj,index,region):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -299,9 +308,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 result=ident();region.append({'op':'dictGet','id':result,'dict':value,'key':key});return result,kind[4:]
             index,t=expr(node.slice,region,scope,depth+1)
             if kind.startswith('list:'):
-                if t=='bigint':
-                    converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':index});index=converted;t='i32'
-                if t!='i32': fail('UNSUPPORTED_FEATURE','Python list index type')
+                index=list_index_value(index,t,region)
                 array,index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index})
                 if kind=='list:unicode':
                     unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':result,'type':descriptor('unicode')});result=unboxed
@@ -443,9 +450,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     index,it=expr(key,region,scope)
                     if kind=='list:dynamic' and t!='dynamic':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
-                    if it=='bigint':
-                        converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':index});index=converted;it='i32'
-                    if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
+                    if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list assignment types')
+                    index=list_index_value(index,it,region)
                     if kind=='list:unicode':
                         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
                     array,index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
