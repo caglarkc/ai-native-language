@@ -1787,3 +1787,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - Swift single/multi-entry shared-project source now includes owned typed address handles, array/known scalar-field factories, host read/write/advance/invalidation and shared class contracts. Local `swiftc` compiled and ran a small two-entry shared-array example, where one entry wrote 19 and the other read 19. Foreign handles, field addresses, host operations and broader conformance remain unverified.
 
 - Kotlin single/multi-entry project output now generates owned typed address handles, a shared class union, scalar array/known-field factories and host read/write/advance/invalidation. Minimal project source generation was checked; no Kotlin compiler was available, so syntax, host execution and conformance remain unverified.
+
+- C# single/multi-entry project source now generates owned typed address handles, shared class contracts, scalar array/known-field factories and host read/write/advance/invalidation. Minimal project source generation was checked; no C# compiler was available, so generated syntax, host execution and conformance remain unverified.
