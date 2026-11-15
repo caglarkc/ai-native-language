@@ -111,7 +111,14 @@ class Extract {
     if(depth>64) return false;
     Tree t=path.getLeaf();
     if(t instanceof LiteralTree) return true;
-    if(t instanceof IdentifierTree) return visibleVariables.contains(trees.getElement(path));
+    if(t instanceof IdentifierTree) {
+      Element element=trees.getElement(path);
+      return visibleVariables.contains(element) || instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner);
+    }
+    if(t instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this")) {
+      Element element=trees.getElement(path);
+      return instanceOwner!=null && element instanceof VariableElement field && field.getKind()==ElementKind.FIELD && !field.getModifiers().contains(Modifier.STATIC) && field.getEnclosingElement().equals(instanceOwner);
+    }
     if(t instanceof ParenthesizedTree p) return constructorExpression(new TreePath(path,p.getExpression()),depth+1);
     if(t instanceof UnaryTree u && (u.getKind()==Tree.Kind.LOGICAL_COMPLEMENT || u.getKind()==Tree.Kind.UNARY_MINUS)) return constructorExpression(new TreePath(path,u.getExpression()),depth+1);
     if(t instanceof BinaryTree b && Set.of(Tree.Kind.PLUS,Tree.Kind.MINUS,Tree.Kind.MULTIPLY,Tree.Kind.DIVIDE,Tree.Kind.EQUAL_TO,Tree.Kind.LESS_THAN,Tree.Kind.CONDITIONAL_AND,Tree.Kind.CONDITIONAL_OR).contains(t.getKind())) return constructorExpression(new TreePath(path,b.getLeftOperand()),depth+1) && constructorExpression(new TreePath(path,b.getRightOperand()),depth+1);
@@ -446,8 +453,9 @@ class Extract {
           TreePath np=new TreePath(sourcePath,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);nestedPaths.put(nested,np);
         }
       }
+      TypeElement entryOwner=owner;
       if(extended) for(var entry:nestedClasses.entrySet()) {
-        ClassTree nested=entry.getValue();TreePath np=nestedPaths.get(nested);StringJoiner fields=new StringJoiner(",","[","]");
+        ClassTree nested=entry.getValue();TreePath np=nestedPaths.get(nested);instanceOwner=(TypeElement)trees.getElement(np);owner=owners.contains(instanceOwner) ? instanceOwner : (TypeElement)instanceOwner.getEnclosingElement();StringJoiner fields=new StringJoiner(",","[","]");
         for(Tree field:nested.getMembers()) {
           if(field instanceof MethodTree || objectTopClasses.contains(nested) && field instanceof ClassTree) continue;
           if(field instanceof VariableTree v && objectTopClasses.contains(nested) && v.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
@@ -482,6 +490,7 @@ class Extract {
         }
         classes.add("{\"name\":"+q(entry.getKey())+",\"fields\":"+fields+",\"constructorParams\":"+constructorParams+",\"initializers\":"+initializers+"}");
       }
+      instanceOwner=null; owner=entryOwner;
       StringJoiner methods=new StringJoiner(",","[","]");
       for(Tree member:cls.getMembers()) {
         if(extended && member instanceof ClassTree || sharedFields && member instanceof VariableTree || objectTopClasses.contains(cls) && member instanceof MethodTree method && !method.getModifiers().getFlags().contains(Modifier.STATIC)) continue;

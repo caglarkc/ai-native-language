@@ -127,7 +127,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             for name,t in class_fields[x['type']].items():
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
-            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});nonnull_ids.add(result)
+            result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});nonnull_ids.add(result);constructor_scope['@this']=(result,typ)
             for initializer in class_initializers[x['type']]:
                 value,_=expression(initializer['expression'],region,constructor_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
             return result,typ
