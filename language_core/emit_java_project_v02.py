@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_java_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -70,5 +70,10 @@ def emit_java_project(collection):
     api.extend(['    throw new IllegalArgumentException("unsupported list class");','  }',
       '  public static ObjectHandle newList(Project p,String type,java.util.List<Object> items) { if(p==null || items==null) throw new IllegalArgumentException("invalid list"); String kind=_listKind(type); Heap h=p.heap; java.util.List<Object> checked=new java.util.ArrayList<>(); for(Object item:items) { Object v=_dictionaryValue(kind,item); if(v instanceof Dynamic dy && dy.value instanceof Obj o && o.owner!=h) throw new IllegalArgumentException("foreign dynamic object"); checked.add(v); } if((long)h.sequence+2>10000 || (long)h.elements+checked.size()>1000000 || (long)h.events.size()+2+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Arr a=h.arrayNew(kind,checked.size()); for(int i=0;i<checked.size();i++) h.arrayStore(a,i,checked.get(i)); return new ObjectHandle(h,h.allocate(type,new String[]{"data","length"},new Object[]{a,checked.size()})); }',
       '  public static java.util.List<Object> listItems(Project p,ObjectHandle handle) { if(p==null || handle==null || handle.heap!=p.heap) throw new IllegalArgumentException("invalid list handle"); _listKind(handle.value.type); Object data=handle.value.fields.get("data"), length=handle.value.fields.get("length"); if(!(data instanceof Arr a) || !(length instanceof Integer n) || n!=a.size) throw new IllegalArgumentException("invalid list contents"); java.util.List<Object> out=new java.util.ArrayList<>(); for(int i=0;i<n;i++) { Object value=p.heap.arrayLoad(a,i); if(value instanceof Dynamic x) value=new DynamicHandle(x); out.add(value); } return java.util.List.copyOf(out); }'])
-    init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    return newProject(initial);\n  }\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
+    if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
+    init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
