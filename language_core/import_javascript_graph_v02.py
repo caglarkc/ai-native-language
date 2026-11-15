@@ -122,7 +122,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                         body=statement['body'];lines=body.get('body',[]) if body.get('type')=='BlockStatement' else [body];guarded=False
                         if lines and lines[0].get('type')=='IfStatement':
                             guard=lines[0];yes=guard.get('consequent',{});yes=yes.get('body',[]) if yes.get('type')=='BlockStatement' else [yes]
-                            if guard.get('alternate') is None and len(yes)==1 and yes[0].get('type')=='BreakStatement' and yes[0].get('label') is None: lines=lines[1:];guarded=True
+                            if guard.get('alternate') is None and len(yes)==1 and yes[0].get('type') in ('BreakStatement','ContinueStatement') and yes[0].get('label') is None:
+                                guarded=yes[0]['type']=='BreakStatement';lines=lines[1:]
                         if kind=='ForStatement':
                             if statement.get('test') is None and not guarded: fail('UNSUPPORTED_FEATURE','JavaScript initializer for condition')
                             for part in (statement.get('init'),statement.get('update')):

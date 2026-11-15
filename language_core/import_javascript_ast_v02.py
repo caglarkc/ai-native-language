@@ -230,6 +230,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if guard.get('alternate') is None and len(yes)==1 and yes[0].get('type')=='BreakStatement' and yes[0].get('label') is None:
                             test_node={'type':'LogicalExpression','operator':'&&','left':test_node or {'type':'Literal','value':True},'right':{'type':'UnaryExpression','operator':'!','argument':guard['test']}}
                             body_items=body_items[1:];guarded_break=True
+                        elif guard.get('alternate') is None and len(yes)==1 and yes[0].get('type')=='ContinueStatement' and yes[0].get('label') is None:
+                            body_items=[{'type':'IfStatement','test':guard['test'],'consequent':{'type':'BlockStatement','body':[]},'alternate':{'type':'BlockStatement','body':body_items[1:]}}]
                     if k=='ForStatement':
                         init=item.get('init');update=item.get('update')
                         if item.get('test') is None and not guarded_break: fail('UNSUPPORTED_FEATURE','JavaScript for condition')
