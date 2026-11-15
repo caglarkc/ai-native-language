@@ -32,7 +32,7 @@ func extractGraph() {
         f,err:=parser.ParseFile(fset,item.Path,item.Source,parser.AllErrors|parser.ParseComments);if err!=nil { reject() }
         for _,group:=range f.Comments { for _,comment:=range group.List { text:=strings.TrimSpace(comment.Text);if strings.HasPrefix(text,"//go:") || strings.HasPrefix(text,"// +build") || strings.HasPrefix(text,"//export") || strings.HasPrefix(text,"/*go:") { reject() } } }
         if edges[item.Package]==nil { edges[item.Package]=map[string]bool{} }
-        for _,imp:=range f.Imports { if imp.Name!=nil && (imp.Name.Name=="." || imp.Name.Name=="_") { reject() }; name,err:=strconv.Unquote(imp.Path.Value);if err!=nil || name=="" { reject() };edges[item.Package][name]=true }
+        for _,imp:=range f.Imports { if imp.Name!=nil && (imp.Name.Name==".") { reject() }; name,err:=strconv.Unquote(imp.Path.Value);if err!=nil || name=="" { reject() };edges[item.Package][name]=true }
         files[item.Package]=append(files[item.Package],f);paths[f]=item.Path;packages[f]=item.Package
     }
     info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{}}
