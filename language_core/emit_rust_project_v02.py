@@ -21,7 +21,9 @@ def emit_rust_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_rust(program,global_manifest=manifest);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_rust(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Rust emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -47,17 +49,22 @@ def emit_rust_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
-    api=['pub fn object_handle(project:&Project,object:Rc<RefCell<Obj>>)->Result<ObjectHandle,String> { if !project.heap.borrow().objects.iter().any(|x| Rc::ptr_eq(x,&object)) { return Err("INVALID_INPUT".into()) } Ok(ObjectHandle{owner:project.heap.clone(),value:object}) }',
+    api=['pub fn object_handle(project:&Project,object:Rc<RefCell<Obj>>)->Result<ObjectHandle,String> { let heap=project.heap.borrow(); if !heap.objects.iter().any(|x| Rc::ptr_eq(x,&object)) { return Err("INVALID_INPUT".into()) } let o=object.borrow(); if heap.owned_roots.contains_key(&o.id) && o.address_dead { return Err("c.UndefinedBehavior".into()) } drop(o); drop(heap); Ok(ObjectHandle{owner:project.heap.clone(),value:object}) }',
+      'pub fn object_value(project:&Project,handle:&ObjectHandle)->Result<Value,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let heap=project.heap.borrow(); let o=handle.value.borrow(); if heap.owned_roots.contains_key(&o.id) && o.address_dead { return Err("c.UndefinedBehavior".into()) } Ok(Value::Ref(Some(handle.value.clone()))) }',
       'pub fn new_object(project:&Project,kind:&str,fields:std::collections::HashMap<String,Value>)->Result<ObjectHandle,String> {']
     for cid,fields in sorted(classes.items()):
-        variants={'bool':'Bool','i32':'I32','i64':'I64','f64':'F64','unicode':'Unicode'}
-        if any(t.kind not in variants or t.nullable for t in fields.values()): continue
+        variants={'bool':'Bool','i32':'I32','i64':'I64','f64':'F64','unicode':'Unicode','ref':'Ref'}
+        if any(t.kind not in variants or t.nullable and t.kind!='ref' for t in fields.values()): continue
         api.append('  if kind=='+rs(cid)+' { if fields.len()!='+str(len(fields))+' { return Err("INVALID_INPUT".into()) }')
         for name,t in fields.items():
-            if t.kind=='unicode': api.append('    match fields.get(&'+rs(name)+') { Some(Value::Unicode(Some(x))) if x.len()<=1000000 && x.iter().all(|n| *n>=0 && *n<=1114111) => (), _ => return Err("INVALID_INPUT".into()) }')
+            if t.kind=='ref':
+                allowed=', '.join(rs(child) for child in classes if t.nominal in class_mro[child])
+                nullable='Some(Value::Ref(None)) => (), ' if t.nullable else ''
+                api.append('    match fields.get(&'+rs(name)+') { '+nullable+'Some(Value::Ref(Some(x))) if project.heap.borrow().objects.iter().any(|o| Rc::ptr_eq(o,x)) && ['+allowed+'].contains(&x.borrow().kind) && !x.borrow().address_dead => (), _ => return Err("INVALID_INPUT".into()) }')
+            elif t.kind=='unicode': api.append('    match fields.get(&'+rs(name)+') { Some(Value::Unicode(Some(x))) if x.len()<=1000000 && x.iter().all(|n| *n>=0 && *n<=1114111) => (), _ => return Err("INVALID_INPUT".into()) }')
             else: api.append('    if !matches!(fields.get(&'+rs(name)+'),Some(Value::'+variants[t.kind]+'(_))) { return Err("INVALID_INPUT".into()) }')
         api.append('    let object=project.heap.borrow_mut().allocate(kind.to_string(),fields.into_iter().collect()).map_err(|_| "INVALID_INPUT".to_string())?.ok_or("INVALID_INPUT")?; return Ok(ObjectHandle{owner:project.heap.clone(),value:object}) }')
-    api.extend(['  Err("UNSUPPORTED_OBJECT_CLASS".into())','}', 'pub fn object_fields(project:&Project,handle:&ObjectHandle)->Result<std::collections::HashMap<String,Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let fields=handle.value.borrow().fields.clone(); Ok(fields) }'])
+    api.extend(['  Err("UNSUPPORTED_OBJECT_CLASS".into())','}', 'pub fn object_fields(project:&Project,handle:&ObjectHandle)->Result<std::collections::HashMap<String,Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let heap=project.heap.borrow(); let value=handle.value.borrow(); if heap.owned_roots.contains_key(&value.id) && value.address_dead { return Err("c.UndefinedBehavior".into()) } Ok(value.fields.clone()) }'])
     kinds=('bool','i32','i64','f64','unicode')
     dynamic_cases=', '.join('x if x=='+rs(repr(Type(k)))+' => _project_value('+rs(k)+'.as_str(),&d.value)' for k in kinds)
     api.append('fn _project_value(kind:&str,value:&Value)->bool { match (kind,value) { ("bool",Value::Bool(_)) | ("i32",Value::I32(_)) | ("i64",Value::I64(_)) | ("f64",Value::F64(_)) => true, ("unicode",Value::Unicode(Some(x))) => x.len()<=1000000 && x.iter().all(|n| *n>=0 && *n<=1114111), ("dynamic",Value::Dynamic(d)) => match d.tag.as_str() { '+dynamic_cases+', _=>false }, _=>false } }')
