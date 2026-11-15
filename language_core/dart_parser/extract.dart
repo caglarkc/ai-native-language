@@ -8,6 +8,7 @@ import 'package:analyzer/file_system/overlay_file_system.dart';
 import 'package:analyzer/file_system/physical_file_system.dart';
 
 Never reject() => throw StateError('unsupported Dart source');
+int localSequence=0;
 String kind(Object? t) {
   final name=t.toString();
   if(name=='int') return 'i64';
@@ -60,6 +61,24 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
 Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,String> functions,[int depth=0]) {
   if(depth>64) reject();
   if(stmt is Block) return {'kind':'sequence','items':stmt.statements.map((s)=>statement(s,vars,functions,depth+1)).toList()};
+  if(stmt is VariableDeclarationStatement) {
+    final out=<Map<String,Object?>>[];
+    for(final variable in stmt.variables.variables) {
+      if(variable.initializer==null || variable.declaredFragment==null || variable.isLate) reject();
+      final element=variable.declaredFragment!.element,name='@${++localSequence}',type=kind(element.type);
+      final value=expression(variable.initializer!,vars,functions,depth+1);if(value['type']!=type) reject();
+      vars[element]=name;out.add({'kind':'local','name':name,'type':type,'new':true,'value':value});
+    }
+    return {'kind':'sequence','items':out};
+  }
+  if(stmt is ExpressionStatement && stmt.expression is AssignmentExpression) {
+    final assignment=stmt.expression as AssignmentExpression;
+    if(assignment.operator.lexeme!='=' || assignment.leftHandSide is! SimpleIdentifier) reject();
+    final target=assignment.leftHandSide as SimpleIdentifier, name=vars[target.element];if(name==null) reject();
+    final value=expression(assignment.rightHandSide,vars,functions,depth+1), type=value['type'];
+    return {'kind':'local','name':name,'type':type,'new':false,'value':value};
+  }
+  if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
   if(stmt is ReturnStatement && stmt.expression!=null) return {'kind':'return','value':expression(stmt.expression!,vars,functions)};
   if(stmt is IfStatement && stmt.elseStatement!=null) return {'kind':'if','condition':expression(stmt.expression,vars,functions),'then':statement(stmt.thenStatement,vars,functions,depth+1),'else':statement(stmt.elseStatement!,vars,functions,depth+1)};
   reject();
