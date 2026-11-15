@@ -58,6 +58,9 @@ def emit_go_project(collection):
         allowed=[child for child in classes if cid in class_mro[child]]
         api.append('  if nominal=='+go_string(cid)+' && _classAllowed(handle.value.kind,[]string{'+', '.join(go_string(child) for child in allowed)+'}) { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('ref',cid)))+',value:handle.value}} }')
     api.extend(['  panic("invalid dynamic nominal")','}'])
+    array_kinds=['bool','i32','i64','dynamic']+(['bigint'] if 'case "bigint": x,ok:=v.(*big.Int)' in prefix else [])+(['f64'] if 'case "f64": if _,ok:=v.(F64)' in prefix else [])
+    api.extend(['func NewArray(project *Project,kind string,items []any) *ArrayHandle { if project==nil || project.heap==nil || !('+ ' || '.join('kind=='+go_string(k) for k in array_kinds)+') { panic("invalid array") }; h:=project.heap; checked:=make([]any,len(items)); for i,item:=range items { checked[i]=_dictionaryValue(kind,item); if d,ok:=checked[i].(Dynamic); ok { if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } } }; if h.sequence+1>10000 || h.elements+len(items)>1000000 || len(h.events)+len(items)+1>100000 { panic("RESOURCE_LIMIT") }; a:=h.arrayNew(kind,int32(len(items))); for i,v:=range checked { h.arrayStore(a,int32(i),v) }; return &ArrayHandle{owner:h,value:a} }',
+      'func ArrayItems(project *Project,handle *ArrayHandle) []any { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil || handle.value.owner!=project.heap { panic("invalid array handle") }; out:=make([]any,len(handle.value.values)); for i:=range out { v:=project.heap.arrayLoad(handle.value,int32(i)); if d,ok:=v.(Dynamic); ok { v=&DynamicHandle{value:d} }; out[i]=v }; return out }'])
     api.append('func _listKind(kind string) string {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
