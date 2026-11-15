@@ -18,8 +18,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
-    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','R nullable handle input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '.v'+key
@@ -242,12 +241,12 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         t=op['type'];arg=args[i]
         if t.kind=='ref':
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
-            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$objects[[as.character('+arg+'$value$id)]],'+arg+'$value) || !('+arg+'$value$kind %in% c('+', '.join(text(cid) for cid in allowed)+'))) stop("invalid object handle"); '+arg+' <- '+arg+'$value')
+            lines.append(('    if(!is.null('+arg+')) { ' if t.nullable else '    ')+ 'if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$objects[[as.character('+arg+'$value$id)]],'+arg+'$value) || !('+arg+'$value$kind %in% c('+', '.join(text(cid) for cid in allowed)+'))) stop("invalid object handle"); '+arg+' <- '+arg+'$value'+(' }' if t.nullable else ''))
         elif t.kind=='dict':
-            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$dictionaries[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(dict_kind(t.element))+')) stop("invalid dictionary handle"); '+arg+' <- '+arg+'$value')
+            lines.append(('    if(!is.null('+arg+')) { ' if t.nullable else '    ')+ 'if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$dictionaries[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(dict_kind(t.element))+')) stop("invalid dictionary handle"); '+arg+' <- '+arg+'$value'+(' }' if t.nullable else ''))
     for i,op in enumerate(inputs):
         if op['type'].kind=='array':
-            arg=args[i];lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$arrays[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(op['type'].element.kind)+')) stop("invalid array handle"); '+arg+' <- '+arg+'$value')
+            arg=args[i];lines.append(('    if(!is.null('+arg+')) { ' if op['type'].nullable else '    ')+ 'if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$arrays[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(op['type'].element.kind)+')) stop("invalid array handle"); '+arg+' <- '+arg+'$value'+(' }' if op['type'].nullable else ''))
     lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    .object_class <- function(o) { if(is.null(o)) .throw("java.lang.NullPointerException"); o$kind }',

@@ -18,8 +18,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
-    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','PHP nullable handle input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
@@ -254,12 +253,12 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         t=op['type'];arg=args[i]
         if t.kind=='ref':
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
-            lines.append('  if(!('+arg+' instanceof ObjectHandle) || '+arg+'->owner!==$_heap || ($_heap->objects[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || !in_array('+arg+'->value->kind,['+', '.join(text(cid) for cid in allowed)+'],true)) throw new InvalidArgumentException("invalid object handle"); '+arg+'='+arg+'->value;')
+            lines.append(('  if('+arg+'!==null) { ' if t.nullable else '  ')+ 'if(!('+arg+' instanceof ObjectHandle) || '+arg+'->owner!==$_heap || ($_heap->objects[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || !in_array('+arg+'->value->kind,['+', '.join(text(cid) for cid in allowed)+'],true)) throw new InvalidArgumentException("invalid object handle"); '+arg+'='+arg+'->value;'+(' }' if t.nullable else ''))
         elif t.kind=='dict':
-            lines.append('  if(!('+arg+' instanceof DictionaryHandle) || '+arg+'->owner!==$_heap || ($_heap->dictionaries[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || '+arg+'->value->kind!=='+text(dict_kind(t.element))+') throw new InvalidArgumentException("invalid dictionary handle"); '+arg+'='+arg+'->value;')
+            lines.append(('  if('+arg+'!==null) { ' if t.nullable else '  ')+ 'if(!('+arg+' instanceof DictionaryHandle) || '+arg+'->owner!==$_heap || ($_heap->dictionaries[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || '+arg+'->value->kind!=='+text(dict_kind(t.element))+') throw new InvalidArgumentException("invalid dictionary handle"); '+arg+'='+arg+'->value;'+(' }' if t.nullable else ''))
     for i,op in enumerate(inputs):
         if op['type'].kind=='array':
-            arg=args[i];lines.append('  if(!('+arg+' instanceof ArrayHandle) || '+arg+'->owner!==$_heap || ($_heap->arrays[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || '+arg+'->value->kind!=='+text(op['type'].element.kind)+') throw new InvalidArgumentException("invalid array handle"); '+arg+'='+arg+'->value;')
+            arg=args[i];lines.append(('  if('+arg+'!==null) { ' if op['type'].nullable else '  ')+ 'if(!('+arg+' instanceof ArrayHandle) || '+arg+'->owner!==$_heap || ($_heap->arrays[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || '+arg+'->value->kind!=='+text(op['type'].element.kind)+') throw new InvalidArgumentException("invalid array handle"); '+arg+'='+arg+'->value;'+(' }' if op['type'].nullable else ''))
     if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
     lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : ($value instanceof Arr ? new ArrayHandle($_heap,$value) : $value)); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }','}'])
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]

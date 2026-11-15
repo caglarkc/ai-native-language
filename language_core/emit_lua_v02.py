@@ -21,8 +21,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
-    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Lua nullable handle input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -262,11 +261,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
         if t.kind=='ref':
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]];tests=' and '.join(arg+'.value.kind~='+text(cid) for cid in allowed)
-            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value');continue
+            lines.append(('  if '+arg+'~=nil then ' if t.nullable else '  ')+ 'if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value'+(' end' if t.nullable else ''));continue
         if t.kind=='dict':
-            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.dictionaries['+arg+'.value] or '+arg+'.value.kind~='+text(dict_kind(t.element))+' then error("invalid dictionary handle") end; '+arg+'='+arg+'.value');continue
+            lines.append(('  if '+arg+'~=nil then ' if t.nullable else '  ')+ 'if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.dictionaries['+arg+'.value] or '+arg+'.value.kind~='+text(dict_kind(t.element))+' then error("invalid dictionary handle") end; '+arg+'='+arg+'.value'+(' end' if t.nullable else ''));continue
         if t.kind=='array':
-            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.arrays['+arg+'.value] or '+arg+'.value.kind~='+text(t.element.kind)+' then error("invalid array handle") end; '+arg+'='+arg+'.value');continue
+            lines.append(('  if '+arg+'~=nil then ' if t.nullable else '  ')+ 'if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.arrays['+arg+'.value] or '+arg+'.value.kind~='+text(t.element.kind)+' then error("invalid array handle") end; '+arg+'='+arg+'.value'+(' end' if t.nullable else ''));continue
         if t.kind=='bigint':
             lines.append('  '+arg+' = _big_parse('+arg+')');continue
         if t.kind=='f64': condition='type('+arg+') ~= "string" or #'+arg+' ~= 8'
