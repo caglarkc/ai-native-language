@@ -20,6 +20,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     revision=ident()
     struct_ids={};struct_fields={}
     def descriptor(kind):
+        if kind.startswith('ptr:struct:'): kind=kind[4:]
         if kind.startswith('struct:'):
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
             return {'kind':'ref','nominal':struct_ids[kind],'nullable':False}
@@ -42,6 +43,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             return scope[node['name']]
         if k=='literal':
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='addressStruct':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if not t.startswith('ptr:struct:') or t[4:]!=kind: fail('INVALID_PROGRAM','Scalar struct pointer')
+            return value,t
         if k=='structNew':
             fields=node['fields'];declared={item['name']:item['type'] for item in fields};order=node['fieldOrder']
             if not t.startswith('struct:') or len(declared)!=len(fields) or not isinstance(order,list) or len(order)!=len(declared) or set(order)!=set(declared) or any(kind not in ('bool','i32','i64','bytes') for kind in declared.values()): fail('INVALID_PROGRAM','Scalar struct fields')
@@ -69,7 +74,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
         if k=='structLoad':
             obj,kind=expression(node['object'],region,scope,depth+1)
-            if kind not in struct_fields or struct_fields[kind].get(node['field'])!=t: fail('INVALID_PROGRAM','Scalar struct load')
+            shape=kind[4:] if kind.startswith('ptr:struct:') else kind
+            if shape not in struct_fields or struct_fields[shape].get(node['field'])!=t: fail('INVALID_PROGRAM','Scalar struct load')
             out=ident();region.append({'op':'load','id':out,'object':obj,'field':node['field']});return out,t
         if k=='sliceNew':
             element=t[6:] if t.startswith('slice:') else None
@@ -195,7 +201,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
         elif k=='objectSet':
             obj,kind=expression(node['object'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
-            if kind not in struct_fields or struct_fields[kind].get(node['field'])!=t: fail('INVALID_PROGRAM','Scalar struct assignment')
+            shape=kind[4:] if kind.startswith('ptr:struct:') else kind
+            if shape not in struct_fields or struct_fields[shape].get(node['field'])!=t: fail('INVALID_PROGRAM','Scalar struct assignment')
             region.append({'op':'store','object':obj,'field':node['field'],'value':value})
         elif k=='arraySet':
             array,kind=expression(node['array'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
