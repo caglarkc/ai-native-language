@@ -51,6 +51,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={};rust_copy_classes=set();rust_clone_classes=set()
     def check_type(node):
         name=text(node)
+        if language=='rust' and node['type']=='array_type':
+            element=field(node,'element');length=field(node,'length');kind=_PROFILES['rust'].get(text(element));raw_length=text(length)
+            if kind not in ('i32','i64','bool') or length['type']!='integer_literal' or not re.fullmatch(r'[1-9][0-9]*',raw_length) or int(raw_length)>1000000: fail('UNSUPPORTED_FEATURE','Rust array type')
+            return 'rustarray:'+kind+':'+raw_length
         if language=='rust' and node['type']=='reference_type':
             inner=field(node,'type');name=text(inner);prefix=raw[node['start']:inner['start']].decode('utf-8')
             if name not in class_specs or prefix not in ('&','&mut '): fail('UNSUPPORTED_FEATURE','Rust reference type')
@@ -272,7 +276,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if len(parts)!=4 or [x['type'] for x in parts]!=['identifier','function_value_parameters','user_type','function_body']: fail('UNSUPPORTED_FEATURE','Kotlin function form')
             parameters=parts[1];return_kind=check_type(parts[2]);body=parts[3]
         elif language=='rust':
-            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','type_identifier','unit_type','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
+            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','type_identifier','array_type','unit_type','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
             if any(text(x)!='pub' for x in children(node) if x['type']=='visibility_modifier'): fail('UNSUPPORTED_FEATURE','Rust visibility')
             parameters=field(node,'parameters');return_nodes=[part['node'] for part in node['children'] if part['field']=='return_type']
             if len(return_nodes)>1: fail('UNSUPPORTED_FEATURE','Rust return type')
@@ -319,6 +323,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
     if any(t and t.startswith(('borrow:','borrow_mut:')) for _,t in selected[0]['params']): fail('UNSUPPORTED_FEATURE','Rust reference entry ABI')
     if language=='rust' and any(t and t.startswith('class:') and t[6:] not in rust_copy_classes for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust non-Copy entry ABI')
+    if language=='rust' and any(t and t.startswith('rustarray:') for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust array entry ABI')
     if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -344,6 +349,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def descriptor(kind):
         if kind=='luakey': return {'kind':'dynamic'}
         if kind=='rustunit': return {'kind':'unit'}
+        if kind.startswith('rustarray:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
@@ -515,11 +521,37 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if number>=limit and not (negative and number==limit and (kind=='i32' or language=='rust' and suffix=='i64')): fail('UNSUPPORTED_FEATURE','source integer range')
         if negative and language in ('php','lua') and number==limit: fail('UNSUPPORTED_FEATURE','source integer range')
         return kind,-number if negative else number
+    def rust_array_location(node,region,scope,depth=0):
+        parts=children(node)
+        if len(parts)!=2 or parts[0]['type']!='identifier' or parts[1]['type']!='integer_literal': fail('UNSUPPORTED_FEATURE','Rust array index form')
+        literal=text(parts[1]);match=re.fullmatch(r'(0|[1-9][0-9]*)(?:usize)?',literal)
+        if not match: fail('UNSUPPORTED_FEATURE','Rust array index type')
+        array,kind=expression(parts[0],region,scope,depth+1)
+        if not kind.startswith('rustarray:'): fail('UNSUPPORTED_FEATURE','Rust array index target')
+        _,element,length=kind.split(':');index=int(match.group(1))
+        if index>=int(length): fail('UNSUPPORTED_FEATURE','Rust constant array index out of bounds')
+        value=ident();region.append({'op':'const','id':value,'type':{'kind':'i32'},'value':str(index)});return array,value,element
+    def rust_array_equal(left,right,kind,region):
+        _,_,length=kind.split(':');size=ident();zero=ident();one=ident();initial=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':initial,'type':{'kind':'bool'},'value':True}])
+        cursor=ident();same=ident();final_cursor=ident();final_same=ident();within=ident();test=ident();entry=ident();yes=ident();no=ident();false=ident();a=ident();b=ident();equal=ident();next_index=ident()
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':same,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':within}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id'])
+        region.append({'op':'loop','state':[{'id':cursor,'initial':zero,'result':final_cursor},{'id':same,'initial':initial,'result':final_same}],'condition':[{'op':'lt','id':within,'left':cursor,'right':size},{'op':'cfg','id':test,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks}],'test':test,'body':[{'op':'arrayLoad','id':a,'array':left,'index':cursor},{'op':'arrayLoad','id':b,'array':right,'index':cursor},{'op':'eq','id':equal,'left':a,'right':b},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index,equal]});return final_same
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
         if language=='rust' and kind=='unit_expression':
             return None,'rustunit'
+        if language=='rust' and kind=='array_expression':
+            items=children(node)
+            if not items or any(part['field']=='length' for part in node['children']): fail('UNSUPPORTED_FEATURE','Rust array initializer form')
+            values=[expression(item,region,scope,depth+1) for item in items];element=values[0][1]
+            if element not in ('i32','i64','bool') or any(t!=element for _,t in values) or len(values)>1000000: fail('UNSUPPORTED_FEATURE','Rust array element type')
+            size=ident();out=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':out,'element':descriptor(element),'length':size}])
+            for i,(value,_) in enumerate(values):
+                index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':out,'index':index,'value':value}])
+            return out,'rustarray:'+element+':'+str(len(values))
+        if language=='rust' and kind=='index_expression':
+            array,index,element=rust_array_location(node,region,scope,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return out,element
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if language=='csharp' and kind=='interpolated_string_expression':
@@ -888,6 +920,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 left=source_convert(left,lt,'i64',region);right=source_convert(right,rt,'i64',region);lt=rt='i64'
             if language=='rust' and equality and lt==rt=='rustunit':
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':operator=='=='});return out,'bool'
+            if language=='rust' and (lt.startswith('rustarray:') or rt.startswith('rustarray:')):
+                if not equality or lt!=rt: fail('UNSUPPORTED_FEATURE','Rust array comparison')
+                out=rust_array_equal(left,right,lt,region)
+                if operator=='!=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,'bool'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
             if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
@@ -918,7 +955,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         part=pending.pop();pending.extend(children(part))
                         if part['type'] in ('identifier','self') and text(part)==text(receiver): fail('UNSUPPORTED_FEATURE','Rust receiver argument borrow')
                     value,kind=expression(arg,region,scope,depth+1)
-                    if kind.startswith('class:'): value=rust_copy(value,kind,region)
+                    if kind.startswith(('class:','rustarray:')): value=rust_copy(value,kind,region)
                     values.append((value,kind))
                 fid,expected,returns=functions[key]
                 if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','Rust method signature')
@@ -1079,7 +1116,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if language=='rust' and t.startswith('borrow_mut:'):
                     if arg['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust forwarded mutable borrow')
                     borrowed.add(text(arg))
-                if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
+                if language=='rust' and t.startswith(('class:','rustarray:')): value=rust_copy(value,t,region)
                 parts.append((value,t))
             if len(parts)!=len(expected): fail('INVALID_PROGRAM','source call signature')
             if language=='csharp': parts=[(source_convert(value,t,want,region),want) for (value,t),want in zip(parts,expected)]
@@ -1117,7 +1154,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='csharp': value=source_convert(value,t,returns,region);t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         if language=='rust' and t=='rustunit': region.append({'op':'returnUnit'});return region
-        if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
+        if language=='rust' and t.startswith(('class:','rustarray:')): value=rust_copy(value,t,region)
         region.append({'op':'return','value':value});return region
     def csharp_block(node,scope,mutable,returns,depth=0,*,loop=False):
         if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','C# block form')
@@ -1251,6 +1288,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             fields[name]=loaded
         out=ident();region.append({'op':'alloc','id':out,'class':class_ids[kind[6:]],'fields':fields});return out
     def rust_copy(value,kind,region):
+        if kind.startswith('rustarray:'):
+            _,element,length=kind.split(':');size=ident();zero=ident();one=ident();out=ident();cursor=ident();final=ident();test=ident();item=ident();next_index=ident()
+            region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':out,'element':descriptor(element),'length':size},{'op':'loop','state':[{'id':cursor,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'arrayLoad','id':item,'array':value,'index':cursor},{'op':'arrayStore','array':out,'index':cursor,'value':item},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]}]);return out
         if not kind.startswith('class:'): return value
         if kind[6:] not in rust_copy_classes:
             if value in moved_refs: fail('UNSUPPORTED_FEATURE','Rust use after move')
@@ -1278,6 +1318,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
                 assignment=parts[0];target=field(assignment,'left');value_node=field(assignment,'right');name=text(target)
                 operator=raw[target['end']:value_node['start']].decode('utf-8').strip()
+                if target['type']=='index_expression':
+                    indices=children(target)
+                    if len(indices)!=2 or indices[0]['type']!='identifier' or operator!='=' or not mutable.get(text(indices[0]),False): fail('UNSUPPORTED_FEATURE','Rust mutable array target')
+                    array,index,element=rust_array_location(target,region,scope,depth+1);value,t=expression(value_node,region,scope,depth+1)
+                    if t!=element: fail('INVALID_PROGRAM','Rust array assignment type')
+                    region.append({'op':'arrayStore','array':array,'index':index,'value':value});continue
                 if target['type']=='field_expression':
                     instance=field(target,'value');member=field(target,'field')
                     if instance['type'] not in ('identifier','self') or member['type']!='field_identifier' or operator!='=': fail('UNSUPPORTED_FEATURE','Rust field assignment')
