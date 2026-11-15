@@ -85,6 +85,28 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                 value,t=expression(node[2],region,scope,depth+1)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','Ruby truthiness')
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+        if k=='binary' and node[2] in ('&&','||','and','or'):
+            left,lt=expression(node[1],region,scope,depth+1)
+            if lt!='bool': fail('UNSUPPORTED_FEATURE','Ruby truthiness')
+            rhs=[];right,rt=expression(node[3],rhs,scope,depth+1)
+            if rt!='bool': fail('UNSUPPORTED_FEATURE','Ruby logical operand')
+            is_and=node[2] in ('&&','and');short=ident();constant=[{'op':'const','id':short,'type':{'kind':'bool'},'value':not is_and}]
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
+                    {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+        if k=='ifop':
+            condition,t=expression(node[1],region,scope,depth+1)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','Ruby truthiness')
+            yes_body=[];yes_value,yes_type=expression(node[2],yes_body,scope,depth+1)
+            no_body=[];no_value,no_type=expression(node[3],no_body,scope,depth+1)
+            if yes_type!=no_type: fail('UNSUPPORTED_FEATURE','Ruby conditional type')
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
+                    {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':yes_type},'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if k=='binary' and node[2] in ('==','!=','<','>','<=','>='):
             left,lt=expression(node[1],region,scope,depth+1);right,rt=expression(node[3],region,scope,depth+1);operator=node[2]
             if lt!=rt or operator not in ('==','!=') and lt!='i32': fail('UNSUPPORTED_FEATURE','Ruby comparison types')
