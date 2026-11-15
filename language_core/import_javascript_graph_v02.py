@@ -109,6 +109,21 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 assignment=decl['expression'];target=assignment.get('left',{})
                 if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
                 module_steps[path].append(copy.deepcopy(assignment));continue
+            if after_runtime and k in ('IfStatement','WhileStatement'):
+                def supported_step(statement,depth=0):
+                    if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer control depth')
+                    kind=statement.get('type')
+                    if kind=='BlockStatement':
+                        for child in statement.get('body',[]): supported_step(child,depth+1)
+                    elif kind=='IfStatement':
+                        supported_step(statement['consequent'],depth+1)
+                        if statement.get('alternate') is not None: supported_step(statement['alternate'],depth+1)
+                    elif kind=='WhileStatement': supported_step(statement['body'],depth+1)
+                    elif kind=='ExpressionStatement':
+                        assignment=statement.get('expression',{});target=assignment.get('left',{})
+                        if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
+                    else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
+                supported_step(decl);module_steps[path].append(copy.deepcopy(decl));continue
             if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k=='ImportDeclaration': continue
             if k=='ExportNamedDeclaration':
@@ -167,10 +182,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     runtime_steps=[];synthetic_exports=set()
     for path in order:
         for call in module_steps[path]:
-            if call.get('type')=='AssignmentExpression':
+            if call.get('type') in ('AssignmentExpression','IfStatement','WhileStatement'):
                 internal='__p_init_assignment_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
                 if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
-                fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[{'type':'ExpressionStatement','expression':call},{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
+                statement={'type':'ExpressionStatement','expression':call} if call['type']=='AssignmentExpression' else call
+                fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[statement,{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
                 functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'}
                 exports[path][internal]=('function',(path,internal));synthetic_exports.add((path,internal));runtime_steps.append({'module':path,'name':internal});continue
             name=call['callee']['name']
