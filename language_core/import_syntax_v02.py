@@ -1,6 +1,6 @@
 """Tree-sitter bound closed scalar source profiles, not a type checker.
 
-The closed profiles include bounded Kotlin, C#, PHP and Rust object subsets.
+The closed profiles include bounded Kotlin, C#, PHP, Rust and Lua object subsets.
 Unsupported syntax fails closed; language runtimes, external linkage and
 dependency artifacts remain unverified.
 """
@@ -272,7 +272,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set()
+    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();lua_shapes={}
     def descriptor(kind):
         return {'kind':'ref','nominal':class_ids[kind[6:]],'nullable':False} if kind.startswith('class:') else {'kind':kind}
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
@@ -283,6 +283,26 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='lua' and kind=='table_constructor':
+            values={};types={}
+            for item in children(node):
+                if item['type']!='field' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
+                key=field(item,'name');value_node=field(item,'value')
+                if key['type']!='identifier' or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','Lua table key')
+                name=text(key);value,t=expression(value_node,region,scope,depth+1)
+                if name in types: fail('UNSUPPORTED_FEATURE','Lua duplicate table field')
+                values[name]=value;types[name]=t
+            shape=tuple(sorted(types.items()))
+            if shape not in lua_shapes:
+                name='LuaTable_'+str(len(lua_shapes));lua_shapes[shape]=name;class_ids[name]=ident();class_specs[name]=[(field_name,t,True) for field_name,t in shape]
+            name=lua_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'class:'+name
+        if language=='lua' and kind=='dot_index_expression':
+            target=field(node,'table');member=field(node,'field')
+            if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
+            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            match=[item for item in fields if item[0]==name]
+            if not match: fail('UNSUPPORTED_FEATURE','Lua missing table field')
+            out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
         if language=='rust' and kind=='self':
             if '@this' not in scope: fail('UNRESOLVED_BINDING','Rust self receiver')
             return scope['@this']
@@ -778,6 +798,37 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def lua_table_block(node,scope,returns):
+        region=[]
+        for statement in children(node):
+            if statement['type']=='return_statement': region.extend(return_region(statement,scope,returns));continue
+            local=statement['type']=='variable_declaration'
+            if local:
+                bits=children(statement)
+                if len(bits)!=1 or bits[0]['type']!='assignment_statement': fail('UNSUPPORTED_FEATURE','Lua local declaration')
+                statement=bits[0]
+            if statement['type']!='assignment_statement': fail('UNSUPPORTED_FEATURE','Lua table block statement')
+            bits=children(statement)
+            if len(bits)!=2 or bits[0]['type']!='variable_list' or bits[1]['type']!='expression_list': fail('UNSUPPORTED_FEATURE','Lua table assignment')
+            lefts=children(bits[0]);rights=children(bits[1])
+            if len(lefts)!=1 or len(rights)!=1: fail('UNSUPPORTED_FEATURE','Lua multiple assignment')
+            left=lefts[0];right=rights[0]
+            if left['type']=='identifier':
+                name=text(left)
+                if local and name in scope or not local and name not in scope: fail('UNSUPPORTED_FEATURE','Lua local shadowing or global assignment')
+                value,kind=expression(right,region,scope)
+                if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','Lua local type change')
+                scope[name]=(value,kind)
+            elif left['type']=='dot_index_expression' and not local:
+                target=field(left,'table');member=field(left,'field');receiver,kind=expression(target,region,scope)
+                if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table assignment')
+                fields=class_specs.get(kind[6:],[]) if kind.startswith('class:') else [];match=[item for item in fields if item[0]==text(member)]
+                if len(match)!=1: fail('UNSUPPORTED_FEATURE','Lua new table field')
+                value,t=expression(right,region,scope)
+                if t!=match[0][1]: fail('UNSUPPORTED_FEATURE','Lua table field type change')
+                region.append({'op':'store','object':receiver,'field':text(member),'value':value})
+            else: fail('UNSUPPORTED_FEATURE','Lua table assignment target')
+        return region
     def php_object_block(node,scope,returns):
         region=[]
         for statement in children(node):
@@ -1019,6 +1070,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
+        elif language=='lua' and body['type']=='block' and any(item['type']=='variable_declaration' for item in parts):
+            lowered=lua_table_block(body,scope,returns)
         elif language=='php' and class_specs and body['type']=='compound_statement' and len(parts)>1 and all(x['type'] in ('expression_statement','return_statement') for x in parts):
             lowered=php_object_block(body,scope,returns)
         elif language in ('php','lua') and body['type'] in ('compound_statement','block'):
