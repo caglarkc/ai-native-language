@@ -152,6 +152,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayAppend': out.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+')');continue
             elif kind=='arrayStore': out.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(text(k) for k in op['fields']);vals=', '.join(v(x) for x in op['fields'].values())
@@ -176,7 +177,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _f64Op(a:F64,b:F64,k:String):F64 { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); val z=when(k) { "f64Add" -> x+y; "f64Sub" -> x-y; "f64Mul" -> x*y; "f64Div" -> x/y; else -> error("INVALID_PROGRAM") }; return F64(java.lang.Double.doubleToRawLongBits(z)) }',
            '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  private class VMThrow(val type: String): RuntimeException()',
-           '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:Array<Any?>)',
+           '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
            '  internal class Heap {',
            '    var sequence=0; var elements=0; val events=mutableListOf<Any>()',
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
@@ -185,10 +186,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
-           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); else -> null }; val a=Arr(++sequence,Array(n){value}); elements+=n; log("array_new",a.id,n); return a }',
+           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); else -> null }; val a=Arr(++sequence,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
+           '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); log("array_append",a.id,a.values.size); a.values.add(v); elements++ }',
            '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); log("array_store",x.id,i); x.values[i]=v }',
            '  }',
            '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',

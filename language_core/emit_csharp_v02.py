@@ -165,6 +165,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.ArrayNew('+string_literal(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.ArrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.ArrayLoad('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayAppend': out.append(indent+'_heap.ArrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
             elif kind=='arrayStore': out.append(indent+'_heap.ArrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(string_literal(k) for k in op['fields']);values=', '.join(v(x) for x in op['fields'].values())
@@ -192,7 +193,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
            '  internal sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
-           '  internal sealed class Arr { public int Id; public object[] Values; }',
+           '  internal sealed class Arr { public int Id; public System.Collections.Generic.List<object> Values; }',
            '  internal sealed class Heap {',
            '    private int sequence=0, elements=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
@@ -201,10 +202,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
-           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : kind=="f64" ? (object)new F64(0UL) : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
-           '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Length) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
-           '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Length; }',
+           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : kind=="f64" ? (object)new F64(0UL) : null; var a=new Arr { Id=++sequence, Values=new System.Collections.Generic.List<object>(n) }; for (int i=0;i<n;i++) a.Values.Add(value); elements+=n; Log("array_new",a.Id,n); return a; }',
+           '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Count) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
+           '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Count; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
+           '    public void ArrayAppend(Arr a,object value) { if(a==null) throw new PThrow("java.lang.NullPointerException"); if(a.Values.Count>=1000000 || elements>=1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("array_append",a.Id,a.Values.Count); a.Values.Add(value); elements++; }',
            '    public void ArrayStore(Arr a, int i, object value) { Check(a,i); Log("array_store",a.Id,i); a.Values[i]=value; }',
            '  }',
            '  private static string _text(string s) { if (s==null) throw new PThrow("java.lang.NullPointerException"); return s; }',

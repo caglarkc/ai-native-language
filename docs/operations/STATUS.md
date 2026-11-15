@@ -526,3 +526,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ortak `arrayAppend`, Ruby, Dart VM ve Swift hedeflerine de bağlandı; takma adla append ve negatif indeks örneği üçünde 7 döndürdü. Bu örneğin ortaya çıkardığı Ruby CFG sonuç/blok parametresi kapsamı düzeltildi. Kapsamlı kontrol ve tüm hedeflerdeki olay kimliği eşitliği yapılmadı.
 
 - Ortak `arrayAppend` PHP, Lua, R ve Rust kaynak üreticilerine de eklendi; Python liste örneğinden dört kaynak üretimi kontrol edildi. Bu ortamda bu hedeflerin çalışma zamanları/derleyicileri bulunmadığından derleme veya çalıştırma doğrulanmadı; kapsamlı testler bekliyor.
+
+- C# ve Kotlin kaynak üreticileri ortak `arrayAppend` işlemini büyüyebilen koleksiyonlarıyla üretir. Python liste örneğinden her iki kaynak üretildi; yerel derleyici bulunmadığı için derleme/çalıştırma ve kapsamlı testler yapılmadı.
