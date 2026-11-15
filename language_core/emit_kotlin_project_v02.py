@@ -6,6 +6,7 @@ from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_kotlin_v02 import emit_kotlin
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_kotlin_project(collection):
@@ -49,5 +50,13 @@ def emit_kotlin_project(collection):
         keys=', '.join(kt(name) for name in fields);checks=', '.join('_objectValue('+kt(t.kind)+',fields['+kt(name)+'])' for name,t in fields.items())
         api.append('    if(kind=='+kt(cid)+') { require(fields.keys==setOf('+keys+')); return ObjectHandle(project.heap,project.heap.allocate(kind,listOf('+keys+'),listOf('+checks+'))) }')
     api.extend(['    error("unsupported object class")','  }','  fun objectFields(project:Project,handle:ObjectHandle):Map<String,Any?> { require(handle.owner === project.heap); return handle.value.fields.mapValues { (_,v) -> if(v is IntArray) v.clone() else v } }'])
+    api.append('  private fun _listKind(kind:String):String {')
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        api.append('    if(kind=='+kt(cid)+') return '+kt(data.element.kind))
+    api.extend(['    error("unsupported list class")','  }',
+      '  fun newList(project:Project,kind:String,items:List<Any?>):ObjectHandle { val element=_listKind(kind); val checked=items.map { _objectValue(element,it) }; val h=project.heap; require(h.sequence+2<=10000 && h.elements+checked.size<=1000000 && h.events.size+checked.size+2<=100000); val data=h.arrayNew(element,checked.size); checked.forEachIndexed { i,v -> h.arrayStore(data,i,v) }; return ObjectHandle(h,h.allocate(kind,listOf("data","length"),listOf(data,checked.size))) }',
+      '  fun listItems(project:Project,handle:ObjectHandle):List<Any?> { require(handle.owner === project.heap); _listKind(handle.value.kind); val data=handle.value.fields["data"] as? Arr ?: error("invalid list data"); val length=handle.value.fields["length"] as? Int ?: error("invalid list length"); require(length==data.values.size); return data.values.toList() }'])
     init='  fun newInitializedProject():Project = newProject(mapOf('+', '.join(values)+'))\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}

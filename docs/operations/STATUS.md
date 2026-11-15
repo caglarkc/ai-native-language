@@ -699,3 +699,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - AMD64 SysV çoklu proje, C ortak heap nesne/list/dict ABI'sini assembly olarak üretir; gerekli freestanding `strcpy` bildirimi eklendi ve iki girişli list örneği assembly üretimi geçti. Assembly bağlanıp çalıştırılmadı; C çalışma sonuçları AMD64 eşdeğerliğinin kanıtı değildir.
 
 - Kotlin multi-entry Project için scalar alanlı ObjectHandle, `newObject`/`objectFields` ve heap/nominal girdi kontrolü kaynak üretimine eklendi; iki girişli örnekten kaynak üretildi. Bu ortamda Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; nullable/karmaşık alan, list/dict ABI ve kapsamlı doğrulama açık.
+
+- Kotlin shared Project `newList`/`listItems` scalar typed liste ABI'si kaynak üretimine eklendi; iki girişli append/okuma programı için kaynak üretildi. Yerel Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; dynamic/nested liste ve dict ABI, kapsamlı doğrulama eksik.
