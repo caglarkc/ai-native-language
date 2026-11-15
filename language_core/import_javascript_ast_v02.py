@@ -228,6 +228,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             fn=prop.get('value',{});mode=prop['kind'];params=fn.get('params',[]);items=fn.get('body',{}).get('body',[])
                             if fn.get('type')!='FunctionExpression' or fn.get('async') or fn.get('generator') or len(items)!=1: fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
                             receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
+                            shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
+                            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and mutable.get(name) is False]
+                            if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
+                            captured_params=[]
+                            for name,value,kind in captured:
+                                captured_id=ident();local[name]=(captured_id,kind);captured_params.append({'id':captured_id,'type':descriptor(kind)})
                             if mode=='get':
                                 if params or items[0].get('type')!='ReturnStatement' or items[0].get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript callable getter')
                                 value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value});returns='dynamic'
@@ -239,8 +245,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if bt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript callable setter receiver')
                                 field_key=js_property_key(target,body,local,depth+1);value,vt=expression(assignment['right'],body,local,depth+1);value=dynamic_value(value,vt,body)
                                 body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}]);returns='unit'
-                            definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor(returns),'body':body})
-                            region.append({'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[]})
+                            definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(returns),'body':body})
+                            region.append({'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
                         else:
                             raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
