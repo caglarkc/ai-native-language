@@ -20,7 +20,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
     if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Lua nullable handle input ABI')
     summary=inventory(program)
@@ -98,6 +98,12 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='exceptionIs': t=Type('bool');expr='_matches('+v(op['value'])+', '+text(op['name'])+')'
             elif k=='throwValue': out.append(indent+'_throw_value('+v(op['value'])+')');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='{tag='+text(repr(scope[op['value']]))+',value='+v(op['value'])+'}'
+            elif k in ('dynamicRefIs','dynamicRefUnbox'):
+                source=v(op['value']);tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                tagcheck=' or '.join(source+'.tag=='+text(tag) for tag in tags) or 'false';classcheck=' or '.join(source+'.value.kind=='+text(cid) for cid in allowed) or 'false'
+                condition='type('+source+')=="table" and ('+tagcheck+') and _heap.objects['+source+'.value] and ('+classcheck+')'
+                if k=='dynamicRefIs': t=Type('bool');expr='not not ('+condition+')'
+                else: t=op['type'];out.append(indent+'if not ('+condition+') then _throw("python.TypeError") end');expr=source+'.value'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new('+text(op['element'].kind)+')'
