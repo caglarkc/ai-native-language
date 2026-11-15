@@ -1209,6 +1209,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         region=[]
         for statement in children(node):
             if statement['type']=='return_statement': region.extend(return_region(statement,scope,returns));continue
+            if statement['type']=='function_call': expression(statement,region,scope);continue
             local=statement['type']=='variable_declaration'
             if local:
                 bits=children(statement)
@@ -1304,7 +1305,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return {'kind':keyword}
             if kind=='return_statement': return {'kind':'return','source':item}
             if language=='php' and kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression': return {'kind':'local','source':parts[0]}
-            if language=='lua' and kind in ('assignment_statement','variable_declaration'): return {'kind':'local','source':item}
+            if language=='lua' and kind in ('assignment_statement','variable_declaration','function_call'): return {'kind':'local','source':item}
             fail('UNSUPPORTED_FEATURE','source CFG statement')
         record=convert(node)
         def leaf(item,local,depth):
@@ -1533,7 +1534,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
-        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement','for_statement') for item in parts):
+        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement','for_statement','function_call') for item in parts):
             pending=[body];has_control=False
             while pending:
                 item=pending.pop()
