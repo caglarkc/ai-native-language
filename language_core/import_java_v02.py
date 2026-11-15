@@ -224,6 +224,16 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             left,lt=expression(x['left'],region,scope,depth+1);right,rt=expression(x['right'],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Java conversion')
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
+        if kind=='math':
+            args=[expression(arg,region,scope,depth+1) for arg in x['args']];name=x['name']
+            if typ not in ('i32','i64') or name not in ('abs','min','max') or len(args)!=(1 if name=='abs' else 2) or any(t!=typ for _,t in args): fail('INVALID_PROGRAM','Java Math signature')
+            entry=ident();yes=ident();no=ident();result=ident();test=ident();left=args[0][0];right=args[-1][0];yes_body=[]
+            if name=='abs':
+                zero=ident();neg=ident();region.append({'op':'const','id':zero,'type':{'kind':typ},'value':'0'});region.append({'op':'lt','id':test,'left':left,'right':zero});yes_body=[{'op':'sub','id':neg,'left':zero,'right':left}];yes_value=neg;no_value=left
+            else:
+                region.append({'op':'lt','id':test,'left':left,'right':right});yes_value=left if name=='min' else right;no_value=right if name=='min' else left
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':typ},'entry':entry,'args':[],'blocks':blocks});return result,typ
         if kind=='call':
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]

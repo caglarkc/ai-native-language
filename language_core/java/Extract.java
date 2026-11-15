@@ -270,6 +270,17 @@ class Extract {
       TreePath selectPath=new TreePath(path,select); TreePath receiver=new TreePath(selectPath,select.getExpression());
       return "{\"kind\":\"length\",\"type\":\"int\",\"text\":"+expression(receiver,depth+1)+"}";
     }
+    if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getTypeArguments().isEmpty()) {
+      Element selected=trees.getElement(path);
+      if(selected instanceof ExecutableElement method && method.getEnclosingElement().toString().equals("java.lang.Math") && Set.of("abs","min","max").contains(method.getSimpleName().toString()) && method.getModifiers().contains(Modifier.STATIC)) {
+        TreePath selection=new TreePath(path,select);Element receiver=trees.getElement(new TreePath(selection,select.getExpression()));
+        String name=method.getSimpleName().toString();int arity=name.equals("abs")?1:2;
+        if(!(receiver instanceof TypeElement) || !receiver.equals(method.getEnclosingElement()) || call.getArguments().size()!=arity || method.getParameters().size()!=arity || !(ty.equals("int") || ty.equals("long"))) throw new IllegalArgumentException("Math binding");
+        StringJoiner args=new StringJoiner(",","[","]");
+        for(int i=0;i<arity;i++) { TreePath argument=new TreePath(path,call.getArguments().get(i));if(!type(argument).equals(ty) || !method.getParameters().get(i).asType().toString().equals(ty)) throw new IllegalArgumentException("Math conversion");args.add(expression(argument,depth+1)); }
+        return "{\"kind\":\"math\",\"type\":"+q(ty)+",\"name\":"+q(name)+",\"args\":"+args+"}";
+      }
+    }
     if(t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty() && (call.getMethodSelect() instanceof IdentifierTree || multi && call.getMethodSelect() instanceof MemberSelectTree)) {
       Element e=trees.getElement(path);
       if(!(e instanceof ExecutableElement m) || !owners.contains(m.getEnclosingElement()) || !m.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("call binding");
