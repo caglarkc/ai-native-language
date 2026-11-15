@@ -181,7 +181,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
-                if lt!=rt or lt.startswith(('array:','object:')) or operator not in ('===','!==') and lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
+                if operator in ('===','!==') and descriptor(lt)!=descriptor(rt):
+                    out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':operator=='!==' });return out,'bool'
+                if lt!=rt and descriptor(lt)!=descriptor(rt) or operator not in ('===','!==') and lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
                 if operator in ('>','<='): left,right=right,left
                 out=ident();region.append({'op':'eq' if operator in ('===','!==') else 'lt','id':out,'left':left,'right':right})
                 if operator in ('!==','<=','>='):
