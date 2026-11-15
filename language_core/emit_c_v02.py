@@ -26,13 +26,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','dynamic':'Dynamic *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m','dynamic':'y'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -185,6 +185,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
+            elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
+            elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx)';checked=True
             elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
             elif kind=='dictKeyAt': t=Type('unicode');expression='_dict_key_at(_ctx, '+v(op['dict'])+', '+v(op['index'])+')';checked=True
@@ -193,7 +196,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='dictSet':
                 t=scope[op['value']];out.extend([indent+'_dict_set(_ctx, '+v(op['dict'])+', '+v(op['key'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
             elif kind=='dictDelete': out.extend([indent+'_dict_delete(_ctx, '+v(op['dict'])+', '+v(op['key'])+');',guard(indent)]);continue
-            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'f64':9,'ref':6,'array':7,'dict':10}[op['element'].kind])+', '+v(op['length'])+')';checked=True
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'f64':9,'ref':6,'array':7,'dict':10,'dynamic':11}[op['element'].kind])+', '+v(op['length'])+')';checked=True
             elif kind=='arrayLength': t=Type('i32');expression='_array_length(_ctx, '+v(op['array'])+')';checked=True
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
             elif kind=='arrayAppend':
@@ -227,14 +230,16 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Dict Dict;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; } data; } Value;',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Dict Dict; typedef struct Dynamic Dynamic;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; Dynamic *y; } data; } Value;',
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
+           'struct Dynamic { const char *tag; Value value; };',
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
            'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
+           'static Value _value_y(Dynamic *x) { Value v=_zero(); v.tag=11; v.data.y=x; return v; }',
            'static Value _value_m(Dict *x) { Value v=_zero(); v.tag=10; v.data.m=x; return v; }',
            'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
            'static void *_alloc(Context *c,size_t n) { Allocation *a=(Allocation*)malloc(sizeof(Allocation)+n); if (!a) abort(); a->next=c->allocations; c->allocations=a; return a+1; }',
@@ -244,7 +249,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
            'static Value _load(Context *c,Obj *o,size_t i,const char *field) { if(!o) { c->error="java.lang.NullPointerException"; return _zero(); } if(i>=o->size) abort(); _log(c,"load",o->id,field,0); return o->fields[i]; }',
            'static void _store(Context *c,Obj *o,size_t i,const char *field,Value v) { if(!o) { c->error="java.lang.NullPointerException"; return; } if(i>=o->size) abort(); _log(c,"store",o->id,field,0); o->fields[i]=v; }',
-           'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
+           'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); Dynamic *initialDynamic=(tag==11 && n>0) ? _dynamic_box(c,'+c_string(repr(Type('bool')))+',_value_b(false)) : NULL; for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==11) a->values[i].data.y=initialDynamic; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
            'static int32_t _array_length(Context *c,Arr *a) { if(!a) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"array_length",a->id,NULL,0); return (int32_t)a->size; }',
            'static bool _array_check(Context *c,Arr *a,int32_t i) { if(!a) { c->error="java.lang.NullPointerException"; return false; } if(i<0 || (size_t)i>=a->size) { c->error="java.lang.ArrayIndexOutOfBoundsException"; return false; } return true; }',
            'static Value _array_load(Context *c,Arr *a,int32_t i) { if(!_array_check(c,a,i)) return _zero(); _log(c,"array_load",a->id,NULL,i); return a->values[i]; }',
@@ -259,6 +264,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
+    at=next(i for i,x in enumerate(lines) if x.startswith('static void *_alloc('))+1
+    lines[at:at]=['static Dynamic *_dynamic_box(Context *c,const char *tag,Value value) { Dynamic *x=(Dynamic*)_alloc(c,sizeof(Dynamic)); x->tag=tag; x->value=value; return x; }', 'static Value _dynamic_unbox(Context *c,Dynamic *x,const char *tag) { if(!x || strcmp(x->tag,tag)!=0) { c->error="python.TypeError"; return _zero(); } return x->value; }']
     if '"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals']):
         lines.insert(0,'#include <float.h>')
         lines.insert(1,'#ifdef __FAST_MATH__\n#error fast_math_not_supported\n#endif\n#if FLT_RADIX != 2 || DBL_MANT_DIG != 53 || DBL_MAX_EXP != 1024\n#error IEEE_binary64_required\n#endif')
@@ -270,7 +277,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         lines.insert(at,'typedef struct { mpz_t value; } BigInt;')
         at=next(i for i,x in enumerate(lines) if x.startswith('static void *_alloc('))
         lines[at:at]=['static Value _value_z(const BigInt *x) { Value v=_zero(); v.tag=8; v.data.z=x; return v; }', 'static const BigInt *_bigFromI32(Context *,int32_t);']
-        lines=[line.replace('else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL;', 'else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==8) a->values[i].data.z=_bigFromI32(c,0);') for line in lines]
+        lines=[line.replace('else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==11) a->values[i].data.y=initialDynamic;', 'else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==11) a->values[i].data.y=initialDynamic; else if(tag==8) a->values[i].data.z=_bigFromI32(c,0);') for line in lines]
         at=next(i for i,x in enumerate(lines) if x.startswith('static const Text *_unicode_at('))+1
         lines[at:at]=[
           'static void _bigCleanup(void *p) { mpz_clear(((BigInt*)p)->value); }',

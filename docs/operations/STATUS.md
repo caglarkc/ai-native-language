@@ -584,3 +584,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust üreticisine referansla taşınan tagged dynamic değerler ve dynamic dizi varsayılanı eklendi; heterojen liste örneğinden kaynak üretildi. Rust derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
 
 - Tagged dynamic değerler PHP/Lua/R kaynak üretimine bağlandı; heterojen liste örneği için kaynaklar üretildi, Lua bigint ile dynamic varsayılanlarının birlikte kaynakta bulunduğu kontrol edildi. Çalışma ortamı olmadığı için derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- Tagged dynamic değerler C/C++/AMD64 üretimine yayıldı. Heterojen liste örneği C11/C++17'de `world`, GMP bigint birleşiminde 3 verdi; AMD64 assembly iki örnekte üretildi fakat çalıştırılmadı. C kutuları arena içinde sonuç/proje bırakılıncaya kadar yaşar; uzun süreli tekrarlı kutulama bellek büyütebilir. Tüm 17 hedef için kaynak üretimi artık bulunur; derleyicisi bulunmayan hedefler, olay eşdeğerliği, genel Python dinamik semantiği ve kapsamlı testler hâlâ doğrulanmadı.
