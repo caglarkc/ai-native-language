@@ -1139,3 +1139,5 @@ Rust's experimental source generator now uses shared CFG reachability and recogn
 Kotlin and C# source generation also use shared CFG reachability and include a defensive unreachable exit. Java return/finally source was lowered to both targets, but neither target compiler is available, so compilation and behavior are unverified.
 
 The bounded Go function-level defer profile rejects more than 32 deferred closures per function as a source expansion limit; the basic defer example still evaluates to 1 in P. This is a resource policy, not full Go defer coverage.
+
+C/C++ cleanup now saves a pending return while executing finally, so an exception raised and caught inside that cleanup no longer erases it. One hand-built nested P example returned 1 in P and compiled C/C++; broader completion cases remain unverified. Abrupt CFG jumps remain unsupported pending frame and routing work.
