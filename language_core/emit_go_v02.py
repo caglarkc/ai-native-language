@@ -4,16 +4,15 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_go(program):
-    reject_byte_strings(program)
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','ref':'*Obj','array':'*Arr','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','ref':'*Obj','array':'*Arr','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -115,6 +114,9 @@ def emit_go(program):
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
                 value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
+            elif kind=='bytes': t=Type('bytes');expression='string([]byte{'+', '.join(str(x) for x in op['units'])+'})'
+            elif kind=='bytesConcat': t=Type('bytes');expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expression='int32(len('+v(op['text'])+'))'
             elif kind=='unicode': t=Type('unicode');expression='&Unicode{Points: []int32{'+', '.join(str(x) for x in op['points'])+'}}'
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='int32(len(_text('+v(op['text'])+').Units))'
@@ -168,6 +170,7 @@ def emit_go(program):
            'func _textEqual(a, b *Text) bool { if a == nil || b == nil { return a == b }; if len(a.Units)!=len(b.Units) { return false }; for i,x := range a.Units { if x!=b.Units[i] { return false } }; return true }',
            'func _unicodeEqual(a, b *Unicode) bool { if a == nil || b == nil { return a == b }; if len(a.Points)!=len(b.Points) { return false }; for i,x := range a.Points { if x!=b.Points[i] { return false } }; return true }',
            'func _concat(a, b *Text) *Text { if len(a.Units)+len(b.Units)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]uint16,0,len(a.Units)+len(b.Units)); out=append(out,a.Units...); out=append(out,b.Units...); return &Text{out} }',
+           'func _bytesConcat(a, b string) string { if len(a)+len(b)>1000000 { panic("RESOURCE_LIMIT") }; return a+b }',
            'func _unicodeConcat(a, b *Unicode) *Unicode { if len(a.Points)+len(b.Points)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]int32,0,len(a.Points)+len(b.Points)); out=append(out,a.Points...); out=append(out,b.Points...); return &Unicode{out} }',
            'func _unicodeAt(s *Unicode, i int32) *Unicode { n:=int64(i); if n<0 { n+=int64(len(s.Points)) }; if n<0 || n>=int64(len(s.Points)) { panic(vmThrow{"python.IndexError"}) }; return &Unicode{[]int32{s.Points[n]}} }',
            'func _charAt(s *Text, i int32) int32 { s=_text(s); if i<0 || int64(i)>=int64(len(s.Units)) { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; return int32(s.Units[i]) }',
@@ -190,6 +193,7 @@ def emit_go(program):
     lines.append('func Run('+', '.join(args)+') (result Result) {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
+        if kind=='bytes': lines.append('\tif len('+arg+') > 1000000 { panic("invalid input") }')
         if kind in ('text','unicode'):
             field='Units' if kind=='text' else 'Points'; typ='uint16' if kind=='text' else 'int32'
             if not op['type'].nullable: lines.append('\tif '+arg+' == nil { panic("invalid input") }')
