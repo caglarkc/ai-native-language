@@ -221,24 +221,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
-            if method=='pop':
-                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array pop arguments')
+            if method in ('pop','shift'):
+                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments')
                 pending=[fn['body']];pops=0
                 while pending:
                     item=pending.pop()
                     if isinstance(item,dict):
                         if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','ForInStatement','DoWhileStatement') or item.get('type')=='MemberExpression' and item.get('computed'): fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
                         target=item.get('callee',{}) if item.get('type')=='CallExpression' else {}
-                        if target.get('type')=='MemberExpression' and not target.get('computed') and target.get('property',{}).get('name')=='pop': pops+=1
+                        if target.get('type')=='MemberExpression' and not target.get('computed') and target.get('property',{}).get('name') in ('pop','shift'): pops+=1
                         pending.extend(item.values())
                     elif isinstance(item,list): pending.extend(item)
                 if pops!=1: fail('UNSUPPORTED_FEATURE','JavaScript pop length proof')
-                length=ident();one=ident();index=ident();value=ident();element=kind.split(':')[1]
-                region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':index,'left':length,'right':one},{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayPop','array':array}]);return array_unbox(value,element,region),element
+                length=ident();one=ident();last=ident();value=ident();element=kind.split(':')[1]
+                region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':last,'left':length,'right':one}])
+                if method=='pop': region.append({'op':'arrayLoad','id':value,'array':array,'index':last})
+                else:
+                    zero=ident();cursor=ident();final=ident();test=ident();next_cursor=ident();next_value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':array,'index':zero},{'op':'loop','state':[{'id':cursor,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':last}],'test':test,'body':[{'op':'add','id':next_cursor,'left':cursor,'right':one},{'op':'arrayLoad','id':next_value,'array':array,'index':next_cursor},{'op':'arrayStore','array':array,'index':cursor,'value':next_value}],'next':[next_cursor]}])
+                region.append({'op':'arrayPop','array':array});return array_unbox(value,element,region),element
             if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript array push arguments')
             values=[expression(arg,region,scope,depth+1) for arg in arguments]
             if any(t!=kind.split(':')[1] for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
