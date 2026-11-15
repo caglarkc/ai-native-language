@@ -203,6 +203,13 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             body_scope=dict(inner);body=statements(node['body'],body_scope,returns,depth+1,loop=True)
             region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[n][0] for n in names]})
             for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+        elif k=='structWrite':
+            pointer,pt=expression(node['pointer'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
+            if pt!='ptr:'+t or t not in struct_fields: fail('INVALID_PROGRAM','Scalar struct pointer assignment')
+            values={}
+            for field in struct_fields[t]:
+                current=ident();region.append({'op':'load','id':current,'object':value,'field':field});values[field]=current
+            for field,current in values.items(): region.append({'op':'store','object':pointer,'field':field,'value':current})
         elif k=='objectSet':
             obj,kind=expression(node['object'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
             shape=kind[4:] if kind.startswith('ptr:struct:') else kind

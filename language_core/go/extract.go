@@ -173,6 +173,10 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":value}
     case *ast.AssignStmt:
         if len(n.Lhs)!=1 || len(n.Rhs)!=1 { reject() }
+        if deref,ok:=n.Lhs[0].(*ast.StarExpr);ok {
+            if n.Tok!=token.ASSIGN { reject() };pointer:=e.expr(deref.X,depth+1);value:=e.expr(n.Rhs[0],depth+1);t:=kind(e.info.TypeOf(deref));if !strings.HasPrefix(t,"struct:") || pointer["type"]!="ptr:"+t || value["type"]!=t { reject() }
+            return map[string]any{"kind":"structWrite","pointer":pointer,"value":value}
+        }
         if selector,ok:=n.Lhs[0].(*ast.SelectorExpr); ok {
             if selection:=e.info.Selections[selector]; selection!=nil && selection.Kind()==types.FieldVal {
                 if len(selection.Index())!=1 { reject() };id,ok:=selector.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];if _,ok:=e.vars[obj]; !ok || !(strings.HasPrefix(kind(obj.Type()),"struct:") || strings.HasPrefix(kind(obj.Type()),"ptr:struct:")) { reject() }
