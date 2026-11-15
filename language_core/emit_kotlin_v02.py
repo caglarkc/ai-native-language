@@ -19,7 +19,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -214,7 +214,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',
            '  private fun _matchesException(e:PException,caught:String):Boolean = e.type==caught || e.ancestors().contains(caught)',
            '  private fun _matchesThrow(e:VMThrow,caught:String):Boolean = if(e.payload!=null) _matchesException(e.payload,caught) else _matches(e.type,caught)',
-           '  internal class Obj(val id:Int, val kind:String, val owner:Heap, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
+           '  internal class Obj(val id:Int, val kind:String, val owner:Heap, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val kind:String, val owner:Heap, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
            '  private fun _dynamicRefIs(x:Dynamic,tags:Set<String>,allowed:Set<String>):Boolean = tags.contains(x.tag) && x.value is Obj && allowed.contains(x.value.kind)',
            '  private fun _dynamicRefUnbox(x:Dynamic,tags:Set<String>,allowed:Set<String>):Obj { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj }',
@@ -236,7 +236,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun dictGet(d:Dict?,k:IntArray?):Any? { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_get",d.id,key); return d.values[key] }',
            '    fun dictSet(d:Dict?,k:IntArray?,v:Any?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); val fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+key.size>1000000)) error("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values[key]=v; if(fresh) { elements++; keyUnits+=key.size } }',
            '    fun dictDelete(d:Dict?,k:IntArray?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=key.size }',
-           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); "dynamic" -> Dynamic('+text(repr(Type('bool')))+',false); else -> null }; val a=Arr(++sequence,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
+           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); "dynamic" -> Dynamic('+text(repr(Type('bool')))+',false); else -> null }; val a=Arr(++sequence,kind,this,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
@@ -268,7 +268,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  class DictionaryHandle internal constructor(internal val owner:Heap, internal val value:Dict)', '  class DynamicHandle internal constructor(internal val value:Dynamic)', '  class ObjectHandle internal constructor(internal val owner:Heap, internal val value:Obj)', '  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
+        lines.extend(['  class ArrayHandle internal constructor(internal val owner:Heap, internal val value:Arr)', '  class DictionaryHandle internal constructor(internal val owner:Heap, internal val value:Dict)', '  class DynamicHandle internal constructor(internal val value:Dynamic)', '  class ObjectHandle internal constructor(internal val owner:Heap, internal val value:Obj)', '  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
             if nullable: lines.append('      if(value==null) return null')
@@ -289,7 +289,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private fun _f'+fn['id']+'(_heap: Heap'+''.join(', '+p for p in params)+'): '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private fun _execute(_heap: Heap'+''.join(', '+a for a in args)+'): Any? {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else typename(op['type'])) for op in inputs]
+    args=[v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['project:Project']
     if effect_manifest is not None: args+=['effectArtifacts:Map<String,ByteArray>','effectAdapters:Map<String,(List<Any>)->Any>','effectPermissions:Set<String>']
     lines.append('  fun run('+', '.join(args)+'): Result {')
@@ -301,7 +301,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    require('+arg+' == null || '+arg+'.'+('length' if kind=='text' else 'size')+' <= 1000000)')
             if kind=='bytes': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 255 })')
             if kind=='unicode': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 1114111 })')
-    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('ref','dict') else v(op['id']) for op in inputs)
+    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('ref','dict','array') else v(op['id']) for op in inputs)
     if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; val eventStart=heap.events.size')
     else: lines.append('    val heap=Heap()')
     for op in inputs:
@@ -311,7 +311,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);lines.append('    require('+arg+'.owner === heap && '+arg+'.value.kind == '+text(dict_kind(op['type'].element))+')')
+    for op in inputs:
+        if op['type'].kind=='array':
+            arg=v(op['id']);lines.append('    require('+arg+'.owner === heap && '+arg+'.value.owner === heap && '+arg+'.value.kind == '+text(op['type'].element.kind)+')')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
+    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'

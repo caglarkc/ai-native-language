@@ -791,3 +791,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby shared Project scalar/dynamic sahipli array handle, `ProjectFactory.new_array`/`array_items` ve heap/element-tipi doğrulanmış public input/return üretir; i32 array okuması Ruby smoke'ta 42 verdi. Nullable/ref/nested array, kısmi kaynak sınırı rollback ve kapsamlı doğrulama açık.
 
 - C/C++ shared Project scalar/dynamic `newArray`/`arrayItems` ve heap/element-tag doğrulanmış public array input sunar; i32 array okuması C11/C++17 smoke'ta 42 verdi. AMD64 assembly üretildi, çalıştırılmadı. Dönen array project ömürlüdür; nullable/bigint/ref/nested array, hostile-host ve kapsamlı doğrulama açık.
+
+- Kotlin shared Project scalar/dynamic ArrayHandle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. Kotlin derleyicisi yok; derleme/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.

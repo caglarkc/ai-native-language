@@ -68,6 +68,8 @@ def emit_kotlin_project(collection):
         allowed=[child for child in classes if cid in class_mro[child]]
         api.append('    if(nominal=='+kt(cid)+' && handle.value.kind in setOf('+', '.join(kt(child) for child in allowed)+')) return DynamicHandle(Dynamic('+kt(repr(Type('ref',cid)))+',handle.value))')
     api.extend(['    error("invalid dynamic nominal")','  }'])
+    api.extend(['  fun newArray(project:Project,kind:String,items:List<Any?>):ArrayHandle { require(kind in setOf("bool","i32","i64","bigint","f64","dynamic")); val checked=items.map { _ownedValue(project,kind,it) }; val h=project.heap; require(h.sequence+1<=10000 && h.elements+checked.size<=1000000 && h.events.size+checked.size+1<=100000); val a=h.arrayNew(kind,checked.size); checked.forEachIndexed { i,v -> h.arrayStore(a,i,v) }; return ArrayHandle(h,a) }',
+      '  fun arrayItems(project:Project,handle:ArrayHandle):List<Any?> { require(handle.owner === project.heap && handle.value.owner === project.heap); return handle.value.values.map { if(it is Dynamic) DynamicHandle(it) else it } }'])
     api.append('  private fun _listKind(kind:String):String {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
