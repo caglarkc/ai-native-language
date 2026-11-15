@@ -1457,3 +1457,5 @@ R closed environments now support `assign(name, value, envir=e, inherits=FALSE)`
 Rust inherent method receivers are now tracked as borrows rather than owned values. A small P smoke preserved mutable method behavior and rejected an attempt to pass borrowed `self` as an owned non-Copy argument. This corrects a source-binding hole in the earlier method subset; general Rust borrow checking remains incomplete.
 
 The bounded PHP instance-class profile now routes object locals and property writes through shared CFG `if`/`while` lowering. Small P smokes exercised conditional mutation and loop/break mutation. PHP coercion/truthiness beyond the admitted boolean conditions, dynamic properties, general exception semantics and target execution remain open.
+
+PHP scalar and bounded object profiles now represent typed `string` as binary bytes, including unescaped literals, string-only concatenation and typed property/constructor/method use. P and generated Node smokes preserved NUL, 255 and UTF-8 bytes. PHP numeric/string coercion, escapes/interpolation, alternate encodings and broader object/runtime semantics remain unsupported; other target execution is unverified.

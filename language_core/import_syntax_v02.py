@@ -15,7 +15,7 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
 
-_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool'},'lua':{}}
+_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
 def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False):
@@ -369,6 +369,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='php' and kind in ('string','encapsed_string'):
+            if len(value)<2 or value[0] not in ('\"',"'") or value[-1]!=value[0] or '\\' in value[1:-1] or value[0]=='\"' and '$' in value[1:-1] or any(part['type']!='string_content' for part in children(node)): fail('UNSUPPORTED_FEATURE','PHP string literal form')
+            out=ident();region.append({'op':'bytes','id':out,'units':list(value[1:-1].encode('utf-8'))});return out,'bytes'
         if language=='lua' and kind=='string':
             out=ident();region.append({'op':'bytes','id':out,'units':list(lua_short_string(value))});return out,'bytes'
         if language=='lua' and kind=='nil':
@@ -571,6 +574,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language=='php' and operator=='.':
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','PHP concatenation conversion')
+                out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='lua' and operator=='..':
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','Lua concatenation conversion')
