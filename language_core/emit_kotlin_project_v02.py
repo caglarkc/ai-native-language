@@ -30,6 +30,7 @@ def emit_kotlin_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='intArrayOf('+', '.join(str(x) for x in value.units)+')'
         elif kind=='unicode': expression='intArrayOf('+', '.join(str(x) for x in value.points)+')'
+        elif kind=='f64': expression='F64(java.lang.Long.parseUnsignedLong("'+format(value.bits,'016x')+'",16))'
         elif kind=='bigint': expression='java.math.BigInteger("'+str(value)+'")'
         elif kind=='i32': expression='Int.MIN_VALUE' if value==-(1<<31) else str(value)
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'

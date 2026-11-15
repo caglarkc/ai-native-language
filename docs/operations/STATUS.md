@@ -484,3 +484,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart VM P/0.2 üretimi `f64` için iki 32 bit parça ve `ByteData` kullanır; aritmetik, karşılaştırma, sıfıra bölme, heap dizisi ve paylaşılan global değerlerini içerir. Python kaynak grafiğinden çoklu girişli örnek Dart VM üzerinde negatif sıfır ve 1.5 paylaşılan durum için temel kontrolden geçti. Dart web, doğal Dart float importu, NaN payload eşitliği ve kapsamlı testler doğrulanmadı.
 
 - C# P/0.2 kaynak üretimine `f64` bit taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; bu ortamda C# derleyicisi yok, üretilen kaynak derlenmedi veya çalıştırılmadı. Doğal C# float importu ve kapsamlı testler yapılmadı.
+
+- Kotlin P/0.2 kaynak üretimine `f64` bit taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; ortamda Kotlin derleyicisi bulunmadığından kaynak derlenmedi veya çalıştırılmadı. Doğal Kotlin float importu ve kapsamlı testler yapılmadı.

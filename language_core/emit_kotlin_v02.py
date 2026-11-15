@@ -1,6 +1,6 @@
 """Experimental Kotlin/JVM lowering for P/0.2 region programs."""
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,12 +15,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','ref':'Obj?','array':'Arr?','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -130,6 +129,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='java.math.BigInteger('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
+            elif kind=='f64': t=Type('f64');expression='F64(java.lang.Long.parseUnsignedLong("'+op['bits']+'",16))'
+            elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.bits xor Long.MIN_VALUE)'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='java.math.BigInteger.valueOf('+v(op['value'])+'.toLong())'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='intArrayOf('+', '.join(str(x) for x in op['units'])+')'
@@ -168,7 +171,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+'val '+v(op['id'])+': '+typename(t)+' = '+expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Kotlin 0.2 explicit terminal return required')
         return out
-    lines=['object Program {','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
+    lines=['object Program {',
+           '  data class F64(val bits:Long)',
+           '  private fun _f64Op(a:F64,b:F64,k:String):F64 { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); val z=when(k) { "f64Add" -> x+y; "f64Sub" -> x-y; "f64Mul" -> x*y; "f64Div" -> x/y; else -> error("INVALID_PROGRAM") }; return F64(java.lang.Double.doubleToRawLongBits(z)) }',
+           '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  private class VMThrow(val type: String): RuntimeException()',
            '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:Array<Any?>)',
            '  internal class Heap {',
@@ -179,7 +185,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
-           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; else -> null }; val a=Arr(++sequence,Array(n){value}); elements+=n; log("array_new",a.id,n); return a }',
+           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); else -> null }; val a=Arr(++sequence,Array(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
@@ -214,7 +220,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
             if nullable: lines.append('      if(value==null) return null')
-            if kind=='bigint': lines.append('      require(value is java.math.BigInteger); return _big(value)')
+            if kind=='f64': lines.append('      require(value is F64); return value')
+            elif kind=='bigint': lines.append('      require(value is java.math.BigInteger); return _big(value)')
             elif kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
             elif kind=='text': lines.append('      require(value is String && value.length<=1000000); return value')
             else:
