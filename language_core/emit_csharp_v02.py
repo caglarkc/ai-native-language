@@ -57,15 +57,16 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
-    pending=[instructions];has_cfg_jump=False
+    pending=[instructions];has_cfg_jump=False;has_return_signal=False
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
             if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op')=='try' and contains_return(item['finally']): has_return_signal=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0
-    def lower(region,scope,indent,*,top=False,required=False):
+    def lower(region,scope,indent,*,top=False,required=False,in_finally=False):
         nonlocal sequence
         out=[]
         for index,op in enumerate(region):
@@ -76,7 +77,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 continue
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal return')
-                out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+                if in_finally: out.append(indent+'throw new _ReturnSignal('+(v(op['value']) if kind=='return' else 'null')+');')
+                else: out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'))
+                continue
             if kind=='cfgJump':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal CFG jump')
                 out.append(indent+'throw new _CfgJump('+string_literal(op['target'])+', new object[]{'+', '.join(v(x) for x in op['args'])+'});');continue
@@ -87,10 +90,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal throw')
                 out.append(indent+'throw new PThrow('+string_literal(op['type'])+');');continue
             if kind=='try':
-                if contains_return(op['finally']): fail('UNSUPPORTED_FEATURE','C# return from finally')
                 if terminal([op]) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {')
-                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'}')
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
                 if handlers:
                     out.append(indent+'catch (System.Exception _error'+uid+') {')
@@ -100,19 +102,19 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                         out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
                         if bind is not None:
                             out.append(indent+'    var _payload'+uid+' = _error'+uid+' as PThrow; if (_payload'+uid+'==null || _payload'+uid+'.Payload==null) throw new System.InvalidOperationException("exception payload unavailable");');out.append(indent+'    PException '+v(bind)+' = _payload'+uid+'.Payload;');local[bind]=Type('exception')
-                        out.extend(lower(body,local,indent+'    ',top=top));out.append(indent+'  }')
+                        out.extend(lower(body,local,indent+'    ',top=top,in_finally=in_finally));out.append(indent+'  }')
                     out.append(indent+'  else { throw; }');out.append(indent+'}')
-                out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
+                out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top,in_finally=True));out.append(indent+'}');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
-                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
+                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top,in_finally=in_finally));out.append(indent+'}');continue
             if kind=='loop':
                 local=dict(scope);sequence+=1;uid=str(sequence)
                 for item in op['state']:
                     t=scope[item['initial']];local[item['id']]=t;out.append(indent+typename(t)+' '+v(item['id'])+' = '+v(item['initial'])+';')
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','C# 0.2 unconditional loop condition completion')
-                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top));out.append(indent+'  if (!'+v(op['test'])+') break;')
-                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top))
+                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top,in_finally=in_finally));out.append(indent+'  if (!'+v(op['test'])+') break;')
+                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top,in_finally=in_finally))
                 if not terminal(op['body']):
                     for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'  '+typename(local[item['id']])+' _next'+uid+'_'+str(i)+' = '+v(value)+';')
                     for i,item in enumerate(op['state']): out.append(indent+'  '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
@@ -140,7 +142,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 out.append(switch_indent+'switch (_pc'+uid+') {')
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'  case '+str(numbers[block['id']])+': {')
-                    out.extend(lower(block['body'],local,switch_indent+'    ',top=top));term=block['term'];level=switch_indent+'    '
+                    out.extend(lower(block['body'],local,switch_indent+'    ',top=top,in_finally=in_finally));term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'goto _end'+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+'goto _end'+uid+';')
@@ -324,13 +326,24 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck('+name+',initial['+name+']);')
         lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
+    if has_return_signal: lines.insert(1,'  private sealed class _ReturnSignal : System.Exception { public readonly object Value; public _ReturnSignal(object value) { Value=value; } }')
     if has_cfg_jump: lines.insert(1,'  private sealed class _CfgJump : System.Exception { public readonly string Target; public readonly object[] Args; public _CfgJump(string target, object[] args) { Target=target; Args=args; } }')
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
-        lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
+        lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
+        if has_return_signal: lines.append('    try {')
+        lines.extend(lower(fn['body'],scope,'      ' if has_return_signal else '    ',required=True))
+        if has_return_signal:
+            lines.append('      throw new System.InvalidOperationException("unreachable region end");')
+            lines.append('    } catch (_ReturnSignal _return) { '+('return;' if fn['returns'].kind=='unit' else 'return ('+typename(fn['returns'])+')_return.Value;')+' }')
+        lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
+    if has_return_signal: lines.append('    try {')
+    lines.extend(lower(instructions,{},'      ' if has_return_signal else '    ',top=True,required=True))
+    if has_return_signal: lines.extend(['      throw new System.InvalidOperationException("unreachable region end");','    } catch (_ReturnSignal _return) { return _return.Value; }'])
+    lines.append('  }')
     args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else typename(op['type']))+' '+v(op['id']) for op in inputs]
     values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']

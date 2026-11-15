@@ -1069,3 +1069,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby Ripper scalar loops now accept bounded `begin ... ensure` around break/next/return, with no rescue clauses, no ensure-local writes and no cleanup reads of locals changed by the body. P and emitted Ruby smokes returned 42 for break/ensure and 7 when ensure returned. General rescue, state reconciliation and Ruby language semantics remain open.
 
 - Kotlin target source generation now emits private CFG control exceptions and native try/finally return precedence for supported P control regions. A Python-source break/finally-return example generated Kotlin source, but no Kotlin compiler/runtime is available here; syntax, exception precedence and wider compatibility remain unverified.
+
+- C# target source generation now represents return from P finally with a private return signal caught at the function boundary, so it can override pending control/exception completions without an illegal C# return inside finally. A source was generated for a break/finally-return example, but no C# compiler/runtime is available; syntax and precedence remain unverified.
