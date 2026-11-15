@@ -80,6 +80,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         item=pending.pop();pending.extend(item.get('inner',[]));typ=item.get('type',{}).get('qualType','')
         if item.get('kind')=='VarDecl' and mapping.get(typ,'').startswith('array:'): has_array=True
         if item.get('kind') in ('VarDecl','ParmVarDecl') and mapping.get(typ,'').startswith('scalarptr:'): has_scalar_pointer=True
+        if item.get('kind')=='FunctionDecl' and re.match(r'^(?:int|long|_Bool|bool) \*\s*\(',typ): has_scalar_pointer=True
     array_pointer_mode=has_array and has_scalar_pointer
     if array_pointer_mode and scalar_references: fail('UNSUPPORTED_FEATURE','C++ array pointers with scalar references')
     address_models={kind:array_address_support(ident,kind) for kind in sorted(cell_classes)} if array_pointer_mode else {}
