@@ -2131,3 +2131,5 @@ C/C++ now lower iterator completion guards through function-frame completion and
 Kotlin and C# now generate iterator completion guards across finally, with internal jump and return signals distinguished from language throws. Source generation succeeded for a return/finally example; unavailable compilers leave syntax, execution and precedence unverified.
 
 PHP, Lua and R now generate iterator completion guards across finally, preserving their internal return/jump signals and language-throw precedence in source. A return/finally example generated source in each; the runtimes are unavailable, so execution and precedence are unverified.
+
+Rust now generates iterator completion guards across finally, using explicit return/jump variants and releasing the heap borrow before close callbacks. The return/finally example generated source for all 17 targets; Rust compilation, unavailable runtimes and AMD64 execution remain unverified. Rust and C retain explicit restrictions where runtime error strings cannot be distinguished from arbitrary external throws.

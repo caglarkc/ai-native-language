@@ -39,7 +39,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -49,7 +49,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -62,14 +62,14 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op') in ('cfgJump','jsIteratorGuardThrow') or item.get('op')=='try' and contains_return([item]): has_control=True
+            if item.get('op') in ('cfgJump','jsIteratorGuardThrow','jsIteratorGuard') or item.get('op')=='try' and contains_return([item]): has_control=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     pending=[instructions];has_guard=False;ambiguous_guard_errors=False
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='jsIteratorGuardThrow': has_guard=True
+            if item.get('op') in ('jsIteratorGuardThrow','jsIteratorGuard'): has_guard=True
             if item.get('op') in ('throwValue','effectCall') or item.get('op')=='throw' and item.get('type') in ('RESOURCE_LIMIT','INVALID_INPUT','UNSUPPORTED_FEATURE'): ambiguous_guard_errors=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
@@ -119,8 +119,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal throw')
                 out.append(indent+'return Err('+rust_string(op['type'])+('.into()' if has_exception else '')+');');continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);pending='_iteratorPending'+uid;error='_iteratorError'+uid;out.append(indent+'let '+pending+': Result<(),PError> = (|| {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'    Ok(())');out.append(indent+'})();');out.append(indent+'if let Err('+error+') = '+pending+' {');out.append(indent+'    if matches!(&'+error+', PError::Return(_) | PError::Jump(_, _)) {');out.append(indent+'        let skip = matches!(&'+error+', PError::Jump(target,_) if target == &'+rust_string(op['continueTarget'])+');');out.append(indent+'        let done = { _heap.borrow_mut().js_iterator_done('+iterator+')? }; if !skip && !done { _js_iterator_close(_heap, '+iterator+')?; }');out.append(indent+'        return Err('+error+');');out.append(indent+'    }');out.append(indent+'    if matches!('+error+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err('+error+'); }');out.append(indent+'    if let Err(_closeError'+uid+') = (|| { let done = { _heap.borrow_mut().js_iterator_done('+iterator+')? }; if !done { _js_iterator_close(_heap, '+iterator+')?; } Ok::<(),PError>(()) })() { if matches!(_closeError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_closeError'+uid+'); } }');out.append(indent+'    return Err('+error+');');out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
-                sequence+=1;uid=str(sequence);out.append(indent+'let _iteratorPending'+uid+': Result<(),PError> = (|| {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'    Ok(())');out.append(indent+'})();');out.append(indent+'if let Err(_iteratorError'+uid+') = _iteratorPending'+uid+' {');out.append(indent+'    if matches!(&_iteratorError'+uid+', PError::Return(_) | PError::Jump(_, _)) || matches!(_iteratorError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_iteratorError'+uid+'); }');out.append(indent+'    if let Err(_closeError'+uid+') = (|| { if !_heap.borrow_mut().js_iterator_done('+v(op['iterator'])+')? { _js_iterator_close(_heap, '+v(op['iterator'])+')?; } Ok::<(),PError>(()) })() { if matches!(_closeError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_closeError'+uid+'); } }');out.append(indent+'    return Err(_iteratorError'+uid+');');out.append(indent+'}');continue
+                sequence+=1;uid=str(sequence);out.append(indent+'let _iteratorPending'+uid+': Result<(),PError> = (|| {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'    Ok(())');out.append(indent+'})();');out.append(indent+'if let Err(_iteratorError'+uid+') = _iteratorPending'+uid+' {');out.append(indent+'    if matches!(&_iteratorError'+uid+', PError::Return(_) | PError::Jump(_, _)) || matches!(_iteratorError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_iteratorError'+uid+'); }');out.append(indent+'    if let Err(_closeError'+uid+') = (|| { let done = { _heap.borrow_mut().js_iterator_done('+v(op['iterator'])+')? }; if !done { _js_iterator_close(_heap, '+v(op['iterator'])+')?; } Ok::<(),PError>(()) })() { if matches!(_closeError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_closeError'+uid+'); } }');out.append(indent+'    return Err(_iteratorError'+uid+');');out.append(indent+'}');continue
             if kind=='try':
                 if not has_control and contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'let mut _pending'+uid+': Result<(),String> = (|| {')
