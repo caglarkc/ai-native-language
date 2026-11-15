@@ -545,6 +545,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
         if language=='csharp' and kind=='member_access_expression':
             (receiver,t),member=csharp_receiver(node,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            if t=='text' and name=='Length':
+                nullable=csharp_nullable_text(receiver,region);null=ident();is_null=ident();out=ident()
+                region.extend([{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'eq','id':is_null,'left':nullable,'right':null},{'op':'if','condition':is_null,'then':[{'op':'throw','type':'System.NullReferenceException'}],'else':[]},{'op':'length','id':out,'text':receiver}]);return out,'i32'
             match=[item for item in fields if item[0]==name]
             if not match: fail('UNRESOLVED_BINDING','C# class field')
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
