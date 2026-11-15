@@ -708,7 +708,7 @@ class Extract {
             for(StatementTree statement:block.getStatements()) {
               if(!(statement instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree assignment) || !(assignment.getVariable() instanceof IdentifierTree)) throw new IllegalArgumentException("static initializer statement");
               TreePath ep=new TreePath(bp,es);TreePath ap=new TreePath(ep,assignment);TreePath target=new TreePath(ap,assignment.getVariable());TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(target);
-              if(element==null || !element.getEnclosingElement().equals(current) || !initializerValues.containsKey(element) || !type(target).equals(type(value))) throw new IllegalArgumentException("static initializer binding");
+              if(element==null || !element.getEnclosingElement().equals(current) || !initializerValues.containsKey(element) || !exactOrWiden(value,type(target))) throw new IllegalArgumentException("static initializer binding");
               initializerValues.put(element,initializer(value,current,0));
             }
           }
