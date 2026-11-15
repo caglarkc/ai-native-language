@@ -39,10 +39,10 @@ and exceptions are not modeled automatically.
 The CLI provides the same bounded paths:
 
 ```text
-python -m language_core import-java-graph-v02 manifest.json entries.json \\
-  --root PROJECT_ROOT --jar group:artifact:version=/path/to/artifact.jar \\
+python -m language_core import-java-graph-v02 manifest.json entries.json \
+  --root PROJECT_ROOT --jar group:artifact:version=/path/to/artifact.jar \
   --java /path/to/java --output collection.json
-python -m language_core emit-entry-v02 collection.json --module package.Class \\
+python -m language_core emit-entry-v02 collection.json --module package.Class \
   --entry 'method()' --target javascript --output emitted.json
 ```
 
