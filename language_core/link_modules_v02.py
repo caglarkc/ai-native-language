@@ -9,7 +9,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, _revision
 from .schema_v02 import validate
 
-_PURE={'input','function','const','bytes','bytesConcat','bytesLength','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
+_PURE={'input','function','const','bytes','bytesConcat','bytesLength','text','unicode','unicodeConcat','unicodeLength','unicodeAt','unicodeEquals','textEquals','concat','length','charAt','codePointLength','codePointAt','not','add','sub','mul','div','eq','lt','effectCall','call','callUnit','return','returnUnit','if','cfg','cfgUnit','alloc','load','store','arrayNew','arrayLength','arrayLoad','arrayStore'}
 
 def _functions(program):
     return {x['id']:x for x in program['instructions'] if x['op']=='function'}
@@ -119,7 +119,7 @@ class LinkedProject:
         candidate.apply(module,name,txid,expected_collection,expected_program,edits)
         link_collection(candidate.snapshot(),self._bindings)
         return self._project.apply(module,name,txid,expected_collection,expected_program,edits)
-    def emit(self,module,name,target,*,expected_collection):
+    def emit(self,module,name,target,*,expected_collection,effect_manifest=None):
         from .targets_v02 import emit_source
         snapshot=self.snapshot()
         if snapshot['revision']!=expected_collection: fail('STALE_REVISION','collection revision changed')
@@ -127,7 +127,11 @@ class LinkedProject:
         for m in linked['modules']:
             if m['name']==module:
                 for e in m['exports']:
-                    if e['name']==name: return emit_source(e['program'],target)
+                    if e['name']==name:
+                        if effect_manifest is None: return emit_source(e['program'],target)
+                        if target!='python': fail('UNSUPPORTED_FEATURE','effect target unavailable')
+                        from .emit_python_v02 import emit_python
+                        return emit_python(e['program'],effect_manifest=effect_manifest)
         fail('UNRESOLVED_BINDING','public entry')
     def package(self,*,expected_collection):
         snapshot=self.snapshot()

@@ -42,3 +42,43 @@ def run_with_effects(program,manifest,artifacts,adapters,permissions,*,arguments
         elif isinstance(node,list): stack.extend(node)
     if used!=set(contracts) or set(adapters)!=used or set(artifacts)!=used: fail('INVALID_FORMAT','unused or extra effect binding')
     return evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,effect_handlers=handlers)
+
+def validate_effect_manifest(program,manifest):
+    """Check the declared symbols and P call signatures without executing code."""
+    if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest['format']!='0.1' or not isinstance(manifest['effects'],list): fail('INVALID_FORMAT','effect manifest')
+    contracts={}
+    for item in manifest['effects']:
+        if not isinstance(item,dict) or set(item)!={'symbol','params','returns','artifactSha256','permission'}: fail('INVALID_FORMAT','effect contract')
+        symbol=item['symbol'];permission=item['permission'];digest=item['artifactSha256']
+        if not isinstance(symbol,str) or not symbol or not isinstance(permission,str) or not permission or len(symbol.encode('utf-8'))>4096 or len(permission.encode('utf-8'))>4096: fail('INVALID_FORMAT','effect identity')
+        if symbol in contracts: fail('CONFLICT','duplicate effect symbol')
+        if not isinstance(digest,str) or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest): fail('INVALID_FORMAT','adapter digest')
+        if not isinstance(item['params'],list) or len(item['params'])>64: fail('INVALID_FORMAT','effect parameters')
+        params=[_type(t) for t in item['params']];returns=_type(item['returns'])
+        if any(t.kind not in ('bool','i32','i64','bytes') for t in params+[returns]): fail('UNSUPPORTED_FEATURE','effect contract type')
+        contracts[symbol]=(params,returns)
+    _,instructions=materialize(program);stack=[instructions];used=set()
+    while stack:
+        node=stack.pop()
+        if isinstance(node,dict):
+            if node.get('op')=='effectCall':
+                symbol=node['symbol']
+                if symbol not in contracts: fail('UNRESOLVED_BINDING','effect symbol')
+                if (node['params'],node['type'])!=contracts[symbol]: fail('INCOMPATIBLE_BUNDLE','effect signature')
+                used.add(symbol)
+            stack.extend(node.values())
+        elif isinstance(node,list): stack.extend(node)
+    if used!=set(contracts): fail('INVALID_FORMAT','unused effect contract')
+    return program
+
+def bind_effects(manifest,artifacts,adapters,permissions):
+    """Bind trusted callbacks only after exact permission and byte checks."""
+    if not isinstance(artifacts,dict) or not isinstance(adapters,dict) or not isinstance(permissions,(set,frozenset)): fail('INVALID_FORMAT','effect bindings')
+    names={item['symbol'] for item in manifest['effects']}
+    if set(artifacts)!=names or set(adapters)!=names: fail('INVALID_FORMAT','unused or extra effect binding')
+    for item in manifest['effects']:
+        symbol=item['symbol']
+        if item['permission'] not in permissions: fail('UNSUPPORTED_FEATURE','effect permission denied')
+        if not isinstance(artifacts[symbol],bytes) or hashlib.sha256(artifacts[symbol]).hexdigest()!=item['artifactSha256']: fail('INTEGRITY_FAILURE','adapter artifact hash')
+        if not callable(adapters[symbol]): fail('UNRESOLVED_BINDING','effect adapter')
+    return dict(adapters)
