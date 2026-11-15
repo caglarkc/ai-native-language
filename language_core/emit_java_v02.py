@@ -22,7 +22,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Java nullable object input ABI')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
@@ -281,7 +281,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final String type; final Heap owner; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id,String type,Heap owner) { this.id=id; this.type=type; this.owner=owner; } }',
-           '  private static final class Arr { final int id; Object[] values; int size; Arr(int id, int n, Object value) { this.id=id; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
+           '  private static final class Arr { final int id; final String kind; final Heap owner; Object[] values; int size; Arr(int id, String kind, Heap owner, int n, Object value) { this.id=id; this.kind=kind; this.owner=owner; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
            '  private static final class Dynamic { final String tag; final Object value; Dynamic(String tag,Object value) { this.tag=tag; this.value=value; } }',
            '  private static Object _dynamicUnbox(Dynamic x,String tag) { if(!x.tag.equals(tag)) throw new PThrow("python.TypeError"); return x.value; }',
            '  private static boolean _dynamicRefIs(Dynamic x,String[] tags,String[] allowed) { return x!=null && java.util.Arrays.asList(tags).contains(x.tag) && x.value instanceof Obj o && java.util.Arrays.asList(allowed).contains(o.type); }',
@@ -308,7 +308,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    Object dictGet(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_get",d.id,key); Object value=d.values.get(key); return (d.kind.equals("unicode") || d.kind.equals("unicode?")) && value!=null ? ((int[])value).clone() : value; }',
            '    void dictSet(Dict d,int[] k,Object value) { java.util.Objects.requireNonNull(d); var key=dictKey(k); boolean fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw new IllegalStateException("RESOURCE_LIMIT"); value=_dictionaryValue(d.kind,value); log("dict_set",d.id,key); d.values.put(key,value); if(fresh) { elements++; keyUnits+=k.length; } }',
            '    void dictDelete(Dict d,int[] k) { java.util.Objects.requireNonNull(d); var key=dictKey(k); if(!d.values.containsKey(key)) throw new PThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=k.length; }',
-           '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; case "f64" -> new F64(0L); case "dynamic" -> new Dynamic('+java_string(repr(Type('bool')))+',Boolean.FALSE); default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
+           '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; case "f64" -> new F64(0L); case "dynamic" -> new Dynamic('+java_string(repr(Type('bool')))+',Boolean.FALSE); default -> null; }; Arr a=new Arr(++sequence,type,this,n,value); elements+=n; log("array_new",a.id,n); return a; }',
            '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.size; }',
            '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
            '    void arrayAppend(Arr a,Object value) { java.util.Objects.requireNonNull(a); if(a.size>=1000000 || elements>=1000000) throw new IllegalStateException("RESOURCE_LIMIT"); log("array_append",a.id,a.size); if(a.size==a.values.length) a.values=java.util.Arrays.copyOf(a.values,Math.min(1000000,Math.max(4,a.size*2))); a.values[a.size++]=value; elements++; }',
@@ -345,6 +345,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static boolean _dictionaryKindAllowed(String kind) { return java.util.Set.of("bool","i32","i64","bigint","f64","unicode","dynamic"'+''.join(', '+java_string(repr(Type('ref',cid))) for cid in classes)+').contains(kind); }')
         lines.append('  public static String referenceKind(String nominal) { '+''.join('if(nominal.equals('+java_string(cid)+')) return '+java_string(repr(Type('ref',cid)))+'; ' for cid in classes)+'throw new IllegalArgumentException("unknown nominal"); }')
         lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
+          '  public static final class ArrayHandle { private final Heap heap; private final Arr value; private ArrayHandle(Heap heap,Arr value) { this.heap=heap; this.value=value; } }',
           '  public static final class ObjectHandle { private final Heap heap; private final Obj value; private ObjectHandle(Heap heap,Obj value) { this.heap=heap; this.value=value; } }',
           '  public record DictionaryEntry(int[] key,Object value) {}',
           '  public static final class DictionaryHandle { private final Heap heap; private final Dict value; private DictionaryHandle(Heap heap,Dict value) { this.heap=heap; this.value=value; } }',
@@ -377,10 +378,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('dict','ref') else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('dict','ref','array') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else 'ArrayHandle ' if op['type'].kind=='array' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
@@ -408,9 +409,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
             lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !java.util.Set.of('+', '.join(java_string(cid) for cid in allowed)+').contains('+arg+'.value.type)) throw new IllegalArgumentException("invalid object handle");')
+    for op in inputs:
+        if op['type'].kind=='array':
+            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.heap!=_heap || '+arg+'.value.owner!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')) throw new IllegalArgumentException("invalid array handle");')
     if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([
-                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
+                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); else if(value instanceof Arr a) value=new ArrayHandle(_heap,a); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", error instanceof PThrow p && p.payload!=null ? p.payload : type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     if global_manifest is not None:

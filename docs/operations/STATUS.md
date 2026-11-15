@@ -779,3 +779,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Lua shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Lua çalışma ortamı yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
 
 - R/GMP shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. R/GMP yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
+
+- Java shared Project scalar/dynamic `ArrayHandle`, `newArray`/`arrayItems` ve heap/element-tipi doğrulanmış public array input/return üretir; i32 array okuması JDK 17 smoke'ta 42 verdi. Nullable/ref/nested array ve kapsamlı doğrulama açık.
