@@ -769,3 +769,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Javac bağlı Java graph statik alan initializer'larında saf, aynı sınıfta daha önce başlatılmış alanlara dayanan sınırlı int/long/boolean aritmetik, karşılaştırma ve kısa devre ifadeleri katlanır. int MAX+1→MIN ve buna bağlı boolean alan JDK 17 kaynak alımı/P smoke'ta doğru değerleri verdi. Sınıflar arası initializer çağrısı/yan etki, init hataları, class loading ve genel Java initializer semantiği hâlâ açık ret; değerler import sırasında hesaplanır.
 
 - Kotlin shared dictionary için nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Kotlin derleyicisi yok; derleme/çalıştırma ve genel nested ABI doğrulanmadı.
+
+- C# shared dictionary nominal ref/list değerleri ve `ReferenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. C# derleyicisi yok; derleme/çalıştırma ve genel nested ABI doğrulanmadı.

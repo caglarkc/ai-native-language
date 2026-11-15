@@ -21,7 +21,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable object input ABI')
@@ -32,6 +32,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def string_literal(value):
         raw=value.encode('utf-16-le','surrogatepass')
         return 'new string(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
@@ -188,7 +189,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.Tag == '+string_literal(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+string_literal(repr(t))+')')
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew('+string_literal(op['element'].kind)+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew('+string_literal(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.DictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.DictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.DictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -330,7 +331,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || ('+condition+')) throw new System.ArgumentException("invalid object handle");')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Kind!='+string_literal(op['type'].element.kind)+') throw new System.ArgumentException("invalid dictionary handle");')
+            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Kind!='+string_literal(dict_kind(op['type'].element))+') throw new System.ArgumentException("invalid dictionary handle");')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
     if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; ', '') for line in lines]
