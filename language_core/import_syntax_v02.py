@@ -481,6 +481,22 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if depth>64: fail('RESOURCE_LIMIT','C# CFG depth')
             kind=item['type'];parts=children(item)
             if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
+            if kind=='try_statement':
+                clauses=[x for x in parts if x['type']=='finally_clause']
+                if len(clauses)!=1 or any(x['type'] not in ('block','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','C# CFG catch or try form')
+                cleanup=children(clauses[0])
+                if len(cleanup)!=1 or cleanup[0]['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG finally')
+                pending=[field(item,'body'),cleanup[0]]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate['type'] in ('local_declaration_statement','assignment_expression','postfix_unary_expression','prefix_unary_expression'): fail('UNSUPPORTED_FEATURE','C# CFG try local mutation')
+                    pending.extend(children(candidate))
+                pending=[cleanup[0]]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate['type'] in ('return_statement','break_statement','continue_statement'): fail('UNSUPPORTED_FEATURE','C# CFG finally control')
+                    pending.extend(children(candidate))
+                return {'kind':'try','body':convert(field(item,'body'),depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
             if kind=='while_statement':
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG loop body')
