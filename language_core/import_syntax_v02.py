@@ -523,14 +523,21 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         return kind,-number if negative else number
     def rust_array_location(node,region,scope,depth=0):
         parts=children(node)
-        if len(parts)!=2 or parts[0]['type']!='identifier' or parts[1]['type']!='integer_literal': fail('UNSUPPORTED_FEATURE','Rust array index form')
-        literal=text(parts[1]);match=re.fullmatch(r'(0|[1-9][0-9]*)(?:usize)?',literal)
-        if not match: fail('UNSUPPORTED_FEATURE','Rust array index type')
+        if len(parts)!=2 or parts[0]['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust array index form')
+        index_node=parts[1]
+        while index_node['type']=='parenthesized_expression' and len(children(index_node))==1: index_node=children(index_node)[0]
         array,kind=expression(parts[0],region,scope,depth+1)
         if not kind.startswith('rustarray:'): fail('UNSUPPORTED_FEATURE','Rust array index target')
-        _,element,length=kind.split(':');index=int(match.group(1))
-        if index>=int(length): fail('UNSUPPORTED_FEATURE','Rust constant array index out of bounds')
-        value=ident();region.append({'op':'const','id':value,'type':{'kind':'i32'},'value':str(index)});return array,value,element
+        _,element,length=kind.split(':')
+        if index_node['type']=='integer_literal':
+            match=re.fullmatch(r'(0|[1-9][0-9]*)(?:usize)?',text(index_node))
+            if not match or int(match.group(1))>=int(length): fail('UNSUPPORTED_FEATURE','Rust constant array index')
+            value=ident();region.append({'op':'const','id':value,'type':{'kind':'i32'},'value':match.group(1)});return array,value,element
+        if index_node['type']=='type_cast_expression' and text(field(index_node,'type'))=='usize':
+            value,t=expression(field(index_node,'value'),region,scope,depth+1)
+            if t!='i32': fail('UNSUPPORTED_FEATURE','Rust array index cast width')
+            zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'lt','id':negative,'left':value,'right':zero},{'op':'lt','id':inside,'left':value,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]}]);return array,value,element
+        fail('UNSUPPORTED_FEATURE','Rust array index type')
     def rust_array_equal(left,right,kind,region):
         _,_,length=kind.split(':');size=ident();zero=ident();one=ident();initial=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':initial,'type':{'kind':'bool'},'value':True}])
         cursor=ident();same=ident();final_cursor=ident();final_same=ident();within=ident();test=ident();entry=ident();yes=ident();no=ident();false=ident();a=ident();b=ident();equal=ident();next_index=ident()
@@ -1321,15 +1328,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if target['type']=='index_expression':
                     indices=children(target)
                     if len(indices)!=2 or indices[0]['type']!='identifier' or operator!='=' or not mutable.get(text(indices[0]),False): fail('UNSUPPORTED_FEATURE','Rust mutable array target')
-                    array,index,element=rust_array_location(target,region,scope,depth+1);value,t=expression(value_node,region,scope,depth+1)
+                    value,t=expression(value_node,region,scope,depth+1);array,index,element=rust_array_location(target,region,scope,depth+1)
                     if t!=element: fail('INVALID_PROGRAM','Rust array assignment type')
                     region.append({'op':'arrayStore','array':array,'index':index,'value':value});continue
                 if target['type']=='field_expression':
                     instance=field(target,'value');member=field(target,'field')
                     if instance['type'] not in ('identifier','self') or member['type']!='field_identifier' or operator!='=': fail('UNSUPPORTED_FEATURE','Rust field assignment')
+                    value,t=expression(value_node,region,scope,depth+1)
                     obj,kind=expression(instance,region,scope,depth+1);fields=class_specs.get(rust_nominal(kind),[]);match=[f for f in fields if f[0]==text(member)]
                     if obj not in mutable_refs or len(match)!=1: fail('UNSUPPORTED_FEATURE','Rust mutable field')
-                    value,t=expression(value_node,region,scope,depth+1)
                     if t!=match[0][1]: fail('INVALID_PROGRAM','Rust field assignment type')
                     if t.startswith('class:'): value=rust_copy(value,t,region)
                     region.append({'op':'store','object':obj,'field':text(member),'value':value});continue
