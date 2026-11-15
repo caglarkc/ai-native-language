@@ -477,6 +477,17 @@ class Heap:
             obj['iterator_symbol']=None;self._dict_key_units-=1
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
+    def js_primitive_get(self,value,key):
+        kind,raw=self._js_value(value);self._check(Type('text'),key)
+        if kind=='jsobject': return self.js_object_get(raw,key)
+        if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        if kind=='text':
+            if key.units==tuple(ord(c) for c in 'length'): return DynamicValue(Type('i32'),len(raw.units))
+            units=key.units
+            if units and all(48<=c<=57 for c in units) and (len(units)==1 or units[0]!=48) and len(units)<=7:
+                index=int(''.join(chr(c) for c in units))
+                if index<len(raw.units): return DynamicValue(Type('text'),Text((raw.units[index],)))
+        fail('UNSUPPORTED_FEATURE','JavaScript primitive property requires prototype boxing')
     def js_require_object(self,value):
         kind,ref=self._js_value(value)
         if kind!='jsobject': raise VMThrow('javascript.TypeError')
