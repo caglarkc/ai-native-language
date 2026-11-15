@@ -17,7 +17,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable object input ABI')
@@ -28,6 +28,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value):
         raw=value.encode('utf-16-le','surrogatepass')
         return 'String.fromCharCodes(['+', '.join(str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'])'
@@ -168,7 +169,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+') as '+typename(t)
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(op['element'].kind)+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(dict_kind(op['element']))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -304,7 +305,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             lines.append('  if(!identical('+arg+'._owner,_heap) || !<String>{'+', '.join(text(cid) for cid in allowed)+'}.contains('+arg+'._value.kind)) throw ArgumentError("invalid object handle");')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || '+arg+'._value.kind!='+text(op['type'].element.kind)+') throw ArgumentError("invalid dictionary handle");')
+            arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || '+arg+'._value.kind!='+text(dict_kind(op['type'].element))+') throw ArgumentError("invalid dictionary handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+('._value' if op['type'].kind in ('ref','dict') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
