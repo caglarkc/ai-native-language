@@ -1901,3 +1901,5 @@ Java generation now handles the same restricted forwarding descriptors and data 
 Go generation also handles the restricted forwarding descriptors and own data definitions with receiver-based lookup and bounded property accounting. One inherited getter/setter program compiled and ran; broader tests and remaining targets are pending.
 
 Ruby generation supports the same restricted forwarding descriptors and own data definitions. A small inherited getter/setter example ran; general accessors and broader validation remain pending.
+
+Dart generation now includes the same restricted forwarding accessors and data definitions. One inherited getter/setter program ran successfully. General accessor bodies, default prototypes, other targets and broad testing remain open.
