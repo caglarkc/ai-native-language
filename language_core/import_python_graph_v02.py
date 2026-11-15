@@ -174,13 +174,17 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 fn=functions[key]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
                 runtime_steps.append({'module':key[0],'name':key[1]});after_runtime_call=True;continue
-            if after_runtime_call and isinstance(node,(ast.Assign,ast.If)):
+            if after_runtime_call and isinstance(node,(ast.Assign,ast.If,ast.While)):
                 names=set()
                 def runtime_assignments(item,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','Python runtime initializer branch depth')
                     if isinstance(item,ast.Pass): return
                     if isinstance(item,ast.If):
                         for child in item.body+item.orelse: runtime_assignments(child,depth+1)
+                        return
+                    if isinstance(item,ast.While):
+                        if item.orelse: fail('UNSUPPORTED_FEATURE','Python runtime initializer loop else')
+                        for child in item.body: runtime_assignments(child,depth+1)
                         return
                     if not isinstance(item,ast.Assign) or len(item.targets)!=1 or not isinstance(item.targets[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python runtime initializer statement')
                     name=item.targets[0].id

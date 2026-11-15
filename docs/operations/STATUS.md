@@ -921,3 +921,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - A narrow Python bigint module initializer with a runtime conditional was also emitted as a JavaScript shared project and returned 42 under Node. This is one cross-target smoke, not a broad compatibility result.
 
 - Python runtime initialization can invoke a zero-argument source function bound through a supplied `import module` or `from module import name`, subject to the existing graph and initializer restrictions. A two-module `dep.setup()` smoke updated shared `dep.x` to 42 before the root entry. External imports, calls with arguments, general effects and full module initialization remain unsupported.
+
+- Python runtime initializer steps can include a `while` without `else`, containing the already bounded global assignments/conditional forms. An initializer changing bigint global 39 to 42 in a loop passed a P smoke. `break`, `continue`, loop `else`, arbitrary side effects and general Python execution remain unsupported; normal runtime resource limits apply.
