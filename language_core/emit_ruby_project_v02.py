@@ -21,6 +21,7 @@ def emit_ruby_project(collection):
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='['+', '.join(str(x) for x in name.encode('utf-8'))+'].pack("C*").force_encoding("UTF-8")'
         if kind=='bool': expression='true' if value else 'false'
+        elif kind=='f64': expression='FloatValue.new('+str(value.bits)+')'
         elif kind=='bytes': expression='['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
         elif kind in ('i32','i64','bigint'): expression=str(value)
