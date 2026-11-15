@@ -1381,7 +1381,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         unused=text(names[0]);pending=[body]
                         while pending:
                             item=pending.pop();pending.extend(children(item))
-                            if item['type']=='function_call': fail('UNSUPPORTED_FEATURE','Lua pairs body call')
+                            if item['type']=='function_call':
+                                callee=field(item,'name')
+                                if callee['type']!='identifier' or text(callee) not in ('type','rawequal','rawget','rawlen','tostring') or text(callee) in functions: fail('UNSUPPORTED_FEATURE','Lua pairs body call')
                             if item['type']=='assignment_statement':
                                 parts=children(item)
                                 if len(parts)!=2 or parts[0]['type']!='variable_list' or any(x['type']!='identifier' for x in children(parts[0])): fail('UNSUPPORTED_FEATURE','Lua pairs table mutation')
