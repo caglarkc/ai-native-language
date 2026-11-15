@@ -1311,6 +1311,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return convert(parts[0],depth+1)
             if language=='lua' and kind=='for_statement':
                 clause=field(item,'clause');body=loop_body(item)
+                if clause['type']=='for_generic_clause':
+                    pieces=children(clause)
+                    if len(pieces)!=2 or pieces[0]['type']!='variable_list' or pieces[1]['type']!='expression_list' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Lua generic for form')
+                    names=children(pieces[0]);values=children(pieces[1])
+                    if len(names)!=2 or any(name['type']!='identifier' for name in names) or text(names[0])==text(names[1]) or len(values)!=1 or values[0]['type']!='function_call': fail('UNSUPPORTED_FEATURE','Lua ipairs bindings')
+                    call=values[0];target=field(call,'name');args=children(field(call,'arguments'))
+                    if target['type']!='identifier' or text(target)!='ipairs' or len(args)!=1: fail('UNSUPPORTED_FEATURE','Lua generic iterator')
+                    uid=ident();meta={'index':text(names[0]),'value':text(names[1]),'counter':'@ipairs_counter_'+uid,'table':'@ipairs_table_'+uid,'element':'@ipairs_element_'+uid,'source':args[0]}
+                    init={'kind':'local','source':{'synthetic':'ipairsInit','meta':meta}}
+                    sync={'kind':'local','source':{'synthetic':'ipairsSync','meta':meta}}
+                    update={'kind':'local','source':{'synthetic':'ipairsUpdate','meta':meta}}
+                    cleanup={'kind':'local','source':{'synthetic':'ipairsCleanup','meta':meta}}
+                    return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'ipairsCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1)]},'post':update},cleanup]}
                 if clause['type']!='for_numeric_clause' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Lua numeric for form')
                 name_node=field(clause,'name')
                 if name_node['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(name_node)): fail('UNSUPPORTED_FEATURE','Lua numeric for binding')
@@ -1342,6 +1355,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if item['kind']=='return': return return_region(source,local,returns,depth)
             if language=='lua' and 'synthetic' in source:
                 meta=source['meta'];kind=source['synthetic'];region=[]
+                if kind=='ipairsInit':
+                    if meta['index'] in local or meta['value'] in local or 'ipairs' in local or 'ipairs' in functions: fail('UNSUPPORTED_FEATURE','Lua ipairs masking or shadowing')
+                    table,t=expression(meta['source'],region,local)
+                    if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua ipairs table')
+                    one=ident();null=ident();nil=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i64'},'value':'1'},{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}])
+                    local[meta['index']]=(one,'i64');local[meta['value']]=(nil,'dynamic');local[meta['counter']]=(one,'i64');local[meta['table']]=(table,'luatable');local[meta['element']]=(nil,'dynamic');return region
+                if kind=='ipairsSync': local[meta['index']]=local[meta['counter']];local[meta['value']]=local[meta['element']];return region
+                if kind=='ipairsUpdate':
+                    one=ident();value=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i64'},'value':'1'},{'op':'add','id':value,'left':local[meta['counter']][0],'right':one}]);local[meta['counter']]=(value,'i64');return region
+                if kind=='ipairsCleanup':
+                    for name in ('index','value','counter','table','element'): local.pop(meta[name],None)
+                    return region
                 if kind=='forInit':
                     if meta['name'] in local: fail('UNSUPPORTED_FEATURE','Lua numeric for shadowing')
                     start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
@@ -1383,6 +1408,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
         def condition(node,region,local):
+            if language=='lua' and node.get('synthetic')=='ipairsCondition':
+                meta=node['meta'];key=lua_integer_key(local[meta['counter']][0],region);table,present=lua_follow(local[meta['table']][0],key,'index',region);element=lua_raw_value(table,key,present,region);local[meta['element']]=(element,'dynamic')
+                nil=ident();test=ident();region.extend([{'op':'dynamicIs','id':nil,'value':element,'type':{'kind':'text','nullable':True}},{'op':'not','id':test,'value':nil}]);return test,'bool'
             if language=='lua' and node.get('synthetic')=='forCondition':
                 meta=node['meta'];cursor=local[meta['counter']][0];limit=local[meta['limit']][0];step=local[meta['step']][0];done=local[meta['done']][0]
                 zero=ident();positive=ident();past_up=ident();past_down=ident();within_up=ident();within_down=ident();active=ident();choice=ident();result=ident();entry=ident();yes=ident();no=ident()
