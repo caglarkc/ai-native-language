@@ -43,9 +43,11 @@ class SharedProject:
         if 'state' not in collection: fail('UNRESOLVED_BINDING','stored global state')
         manifest,initial=decode_initial_state(collection['state'])
         return cls(collection,manifest,initial,**options)
-    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000):
+    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096):
         validate_collection(collection);collection=copy.deepcopy(collection)
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
+        if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
+        self._max_bigint_digits=max_bigint_digits
         self._types={};self._values={};self._entries={};classes={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
@@ -73,17 +75,25 @@ class SharedProject:
         for name,fields in classes.items(): self.heap.define_class(name,fields)
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
-            self.heap._check(t,initial_values[name]);self._values[name]=initial_values[name]
+            self.heap._check(t,initial_values[name])
+            if t.kind=='bigint':
+                from .values_v02 import bounded_bigint
+                bounded_bigint(initial_values[name],self._max_bigint_digits)
+            self._values[name]=initial_values[name]
     def read(self,name,t):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self.heap._log(('global_load',name));return self._values[name]
     def write(self,name,t,value):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
-        self.heap._check(t,value);self.heap._log(('global_store',name));self._values[name]=value
+        self.heap._check(t,value)
+        if t.kind=='bigint':
+            from .values_v02 import bounded_bigint
+            bounded_bigint(value,self._max_bigint_digits)
+        self.heap._log(('global_store',name));self._values[name]=value
     def run(self,module,name,*,arguments=None,max_steps=100000):
         if (module,name) not in self._entries: fail('UNRESOLVED_BINDING','public entry')
         classes,instructions=self._entries[(module,name)];before=len(self.heap.events())
-        result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self)
+        result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self,max_bigint_digits=self._max_bigint_digits)
         return result,events[before:]
     def globals(self): return copy.deepcopy(self._values)
 

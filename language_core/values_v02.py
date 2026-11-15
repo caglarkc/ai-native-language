@@ -72,13 +72,14 @@ class UnicodeText:
         if not 0<=index<len(self.points): raise VMThrow('python.IndexError')
         return UnicodeText((self.points[index],))
 
-def bounded_bigint(value):
+def bounded_bigint(value,limit=4096):
     """Bound arbitrary precision integers to 4096 decimal digits."""
+    if type(limit) is not int or not 1<=limit<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
     if type(value) is not int: fail('INVALID_PROGRAM','bigint value')
     if value.bit_length()>13607: fail('RESOURCE_LIMIT','bigint limit')
     try: digits=len(str(abs(value)))
     except ValueError: fail('RESOURCE_LIMIT','bigint conversion limit')
-    if digits>4096: fail('RESOURCE_LIMIT','bigint limit')
+    if digits>limit: fail('RESOURCE_LIMIT','bigint limit')
     return value
 
 @dataclass(frozen=True)

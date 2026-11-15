@@ -10,7 +10,7 @@ from .schema_v02 import materialize, _type
 from .runtime_v02 import evaluate
 
 
-def run_with_effects(program,manifest,artifacts,adapters,permissions,*,arguments=None,max_steps=100000,max_objects=10000,return_heap=False):
+def run_with_effects(program,manifest,artifacts,adapters,permissions,*,arguments=None,max_steps=100000,max_objects=10000,return_heap=False,max_bigint_digits=4096):
     if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest['format']!='0.1' or not isinstance(manifest['effects'],list): fail('INVALID_FORMAT','effect manifest')
     if not isinstance(artifacts,dict) or not isinstance(adapters,dict) or not isinstance(permissions,(set,frozenset)): fail('INVALID_FORMAT','effect bindings')
     contracts={}
@@ -41,7 +41,7 @@ def run_with_effects(program,manifest,artifacts,adapters,permissions,*,arguments
             stack.extend(node.values())
         elif isinstance(node,list): stack.extend(node)
     if used!=set(contracts) or set(adapters)!=used or set(artifacts)!=used: fail('INVALID_FORMAT','unused or extra effect binding')
-    return evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,effect_handlers=handlers)
+    return evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,effect_handlers=handlers,max_bigint_digits=max_bigint_digits)
 
 def validate_effect_manifest(program,manifest):
     """Check the declared symbols and P call signatures without executing code."""

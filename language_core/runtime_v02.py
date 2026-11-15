@@ -10,7 +10,8 @@ from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Ty
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
-def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None, effect_handlers=None, _shared_state=None):
+def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, validate_only=False, return_heap=False, arguments=None, effect_handlers=None, _shared_state=None, max_bigint_digits=4096):
+    if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
     if not isinstance(classes,dict) or not isinstance(instructions,list): fail('INVALID_PROGRAM','region input')
     if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
     for name,fields in classes.items():
@@ -290,7 +291,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         elif t.kind=='bytes': valid=type(value) is ByteString
         elif t.kind=='bigint':
             valid=type(value) is int
-            if valid: bounded_bigint(value)
+            if valid: bounded_bigint(value,max_bigint_digits)
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
@@ -318,13 +319,16 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='globalLoad':
                     if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
                     scope[op['id']]=_shared_state.read(op['name'],op['type'])
+                    if op['type'].kind=='bigint': bounded_bigint(scope[op['id']],max_bigint_digits)
                 elif kind=='globalStore':
                     if _shared_state is None: fail('UNSUPPORTED_FEATURE','global state unavailable')
+                    if op['type'].kind=='bigint': bounded_bigint(scope[op['value']],max_bigint_digits)
                     _shared_state.write(op['name'],op['type'],scope[op['value']])
                 elif kind=='effectCall':
                     if effect_handlers is None or op['id'] not in effect_handlers: fail('UNSUPPORTED_FEATURE','effect not authorized')
                     value=effect_handlers[op['id']](*[scope[x] for x in op['args']]);heap._check(op['type'],value);scope[op['id']]=value
-                elif kind=='const': scope[op['id']]=op['value']
+                elif kind=='const':
+                    scope[op['id']]=bounded_bigint(op['value'],max_bigint_digits) if op['type'].kind=='bigint' else op['value']
                 elif kind=='not': scope[op['id']]=not scope[op['value']]
                 elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                     a=scope[op['left']];b=scope[op['right']]
@@ -334,7 +338,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         if kind in ('div','floorDiv','mod') and b==0: raise VMThrow('python.ZeroDivisionError' if kind in ('floorDiv','mod') else 'java.lang.ArithmeticException')
                         result=a+b if kind=='add' else a-b if kind=='sub' else a*b if kind=='mul' else a//b if kind=='floorDiv' else a%b if kind=='mod' else (abs(a)//abs(b))*(-1 if (a<0)!=(b<0) else 1)
                         t=scope['__types__'][op['left']]
-                        if t.kind=='bigint': result=bounded_bigint(result)
+                        if t.kind=='bigint': result=bounded_bigint(result,max_bigint_digits)
                         else:
                             bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result

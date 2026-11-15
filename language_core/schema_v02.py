@@ -113,12 +113,12 @@ def validate(program):
         raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
     return program
 
-def run(program, *, max_steps=100000,max_objects=10000,return_heap=False,arguments=None):
+def run(program, *, max_steps=100000,max_objects=10000,return_heap=False,arguments=None,max_bigint_digits=4096):
     try: classes,instructions=materialize(program)
     except (KeyError,TypeError,UnicodeError,RecursionError,OverflowError) as exc:
         from .codec import CoreError
         raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
-    return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,arguments=arguments)
+    return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,arguments=arguments,max_bigint_digits=max_bigint_digits)
 
 
 def reject_byte_strings(program):
