@@ -11,3 +11,5 @@ Deneysel genişletilmiş P/0.2 taslağı, codec/işlem bağı ve Java→Python/J
 P/0.2 için deneysel TypeScript kaynak üretimi JavaScript lowering üzerine kuruludur; `emit-typescript-v02` ES2020+ transpilation ister ve tür denetimini kapatır. Compiler/transpilation bağlama ve hedefte çalıştırma doğrulaması henüz yoktur. Bu, TypeScript dilinin tam desteği değildir.
 
 P/0.2 Java üreticisi primitive değerler, Java UTF-16 metni, sınırlı kontrol akışı ve heap işlemleri alt kümesidir; diğer işlemleri açıkça reddeder. Java 21 temel smoke sonuçları yeterlilik veya dil desteği kanıtı değildir.
+
+Kaynak proje manifesti ve `source-profiles` açık importer envanteri, tek dosya SHA-256 doğrulamalı import ve bağlı binary paket oluşturmayı sağlar. Çok dosyalı proje ve henüz listelenmeyen importer profilleri açık ret edilir. 0.2 kimlikli instruction replace/insert/delete revision ve hedef hash korumasıyla deneysel olarak uygulanır; kimliksiz instruction ve yapı düzenlemeleri henüz yoktur.

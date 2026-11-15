@@ -34,6 +34,7 @@ from .import_c import import_c
 from .emission import export_map
 from .targets_v02 import capabilities, emit_source
 from .region_inventory_v02 import inventory
+from .source_project import capabilities as source_capabilities
 
 def read_bounded(path):
     with open(path,'rb') as f:
@@ -46,6 +47,7 @@ def main(argv=None):
     sub=parser.add_subparsers(dest='command',required=True)
     inspect=sub.add_parser('inspect'); inspect.add_argument('package')
     sub.add_parser('targets-v02')
+    sub.add_parser('source-profiles')
     inventory_parser=sub.add_parser('inventory-v02'); inventory_parser.add_argument('program')
     v2emit=sub.add_parser('emit-v02'); v2emit.add_argument('program'); v2emit.add_argument('--target',required=True); v2emit.add_argument('--output',required=True)
     mapping=sub.add_parser('export-map'); mapping.add_argument('program'); mapping.add_argument('--target',required=True)
@@ -68,6 +70,8 @@ def main(argv=None):
             print(canonical({'sections':[{'kind':kind,'flags':flags,'bytes':len(payload)} for kind,flags,payload in sections]}).decode())
         elif args.command=='inventory-v02':
             print(canonical(inventory(parse(read_bounded(args.program)))).decode())
+        elif args.command=='source-profiles':
+            print(canonical(source_capabilities()).decode())
         elif args.command=='targets-v02':
             print(canonical(capabilities()).decode())
         elif args.command=='export-map':
