@@ -46,7 +46,7 @@ func (e *extractor) constantIndex(x ast.Expr) int {
 func (e *extractor) sliceLimits(x ast.Expr) (int,int) {
     if p,ok:=x.(*ast.ParenExpr);ok { return e.sliceLimits(p.X) }
     if literal,ok:=x.(*ast.CompositeLit);ok { if len(literal.Elts)>1000000 { reject() };for _,item:=range literal.Elts { if _,ok:=item.(*ast.KeyValueExpr);ok { reject() } };return len(literal.Elts),len(literal.Elts) }
-    if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];length,exists:=e.bounds[obj];capacity,valid:=e.capacities[obj];if exists && valid { return length,capacity } }
+    if id,ok:=x.(*ast.Ident);ok { obj:=e.info.Uses[id];if _,ok:=obj.(*types.Nil);ok { return 0,0 };length,exists:=e.bounds[obj];capacity,valid:=e.capacities[obj];if exists && valid { return length,capacity } }
     if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=length };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
     if call,ok:=x.(*ast.CallExpr);ok { name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="make" && (len(call.Args)==2 || len(call.Args)==3) { length:=e.constantIndex(call.Args[1]);capacity:=length;if len(call.Args)==3 { capacity=e.constantIndex(call.Args[2]) };if length>capacity { reject() };return length,capacity }
@@ -55,6 +55,10 @@ func (e *extractor) sliceLimits(x ast.Expr) (int,int) {
     reject();return 0,0
 }
 func (e *extractor) sliceBound(x ast.Expr) int { length,_:=e.sliceLimits(x);return length }
+func (e *extractor) sliceValue(x ast.Expr,t string,depth int) map[string]any {
+    if id,ok:=x.(*ast.Ident);ok { if _,ok:=e.info.Uses[id].(*types.Nil);ok { return map[string]any{"kind":"sliceNil","type":t} } }
+    return e.expr(x,depth+1)
+}
 func (e *extractor) isRangeIndex(obj types.Object) bool { _,ok:=e.rangeIndexes[obj];return ok }
 func (e *extractor) sliceIndex(n *ast.IndexExpr,depth int) (map[string]any,any) {
     id,ok:=n.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];bound,ok:=e.bounds[obj];if !ok { reject() }
@@ -213,7 +217,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
         spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)>1 || spec.Names[0].Name=="_" { reject() }
         obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() }; k:=kind(obj.Type());var value map[string]any
-        if len(spec.Values)==0 { if strings.HasPrefix(k,"slice:") { e.bounds[obj]=0;e.capacities[obj]=0 };value=zeroValue(obj.Type()) } else { if strings.HasPrefix(k,"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(spec.Values[0]) };value=e.expr(spec.Values[0],0) }
+        if len(spec.Values)==0 { if strings.HasPrefix(k,"slice:") { e.bounds[obj]=0;e.capacities[obj]=0 };value=zeroValue(obj.Type()) } else { if strings.HasPrefix(k,"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(spec.Values[0]);value=e.sliceValue(spec.Values[0],k,0) } else { value=e.expr(spec.Values[0],0) } }
         e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
         return map[string]any{"kind":"local","name":name,"type":k,"new":true,"value":value}
     case *ast.AssignStmt:
@@ -259,7 +263,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         }
         id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
         var obj types.Object
-        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.expr(n.Rhs[0],0);length,capacity:=e.sliceLimits(n.Rhs[0]);if depth!=2 && (e.bounds[obj]!=length || e.capacities[obj]!=capacity) { reject() };e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
+        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.sliceValue(n.Rhs[0],kind(obj.Type()),0);length,capacity:=e.sliceLimits(n.Rhs[0]);if depth!=2 && (e.bounds[obj]!=length || e.capacities[obj]!=capacity) { reject() };e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.IncDecStmt:
