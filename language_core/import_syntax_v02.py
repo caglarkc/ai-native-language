@@ -640,21 +640,21 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[parts[0]];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement': has_loop=True;break
+                if item['type'] in ('while_statement','try_expression'): has_loop=True;break
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and len(parts)>1:
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','for_statement'): has_loop=True;break
+                if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
         elif language in ('php','lua') and body['type'] in ('compound_statement','block'):
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement': has_loop=True;break
+                if item['type']=='while_statement' or language=='php' and item['type']=='try_statement': has_loop=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)

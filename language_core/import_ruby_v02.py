@@ -197,7 +197,7 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
         while pending:
             item=pending.pop()
             if isinstance(item,list):
-                if item and item[0]=='while': has_loop=True;break
+                if item and item[0] in ('while','begin'): has_loop=True;break
                 pending.extend(item)
         body=lower_cfg(cfg_items(node[3][1],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else result_statement(node[3][1],scope,returns)
         functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})

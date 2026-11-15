@@ -1109,3 +1109,5 @@ Python functions without loops can now use the CFG path when a try region assign
 Java methods with local assignments inside try now select the shared CFG path even without a loop, avoiding isolated-region local state. One no-loop int assignment/finally example returned 42 in P and compiled Java output. Unsupported try-local declarations and other CFG restrictions remain explicit.
 
 JavaScript/TypeScript functions containing try/finally now use the CFG path even without a loop. A bounded JavaScript int example with local cleanup mutation returned 42 in P and Node. Catch and the other source profile restrictions remain unsupported.
+
+Ruby, PHP, C# and Kotlin bounded source paths now also select the CFG lowering for try/ensure/finally without a loop. One no-loop local assignment/finally example per source returned 42 in P. Target runtime coverage and full language semantics remain outstanding.
