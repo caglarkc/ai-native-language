@@ -500,6 +500,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='BinaryExpression':
             operator=node['operator']
             if operator=='in':
+                if iterator_symbol(node['left'],scope):
+                    obj,ot=expression(node['right'],region,scope,depth+1)
+                    if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript symbol in receiver')
+                    out=ident();region.append({'op':'jsObjectHasIteratorSymbol','id':out,'object':obj});return out,'bool'
                 key,kt=expression(node['left'],region,scope,depth+1);obj,ot=expression(node['right'],region,scope,depth+1)
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
                 key=property_key_value(key,kt,region)

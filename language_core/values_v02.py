@@ -424,6 +424,13 @@ class Heap:
                 return value
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_get',ref.object_id));return DynamicValue(Type('jsundefined'),None)
+    def js_object_has_iterator_symbol(self,ref):
+        self._js_object(ref);cursor=ref;found=False
+        while cursor is not None:
+            obj=self._js_object(cursor)
+            if obj['iterator_symbol'] is not None: found=True;break
+            cursor=obj['prototype']
+        self._log(('js_iterator_symbol_has_inherited',ref.object_id));return found
     def js_object_has_own_iterator_symbol(self,ref):
         obj=self._js_object(ref);self._log(('js_iterator_symbol_has',ref.object_id));return obj['iterator_symbol'] is not None
     def js_object_set_iterator_symbol(self,ref,value):
