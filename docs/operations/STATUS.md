@@ -2077,3 +2077,5 @@ Swift now emits the iterator throw guard; a small body-call failure and failing 
 C/C++ now emit the iterator throw guard, and the small body-call failure/failing-close example compiled and ran in both. Because this runtime shares string codes between engine errors and throws, guarded programs with arbitrary exception values, effect calls or colliding reserved throw names are explicitly rejected; AMD64 inherits the same restriction. Distinct-error precedence and assembly execution are unverified.
 
 Kotlin and C# source generation now includes the iterator throw guard. Generation succeeded for a small failing body and failing close; compilers remain unavailable, so emitted compilation and precedence are unverified.
+
+PHP, Lua and R source generation now includes the iterator throw guard and distinguishes their language throw signals from internal control signals. Small sources generated successfully; the runtimes are unavailable locally, so execution and distinct-error precedence remain unverified.

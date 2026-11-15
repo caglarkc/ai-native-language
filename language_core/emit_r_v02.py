@@ -30,7 +30,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k=='stateScope' and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -42,7 +42,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_completion=True
+            if item.get('op')=='cfgJump' or item.get('op') in ('try','jsIteratorGuardThrow') and contains_return([item]): has_completion=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -245,6 +245,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 out.append(indent+'}')
                 if k=='cfg': scope[op['id']]=op['type']
                 continue
+            elif k=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);out.append(indent+'.iteratorError'+uid+' <- tryCatch({');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)');out.append(indent+'if (!is.null(.iteratorError'+uid+')) {');out.append(indent+'  if (inherits(.iteratorError'+uid+', "pthrow")) {');out.append(indent+'    .closeError'+uid+' <- tryCatch({ .js_iterator_close('+v(op['iterator'])+'); NULL }, error=function(e) e)');out.append(indent+'    if (!is.null(.closeError'+uid+') && !inherits(.closeError'+uid+', "pthrow")) stop(.closeError'+uid+')');out.append(indent+'  }');out.append(indent+'  stop(.iteratorError'+uid+')');out.append(indent+'}');continue
             elif k=='try':
                 if not has_completion and contains_return([op]): fail('UNSUPPORTED_FEATURE','R return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'.pending'+uid+' <- tryCatch({');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)')

@@ -184,6 +184,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 args=['$_s'+refs[i] if i in refs else v(x) for i,x in enumerate(op['args'])]
                 out.append(indent+'throw new _CfgJump('+text(op['target'])+', ['+', '.join(args)+']);');continue
             elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
+            elif k=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'} catch (VMThrow $_iteratorError'+uid+') {');out.append(indent+'  try { $_heap->jsIteratorClose('+v(op['iterator'])+'); } catch (VMThrow $_closeError'+uid+') {}');out.append(indent+'  throw $_iteratorError'+uid+';');out.append(indent+'}');continue
             elif k=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'}')
                 hs=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
