@@ -64,7 +64,7 @@ func (e *extractor) sliceIndex(n *ast.IndexExpr,depth int) (map[string]any,any) 
     id,ok:=n.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];bound,ok:=e.bounds[obj];if !ok { reject() }
     v:=e.info.Types[n.Index].Value
     if v!=nil { index,ok:=constant.Int64Val(v);if !ok || index<0 || index>=int64(bound) { reject() };return e.expr(n.X,depth+1),index }
-    index,ok:=n.Index.(*ast.Ident);if !ok { reject() };indexObject:=e.info.Uses[index];indexBound,ok:=e.rangeIndexes[indexObject];if !ok || indexBound>bound { reject() };name,ok:=e.vars[indexObject];if !ok { reject() }
+    index,ok:=n.Index.(*ast.Ident);if !ok { reject() };indexObject:=e.info.Uses[index];indexBound,ok:=e.rangeIndexes[indexObject];if !ok || indexBound<0 || bound<0 || indexBound>bound { reject() };name,ok:=e.vars[indexObject];if !ok { reject() }
     return e.expr(n.X,depth+1),map[string]any{"kind":"variable","type":"i32","name":name}
 }
 func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
@@ -293,7 +293,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.RangeStmt:
         if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok { reject() }
         var value *ast.Ident;if n.Value!=nil { value,ok=n.Value.(*ast.Ident);if !ok { reject() } }
-        source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok || bound<0 { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
+        source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
         items:=[]map[string]any{};valueName:="";indexName:=""
         if key.Name!="_" {
             if n.Tok!=token.DEFINE { reject() };obj:=e.info.Defs[key];if obj==nil || !types.Identical(obj.Type(),types.Typ[types.Int]) { reject() };e.nextVar++;indexName=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=indexName;e.rangeIndexes[obj]=bound;items=append(items,map[string]any{"kind":"local","name":indexName,"type":"i32","new":true,"value":map[string]any{"kind":"literal","type":"i32","value":"0"}})
@@ -305,8 +305,9 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if indexName=="" && valueName=="" { reject() }
         e.nextVar++;counter:=fmt.Sprintf("l%d",e.nextVar);zero:=map[string]any{"kind":"literal","type":"i32","value":"0"};one:=map[string]any{"kind":"literal","type":"i32","value":"1"};counterValue:=map[string]any{"kind":"variable","type":"i32","name":counter}
         items=append(items,map[string]any{"kind":"local","name":counter,"type":"i32","new":true,"value":zero})
-        condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":map[string]any{"kind":"literal","type":"i32","value":fmt.Sprint(bound)}}
         e.nextVar++;captured:=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":captured,"type":sliceType,"new":true,"value":e.expr(source,depth+1)})
+        var limit map[string]any;if bound<0 { limit=map[string]any{"kind":"length","type":"i32","value":map[string]any{"kind":"variable","type":sliceType,"name":captured}} } else { limit=map[string]any{"kind":"literal","type":"i32","value":fmt.Sprint(bound)} }
+        condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":limit}
         bodyItems:=[]map[string]any{};if indexName!="" { bodyItems=append(bodyItems,map[string]any{"kind":"local","name":indexName,"type":"i32","new":false,"value":counterValue}) }
         if valueName!="" { array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue};bodyItems=append(bodyItems,map[string]any{"kind":"local","name":valueName,"type":element,"new":false,"value":load}) }
         e.loopDepth++;loopBody:=e.stmt(n.Body,depth+1);e.loopDepth--;bodyItems=append(bodyItems,loopBody);body:=map[string]any{"kind":"sequence","items":bodyItems}
