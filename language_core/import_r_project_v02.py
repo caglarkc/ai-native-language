@@ -7,7 +7,7 @@ from .codec import fail
 from .import_r_v02 import import_r
 
 
-def import_r_bundle(sources,*,entry_source,entry_name,signature,program_id=None,node=None,timeout=20):
+def import_r_bundle(sources,*,entry_source,entry_name,signature,program_id=None,node=None,timeout=20,warning_symbol=None):
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or entry_source not in sources: fail('INVALID_FORMAT','R source bundle')
     exe=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_r.cjs'
     if not exe or not (parser.parent/'node_modules'/'@davisvaughan'/'tree-sitter-r'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','R grammar dependency unavailable')
@@ -32,4 +32,4 @@ def import_r_bundle(sources,*,entry_source,entry_name,signature,program_id=None,
         parts.append(source)
     if entry_name is not None and entry_name not in entry_names: fail('UNRESOLVED_BINDING','R entry source')
     if entry_name is None and (len(parts)!=1 or len(entry_names)!=1): fail('UNSUPPORTED_FEATURE','choose R entry')
-    return import_r('\n'.join(parts),signature=signature,entry_name=entry_name,program_id=program_id,node=exe,timeout=timeout)
+    return import_r('\n'.join(parts),signature=signature,entry_name=entry_name,program_id=program_id,node=exe,timeout=timeout,warning_symbol=warning_symbol)

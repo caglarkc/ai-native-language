@@ -16,7 +16,12 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeout=20):
+def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeout=20,warning_symbol=None):
+    if warning_symbol is not None:
+        if not isinstance(warning_symbol,str) or not warning_symbol: fail('INVALID_FORMAT','R warning effect symbol')
+        try: warning_size=len(warning_symbol.encode('utf-8'))
+        except UnicodeError: fail('INVALID_FORMAT','R warning effect symbol')
+        if warning_size>4096: fail('INVALID_FORMAT','R warning effect symbol')
     if not isinstance(source,str): fail('INVALID_FORMAT','R source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','R source Unicode')
@@ -302,6 +307,16 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     def list_block(node,scope,returns,*,implicit=True):
         parts=children(node);region=[]
         for index,item in enumerate(parts):
+            if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='rm':
+                if warning_symbol is None: fail('UNSUPPORTED_FEATURE','R rm warning effect not configured')
+                if implicit and index==len(parts)-1 or 'rm' in scope or 'rm' in functions: fail('UNSUPPORTED_FEATURE','R rm result or masking')
+                args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
+                if len(args)!=3 or any(arg['type']!='argument' or len(children(arg))!=2 for arg in args) or [text(field(arg,'name')) for arg in args]!=['list','envir','inherits'] or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R rm arguments')
+                name_node=field(args[0],'value');name=text(name_node)
+                if name_node['type']!='string' or len(name)<=2 or name[0] not in ('"',"'") or name[-1]!=name[0] or any(ord(ch)<32 or ch in ('\\',name[0]) for ch in name[1:-1]): fail('UNSUPPORTED_FEATURE','R rm literal name')
+                key,key_type=expression(name_node,region,scope);obj,obj_type=expression(field(args[1],'value'),region,scope)
+                if key_type!='unicode' or obj_type!='env': fail('UNSUPPORTED_FEATURE','R rm environment or name')
+                present=ident();warning_name=ident();ack=ident();region.extend([{'op':'dictContains','id':present,'dict':obj,'key':key},{'op':'if','condition':present,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[{'op':'bytes','id':warning_name,'units':[ord(ch) for ch in name[1:-1]]},{'op':'effectCall','id':ack,'symbol':warning_symbol,'args':[warning_name],'params':[{'kind':'bytes'}],'type':{'kind':'bool'}}]}]);continue
             if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='assign':
                 if implicit and index==len(parts)-1 or 'assign' in scope or 'assign' in functions: fail('UNSUPPORTED_FEATURE','R assign result or masking')
                 args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
@@ -367,7 +382,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 return {'kind':'if','condition':field(n,'condition'),'then':cfg_record(field(n,'consequence'),depth+1),'else':cfg_record(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
             if kind in ('break','next'): return {'kind':'break' if kind=='break' else 'continue'}
             if kind=='binary_operator' and n.get('operator')=='<-': return {'kind':'local','source':n}
-            if kind=='call' and field(n,'function')['type']=='identifier' and text(field(n,'function'))=='assign': return {'kind':'local','source':n}
+            if kind=='call' and field(n,'function')['type']=='identifier' and text(field(n,'function')) in ('assign','rm'): return {'kind':'local','source':n}
             if kind=='call' and text(field(n,'function'))=='return' or implicit: return {'kind':'return','source':n}
             fail('UNSUPPORTED_FEATURE','R CFG statement')
         def cfg_leaf(item,local,depth):

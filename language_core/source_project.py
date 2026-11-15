@@ -64,11 +64,12 @@ def capabilities():
 
 
 def validate_manifest(manifest, sources):
-    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','rustSourceMode','rustProjectHandles','rustNominalNamespace','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
+    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','rustSourceMode','rustProjectHandles','rustNominalNamespace','rWarningEffect','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
     if manifest['format']!='0.1': fail('UNSUPPORTED_VERSION','source manifest')
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];entry=manifest['entry']
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
+    if 'rWarningEffect' in manifest and ((language,semantic,profile)!=('r','0.2','r-i32-syntax') or not isinstance(manifest['rWarningEffect'],str) or not manifest['rWarningEffect'] or _size(manifest['rWarningEffect'])>4096): fail('INVALID_FORMAT','R warning effect symbol')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
     if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
     if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('ruby','0.2','ruby-i32'),('lua','0.2','lua-scalar-syntax'),('r','0.2','r-i32-syntax'),('amd64-sysv','0.2','amd64-register')):
@@ -129,8 +130,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
         from .import_r_project_v02 import import_r_bundle
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','R context is not UTF-8')
-        program=import_r_bundle(context,entry_source=record['path'],entry_name=manifest['entry'],signature=manifest['signature'],program_id=program_id)
-    elif (language,semantic,profile)==('r','0.2','r-i32-syntax'): program=import_r(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
+        program=import_r_bundle(context,entry_source=record['path'],entry_name=manifest['entry'],signature=manifest['signature'],program_id=program_id,warning_symbol=manifest.get('rWarningEffect'))
+    elif (language,semantic,profile)==('r','0.2','r-i32-syntax'): program=import_r(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'],warning_symbol=manifest.get('rWarningEffect'))
     elif (language,semantic,profile)==('csharp','0.2','csharp-scalar-syntax') and len(manifest['sources'])>1:
         from .import_csharp_project_v02 import import_csharp_partial
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
