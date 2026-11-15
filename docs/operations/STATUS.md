@@ -1999,3 +1999,5 @@ P now has an invocation-scoped user iterator operation with a validated `next` P
 Java and Go generate invocation-scoped user iterators with typed next/optional return callbacks. A hand-built two-step iterator compiled and ran in each. Source-level Symbol.iterator, shared lifetime and full abrupt-completion behavior remain open.
 
 Ruby and Dart now generate invocation-scoped user iterators with typed next/optional return callbacks; a hand-built two-step example ran in each. Source Symbol.iterator, callback escape/shared project lifetime and full abrupt-completion behavior remain open.
+
+Swift generation now supports invocation-scoped user iterator callbacks. A hand-built two-step example ran. Source Symbol.iterator, shared-project lifetime and full abrupt-completion behavior remain open.
