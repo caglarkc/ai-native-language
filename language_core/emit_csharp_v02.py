@@ -4,16 +4,15 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_csharp(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','ref':'Obj','array':'Arr','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','ref':'Obj','array':'Arr','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -121,6 +120,9 @@ def emit_csharp(program):
                 t=op['type'];typename(t);value=op['value']
                 expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='bytes': t=Type('bytes');expression='new int[]{'+', '.join(str(x) for x in op['units'])+'}'
+            elif kind=='bytesConcat': t=Type('bytes');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'.Length'
             elif kind=='unicode': t=Type('unicode');expression='new int[]{'+', '.join(str(x) for x in op['points'])+'}'
             elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_text('+v(op['text'])+').Length'
@@ -144,7 +146,7 @@ def emit_csharp(program):
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('string.Equals('+v(op['left'])+', '+v(op['right'])+', System.StringComparison.Ordinal)') if kind=='eq' and operand.kind=='text' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
+                expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else ('string.Equals('+v(op['left'])+', '+v(op['right'])+', System.StringComparison.Ordinal)') if kind=='eq' and operand.kind=='text' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else ('unchecked(' if kind in ('add','sub','mul') else '(')+v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])+')'
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression+';');continue
@@ -190,9 +192,11 @@ def emit_csharp(program):
     lines.append('  public static Result Run('+', '.join(args)+') {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
-        if kind in ('text','unicode'):
+        if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new System.ArgumentException("invalid input");')
             lines.append('    if ('+arg+' != null && '+arg+'.Length > 1000000) throw new System.ArgumentException("invalid input");')
+            if kind=='bytes':
+                lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>255) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
             if kind=='unicode':
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
     lines.extend(['    var _heap = new Heap();', '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])

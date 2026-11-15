@@ -340,3 +340,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - R/gmp P/0.2 emitter `bytes` için integer vektör ABI, literal/concat/length/equality ve 0..255 giriş sınırı üretir. Go→P üzerinden yalnız kaynak üretimi smoke yapıldı; R/gmp runtime bulunmadığından çalışma ve kapsamlı doğrulama yapılmadı.
 
 - Kotlin P/0.2 emitter `bytes` için kopyalanmış IntArray (0..255) ABI, literal/concat/length/equality ve giriş sınırı üretir. Go→P üzerinden yalnız kaynak üretimi smoke yapıldı; Kotlin derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- C# P/0.2 emitter `bytes` için kopyalanmış int[] (0..255) ABI, literal/concat/length/equality ve giriş sınırı üretir. Go→P üzerinden yalnız kaynak üretimi smoke yapıldı; C# derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
