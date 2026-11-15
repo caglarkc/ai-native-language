@@ -9,7 +9,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -21,12 +21,16 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C# address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','address':'Addr','dynamic':'Dynamic','exception':'PException','unit':'void','jsobject':'JSObj','jsiterator':'JSIter','jsundefined':'object','jsnull':'object'}
     def typename(t):
@@ -237,12 +241,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='dynamicBox': t=Type('dynamic');expression='new Dynamic('+string_literal(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='new Dynamic('+string_literal(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', null)'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                check='' if global_manifest is None else '_heap.RequireCallbackGraph('+string_literal(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'var '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_heap','_receiver']+['_args['+str(i)+']' for i in range(op['arity'])]+names)
-                t=Type('dynamic');expression='_heap.JSFunctionNew('+str(op['arity'])+', (_receiver,_args) => _f'+op['callee']+'('+args+'), '+str(len(names))+')'
+                t=Type('dynamic');expression='_heap.JSFunctionNew('+str(op['arity'])+', (_receiver,_args) => { '+check+'return _f'+op['callee']+'('+args+'); }, '+str(len(names))+')'
             elif kind in ('jsCallBuiltin','jsCall'): t=Type('dynamic');expression='_heap.'+('JSCallBuiltin' if kind=='jsCallBuiltin' else 'JSCall')+'('+v(op['function'])+', '+v(op['receiver'])+', new Dynamic[]{'+', '.join(v(x) for x in op['args'])+'})'
             elif kind=='jsObjectGetPrototype': t=Type('dynamic');expression='_heap.JSObjectGetPrototype('+v(op['object'])+')'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.JSObjectNew()'
@@ -252,7 +256,6 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineIteratorSymbol': out.append(indent+'_heap.JSObjectDefineIteratorSymbol('+v(op['object'])+', '+v(op['value'])+');');continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='_heap.JSRequireObject('+v(op['value'])+')'
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='_heap.JSIteratorFromObject('+v(op['object'])+')'
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='_heap.JSObjectDefaultPrototype()'
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -262,22 +265,22 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind in ('jsObjectSet','jsObjectDefineData'): out.append(indent+'_heap.'+('JSObjectSet' if kind=='jsObjectSet' else 'JSObjectDefineData')+'('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'_heap.JSObjectDefineForwardAccessor('+v(op['object'])+', '+v(op['key'])+', '+string_literal(op['mode'])+', '+v(op['field'])+');');continue
             elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                check='' if global_manifest is None else '_heap.RequireCallbackGraph('+string_literal(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'var '+name+' = '+v(key)+';');names.append(name)
                 args=', '.join(['_heap','_receiver']+(['_value'] if op['mode']=='set' else [])+names)
-                getter='(_receiver) => _f'+op['callee']+'('+args+')' if op['mode']=='get' else 'null'
-                setter='(_receiver, _value) => _f'+op['callee']+'('+args+')' if op['mode']=='set' else 'null'
+                getter='(_receiver) => { '+check+'return _f'+op['callee']+'('+args+'); }' if op['mode']=='get' else 'null'
+                setter='(_receiver, _value) => { '+check+'_f'+op['callee']+'('+args+'); }' if op['mode']=='set' else 'null'
                 method='JSObjectDefineCallableIteratorAccessor' if kind=='jsObjectDefineCallableIteratorAccessor' else 'JSObjectDefineCallableAccessor';key='' if kind=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'_heap.'+method+'('+v(op['object'])+', '+key+string_literal(op['mode'])+', new JSCallable('+getter+', '+setter+', '+str(len(names))+'));');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.JSSetPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsObjectSetLiteralPrototype': out.append(indent+'_heap.JSSetLiteralPrototype('+v(op['object'])+', '+v(op['prototype'])+');');continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
+                check='' if global_manifest is None else '_heap.RequireCallbackGraph('+string_literal(graph_id)+'); '
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'var '+name+' = '+v(key)+';');names.append(name)
-                args=', '.join(['_heap','_receiver']+names);next_fn='(_receiver) => _f'+op['nextFunction']+'('+args+')';close_fn='null' if op['closeFunction'] is None else '(_receiver) => _f'+op['closeFunction']+'('+args+')'
+                args=', '.join(['_heap','_receiver']+names);next_fn='(_receiver) => { '+check+'return _f'+op['nextFunction']+'('+args+'); }';close_fn='null' if op['closeFunction'] is None else '(_receiver) => { '+check+'return _f'+op['closeFunction']+'('+args+'); }'
                 t=Type('jsiterator');expression='_heap.JSUserIteratorNew('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+str(len(names))+')'
             elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.JSObjectKeys('+v(op['object'])+')'
             elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('JSIteratorNext' if kind=='jsIteratorNext' else 'JSIteratorDone')+'('+v(op['iterator'])+')'
@@ -351,8 +354,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '  private static object _dynamicUnbox(Dynamic x,string tag) { if(x.Tag!=tag) throw new PThrow("python.TypeError"); return x.Value; }',
            '  internal sealed class Dict { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); public System.Collections.Generic.HashSet<string> NonEnumerable=new System.Collections.Generic.HashSet<string>(); }',
            '  internal sealed class Heap {',
+           '    public string CallbackGraph; public void RequireCallbackGraph(string graph) { if(CallbackGraph!=graph) throw new System.InvalidOperationException("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch"); }',
            '    private int jsIteratorUnits=0, jsAccessorUnits=0, jsFunctionUnits=0; private JSObj jsDefaultPrototype=null;',
-           '    private string JSKind(Dynamic d) { if(d==null) throw new System.ArgumentException(); '+''.join('if(d.Tag=='+string_literal(repr(Type(kind)))+') { '+('var o=d.Value as JSObj; if(o==null || o.Owner!=this) throw new System.ArgumentException(); ' if kind=='jsobject' else '')+'return '+string_literal(kind)+'; } ' for kind in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text'))+'if(d.Tag=='+string_literal(repr(Type('jsfunction')))+') { var f=d.Value as JSBuiltin; var u=d.Value as JSUserFunction; if(f!=null && f.Owner==this || u!=null && u.Owner==this) return "jsfunction"; throw new System.ArgumentException("foreign function"); } throw new System.ArgumentException("unsupported JavaScript value"); }',
+           '    public string JSKind(Dynamic d) { if(d==null) throw new System.ArgumentException(); '+''.join('if(d.Tag=='+string_literal(repr(Type(kind)))+') { '+('var o=d.Value as JSObj; if(o==null || o.Owner!=this) throw new System.ArgumentException(); ' if kind=='jsobject' else '')+'return '+string_literal(kind)+'; } ' for kind in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text'))+'if(d.Tag=='+string_literal(repr(Type('jsfunction')))+') { var f=d.Value as JSBuiltin; var u=d.Value as JSUserFunction; if(f!=null && f.Owner==this || u!=null && u.Owner==this) return "jsfunction"; throw new System.ArgumentException("foreign function"); } throw new System.ArgumentException("unsupported JavaScript value"); }',
            '    public bool JSTruthy(Dynamic d) { switch(JSKind(d)) { case "jsundefined": case "jsnull": return false; case "jsobject": case "jsfunction": return true; case "bool": return (bool)d.Value; case "i32": return (int)d.Value!=0; case "bigint": return !((System.Numerics.BigInteger)d.Value).IsZero; case "text": return !string.IsNullOrEmpty((string)d.Value); case "f64": double n=System.BitConverter.Int64BitsToDouble(unchecked((long)((F64)d.Value).Bits)); return n!=0 && !double.IsNaN(n); default: throw new System.ArgumentException(); } }',
            '    public string JSTypeof(Dynamic d) { switch(JSKind(d)) { case "jsundefined": return "undefined"; case "jsnull": case "jsobject": return "object"; case "jsfunction": return "function"; case "bool": return "boolean"; case "i32": case "f64": return "number"; case "bigint": return "bigint"; case "text": return "string"; default: throw new System.ArgumentException(); } }',
            '    public string JSToPropertyKey(Dynamic d) { switch(JSKind(d)) { case "jsundefined": return "undefined"; case "jsnull": return "null"; case "bool": return (bool)d.Value ? "true" : "false"; case "i32": return ((int)d.Value).ToString(System.Globalization.CultureInfo.InvariantCulture); case "bigint": return ((System.Numerics.BigInteger)d.Value).ToString(System.Globalization.CultureInfo.InvariantCulture); case "text": return (string)d.Value; default: throw new System.ArgumentException("unsupported property key conversion"); } }',
@@ -462,11 +466,18 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
+        lines.extend(['  public sealed class ArrayHandle { internal Heap owner; internal Arr value; }', '  public sealed class AddressHandle { internal Heap owner; internal Addr value; }', '  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(Heap heap,string name,object value) {'])
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
-            if kind=='f64': lines.append('      if (!(value is F64)) throw new System.ArgumentException("invalid global"); return value;')
+            if kind=='dynamic':
+                lines.append('      if(value is DynamicHandle) value=((DynamicHandle)value).value; var d=value as Dynamic; if(d==null) throw new System.ArgumentException("invalid dynamic global");')
+                lines.append('      if(d.Tag=='+string_literal(repr(Type('jsnull')))+' || d.Tag=='+string_literal(repr(Type('jsundefined')))+') { if(d.Value!=null) throw new System.ArgumentException("invalid global"); return d; }')
+                lines.append('      if(d.Tag=='+string_literal(repr(Type('jsobject')))+' || d.Tag=='+string_literal(repr(Type('jsfunction')))+') { heap.JSKind(d); return d; }')
+                for k,typ in [('bool','bool'),('i32','int'),('i64','long'),('f64','F64'),('bigint','System.Numerics.BigInteger'),('text','string')]:
+                    lines.append('      if(d.Tag=='+string_literal(repr(Type(k)))+' && d.Value is '+typ+') { '+('_big((System.Numerics.BigInteger)d.Value); ' if k=='bigint' else 'if(((string)d.Value).Length>1000000) throw new System.ArgumentException(); ' if k=='text' else '')+'return d; }')
+                lines.append('      throw new System.ArgumentException("unsupported dynamic global");')
+            elif kind=='f64': lines.append('      if (!(value is F64)) throw new System.ArgumentException("invalid global"); return value;')
             elif kind=='bigint': lines.append('      if (!(value is System.Numerics.BigInteger)) throw new System.ArgumentException("invalid global"); return _big((System.Numerics.BigInteger)value);')
             elif kind in ('bool','i32','i64'): lines.append('      if (!(value is '+{'bool':'bool','i32':'int','i64':'long'}[kind]+')) throw new System.ArgumentException("invalid global"); return value;')
             elif kind=='text': lines.append('      var s=value as string; if(s==null || s.Length>1000000) throw new System.ArgumentException("invalid global"); return s;')
@@ -475,8 +486,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             lines.append('    }')
         lines.extend(['    throw new System.ArgumentException("unknown global");', '  }', '  public static Project NewProject(System.Collections.Generic.Dictionary<string,object> initial) { if(initial==null || initial.Count!='+str(len(global_manifest['globals']))+') throw new System.ArgumentException("invalid globals"); var h=new Heap();'])
         for declaration in global_manifest['globals']:
-            name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck('+name+',initial['+name+']);')
-        lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
+            name=string_literal(declaration['name']);lines.append('    if(!initial.ContainsKey('+name+')) throw new System.ArgumentException("missing global"); h.Globals['+name+']=_globalCheck(h,'+name+',initial['+name+']);')
+        lines.extend(['    return new Project { heap=h, contract='+string_literal(contract)+' };','  }', '  private static object _globalRead(Heap h,string name) { if(!h.Globals.ContainsKey(name)) throw new System.ArgumentException("unknown global"); h.Log("global_load",name); return _globalCheck(h,name,h.Globals[name]); }', '  private static void _globalWrite(Heap h,string name,object value) { value=_globalCheck(h,name,value); h.Log("global_store",name); h.Globals[name]=value; }'])
     if has_return_signal: lines.insert(1,'  private sealed class _ReturnSignal : System.Exception { public readonly object Value; public _ReturnSignal(object value) { Value=value; } }')
     if has_cfg_jump: lines.insert(1,'  private static object _ResolveSlot(object value) { return value is _StateRef r ? r.Get() : value; }')
     if has_cfg_jump: lines.insert(1,'  private sealed class _StateRef { public readonly System.Func<object> Get; public _StateRef(System.Func<object> get) { Get=get; } }')
@@ -528,11 +539,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         if op['type'].kind=='address':
             arg=v(op['id']);condition=arg+'.owner!=_heap || !_heap.AddressIs('+arg+'.value,'+string_literal(op['type'].element.kind)+')'
             lines.append('    if('+ (arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new System.ArgumentException("invalid address handle");')
-    if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    if effect_manifest is not None: lines.append('    var previousEffects=_heap.Effects; _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     if _owned_aggregate:
         roots=[v(op['id'])+' == null ? null : '+v(op['id'])+'.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    _heap.ClaimOwned(new Obj[]{'+', '.join(roots)+'});')
-    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    if global_manifest is not None: lines.append('    string previousGraph=_heap.CallbackGraph; _heap.CallbackGraph='+string_literal(graph_id)+';')
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', ('    finally { '+('_heap.CallbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.Effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '  }', '}'])
     if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', '') for line in lines]
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'
