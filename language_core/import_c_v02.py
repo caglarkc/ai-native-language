@@ -38,16 +38,32 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={}
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={}
+    # Restrict this first struct profile to complete C records with scalar fields.
+    # C++ records can have constructors, inheritance and lifetime effects.
+    for node in tree.get('inner',[]):
+        if node.get('isImplicit') or node.get('kind')!='RecordDecl': continue
+        name=node.get('name');members=node.get('inner',[])
+        if language!='c' or node.get('tagUsed')!='struct' or not node.get('completeDefinition') or not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in structs or not members: fail('UNSUPPORTED_FEATURE','C struct declaration')
+        fields=[]
+        for member in members:
+            field_name=member.get('name');typ=member.get('type',{}).get('qualType')
+            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
+            fields.append((field_name,mapping[typ],member['id']))
+        kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
+    def descriptor(kind):
+        return {'kind':'ref','nominal':structs[kind[7:]][0],'nullable':False} if kind.startswith('struct:') else {'kind':kind}
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
+        if node.get('kind')=='RecordDecl': continue
         if node.get('kind')!='FunctionDecl': fail('UNSUPPORTED_FEATURE','C top-level declaration')
         name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
         if not isinstance(name,str) or len(bodies)>1 or len(children)!=len(params)+len(bodies) or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
         result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
-        if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
+        if result_type not in mapping or mapping[result_type].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C return type')
         try: kinds=[mapping[x['type']['qualType']] for x in params]
         except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
+        if any(t.startswith('struct:') for t in kinds): fail('UNSUPPORTED_FEATURE','C struct parameter ABI')
         if len(params)>64: fail('RESOURCE_LIMIT','C parameter count')
         decls.append((node,name,kinds,mapping[result_type]))
         if bodies:
@@ -71,6 +87,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out,'i32'
         def predicate_result(value,region,condition):
             return (value,'bool') if condition or language=='cpp' else bool_to_int(value,region)
+        def copy_struct(value,kind,region):
+            if not kind.startswith('struct:'): return value
+            nominal,fields=structs[kind[7:]];values={}
+            for name,_,_ in fields:
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values[name]=loaded
+            out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
@@ -103,6 +125,23 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
                 return current[0][ref]
+            if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('struct:'):
+                struct_kind=mapping[typename];nominal,fields=structs[struct_kind[7:]]
+                if len(children)!=len(fields): fail('UNSUPPORTED_FEATURE','C partial struct initialization')
+                source_range=n.get('range',{});start=source_range.get('begin',{}).get('offset');end=source_range.get('end',{}).get('offset')
+                if not isinstance(start,int) or not isinstance(end,int) or re.search(rb'\.[A-Za-z_]|\[',raw[start:end+1]): fail('UNSUPPORTED_FEATURE','C designated struct initializer')
+                values={}
+                for child,(field_name,field_type,_) in zip(children,fields):
+                    value,t=expr(child,region,depth+1)
+                    if t!=field_type: fail('UNSUPPORTED_FEATURE','C struct initializer conversion')
+                    values[field_name]=value
+                out=ident();region.append({'op':'alloc','id':out,'class':nominal,'fields':values});return out,struct_kind
+            if kind=='MemberExpr' and len(children)==1 and not n.get('isArrow'):
+                obj,t=expr(children[0],region,depth+1)
+                fields=structs[t[7:]][1] if t.startswith('struct:') else []
+                matches=[item for item in fields if item[2]==n.get('referencedMemberDecl') and item[0]==n.get('name')]
+                if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
+                out=ident();region.append({'op':'load','id':out,'object':obj,'field':matches[0][0]});return out,matches[0][1]
             if kind=='UnaryOperator' and n.get('opcode')=='!' and len(children)==1:
                 operand,t=expr(children[0],region,depth+1,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C logical negation operand')
@@ -207,20 +246,28 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
                 value,t=expr(children[0],region)
                 if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
-                local[name]=(value,t);return region
+                local[name]=(copy_struct(value,t,region),t);return region
             if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
                 target=children[0];ref=target.get('referencedDecl',{}).get('id')
+                if target.get('kind')=='MemberExpr' and not target.get('isArrow') and len(target.get('inner',[]))==1 and target['inner'][0].get('kind')=='DeclRefExpr':
+                    obj,t=expr(target['inner'][0],region);fields=structs[t[7:]][1] if t.startswith('struct:') else []
+                    matches=[item for item in fields if item[2]==target.get('referencedMemberDecl') and item[0]==target.get('name')]
+                    if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct assignment target')
+                    value,value_type=expr(children[1],region)
+                    if value_type!=matches[0][1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
+                    region.append({'op':'store','object':obj,'field':matches[0][0],'value':value});return region
                 if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C local assignment')
                 value,t=expr(children[1],region)
                 if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C assignment conversion')
-                local[ref]=(value,t);return region
+                local[ref]=(copy_struct(value,t,region),t);return region
             fail('UNSUPPORTED_FEATURE','C CFG leaf')
         pending=[body];has_loop=False
         while pending:
             item=pending.pop()
             if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
-        lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf) if has_loop else statement(body)
+        lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 else statement(body)
         functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
+    classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in fields]} for name,(nominal,fields) in structs.items()]
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
