@@ -96,6 +96,17 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 value_id,t=expression(child,region,scope,depth+1)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','R logical operand')
                 out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
+        if k=='binary_operator' and node.get('operator') in ('&&','||'):
+            left,lt=expression(field(node,'lhs'),region,scope,depth+1)
+            if lt!='bool': fail('UNSUPPORTED_FEATURE','R logical operand')
+            rhs=[];right,rt=expression(field(node,'rhs'),rhs,scope,depth+1)
+            if rt!='bool': fail('UNSUPPORTED_FEATURE','R logical operand')
+            is_and=node['operator']=='&&';short=ident();constant=[{'op':'const','id':short,'type':{'kind':'bool'},'value':not is_and}]
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
+                    {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
         if k=='binary_operator' and node.get('operator') in ('==','!=','<','>','<=','>='):
             operator=node['operator'];left,lt=expression(field(node,'lhs'),region,scope,depth+1);right,rt=expression(field(node,'rhs'),region,scope,depth+1)
             if lt!=rt or operator not in ('==','!=') and lt!='i32': fail('UNSUPPORTED_FEATURE','R comparison types')
