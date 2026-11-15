@@ -174,14 +174,23 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                 store_initializer(module,name,kind,ast.Constant(value=zero))
                 node=ast.Assign(targets=[copy.deepcopy(node.target)],value=node.value);after_runtime_call=True
             if manifest.get('runtimeInitialization',False) and not after_runtime_call and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and has_attribute and not (_collection and isinstance(node,(ast.Assign,ast.If))): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
-            if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.args and not node.value.keywords:
+            if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.keywords:
                 target=node.value.func;key=None
                 if isinstance(target,ast.Name): key=bindings[module].get(target.id,(module,target.id))
                 elif isinstance(target,ast.Attribute) and isinstance(target.value,ast.Name) and target.value.id in module_aliases[module]: key=(module_aliases[module][target.value.id],target.attr)
                 if not manifest.get('runtimeInitialization',False) or not _collection or key not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
                 fn=functions[key]
-                if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
-                runtime_steps.append({'module':key[0],'name':key[1]});after_runtime_call=True;continue
+                if not node.value.args:
+                    if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
+                    runtime_steps.append({'module':key[0],'name':key[1]})
+                else:
+                    internal='__p_init_call_'+hashlib.sha256((module+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
+                    temporary=internal+'_result'
+                    if (module,internal) in functions or (module,internal) in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal) or source_mentions(temporary): fail('CONFLICT','Python initializer name')
+                    body=[ast.Assign(targets=[ast.Name(id=temporary,ctx=ast.Store())],value=copy.deepcopy(node.value)),ast.Return(value=ast.Constant(value=0))]
+                    wrapper=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=body,decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
+                    generated_initializers[module].append(wrapper);functions[(module,internal)]=wrapper;runtime_steps.append({'module':module,'name':internal})
+                after_runtime_call=True;continue
             if (after_runtime_call or manifest.get('runtimeInitialization',False) and _collection and (isinstance(node,ast.While) or isinstance(node,(ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)))) and isinstance(node,(ast.Assign,ast.If,ast.While)):
                 names=set()
                 def runtime_assignments(item,depth=0):
