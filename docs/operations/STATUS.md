@@ -1983,3 +1983,5 @@ Ruby and Dart now generate the selected Object.prototype builtin-function identi
 Swift generation now covers the selected Object.prototype builtin function identity and calls. The combined typeof, toString, hasOwnProperty, propertyIsEnumerable, isPrototypeOf and valueOf example ran successfully. Other builtin behavior and general callable semantics remain open.
 
 C/C++ now generate the selected Object.prototype builtin-function identity and calls; the AMD64 path shares this C lowering. One combined typeof and five-method example compiled and ran under C and C++; AMD64 assembly generation succeeded without execution. C's existing JavaScript+bigint limitation, other builtins, symbols and general callable semantics remain open.
+
+Kotlin and C# source generation includes selected Object.prototype builtin identities and calls. Only source generation was checked; no local compiler is available. Remaining builtins, primitive receiver boxing and general callable semantics remain unsupported.
