@@ -7,14 +7,16 @@ from .codec import fail
 from .emit_python_v02 import emit_python
 from .emit_javascript_v02 import emit_javascript
 from .emit_typescript_v02 import emit_typescript
-from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound
+from .emit_java_v02 import emit_java
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound
 
 _TARGETS = {
+    'java': (emit_java, emit_java_bound, 'java-region-primitive', 'Program.java', 'java'),
     'python': (emit_python, emit, 'python-region', 'program.py', 'language-core-values'),
     'javascript': (emit_javascript, emit_javascript_bound, 'javascript-region', 'program.js', 'node'),
     'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
 }
-_PLANNED = ('java', 'csharp', 'cpp', 'c', 'rust', 'php', 'go', 'kotlin',
+_PLANNED = ('csharp', 'cpp', 'c', 'rust', 'php', 'go', 'kotlin',
             'lua', 'amd64-sysv', 'swift', 'ruby', 'dart', 'r')
 
 
