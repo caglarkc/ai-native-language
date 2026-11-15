@@ -1,6 +1,6 @@
 """Experimental Rust lowering for a primitive P/0.2 region subset.
 
-Generated source is unverified and rejects non-primitive values and effects.
+Generated source is unverified and rejects abrupt return in try regions.
 """
 from .codec import fail
 from .schema_v02 import materialize
@@ -9,10 +9,9 @@ from .values_v02 import Type
 
 def emit_rust(program):
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','Rust 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'i32','i64':'i64','unit':'()'}
+    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','unit':'()'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
         return names[t.kind]
@@ -20,7 +19,19 @@ def emit_rust(program):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+    def contains_return(region):
+        for op in region:
+            k=op['op']
+            if k in ('return','returnUnit'): return True
+            if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if k=='try':
+                handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
+        return False
+    def rust_string(s): return 'String::from_utf8(vec!['+', '.join(str(x) for x in s.encode('utf-8'))+']).unwrap()'
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -35,46 +46,63 @@ def emit_rust(program):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64'}[t.kind]+'('+value+')'
+                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+value+'.clone())'
                 else: value='Value::Unit' if top else '()'
                 out.append(indent+'return Ok('+value+');');continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal throw')
+                out.append(indent+'return Err('+rust_string(op['type'])+');');continue
+            if kind=='try':
+                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
+                sequence+=1;uid=str(sequence);out.append(indent+'let mut _pending'+uid+': Result<(),String> = (|| {')
+                out.extend(lower(op['body'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if handlers:
+                    out.append(indent+'if let Some(_error'+uid+') = _pending'+uid+'.clone().err() {')
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(&_error'+uid+', &'+rust_string(name)+')' if poly else '_error'+uid+' == '+rust_string(name)
+                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {')
+                        out.append(indent+'        _pending'+uid+' = (|| {');out.extend(lower(body,dict(scope),indent+'            '));out.append(indent+'            Ok(())');out.append(indent+'        })();');out.append(indent+'    }')
+                    out.append(indent+'}')
+                out.append(indent+'let _final'+uid+': Result<(),String> = (|| {');out.extend(lower(op['finally'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
+                out.append(indent+'_final'+uid+'?;');out.append(indent+'_pending'+uid+'?;');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 unreachable continuation')
                 out.append(indent+'if '+v(op['condition'])+' {');out.extend(lower(op['then'],dict(scope),indent+'    ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'    ',top=top));out.append(indent+'}');continue
             if kind=='loop':
                 local=dict(scope);sequence+=1;uid=str(sequence)
                 for item in op['state']:
-                    t=scope[item['initial']];local[item['id']]=t;out.append(indent+'let mut '+v(item['id'])+': '+typename(t)+' = '+v(item['initial'])+';')
+                    t=scope[item['initial']];local[item['id']]=t;out.append(indent+'let mut '+v(item['id'])+': '+typename(t)+' = '+v(item['initial'])+'.clone();')
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','Rust 0.2 unconditional loop condition completion')
                 out.append(indent+'loop {');out.extend(lower(op['condition'],local,indent+'    ',top=top));out.append(indent+'    if !'+v(op['test'])+' { break; }')
                 local_body=dict(local);out.extend(lower(op['body'],local_body,indent+'    ',top=top))
                 if not terminal(op['body']):
-                    for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'    let _next'+uid+'_'+str(i)+': '+typename(local[item['id']])+' = '+v(value)+';')
+                    for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'    let _next'+uid+'_'+str(i)+': '+typename(local[item['id']])+' = '+v(value)+'.clone();')
                     for i,item in enumerate(op['state']): out.append(indent+'    '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
                 out.append(indent+'}')
                 for item in op['state']:
-                    t=local[item['id']];scope[item['result']]=t;out.append(indent+'let '+v(item['result'])+': '+typename(t)+' = '+v(item['id'])+';')
+                    t=local[item['id']];scope[item['result']]=t;out.append(indent+'let '+v(item['result'])+': '+typename(t)+' = '+v(item['id'])+'.clone();')
                 continue
             if kind in ('cfg','cfgUnit'):
                 sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Rust 0.2 CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']);default='false' if typ=='bool' else '0';out.append(indent+'let mut '+v(param['id'])+': '+typ+' = '+default+';')
+                        typ=typename(param['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64') else 'None';out.append(indent+'let mut '+v(param['id'])+': '+typ+' = '+default+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);default='false' if typ=='bool' else '0';out.append(indent+'let mut '+v(op['id'])+': '+typ+' = '+default+';')
+                    typ=typename(op['type']);default='false' if typ=='bool' else '0' if typ in ('i32','i64') else 'None';out.append(indent+'let mut '+v(op['id'])+': '+typ+' = '+default+';')
                 def edge(target,args,level):
                     params=blocks[target]['params'];lines=[]
-                    for i,(param,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+': '+typename(param['type'])+' = '+v(arg)+';')
+                    for i,(param,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+': '+typename(param['type'])+' = '+v(arg)+'.clone();')
                     for i,param in enumerate(params): lines.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i)+';')
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target])+';',level+"continue 'cfg"+uid+';']);return lines
-                for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+';')
+                for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+'.clone();')
                 out.extend([indent+'let mut _pc'+uid+': usize = '+str(numbers[op['entry']])+';',indent+"'cfg"+uid+': loop {',indent+'    match _pc'+uid+' {'])
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'        '+str(numbers[block['id']])+' => {')
                     out.extend(lower(block['body'],local,indent+'            ',top=top));term=block['term'];level=indent+'            '
                     if terminal(block['body']): pass
-                    elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+"break 'cfg"+uid+';'])
+                    elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+'.clone();',level+"break 'cfg"+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+"break 'cfg"+uid+';')
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else:
@@ -84,25 +112,89 @@ def emit_rust(program):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression=('true' if value else 'false') if t.kind=='bool' else (typename(t)+'::MIN' if value==-(1<<(int(t.kind[1:])-1)) else str(value)+'_'+typename(t))
+                t=op['type'];typename(t);value=op['value'];expression='None' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else (typename(t)+'::MIN' if value==-(1<<(int(t.kind[1:])-1)) else str(value)+'_'+typename(t))
+            elif kind=='text': t=Type('text');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'u16' for x in op['units'])+']))'
+            elif kind=='unicode': t=Type('unicode');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['points'])+']))'
+            elif kind=='concat': t=Type('text');expression='_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
+            elif kind=='length': t=Type('i32');expression='_text(&'+v(op['text'])+')?.len() as i32'
+            elif kind=='charAt': t=Type('i32');expression='_char_at(&'+v(op['text'])+', '+v(op['index'])+')?'
+            elif kind=='codePointLength': t=Type('i32');expression='_code_point_length(&'+v(op['text'])+')?'
+            elif kind=='codePointAt': t=Type('text');expression='_code_point_at(&'+v(op['text'])+', '+v(op['index'])+')?'
+            elif kind=='textEquals': t=Type('bool');expression='Some(_text(&'+v(op['left'])+')?.clone()) == '+v(op['right'])
+            elif kind=='unicodeConcat': t=Type('unicode');expression='_unicode_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
+            elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.as_ref().unwrap().len() as i32'
+            elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(&'+v(op['text'])+', '+v(op['index'])+')?'
+            elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.borrow_mut().array_new('+rust_string(op['element'].kind)+', '+v(op['length'])+')?'
+            elif kind=='arrayLength': t=Type('i32');expression='_heap.borrow_mut().array_length(&'+v(op['array'])+')?'
+            elif kind=='arrayLoad':
+                t=scope[op['array']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().array_load(&'+v(op['array'])+', '+v(op['index'])+')?)'
+            elif kind=='arrayStore':
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);pairs=[]
+                for field,key in op['fields'].items():
+                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[ft.kind]+'('+v(key)+'.clone()))')
+                expression='_heap.borrow_mut().allocate('+rust_string(op['class'])+', vec!['+', '.join(pairs)+'])?'
+            elif kind=='load':
+                t=classes[scope[op['object']].nominal][op['field']];expression='_as_'+t.kind+'(_heap.borrow_mut().load(&'+v(op['object'])+', '+rust_string(op['field'])+')?)'
+            elif kind=='store':
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')?') if kind=='div' else v(op['left'])+'.wrapping_'+{'add':'add','sub':'sub','mul':'mul'}[kind]+'('+v(op['right'])+')' if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('_ref_equal(&'+v(op['left'])+', &'+v(op['right'])+')') if kind=='eq' and operand.kind=='ref' else ('_arr_equal(&'+v(op['left'])+', &'+v(op['right'])+')') if kind=='eq' and operand.kind=='array' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')?') if kind=='div' else v(op['left'])+'.wrapping_'+{'add':'add','sub':'sub','mul':'mul'}[kind]+'('+v(op['right'])+')' if kind in ('add','sub','mul') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')?'
+                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x)+'.clone()' for x in op['args'])+')?'
                 if kind=='callUnit': out.append(indent+expression+';');continue
             else: fail('UNSUPPORTED_FEATURE','Rust 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression+';')
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Rust 0.2 explicit terminal return required')
         return out
-    lines=['#[derive(Debug, Clone, PartialEq)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Unit }',
+    lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
+           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Unit }',
+           '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
+           'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
+           '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>> }',
+           'impl Heap {',
+           ' fn log(&mut self,parts:Vec<String>) { if self.events.len()>=100000 { panic!("RESOURCE_LIMIT") } self.events.push(parts) }',
+           ' fn allocate(&mut self,kind:String,fields:Vec<(String,Value)>) -> Result<Option<Rc<RefCell<Obj>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let id=self.sequence; let o=Rc::new(RefCell::new(Obj{id,fields:fields.into_iter().collect()})); self.log(vec!["allocate".into(),id.to_string(),kind]); Ok(Some(o)) }',
+           ' fn load(&mut self,o:&Option<Rc<RefCell<Obj>>>,field:String)->Result<Value,String> { let o=o.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let o=o.borrow(); let result=o.fields.get(&field).expect("INVALID_PROGRAM").clone(); self.log(vec!["load".into(),o.id.to_string(),field]); Ok(result) }',
+           ' fn store(&mut self,o:&Option<Rc<RefCell<Obj>>>,field:String,value:Value)->Result<(),String> { let o=o.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let mut o=o.borrow_mut(); self.log(vec!["store".into(),o.id.to_string(),field.clone()]); o.fields.insert(field,value); Ok(()) }',
+           ' fn array_new(&mut self,kind:String,n:i32)->Result<Option<Rc<RefCell<Arr>>>,String> { if n<0 { return Err("java.lang.NegativeArraySizeException".into()) } let n=n as usize; if n>1000000 || self.elements+n>1000000 || self.sequence>=10000 { panic!("RESOURCE_LIMIT") } let value=match kind.as_str() { "bool"=>Value::Bool(false), "i32"=>Value::I32(0), "i64"=>Value::I64(0), "text"=>Value::Text(None), "unicode"=>Value::Unicode(None), "ref"=>Value::Ref(None), "array"=>Value::Array(None), _=>panic!("INVALID_PROGRAM") }; self.sequence+=1; self.elements+=n; let id=self.sequence; let a=Rc::new(RefCell::new(Arr{id,values:vec![value;n]})); self.log(vec!["array_new".into(),id.to_string(),n.to_string()]); Ok(Some(a)) }',
+           ' fn array_length(&mut self,a:&Option<Rc<RefCell<Arr>>>)->Result<i32,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); self.log(vec!["array_length".into(),a.id.to_string()]); Ok(a.values.len() as i32) }',
+           ' fn array_load(&mut self,a:&Option<Rc<RefCell<Arr>>>,i:i32)->Result<Value,String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let a=a.borrow(); if i<0 || i as usize>=a.values.len() { return Err("java.lang.ArrayIndexOutOfBoundsException".into()) } self.log(vec!["array_load".into(),a.id.to_string(),i.to_string()]); Ok(a.values[i as usize].clone()) }',
+           ' fn array_store(&mut self,a:&Option<Rc<RefCell<Arr>>>,i:i32,value:Value)->Result<(),String> { let a=a.as_ref().ok_or_else(|| "java.lang.NullPointerException".to_string())?; let mut a=a.borrow_mut(); if i<0 || i as usize>=a.values.len() { return Err("java.lang.ArrayIndexOutOfBoundsException".into()) } self.log(vec!["array_store".into(),a.id.to_string(),i.to_string()]); a.values[i as usize]=value; Ok(()) }',
+           '}',
+           'fn _ref_equal(a:&Option<Rc<RefCell<Obj>>>,b:&Option<Rc<RefCell<Obj>>>)->bool { match (a,b) { (None,None)=>true, (Some(a),Some(b))=>Rc::ptr_eq(a,b), _=>false } }',
+           'fn _arr_equal(a:&Option<Rc<RefCell<Arr>>>,b:&Option<Rc<RefCell<Arr>>>)->bool { match (a,b) { (None,None)=>true, (Some(a),Some(b))=>Rc::ptr_eq(a,b), _=>false } }',
+           'fn _matches(mut thrown:&str,caught:&str)->bool { loop { if thrown==caught { return true } thrown=match thrown { "java.lang.ArithmeticException" | "java.lang.NullPointerException" | "java.lang.NegativeArraySizeException" => "java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException" | "java.lang.StringIndexOutOfBoundsException" => "java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException" => "java.lang.RuntimeException", "java.lang.RuntimeException" => "java.lang.Exception", "java.lang.Exception" => "java.lang.Throwable", _ => return false }; } }',
+           'fn _text(s:&Option<std::rc::Rc<Vec<u16>>>) -> Result<&std::rc::Rc<Vec<u16>>,String> { s.as_ref().ok_or_else(|| "java.lang.NullPointerException".into()) }',
+           'fn _concat(a:&Option<std::rc::Rc<Vec<u16>>>,b:&Option<std::rc::Rc<Vec<u16>>>) -> Result<Option<std::rc::Rc<Vec<u16>>>,String> { let (a,b)=(_text(a)?,_text(b)?); if a.len()+b.len()>1000000 { panic!("RESOURCE_LIMIT") } let mut r=(**a).clone(); r.extend(b.iter()); Ok(Some(std::rc::Rc::new(r))) }',
+           'fn _char_at(s:&Option<std::rc::Rc<Vec<u16>>>,i:i32) -> Result<i32,String> { let s=_text(s)?; if i<0 || i as usize>=s.len() { return Err("java.lang.StringIndexOutOfBoundsException".into()) } Ok(s[i as usize] as i32) }',
+           'fn _width(s:&[u16],i:usize)->usize { if (0xd800..=0xdbff).contains(&s[i]) && i+1<s.len() && (0xdc00..=0xdfff).contains(&s[i+1]) { 2 } else { 1 } }',
+           'fn _code_point_length(s:&Option<std::rc::Rc<Vec<u16>>>) -> Result<i32,String> { let s=_text(s)?; let (mut i,mut n)=(0,0); while i<s.len() { i+=_width(s,i); n+=1 } Ok(n) }',
+           'fn _code_point_at(s:&Option<std::rc::Rc<Vec<u16>>>,index:i32) -> Result<Option<std::rc::Rc<Vec<u16>>>,String> { let s=_text(s)?; if index<0 { return Err("java.lang.StringIndexOutOfBoundsException".into()) } let (mut i,mut n)=(0,0); while i<s.len() { let w=_width(s,i); if n==index { return Ok(Some(std::rc::Rc::new(s[i..i+w].to_vec()))) } i+=w; n+=1 } Err("java.lang.StringIndexOutOfBoundsException".into()) }',
+           'fn _unicode_concat(a:&Option<std::rc::Rc<Vec<i32>>>,b:&Option<std::rc::Rc<Vec<i32>>>) -> Result<Option<std::rc::Rc<Vec<i32>>>,String> { let (a,b)=(a.as_ref().unwrap(),b.as_ref().unwrap()); if a.len()+b.len()>1000000 { panic!("RESOURCE_LIMIT") } let mut r=(**a).clone(); r.extend(b.iter()); Ok(Some(std::rc::Rc::new(r))) }',
+           'fn _unicode_at(s:&Option<std::rc::Rc<Vec<i32>>>,i:i32) -> Result<Option<std::rc::Rc<Vec<i32>>>,String> { let s=s.as_ref().unwrap(); let mut n=i as i64; if n<0 { n+=s.len() as i64 } if n<0 || n>=s.len() as i64 { return Err("python.IndexError".into()) } Ok(Some(std::rc::Rc::new(vec![s[n as usize]]))) }',
            'fn _div32(a:i32,b:i32)->Result<i32,String> { if b==0 { return Err("java.lang.ArithmeticException".into()); } Ok(a.wrapping_div(b)) }',
            'fn _div64(a:i64,b:i64)->Result<i64,String> { if b==0 { return Err("java.lang.ArithmeticException".into()); } Ok(a.wrapping_div(b)) }']
+    for kind, variant in (('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('ref','Ref'),('array','Array')):
+        lines.append('fn _as_'+kind+'(v:Value)->'+names[kind]+' { if let Value::'+variant+'(x)=v { x } else { panic!("INVALID_PROGRAM") } }')
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+': '+typename(param['type']))
-        lines.append('fn _f'+fn['id']+'('+', '.join(params)+') -> Result<'+typename(fn['returns'])+',String> {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
+        lines.append('fn _f'+fn['id']+'(_heap: &Rc<RefCell<Heap>>'+''.join(', '+p for p in params)+') -> Result<'+typename(fn['returns'])+',String> {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('pub fn run('+', '.join(args)+') -> Result<Value,String> {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    lines.append('fn _execute(_heap: &Rc<RefCell<Heap>>'+''.join(', '+a for a in args)+') -> Result<Value,String> {')
+    for op in inputs:
+        kind=op['type'].kind;arg=v(op['id'])
+        if kind in ('text','unicode'):
+            if not op['type'].nullable: lines.append('    if '+arg+'.is_none() { return Err("INVALID_INPUT".into()); }')
+            lines.append('    if let Some(value)=&'+arg+' {')
+            lines.append('        if value.len()>1000000 { return Err("INVALID_INPUT".into()); }')
+            if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
+            lines.append('    }')
+    lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    lines.append('pub fn run('+', '.join(args)+') -> Outcome { let heap=Rc::new(RefCell::new(Heap::default())); let result=_execute(&heap'+(' , '+values if values else '')+'); let events=heap.borrow().events.clone(); Outcome { result, events } }')
     return '\n'.join(lines)+'\n'
