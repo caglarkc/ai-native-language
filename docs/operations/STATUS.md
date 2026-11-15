@@ -1245,3 +1245,5 @@ Python CFG loops now lower unshadowed `enumerate(list_or_str)` with two distinct
 Python `enumerate` CFG loops additionally accept a positional bigint start in the bigint profile; iterable and start are evaluated once in source order and the ordinal advances independently from the internal list index. Keyword starts and bool/index-protocol coercion remain unsupported. A basic large-start/continue interpreter smoke returned 200000000000000000008; cross-target testing remains deferred. This supersedes the default-start-only note above.
 
 Python bigint-profile `enumerate` also accepts `start=` as a single keyword, evaluated after the iterable; duplicate or unsupported keywords are rejected. A basic string-loop smoke with start -2 returned -3. General index-protocol coercion and cross-target validation remain open.
+
+Java extraction accepts `java.lang.Integer.*` and `java.lang.Long.*` static imports; each referenced member must still resolve to an explicitly supported binding. JDK 17/P smoke for wildcard-imported `max` returned 5; broad validation remains deferred.

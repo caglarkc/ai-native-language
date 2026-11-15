@@ -96,7 +96,7 @@ class Extract {
     }
   }
   static boolean supportedImports(CompilationUnitTree unit) {
-    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum","java.lang.Integer.sum","java.lang.Long.sum","java.lang.Integer.min","java.lang.Long.min","java.lang.Integer.max","java.lang.Long.max").contains(imp.getQualifiedIdentifier().toString())) return false;
+    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Integer.*","java.lang.Long.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum","java.lang.Integer.sum","java.lang.Long.sum","java.lang.Integer.min","java.lang.Long.min","java.lang.Integer.max","java.lang.Long.max").contains(imp.getQualifiedIdentifier().toString())) return false;
     return true;
   }
   static boolean staticReceiverBound(TreePath path,MethodInvocationTree call,ExecutableElement method) {
