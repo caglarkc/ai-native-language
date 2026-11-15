@@ -1763,3 +1763,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - The AMD64 SysV emitter inherits the native address implementation through C lowering. A minimal C pointer example produced AMD64 assembly through clang; that checks emission and C compilation to assembly only, not execution, C++ compilation or full semantics. Native address input ABI remains rejected.
 
 - The Java single-program shared-project emitter now generates an opaque project-owned address handle, validated native-address inputs/outputs, bounded array/field address factories and explicit base invalidation. The field factory is restricted to known scalar fields; cross-project and element-kind checks are emitted. Only source generation was checked; Java compilation, multi-entry project integration, host behavior and conformance remain unverified.
+
+- Java single-program project source additionally exposes `newAddressArray`, which validates scalar elements and bounds before allocating a project-owned array and address; Java compilation and host execution remain deferred.
