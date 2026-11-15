@@ -6,7 +6,8 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False):
+    if type(project_handles) is not bool: fail('INVALID_FORMAT','Python project handles')
     if type(float_profile) is not bool: fail('INVALID_FORMAT','Python float profile')
     if integer_profile not in ('i32','bigint'): fail('INVALID_FORMAT','Python integer profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
@@ -523,7 +524,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry=entries[0];fid,kinds,entry_return=signatures[entry.name]
-    if any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI')
+    if not project_handles and any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI requires project handles')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     classes=[{'id':spec['id'],'name':name,**({'parent':class_specs[spec['parents'][0]]['id']} if len(spec['parents'])==1 else {'parents':[class_specs[x]['id'] for x in spec['parents']]} if spec['parents'] else {}),'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

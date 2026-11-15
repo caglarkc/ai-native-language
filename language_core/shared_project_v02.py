@@ -105,6 +105,36 @@ class SharedProject:
         from .values_v02 import UnicodeText
         _,values=self.heap._dict(ref)
         return [(UnicodeText(points).to_string(),value) for points,value in values.items()]
+    def new_array(self,element,items):
+        """Create a project-owned typed array, validating all items before allocation."""
+        from .values_v02 import bounded_bigint
+        t=_type(element)
+        if not isinstance(items,(list,tuple)): fail('INVALID_FORMAT','array entries')
+        for value in items:
+            self.heap._check(t,value)
+            if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+        if self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+1+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','array input limit')
+        result=self.heap.allocate_array(t,len(items))
+        for index,value in enumerate(items): self.heap.array_store(result,index,value)
+        return result
+    def array_items(self,ref):
+        """Return a snapshot; nested references remain owned by the project."""
+        _,values=self.heap._array(ref)
+        return list(values)
+    def new_object(self,nominal,fields):
+        """Create an object of a declared nominal class in the shared heap."""
+        from .values_v02 import bounded_bigint
+        schema=self.heap._classes.get(nominal)
+        if schema is None: fail('UNRESOLVED_BINDING','class not defined')
+        if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
+        for name,t in schema.items():
+            self.heap._check(t,fields[name])
+            if t.kind=='bigint': bounded_bigint(fields[name],self._max_bigint_digits)
+        return self.heap.allocate(nominal,fields)
+    def object_fields(self,ref):
+        """Return the nominal type and a snapshot of the project's object fields."""
+        nominal,values=self.heap._object(ref)
+        return nominal,dict(values)
     def read(self,name,t):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self.heap._log(('global_load',name));return self._values[name]

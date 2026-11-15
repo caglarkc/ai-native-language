@@ -15,7 +15,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None)
+    if global_manifest is None and any(op['op']=='input' and op['type'].kind in ('ref','array') for op in instructions): fail('UNSUPPORTED_FEATURE','object and array inputs require project-owned handles')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
@@ -182,7 +183,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
-        if kind=='dict':
+        if kind in ('dict','ref','array'):
             lines.append('    _heap._check('+repr(item['type'])+', '+name+')');continue
         if kind=='f64':
             lines.append('    if type('+name+') is not Float64: raise ValueError("invalid input")');continue
