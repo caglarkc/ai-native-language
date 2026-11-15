@@ -5,6 +5,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_c_v02 import emit_c
+from .schema_v02 import materialize
 
 
 def emit_c_project(collection,*,cpp=False):
@@ -42,5 +43,16 @@ def emit_c_project(collection,*,cpp=False):
         values.append(expression)
     link='extern "C" ' if cpp else ''
     body=('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  return p;'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=[link+'Obj *newObject(Project *project,const char *kind,const Value *fields,size_t count) { if(!project || project->ctx.project!=project || !kind || (count && !fields)) return NULL;']
+    for cid,fields in sorted(classes.items()):
+        tags={'bool':1,'i32':2,'i64':3,'f64':9}
+        if any(t.kind not in tags or t.nullable for t in fields.values()): continue
+        condition=' || '.join('fields['+str(i)+'].tag!='+str(tags[t.kind]) for i,t in enumerate(fields.values())) or 'false'
+        api.append('  if(strcmp(kind,"'+cid+'") == 0) { if(count!='+str(len(fields))+' || '+condition+' || project->ctx.sequence>=10000 || project->ctx.event_count>=100000) return NULL; return _allocate(&project->ctx,"'+cid+'",fields,count); }')
+    api.extend(['  return NULL;','}',link+'bool objectFields(Project *project,Obj *object,Value *output,size_t count) { if(!project || project->ctx.project!=project || (count && !output)) return false; Obj *owned=project->ctx.objects; while(owned && owned!=object) owned=owned->next; if(!owned || count!=owned->size) return false; if(count) memcpy(output,owned->fields,count*sizeof(Value)); return true; }'])
     init='\n'+link+'Project *newInitializedProject(void) {\n'+body+'\n}\n'
-    return {'source':prefix+'\n'.join(parts)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

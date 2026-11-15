@@ -23,7 +23,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','dynamic':'Dynamic *','exception':'PException *','unit':'void'}
@@ -250,9 +252,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'struct PException { const char *type; size_t count; const char **ancestors; const Text *message; };',
            'struct Dynamic { const char *tag; Value value; };',
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
-           'struct Obj { size_t id; size_t size; const char *kind; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
+           'struct Obj { size_t id; size_t size; const char *kind; Value *fields; Obj *next; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; PException *exception; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
+           'typedef struct { const char *error; PException *exception; Allocation *allocations; Obj *objects; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
            'static Value _value_e(PException *x) { Value v=_zero(); v.tag=12; v.data.e=x; return v; }',
@@ -264,7 +266,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static bool _matches(const char *t,const char *caught) { while(t) { if(strcmp(t,caught)==0) return true; if(strcmp(t,"java.lang.ArithmeticException")==0 || strcmp(t,"java.lang.NullPointerException")==0 || strcmp(t,"java.lang.NegativeArraySizeException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.ArrayIndexOutOfBoundsException")==0 || strcmp(t,"java.lang.StringIndexOutOfBoundsException")==0) t="java.lang.IndexOutOfBoundsException"; else if(strcmp(t,"java.lang.IndexOutOfBoundsException")==0) t="java.lang.RuntimeException"; else if(strcmp(t,"java.lang.RuntimeException")==0) t="java.lang.Exception"; else if(strcmp(t,"java.lang.Exception")==0) t="java.lang.Throwable"; else t=NULL; } return false; }',
            'static void _log(Context *c,const char *kind,size_t id,const char *detail,int64_t index) { if(c->event_count>=100000) abort(); if(c->event_count==c->event_capacity) { size_t n=c->event_capacity ? c->event_capacity*2 : 64; Event *e=(Event*)_alloc(c,n*sizeof(Event)); if(c->event_count) memcpy(e,c->events,c->event_count*sizeof(Event)); c->events=e; c->event_capacity=n; } Event e={kind,id,detail,index}; c->events[c->event_count++]=e; }',
            'static const char *_object_class(Context *c,Obj *o) { if(!o) { c->error="java.lang.NullPointerException"; return NULL; } return o->kind; }',
-           'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->kind=kind; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
+           'static Obj *_allocate(Context *c,const char *kind,const Value *fields,size_t n) { if(c->sequence>=10000) abort(); Obj *o=(Obj*)_alloc(c,sizeof(Obj)); o->id=++c->sequence; o->next=c->objects; c->objects=o; o->kind=kind; o->size=n; o->fields=(Value*)_alloc(c,n*sizeof(Value)); if(n) memcpy(o->fields,fields,n*sizeof(Value)); _log(c,"allocate",o->id,kind,0); return o; }',
            'static Value _load(Context *c,Obj *o,size_t i,const char *field) { if(!o) { c->error="java.lang.NullPointerException"; return _zero(); } if(i>=o->size) abort(); _log(c,"load",o->id,field,0); return o->fields[i]; }',
            'static void _store(Context *c,Obj *o,size_t i,const char *field,Value v) { if(!o) { c->error="java.lang.NullPointerException"; return; } if(i>=o->size) abort(); _log(c,"store",o->id,field,0); o->fields[i]=v; }',
            'static Arr *_array_new(Context *c,int tag,int32_t n) { if(n<0) { c->error="java.lang.NegativeArraySizeException"; return NULL; } if(n>1000000 || c->elements+(size_t)n>1000000 || c->sequence>=10000) abort(); Arr *a=(Arr*)_alloc(c,sizeof(Arr)); a->id=++c->sequence; a->size=(size_t)n; a->capacity=(size_t)n; a->values=(Value*)_alloc(c,a->size*sizeof(Value)); Dynamic *initialDynamic=(tag==11 && n>0) ? _dynamic_box(c,'+c_string(repr(Type('bool')))+',_value_b(false)) : NULL; for(size_t i=0;i<a->size;i++) { a->values[i]=_zero(); a->values[i].tag=tag; if(tag==4) a->values[i].data.t=NULL; else if(tag==5) a->values[i].data.u=NULL; else if(tag==6) a->values[i].data.o=NULL; else if(tag==7) a->values[i].data.a=NULL; else if(tag==10) a->values[i].data.m=NULL; else if(tag==11) a->values[i].data.y=initialDynamic; } c->elements+=a->size; _log(c,"array_new",a->id,NULL,n); return a; }',
@@ -369,6 +371,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
     else: lines.append('  Context ctx = {0};')
+    for op in inputs:
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join('strcmp(owned->kind,'+c_string(cid)+')!=0' for cid in allowed)
+            lines.append('  { Obj *owned=ctxp->objects; while(owned && owned!='+arg+') owned=owned->next; if(!owned || ('+condition+')) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
         lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
