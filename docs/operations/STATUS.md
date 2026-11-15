@@ -232,3 +232,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - P/0.2 için ortak yapısal region/tip/CFG terminatörü/handler envanteri eklendi; tek küçük import örneğinde temel smoke yapıldı. Envanter bir hedefin desteği veya semantik eşdeğerlik kanıtı değildir.
 
 - Go P/0.2: primitive typed fonksiyonlar/çağrılar, if/loop/CFG ve bölme hata completion üreten bağımsız kaynak yolu ile target/manifest seçimi eklendi. Recursive fonksiyon ve CFG dal temel smoke geçti. Metin, Unicode, heap ve exception region açık ret; interpreter adım/recursion sınırları ve Go toolchain bütünlüğü bağlı değil; kapsamlı doğrulama yok.
+
+- Go P/0.2 genişletmesi: UTF-16 ve Python Unicode işlemleri, nesne/alan ve typed dizi heap, throw/handler/finally ve completion lowering eklendi. Unicode negatif indeks, dizi, nesne handler ve finally dönüş override örnekleri temel smoke geçti. Heap karşılaştırması yalnız dönüş değeri ve olay sayısıdır; sıralı/rastgele kimlikler ile iz ayrıntıları doğrulanmadı. Go panic/recover, hedef runtime limitleri ve tüm exception/heap kombinasyonları kapsamlı incelenmedi; toolchain bütünlüğü açık.

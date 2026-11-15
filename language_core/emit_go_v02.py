@@ -1,7 +1,7 @@
 """Experimental Go lowering for primitive P/0.2 functions and control flow.
 
-The output has no external source/provenance dependency. Non-primitive values,
-heap effects and exception regions are rejected until they have a Go runtime.
+The output has no external source/provenance dependency. Region completion
+uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
 from .schema_v02 import materialize
@@ -10,20 +10,25 @@ from .values_v02 import Type
 
 def emit_go(program):
     classes, instructions = materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','Go 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','ref':'*Obj','array':'*Arr','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
     def v(key): return '_v'+key
+    def go_string(value): return 'string([]byte{'+', '.join(str(x) for x in value.encode('utf-8'))+'})'
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
+        return False
     sequence=0
-    def lower(region,scope,indent,*,top=False,required=False):
+    def lower(region,scope,indent,*,top=False,required=False,in_try=False):
         nonlocal sequence
         lines=[]
         def define(t,key,expression):
@@ -37,17 +42,41 @@ def emit_go(program):
                 continue
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal return')
-                lines.append(indent+('return '+v(op['value']) if kind=='return' else 'return nil' if top else 'return'));continue
+                if in_try: lines.append(indent+'panic(completion{value:'+ (v(op['value']) if kind=='return' else 'nil') +'})')
+                else: lines.append(indent+('return '+v(op['value']) if kind=='return' else 'return nil' if top else 'return'))
+                continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
+                lines.append(indent+'panic(vmThrow{kind:'+go_string(op['type'])+'})');continue
+            if kind=='try':
+                lines.append(indent+'func() {')
+                lines.append(indent+'\tdefer func() {')
+                lines.extend(lower(op['finally'],dict(scope),indent+'\t\t',top=top,in_try=True))
+                lines.append(indent+'\t}()')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                if handlers:
+                    lines.append(indent+'\tdefer func() {')
+                    lines.append(indent+'\t\tif _panic := recover(); _panic != nil {')
+                    lines.append(indent+'\t\t\t_error, _ok := _panic.(vmThrow); if !_ok { panic(_panic) }')
+                    for i,(name,body,polymorphic) in enumerate(handlers):
+                        test='_matches(_error.kind, '+go_string(name)+')' if polymorphic else '_error.kind == '+go_string(name)
+                        lines.append(indent+'\t\t\t'+('if' if i==0 else '} else if')+' '+test+' {')
+                        lines.extend(lower(body,dict(scope),indent+'\t\t\t\t',top=top,in_try=True))
+                    lines.append(indent+'\t\t\t} else { panic(_panic) }')
+                    lines.append(indent+'\t\t}')
+                    lines.append(indent+'\t}()')
+                lines.extend(lower(op['body'],dict(scope),indent+'\t',top=top,in_try=True))
+                lines.append(indent+'}()');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 unreachable continuation')
-                lines.append(indent+'if '+v(op['condition'])+' {');lines.extend(lower(op['then'],dict(scope),indent+'\t',top=top));lines.append(indent+'} else {');lines.extend(lower(op['else'],dict(scope),indent+'\t',top=top));lines.append(indent+'}');continue
+                lines.append(indent+'if '+v(op['condition'])+' {');lines.extend(lower(op['then'],dict(scope),indent+'\t',top=top,in_try=in_try));lines.append(indent+'} else {');lines.extend(lower(op['else'],dict(scope),indent+'\t',top=top,in_try=in_try));lines.append(indent+'}');continue
             if kind=='loop':
                 local=dict(scope)
                 for item in op['state']:
                     t=scope[item['initial']];local[item['id']]=t;lines.append(indent+'var '+v(item['id'])+' '+typename(t)+' = '+v(item['initial']));lines.append(indent+'_ = '+v(item['id']))
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','Go 0.2 unconditional loop condition completion')
-                lines.append(indent+'for {');lines.extend(lower(op['condition'],local,indent+'\t',top=top));lines.append(indent+'\tif !'+v(op['test'])+' { break }')
-                body_scope=dict(local);lines.extend(lower(op['body'],body_scope,indent+'\t',top=top))
+                lines.append(indent+'for {');lines.extend(lower(op['condition'],local,indent+'\t',top=top,in_try=in_try));lines.append(indent+'\tif !'+v(op['test'])+' { break }')
+                body_scope=dict(local);lines.extend(lower(op['body'],body_scope,indent+'\t',top=top,in_try=in_try))
                 if op['state'] and not terminal(op['body']): lines.append(indent+'\t'+', '.join(v(x['id']) for x in op['state'])+' = '+', '.join(v(x) for x in op['next']))
                 lines.append(indent+'}')
                 for item in op['state']: define(local[item['id']],item['result'],v(item['id']))
@@ -70,7 +99,7 @@ def emit_go(program):
                 lines.extend([indent+'_pc'+uid+' := '+str(numbers[op['entry']]),indent+'_cfg'+uid+':',indent+'for {',indent+'\tswitch _pc'+uid+' {'])
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});lines.append(indent+'\tcase '+str(numbers[block['id']])+':')
-                    lines.extend(lower(block['body'],local,indent+'\t\t',top=top));term=block['term'];level=indent+'\t\t'
+                    lines.extend(lower(block['body'],local,indent+'\t\t',top=top,in_try=in_try));term=block['term'];level=indent+'\t\t'
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': lines.extend([level+v(op['id'])+' = '+v(term['value']),level+'break _cfg'+uid])
                     elif term['kind']=='yieldUnit': lines.append(level+'break _cfg'+uid)
@@ -83,29 +112,90 @@ def emit_go(program):
             if kind=='const':
                 t=op['type'];typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
-                value=op['value'];expression=('true' if value else 'false') if t.kind=='bool' else str(value)
+                value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+            elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
+            elif kind=='unicode': t=Type('unicode');expression='&Unicode{Points: []int32{'+', '.join(str(x) for x in op['points'])+'}}'
+            elif kind=='concat': t=Type('text');expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');expression='int32(len(_text('+v(op['text'])+').Units))'
+            elif kind=='charAt': t=Type('i32');expression='_charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');expression='_codePointLength('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');expression='_textEqual(_text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif kind=='unicodeConcat': t=Type('unicode');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
+            elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='arrayNew':
+                t=Type('array',element=op['element']);typename(op['element'])
+                expression='_heap.arrayNew('+go_string(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
+            elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+').('+typename(t)+')'
+            elif kind=='arrayStore': lines.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);keys=', '.join(go_string(k) for k in op['fields']);values=', '.join(v(x) for x in op['fields'].values())
+                expression='_heap.allocate('+go_string(op['class'])+', []string{'+keys+'}, []any{'+values+'})'
+            elif kind=='load':
+                t=classes[scope[op['object']].nominal][op['field']];expression='_heap.load('+v(op['object'])+', '+go_string(op['field'])+').('+typename(t)+')'
+            elif kind=='store': lines.append(indent+'_heap.store('+v(op['object'])+', '+go_string(op['field'])+', '+v(op['value'])+')');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand)
                 t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('_textEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else ('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': lines.append(indent+expression);continue
             else: fail('UNSUPPORTED_FEATURE','Go 0.2 operation '+kind)
             define(t,op['id'],expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Go 0.2 explicit terminal return required')
         return lines
-    lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }',
+    lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
+           'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
+           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }',
+           'type Heap struct { sequence int; elements int; events []any }',
+           'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
+           'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
+           'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
+           'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
+           'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
+           'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
+           'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{"java.lang.ArrayIndexOutOfBoundsException"}) } }',
+           'func (h *Heap) arrayLoad(a *Arr, i int32) any { h.arrayIndex(a,i); h.log("array_load",a.id,i); return a.values[i] }',
+           'func (h *Heap) arrayStore(a *Arr, i int32, value any) { h.arrayIndex(a,i); h.log("array_store",a.id,i); a.values[i]=value }',
+           'type Text struct { Units []uint16 }', 'type Unicode struct { Points []int32 }',
+           'func _text(s *Text) *Text { if s == nil { panic(vmThrow{"java.lang.NullPointerException"}) }; return s }',
+           'func _textEqual(a, b *Text) bool { if a == nil || b == nil { return a == b }; if len(a.Units)!=len(b.Units) { return false }; for i,x := range a.Units { if x!=b.Units[i] { return false } }; return true }',
+           'func _unicodeEqual(a, b *Unicode) bool { if a == nil || b == nil { return a == b }; if len(a.Points)!=len(b.Points) { return false }; for i,x := range a.Points { if x!=b.Points[i] { return false } }; return true }',
+           'func _concat(a, b *Text) *Text { if len(a.Units)+len(b.Units)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]uint16,0,len(a.Units)+len(b.Units)); out=append(out,a.Units...); out=append(out,b.Units...); return &Text{out} }',
+           'func _unicodeConcat(a, b *Unicode) *Unicode { if len(a.Points)+len(b.Points)>1000000 { panic("RESOURCE_LIMIT") }; out:=make([]int32,0,len(a.Points)+len(b.Points)); out=append(out,a.Points...); out=append(out,b.Points...); return &Unicode{out} }',
+           'func _unicodeAt(s *Unicode, i int32) *Unicode { n:=int64(i); if n<0 { n+=int64(len(s.Points)) }; if n<0 || n>=int64(len(s.Points)) { panic(vmThrow{"python.IndexError"}) }; return &Unicode{[]int32{s.Points[n]}} }',
+           'func _charAt(s *Text, i int32) int32 { s=_text(s); if i<0 || int64(i)>=int64(len(s.Units)) { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; return int32(s.Units[i]) }',
+           'func _width(s *Text, i int) int { if s.Units[i]>=0xd800 && s.Units[i]<=0xdbff && i+1<len(s.Units) && s.Units[i+1]>=0xdc00 && s.Units[i+1]<=0xdfff { return 2 }; return 1 }',
+           'func _codePointLength(s *Text) int32 { s=_text(s); n:=int32(0); for i:=0;i<len(s.Units); { i+=_width(s,i); n++ }; return n }',
+           'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }',
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+' '+typename(param['type']))
-        lines.append('func _f'+fn['id']+'('+', '.join(params)+') '+typename(fn['returns'])+' {')
+        ret=typename(fn['returns'])
+        lines.append('func _f'+fn['id']+'(_heap *Heap'+''.join(', '+p for p in params)+') '+('(_result '+ret+')' if ret else '')+' {')
+        recover='if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { '+('_result = done.value.('+ret+'); ' if ret else '_ = done; ')+'return }; panic(value) }'
+        lines.append('\tdefer func() { '+recover+' }()')
         for param in fn['params']: lines.append('\t_ = '+v(param['id']))
-        lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('}')
+        lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('func _execute('+', '.join(args)+') any {');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('}')
-    lines.extend(['func Run('+', '.join(args)+') (result Result) {', '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:[]any{}} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute('+values+'), Events:[]any{}}', '}'])
+    lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
+    lines.append('func Run('+', '.join(args)+') (result Result) {')
+    for op in inputs:
+        arg=v(op['id']);kind=op['type'].kind
+        if kind in ('text','unicode'):
+            field='Units' if kind=='text' else 'Points'; typ='uint16' if kind=='text' else 'int32'
+            if not op['type'].nullable: lines.append('\tif '+arg+' == nil { panic("invalid input") }')
+            lines.append('\tif '+arg+' != nil {')
+            lines.append('\t\tif len('+arg+'.'+field+') > 1000000 { panic("invalid input") }')
+            if kind=='unicode': lines.append('\t\tfor _, point := range '+arg+'.Points { if point < 0 || point > 1114111 { panic("invalid input") } }')
+            lines.append('\t\t'+arg+' = &'+('Text' if kind=='text' else 'Unicode')+'{'+field+': append([]'+typ+'{}, '+arg+'.'+field+'...)}')
+            lines.append('\t}')
+    lines.extend(['\t_heap := &Heap{events:[]any{}}', '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}', '}'])
     return '\n'.join(lines)+'\n'
