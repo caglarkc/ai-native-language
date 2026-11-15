@@ -42,6 +42,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if kind not in ('bool','i32','bigint','f64'): fail('UNSUPPORTED_FEATURE','Python list annotation')
             list_specs.setdefault(kind,ident());return 'list:'+kind
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
+        if isinstance(name,str) and name in class_specs: return 'object:'+name
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
@@ -398,6 +399,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
-    entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
+    entry=entries[0];fid,kinds,entry_return=signatures[entry.name]
+    if any(k.startswith('object:') for k in kinds) or entry_return.startswith('object:'): fail('UNSUPPORTED_FEATURE','Python public object ABI')
+    inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

@@ -148,6 +148,13 @@ def import_python_graph(manifest,sources,*,program_id=None):
         rewritten.append(cls);class_visiting.remove(key);class_done.add(key)
     for key in sorted(classes): add_class(key)
     for (module,name),original in sorted(functions.items()):
+        prior=trees[module].body[:trees[module].body.index(original)]
+        for annotation in [a.annotation for a in original.args.args]+[original.returns]:
+            if isinstance(annotation,ast.Name):
+                alias=annotation.id;key=bindings[module].get(alias,(module,alias))
+                if key in classes:
+                    if key[0]==module and classes[key] not in prior: fail('UNRESOLVED_BINDING','Python annotation class initialized later')
+                    if key[0]!=module and not any(isinstance(item,ast.ImportFrom) and item.module==key[0] and any((a.asname or a.name)==alias and a.name==key[1] for a in item.names) for item in prior): fail('UNRESOLVED_BINDING','Python annotation imported later')
         fn=copy.deepcopy(original);local={a.arg for a in fn.args.args};declared=set()
         for node in ast.walk(fn):
             if isinstance(node,ast.Global): declared.update(node.names)
@@ -161,6 +168,9 @@ def import_python_graph(manifest,sources,*,program_id=None):
             def visit_Name(self,node):
                 if node.id in globals_by_module[module] and (node.id not in local or node.id in declared):
                     return ast.copy_location(ast.Name(id=global_encoded[(module,node.id)],ctx=node.ctx),node)
+                if isinstance(node.ctx,ast.Load) and node.id not in local:
+                    key=bindings[module].get(node.id,(module,node.id))
+                    if key in class_encoded: return ast.copy_location(ast.Name(id=class_encoded[key],ctx=ast.Load()),node)
                 return node
             def visit_Attribute(self,node):
                 if isinstance(node.value,ast.Name) and node.value.id in module_aliases[module] and node.value.id not in local and node.attr in globals_by_module[module_aliases[module][node.value.id]]:
