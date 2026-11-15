@@ -1,6 +1,6 @@
 """Experimental Swift lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -19,7 +19,6 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -129,6 +128,12 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 out.extend([indent+'    default: fatalError("invalid CFG program counter")',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence)
+                out.append(indent+'let _class'+uid+' = try _heap.objectClass('+v(op['receiver'])+')');out.append(indent+'let '+v(op['id'])+': '+typename(t))
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=''.join(', '+v(x) for x in [op['receiver']]+op['args']);out.append(indent+('if' if i==0 else 'else if')+' _class'+uid+' == '+text(nominal)+' { '+v(op['id'])+' = try _f'+callee+'(_heap'+args+(', _state' if global_manifest is not None else '')+') }')
+                out.append(indent+'else { fatalError("invalid virtual target") }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_as_'+t.kind+'(try _state.read('+text(op['name'])+'))'
@@ -214,14 +219,15 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'private func _matchesError(_ e:VMError,_ caught:String)->Bool { switch e { case let .thrown(x): return _matches(x,caught); case let .object(x): return _matchesException(x,caught) } }',
            'public struct Event { public let kind:String; public let id:Int; public let detail:String; public let index:Int }',
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
-           'public final class Obj { let id:Int; var fields:[String:Value]; init(_ id:Int,_ fields:[String:Value]) { self.id=id; self.fields=fields } }',
+           'public final class Obj { let id:Int; let kind:String; var fields:[String:Value]; init(_ id:Int,_ kind:String,_ fields:[String:Value]) { self.id=id; self.kind=kind; self.fields=fields } }',
            'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
            'public final class Dict { let id:Int; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int) { self.id=id } }',
            'fileprivate final class Heap {',
            '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]',
            '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
-           '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,fields); log("allocate",o.id,kind); return o }',
+           '    func objectClass(_ o:Obj?) throws -> String { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; return o.kind }',
+           '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,kind,fields); log("allocate",o.id,kind); return o }',
            '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
            '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
            '    func dictNew() throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence); log("dict_new",d.id); return d }',

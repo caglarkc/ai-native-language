@@ -616,3 +616,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer; temel tür parametresine alt sınıf geçirildiğinde override örneği 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.
 
 - Ruby üreticisi P virtualCall için heap nesnesinin somut sınıf kimliğini kullanır; temel tür parametresinde alt sınıf override örneği 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.
+
+- Dart VM ve Swift üreticileri P virtualCall için heap nesnesinin somut sınıf kimliğini kullanır; temel türde alt sınıf override örneği her ikisinde 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.

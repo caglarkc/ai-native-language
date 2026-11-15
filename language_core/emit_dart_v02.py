@@ -1,6 +1,6 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -114,6 +113,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 out.extend([indent+'    default: throw StateError("invalid CFG program counter");',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);sequence+=1;uid=str(sequence)
+                out.append(indent+'final _class'+uid+' = _heap.objectClass('+v(op['receiver'])+');');out.append(indent+'late '+typename(t)+' '+v(op['id'])+';')
+                for i,(nominal,callee) in enumerate(sorted(op['candidates'].items())):
+                    args=', '.join([v(op['receiver'])]+[v(x) for x in op['args']]);out.append(indent+('if' if i==0 else 'else if')+' (_class'+uid+' == '+text(nominal)+') { '+v(op['id'])+' = _f'+callee+'('+args+'); }')
+                out.append(indent+'else { throw StateError("invalid virtual target"); }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_state.read('+text(op['name'])+') as '+typename(t)
@@ -193,12 +198,13 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'class VMThrow implements Exception { final String type; final PException? payload; VMThrow(this.type):payload=null; VMThrow.object(PException x):type=x.type,payload=x; }',
            'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
            'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
-           'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
+           'class Obj { final int id; final String kind; final Map<String,Object?> fields; Obj(this.id,this.kind,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
            'class Dict { final int id; final Map<String,Object?> values={}; Dict(this.id); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
-           '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
+           '  String objectClass(Obj? o) { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind; }',
+           '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
            '  Dict dictNew() { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final d=Dict(++sequence); log(["dict_new",d.id]); return d; }',
