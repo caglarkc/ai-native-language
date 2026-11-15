@@ -1,12 +1,11 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
 def emit_lua(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -35,11 +34,11 @@ def emit_lua(program):
             if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
             if k=='const':
                 t=op['type'];x=op['value'];expr='nil' if x is None else 'true' if x is True else 'false' if x is False else 'math.mininteger' if x==-(1<<63) else str(x)
-            elif k in ('text','unicode'): t=Type(k);expr='{'+', '.join(str(x) for x in op['units' if k=='text' else 'points'])+'}'
+            elif k in ('text','unicode','bytes'): t=Type(k);expr='{'+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+'}'
             elif k=='not': t=Type('bool');expr='not '+v(op['value'])
             elif k in ('add','sub','mul','div','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind in ('text','unicode'): expr='_equal('+a+', '+b+')'
+                if k=='eq' and operand.kind in ('text','unicode','bytes'): expr='_equal('+a+', '+b+')'
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
                 else:
                     expr='('+a+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[k]+' '+b+')'
@@ -50,6 +49,8 @@ def emit_lua(program):
             elif k=='codePointLength': t=Type('i32');expr='_cp_length('+v(op['text'])+')'
             elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='textEquals': t=Type('bool');expr='_equal(_text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='bytesLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
@@ -145,10 +146,10 @@ def emit_lua(program):
             condition='math.type('+arg+') ~= "integer"'
             if t.kind=='i32': condition+=' or '+arg+' < -2147483648 or '+arg+' > 2147483647'
         else:
-            upper='65535' if t.kind=='text' else '1114111';condition='type('+arg+') ~= "table"'
+            upper='65535' if t.kind=='text' else '255' if t.kind=='bytes' else '1114111';condition='type('+arg+') ~= "table"'
             if t.nullable: condition=arg+' ~= nil and ('+condition+')'
         lines.append('  if '+condition+' then error("invalid input") end')
-        if t.kind in ('text','unicode'):
+        if t.kind in ('text','unicode','bytes'):
             lines.append('  if '+arg+' ~= nil then local copy={}; local count=0; if #'+arg+'>1000000 then error("invalid input") end; for k,x in pairs('+arg+') do if math.type(k)~="integer" or k<1 or k>#'+arg+' or math.type(x)~="integer" or x<0 or x>'+upper+' then error("invalid input") end; count=count+1; copy[k]=x end; if count~=#'+arg+' then error("invalid input") end; '+arg+'=copy end')
     if functions: lines.append('  local '+', '.join('_f'+x for x in functions))
     for fn in functions.values():

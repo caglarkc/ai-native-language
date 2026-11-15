@@ -1,18 +1,17 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_php(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','text','unicode','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -23,13 +22,15 @@ def emit_php(program):
             if k=='input': scope[op['id']]=op['type'];check(op['type']);out.append(indent+v(op['id'])+' = $_in'+str(inputs.index(op))+';');continue
             if k=='const':
                 t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
-            elif k in ('text','unicode'): t=Type(k);expr='['+', '.join(str(x) for x in op['units' if k=='text' else 'points'])+']'
+            elif k in ('text','unicode','bytes'): t=Type(k);expr='['+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+']'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='length': t=Type('i32');expr='gmp_init(count(_text('+v(op['text'])+')),10)'
             elif k=='charAt': t=Type('i32');expr='gmp_init(_char_at('+v(op['text'])+', '+v(op['index'])+'),10)'
             elif k=='codePointLength': t=Type('i32');expr='gmp_init(_cp_length('+v(op['text'])+'),10)'
             elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') === '+v(op['right'])
+            elif k=='bytesConcat': t=Type('bytes');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='bytesLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
             elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='unicodeLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
@@ -44,7 +45,7 @@ def emit_php(program):
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
             elif k in ('add','sub','mul','div','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];check(operand);t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind in ('bool','text','unicode','ref','array'): expr=a+' === '+b
+                if k=='eq' and operand.kind in ('bool','text','unicode','bytes','ref','array'): expr=a+' === '+b
                 elif k in ('eq','lt'): expr='gmp_cmp('+a+', '+b+') '+('=== 0' if k=='eq' else '< 0')
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
                 else: expr='_wrap(gmp_'+{'add':'add','sub':'sub','mul':'mul'}[k]+'('+a+', '+b+'), '+operand.kind[1:]+')'
@@ -125,8 +126,8 @@ def emit_php(program):
     lines.append('function run('+', '.join(args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
-        if t.kind in ('text','unicode'):
-            upper='65535' if t.kind=='text' else '1114111';condition='!is_array('+a+') || !array_is_list('+a+') || count('+a+')>1000000'
+        if t.kind in ('text','unicode','bytes'):
+            upper='65535' if t.kind=='text' else '255' if t.kind=='bytes' else '1114111';condition='!is_array('+a+') || !array_is_list('+a+') || count('+a+')>1000000'
             if t.nullable: condition=a+' !== null && ('+condition+')'
             lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
             lines.append('  if ('+a+' !== null) foreach ('+a+' as $point) if (!is_int($point) || $point<0 || $point>'+upper+') throw new InvalidArgumentException("invalid input");')
