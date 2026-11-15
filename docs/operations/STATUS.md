@@ -2005,3 +2005,5 @@ Swift generation now supports invocation-scoped user iterator callbacks. A hand-
 C/C++ now generate invocation-scoped user iterator callbacks using typed C trampolines and context-owned captures; the AMD64 path shares this lowering. A hand-built two-step iterator compiled and ran under C/C++, and AMD64 assembly generation succeeded without execution. Capture memory remains allocated until context release; source Symbol.iterator, shared-project callback lifetime and full abrupt completion remain open.
 
 Kotlin and C# source generation includes invocation-scoped user iterator callbacks. Only source generation was checked; neither compiler is available. Source Symbol.iterator, shared lifetime and full abrupt-completion behavior remain open.
+
+PHP and Lua source generation includes invocation-scoped user iterator callbacks. Only source generation was checked; neither runtime is available. Symbol.iterator import, shared-project lifetime and full abrupt completion remain open.
