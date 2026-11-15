@@ -60,7 +60,8 @@ def validate_java_build(build, artifacts, build_files=None):
     if 'descriptor' in build: validate_build_descriptor(build,build_files,set(records))
     result={};symbols=set()
     for binding in bindings:
-        if not isinstance(binding,dict) or set(binding)!={'java','dependency','symbol','params','returns','artifactSha256','permission'}: fail('INVALID_FORMAT','Java external binding')
+        if not isinstance(binding,dict) or set(binding) not in ({'java','dependency','symbol','params','returns','artifactSha256','permission'},{'java','dependency','symbol','params','returns','artifactSha256','permission','javaReturns'}): fail('INVALID_FORMAT','Java external binding')
+        if 'javaReturns' in binding and (binding['javaReturns']!='void' or binding['returns']!={'kind':'bool'}): fail('INVALID_FORMAT','Java void effect acknowledgement')
         signature=binding['java'];coordinate=binding['dependency'];symbol=binding['symbol'];permission=binding['permission'];digest=binding['artifactSha256']
         if not isinstance(signature,str) or not _JAVA.fullmatch(signature) or signature in result: fail('INVALID_FORMAT','Java external signature')
         owner=signature.split('(',1)[0].rsplit('.',1)[0]
@@ -159,7 +160,8 @@ def effect_manifest_from_build(build,program):
     if not isinstance(build,dict) or not required<=set(build) or set(build)-required-{'descriptor'} or build['system'] not in ('maven','gradle','resolved') or not isinstance(build['bindings'],list): fail('INVALID_FORMAT','Java resolved build context')
     declarations={}
     for binding in build['bindings']:
-        if not isinstance(binding,dict) or set(binding)!={'java','dependency','symbol','params','returns','artifactSha256','permission'} or not isinstance(binding['symbol'],str) or binding['symbol'] in declarations: fail('INVALID_FORMAT','Java external binding')
+        if not isinstance(binding,dict) or set(binding) not in ({'java','dependency','symbol','params','returns','artifactSha256','permission'},{'java','dependency','symbol','params','returns','artifactSha256','permission','javaReturns'}) or not isinstance(binding['symbol'],str) or binding['symbol'] in declarations: fail('INVALID_FORMAT','Java external binding')
+        if 'javaReturns' in binding and (binding['javaReturns']!='void' or binding['returns']!={'kind':'bool'}): fail('INVALID_FORMAT','Java void effect acknowledgement')
         declarations[binding['symbol']]={k:binding[k] for k in ('symbol','params','returns','artifactSha256','permission')}
     used=set();pending=[program['instructions']]
     while pending:

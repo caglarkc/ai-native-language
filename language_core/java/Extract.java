@@ -264,7 +264,7 @@ class Extract {
     if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty()) {
       Element selected=trees.getElement(path);
       if(selected instanceof ExecutableElement method && !owners.contains(method.getEnclosingElement()) && externalMethods.contains(signature(method))) {
-        if(!method.getModifiers().contains(Modifier.STATIC) || !staticReceiverBound(path,call,method) || !method.getTypeParameters().isEmpty() || !method.getThrownTypes().isEmpty() || method.isVarArgs() || !Set.of("int","long","boolean").contains(ty) || !method.getReturnType().toString().equals(ty) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("external effect binding");
+        if(!method.getModifiers().contains(Modifier.STATIC) || !staticReceiverBound(path,call,method) || !method.getTypeParameters().isEmpty() || !method.getThrownTypes().isEmpty() || method.isVarArgs() || !Set.of("int","long","boolean","void").contains(ty) || !method.getReturnType().toString().equals(ty) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("external effect binding");
         StringJoiner args=new StringJoiner(",","[","]");for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i));String parameter=method.getParameters().get(i).asType().toString();if(!Set.of("int","long","boolean").contains(parameter) || !type(argument).equals(parameter)) throw new IllegalArgumentException("external effect conversion");args.add(expression(argument,depth+1)); }
         return "{\"kind\":\"externalCall\",\"type\":"+q(ty)+",\"signature\":"+q(signature(method))+",\"args\":"+args+"}";
       }

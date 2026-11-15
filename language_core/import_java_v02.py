@@ -257,6 +257,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='externalCall':
             binding=_external_bindings.get(x['signature'])
             if not isinstance(binding,dict): fail('UNRESOLVED_BINDING','Java external binding')
+            if 'javaReturns' in binding: fail('INCOMPATIBLE_BUNDLE','Java external return contract')
             args=[expression(arg,region,scope,depth+1) for arg in x['args']]
             if [descriptor(t) for _,t in args]!=binding['params'] or descriptor(typ)!=binding['returns']: fail('INCOMPATIBLE_BUNDLE','Java external method signature')
             result=ident();region.append({'op':'effectCall','id':result,'symbol':binding['symbol'],'args':[value for value,_ in args],'params':binding['params'],'type':binding['returns']});return result,typ
@@ -303,7 +304,15 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             value,_=expression(node['value'],region,scope);region.append({'op':'store','object':obj,'field':node['field'],'value':value})
         elif node['kind']=='returnUnit': region.append({'op':'returnUnit'})
         elif node['kind']=='callUnit':
-            call=node['expression'];callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
+            call=node['expression']
+            if call['kind']=='externalCall':
+                binding=_external_bindings.get(call['signature'])
+                if not isinstance(binding,dict) or binding.get('javaReturns')!='void' or binding['returns']!={'kind':'bool'}: fail('INCOMPATIBLE_BUNDLE','Java void effect contract')
+                operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
+                if [descriptor(t) for _,t in operands]!=binding['params']: fail('INCOMPATIBLE_BUNDLE','Java void effect signature')
+                region.append({'op':'effectCall','id':ident(),'symbol':binding['symbol'],'args':[value for value,_ in operands],'params':binding['params'],'type':binding['returns']})
+                return region
+            callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
             if returns!='unit' or len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)): fail('INVALID_PROGRAM','Java unit call')
             check_instance_receiver(call,operands,region)
             if virtual_candidates(call): fail('UNSUPPORTED_FEATURE','Java void virtual method')
