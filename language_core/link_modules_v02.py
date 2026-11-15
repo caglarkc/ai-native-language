@@ -123,7 +123,7 @@ class LinkedProject:
         candidate.apply(module,name,txid,expected_collection,expected_program,edits)
         link_collection(candidate.snapshot(),self._bindings)
         return self._project.apply(module,name,txid,expected_collection,expected_program,edits)
-    def emit(self,module,name,target,*,expected_collection,effect_manifest=None):
+    def emit(self,module,name,target,*,expected_collection,effect_manifest=None,global_manifest=None):
         from .targets_v02 import emit_source
         snapshot=self.snapshot()
         if snapshot['revision']!=expected_collection: fail('STALE_REVISION','collection revision changed')
@@ -132,10 +132,11 @@ class LinkedProject:
             if m['name']==module:
                 for e in m['exports']:
                     if e['name']==name:
-                        if effect_manifest is None: return emit_source(e['program'],target)
+                        if effect_manifest is None and global_manifest is None: return emit_source(e['program'],target)
                         if target=='python':
                             from .emit_python_v02 import emit_python
-                            return emit_python(e['program'],effect_manifest=effect_manifest)
+                            return emit_python(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
                             return emit_lua(e['program'],effect_manifest=effect_manifest)

@@ -81,3 +81,28 @@ class SharedProject:
         result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self)
         return result,events[before:]
     def globals(self): return copy.deepcopy(self._values)
+
+
+def validate_global_manifest(program,manifest):
+    """Check every P global operation against an explicit type contract."""
+    if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list): fail('INVALID_FORMAT','global manifest')
+    declared={}
+    for item in manifest['globals']:
+        if not isinstance(item,dict) or set(item)!={'name','type'} or not isinstance(item['name'],str) or not item['name'] or item['name'] in declared: fail('INVALID_FORMAT','global declaration')
+        declared[item['name']]=_type(item['type'])
+    _,instructions=materialize(program);stack=[instructions]
+    while stack:
+        node=stack.pop()
+        if isinstance(node,dict):
+            if node.get('op') in ('globalLoad','globalStore') and declared.get(node['name'])!=node['type']: fail('INCOMPATIBLE_BUNDLE','global contract')
+            stack.extend(node.values())
+        elif isinstance(node,list): stack.extend(node)
+    return declared
+
+
+def validate_project_state(state,manifest,classes):
+    if not isinstance(state,SharedProject): fail('INVALID_FORMAT','shared project state')
+    declared={item['name']:_type(item['type']) for item in manifest['globals']}
+    if declared!=state._types: fail('INCOMPATIBLE_BUNDLE','global contract')
+    if any(state.heap._classes.get(name)!=fields for name,fields in classes.items()): fail('INCOMPATIBLE_BUNDLE','shared class contract')
+    return state

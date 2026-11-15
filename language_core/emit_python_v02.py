@@ -3,20 +3,26 @@ from .codec import fail
 from .schema_v02 import materialize
 from .values_v02 import Type
 
-def emit_python(program, *, effect_manifest=None):
+def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
     lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Type, VMThrow, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
-    if effect_manifest is not None:
-        lines.insert(1, 'from language_core.effects_v02 import bind_effects')
-        lines[-1] = lines[-1][:-2] + ', _effects):'
+    if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
+    if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
+    extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
+    if extra: lines[-1] = lines[-1][:-2] + extra + '):'
     def emit(region,scope,indent):
         if not region: lines.append(indent+'pass');return
         for op in region:
@@ -26,6 +32,12 @@ def emit_python(program, *, effect_manifest=None):
             elif kind=='call':
                 scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value')
             elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')')
+            elif kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _state.read('+repr(op['name'])+', '+repr(op['type'])+')')
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                lines.append(prefix+'_state.write('+repr(op['name'])+', '+repr(op['type'])+', '+v(op['value'])+')')
             elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _effects['+repr(op['symbol'])+']('+', '.join(v(x) for x in op['args'])+')')
@@ -118,13 +130,20 @@ def emit_python(program, *, effect_manifest=None):
         emit(fn['body'],{x['id']:x['type'] for x in fn['params']},'        ')
     emit(instructions,{},'    ');lines.append('    return Completion.normal()')
     args=', '.join('_in'+str(i) for i in range(len(inputs)))
-    if effect_manifest is not None: args+=(', ' if args else '')+'*, effect_artifacts, effect_adapters, effect_permissions'
-    lines += ['', 'def run('+args+'):', '    _heap = Heap()']
+    keyword=[]
+    if effect_manifest is not None: keyword += ['effect_artifacts','effect_adapters','effect_permissions']
+    if global_manifest is not None: keyword += ['project_state']
+    if keyword: args+=(', ' if args else '')+'*, '+', '.join(keyword)
+    lines += ['', 'def run('+args+'):']
+    if global_manifest is not None:
+        lines.append('    _state = validate_project_state(project_state, '+repr(global_manifest)+', '+repr(classes)+')')
+        lines.append('    _heap = _state.heap; _event_start = len(_heap.events())')
+    else: lines.append('    _heap = Heap()')
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
-    for name,fields in classes.items(): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
-    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', '    return _result, _heap.events(), _heap']
+    for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
+    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'
