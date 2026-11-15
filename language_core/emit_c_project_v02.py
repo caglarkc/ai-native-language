@@ -1,5 +1,6 @@
 """Experimental C/C++ multi-entry source with a project-owned shared heap."""
 import hashlib
+import copy
 import re
 from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
@@ -13,12 +14,21 @@ def emit_c_project(collection,*,cpp=False):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_c(entry['program'],cpp=cpp,global_manifest=manifest);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_c(program,cpp=cpp,global_manifest=manifest);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -91,5 +101,19 @@ def emit_c_project(collection,*,cpp=False):
     api.extend(['  return false;','}', link+'Dict *newDictionaryRef(Project *p,const char *nominal,const Text *keys,Obj *const *values,size_t count) { if(!p || p->ctx.project!=p || !nominal || (count && (!keys || !values)) || count>1000000) return NULL; const char *kind=_projectRefKind(nominal); if(!kind) return NULL; Context *c=&p->ctx; size_t units=0; for(size_t i=0;i<count;i++) { Obj *owned=c->objects; while(owned && owned!=values[i]) owned=owned->next; if(!owned || !_projectRefAllowed(kind,owned->kind) || keys[i].size>1000000 || (keys[i].size && !keys[i].units) || units>1000000-keys[i].size) return NULL; units+=keys[i].size; for(size_t j=0;j<keys[i].size;j++) if(keys[i].units[j]>1114111u) return NULL; } if(c->sequence>=10000 || c->elements+count>1000000 || c->key_units+units>1000000 || c->event_count+count+1>100000) return NULL; Dict *d=_dict_new(c,6,kind); for(size_t i=0;i<count;i++) _dict_set(c,d,&keys[i],_value_o(values[i])); return d; }'])
     api.extend([link+'Arr *newArray(Project *p,int tag,const Value *items,size_t count) { if(!p || p->ctx.project!=p || (count && !items) || count>1000000 || !(tag==1 || tag==2 || tag==3 || tag==9 || tag==11)) return NULL; Context *c=&p->ctx; for(size_t i=0;i<count;i++) { if(items[i].tag!=tag) return NULL; if(tag==11) { Dynamic *d=c->dynamics; while(d && d!=items[i].data.y) d=d->next; if(!d) return NULL; } } if(c->sequence+1>10000 || c->elements+count>1000000 || c->event_count+count+1>100000) return NULL; Arr *a=_array_new(c,tag,(int32_t)count); if(c->error || !a) return NULL; for(size_t i=0;i<count;i++) _array_store(c,a,(int32_t)i,items[i]); return a; }',
       link+'bool arrayItems(Project *p,Arr *array,Value *output,size_t capacity,size_t *count) { if(!p || p->ctx.project!=p || !count) return false; Arr *owned=p->ctx.arrays; while(owned && owned!=array) owned=owned->next; if(!owned) return false; *count=owned->size; if(capacity<owned->size || (owned->size && !output)) return false; if(owned->size) memcpy(output,owned->values,owned->size*sizeof(Value)); return true; }'])
+    def cs(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
+    api.append('static bool _projectAddressField(const char *nominal,const char *field,size_t *index,const char **stable) {')
+    for cid,fields in sorted(classes.items()):
+        for index,(name,t) in enumerate(fields.items()):
+            if t.kind in ('bool','i32','i64'):
+                api.append('  if(strcmp(nominal,'+cs(cid)+')==0 && strcmp(field,'+cs(name)+')==0) { *index='+str(index)+'; *stable='+cs(name)+'; return true; }')
+    api.extend(['  return false;','}',
+      link+'Addr *newArrayAddress(Project *p,Arr *array,int64_t offset) { if(!p || p->ctx.project!=p) return NULL; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; return _address_array(c,array,offset); }',
+      link+'Addr *newFieldAddress(Project *p,Obj *object,const char *field) { if(!p || p->ctx.project!=p || !field) return NULL; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; Obj *o=c->objects; while(o && o!=object) o=o->next; size_t index; const char *stable; if(!o || !_projectAddressField(o->kind,field,&index,&stable)) { c->error="INVALID_INPUT"; return NULL; } return _address_field(c,o,index,stable); }',
+      link+'bool addressRead(Project *p,Addr *address,Value *out) { if(!p || p->ctx.project!=p || !out) return false; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; Value v=_address_load(c,address); if(c->error) return false; *out=v; return true; }',
+      link+'bool addressWrite(Project *p,Addr *address,Value value) { if(!p || p->ctx.project!=p) return false; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; _address_store(c,address,value); return !c->error; }',
+      link+'Addr *addressAdvance(Project *p,Addr *address,int64_t delta) { if(!p || p->ctx.project!=p) return NULL; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; return _address_add(c,address,delta); }',
+      link+'bool invalidateAddress(Project *p,Addr *address) { if(!p || p->ctx.project!=p) return false; Context *c=&p->ctx; c->error=NULL; c->exception=NULL; (void)_address_check(c,address); if(c->error) return false; _address_invalidate(c,address->base,address->array); return !c->error; }',
+      link+'const char *addressError(Project *p) { return p && p->ctx.project==p ? p->ctx.error : "INVALID_GLOBAL"; }'])
     init='\n'+link+'Project *newInitializedProject('+('Result *failure' if startup else 'void')+') {\n'+body+'\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
