@@ -558,3 +558,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python dinamik sözlüklerde homojen değer türü olarak yerel listeler, sözlükler ve aynı nominal sınıf nesneleri de kabul edilir; bunlar kopyalanmadan ortak heap referansıyla taşınır. İç içe listeye append örneği P yorumlayıcı, Java ve C'de 7 döndürdü. Heterojen değerler ve genel public koleksiyon ABI'si hâlâ desteklenmez; kapsamlı test yapılmadı.
 
 - Python sözlük döngüleri, önceki sıralı anahtar profiline ek olarak `keys()`, `values()` ve iki isimli `items()` biçimlerini mevcut P işlemleriyle alır. P yorumlayıcı temel örneklerinde sırasıyla `ab`, `xy` ve `xy` sonuçları alındı. Döngüde mutasyon, iterator nesnelerinin kaçması, genel unpacking ve kapsamlı testler desteklenmez.
+
+- Homojen yerel Python listesinde boyut değişmeyen `for value in list` akışı, mevcut ortak heap/döngü işlemleriyle temsil edilir; `[3, 4, 5]` üzerinde son değeri taşıyan P yorumlayıcı örneği 5 döndürdü. Döngü sırasında append/alt indis atama/silme, değişkenin döngü dışına taşması ve genel iterator protokolü reddedilir; kapsamlı test yapılmadı.
