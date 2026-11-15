@@ -134,16 +134,23 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             addressed.update(param['id'] for param,t in zip(parameters,kinds) if t in ('i32','i64','bool'))
             for stmt in body.get('inner',[]):
                 if stmt.get('kind')=='DeclStmt': addressed.update(item['id'] for item in stmt.get('inner',[]) if mapping.get(item.get('type',{}).get('qualType')) in ('i32','i64','bool'))
+        def address_array_element(node):
+            subs=node.get('inner',[]) if node.get('kind')=='ArraySubscriptExpr' else [];base=subs[0] if subs else {};parts=base.get('inner',[])
+            if base.get('castKind')=='ArrayToPointerDecay' and len(parts)==1 and parts[0].get('kind')=='DeclRefExpr':
+                ref=parts[0].get('referencedDecl',{}).get('id')
+                if ref in frame_locals: addressed_arrays.add(ref)
         while pending:
             item=pending.pop();pending.extend(item.get('inner',[]));children=item.get('inner',[])
             if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id');typ=mapping.get(children[0].get('type',{}).get('qualType'))
                 if ref in frame_locals and typ in cell_classes: addressed.add(ref)
             if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
-                subs=children[0].get('inner',[]);base=subs[0] if subs else {};parts=base.get('inner',[])
-                if base.get('castKind')=='ArrayToPointerDecay' and len(parts)==1 and parts[0].get('kind')=='DeclRefExpr':
-                    ref=parts[0].get('referencedDecl',{}).get('id')
-                    if ref in frame_locals: addressed_arrays.add(ref)
+                address_array_element(children[0])
+            if language=='cpp' and item.get('kind')=='VarDecl' and mapping.get(item.get('type',{}).get('qualType'),'').startswith('scalarref:') and len(children)==1: address_array_element(children[0])
+            if language=='cpp' and item.get('kind')=='CallExpr' and children:
+                callee=children[0].get('inner',[]);decl=callee[0].get('referencedDecl',{}).get('id') if len(callee)==1 else None
+                for source,typ in zip(children[1:],parameter_types.get(decl,[])):
+                    if mapping.get(typ,'').startswith('scalarref:'): address_array_element(source)
         prelude=[]
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
@@ -171,6 +178,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             return False
         def scalar_reference(node,want,region):
             while node.get('kind')=='ParenExpr' and len(node.get('inner',[]))==1: node=node['inner'][0]
+            if node.get('kind')=='ArraySubscriptExpr':
+                array,index,element,boxed,ref=array_location(node,region)
+                if ref not in frame_locals or not boxed or element!=want: fail('UNSUPPORTED_FEATURE','C++ array element reference lifetime')
+                cell=ident();dynamic=ident();nonnull=ident();region.extend([{'op':'arrayLoad','id':cell,'array':array,'index':index},{'op':'dynamicBox','id':dynamic,'value':cell},{'op':'dynamicRefUnbox','id':nonnull,'value':dynamic,'type':descriptor('cell:'+want)}]);return nonnull
             if node.get('kind')=='MemberExpr' and frame_addressable(node):
                 obj,member=field_location(node,region)
                 if member[1]!=want or not member[3]: fail('UNSUPPORTED_FEATURE','C++ scalar field reference type')
