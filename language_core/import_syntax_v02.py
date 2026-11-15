@@ -90,7 +90,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 fields=[]
                 for item in children(field(node,'body')):
                     if item['type']!='field_declaration' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Rust struct field')
-                    field_name=text(field(item,'name'));kind=_PROFILES['rust'].get(text(field(item,'type')))
+                    field_name=text(field(item,'name'));field_type=text(field(item,'type'));kind=_PROFILES['rust'].get(field_type)
+                    if kind is None and field_type in rust_copy_classes: kind='class:'+field_type
                     if kind is None or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name for x in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
                     fields.append((field_name,kind,True))
                 if len(fields)>100: fail('RESOURCE_LIMIT','Rust struct field count')
@@ -413,6 +414,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if len(match)!=1 or member in values: fail('INVALID_PROGRAM','Rust struct field initializer')
                 value,t=expression(field(item,'value'),region,scope,depth+1)
                 if t!=match[0][1]: fail('INVALID_PROGRAM','Rust struct initializer type')
+                if t.startswith('class:'): value=rust_copy(value,t,region)
                 values[member]=value
             if set(values)!={f[0] for f in fields}: fail('INVALID_PROGRAM','Rust struct initializer fields')
             out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'class:'+name
@@ -897,8 +899,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 move_definitions.append({'op':'function','id':wrapper,'params':[{'id':arg,'type':descriptor(kind)}],'returns':descriptor(kind),'body':[{'op':'return','value':arg}]})
             out=ident();region.append({'op':'call','id':out,'callee':move_wrappers[kind],'args':[value]});return out
         fields={}
-        for name,_,_ in class_specs[kind[6:]]:
-            loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});fields[name]=loaded
+        for name,field_type,_ in class_specs[kind[6:]]:
+            loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name})
+            if field_type.startswith('class:'): loaded=rust_copy(loaded,field_type,region)
+            fields[name]=loaded
         out=ident();region.append({'op':'alloc','id':out,'class':class_ids[kind[6:]],'fields':fields});return out
     def rust_block(node,scope,mutable,returns,depth=0,*,loop=False):
         if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','Rust block form')
@@ -924,6 +928,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if obj not in mutable_refs or len(match)!=1: fail('UNSUPPORTED_FEATURE','Rust mutable field')
                     value,t=expression(value_node,region,scope,depth+1)
                     if t!=match[0][1]: fail('INVALID_PROGRAM','Rust field assignment type')
+                    if t.startswith('class:'): value=rust_copy(value,t,region)
                     region.append({'op':'store','object':obj,'field':text(member),'value':value});continue
                 if target['type']!='identifier' or operator!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Rust local assignment')
                 value,t=expression(value_node,region,scope,depth+1)
