@@ -1321,3 +1321,5 @@ Go reslicing now accepts branch-merged runtime lengths with constant bounds when
 Go slice capacity analysis now distinguishes branch-varying but exactly represented capacities from opaque allocator-chosen capacities. `cap` can read the former at runtime, and append chooses backing at runtime for those branches; the result's growth-dependent capacity remains opaque. P smokes returned capacities 2/4 and alias-sensitive append results 2/5. Allocator-specific capacity, general dynamic bounds and broad target validation remain open.
 
 Go constant slice indexes and range-index accesses may now use the proven minimum length after branch merges, including following append. The importer still rejects accesses whose bounds cannot be proved and does not yet model arbitrary bounds panics. A P smoke returned 8 on both growth paths; broader target validation remains deferred.
+
+Go runtime-length range indexes can now access another slice when the range's maximum length is no greater than that slice's proven minimum length. P smokes returned 15 and 4 across branch lengths. Unproved indexes and broad target validation remain open.
