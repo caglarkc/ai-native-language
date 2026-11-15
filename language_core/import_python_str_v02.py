@@ -579,6 +579,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayAppend','array':array,'value':value},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Delete) and len(item.targets)==1 and isinstance(item.targets[0],ast.Subscript):
                     obj,kind=expr(item.targets[0].value,region,scope);key,kt=expr(item.targets[0].slice,region,scope)
+                    if kind.startswith('list:'):
+                        index=list_index_value(key,kt,region,'list assignment index out of range');array,index=list_index(obj,index,region,'list assignment index out of range')
+                        length=ident();one=ident();last=ident();cursor=ident();final=ident();test=ident();next_cursor=ident();next_value=ident()
+                        region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':last,'left':length,'right':one},{'op':'loop','state':[{'id':cursor,'initial':index,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':last}],'test':test,'body':[{'op':'add','id':next_cursor,'left':cursor,'right':one},{'op':'arrayLoad','id':next_value,'array':array,'index':next_cursor},{'op':'arrayStore','array':array,'index':cursor,'value':next_value}],'next':[next_cursor]},{'op':'arrayPop','array':array},{'op':'store','object':obj,'field':'length','value':last}]);continue
                     if not kind.startswith('map:') or kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary delete')
                     region.append({'op':'dictDelete','dict':obj,'key':key})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Attribute):
