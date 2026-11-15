@@ -40,6 +40,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='cfgUnit':
+            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
@@ -105,7 +107,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 continue
             if kind in ('cfg','cfgUnit'):
                 sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
-                if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Go 0.2 CFG without normal exit')
+                if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Go 0.2 CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
                         lines.append(indent+'var '+v(param['id'])+' '+typename(param['type']));lines.append(indent+'_ = '+v(param['id']))
