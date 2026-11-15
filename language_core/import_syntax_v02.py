@@ -886,6 +886,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind==call_types[language]:
             if language=='lua':
                 target=field(node,'name');name=text(target)
+                if target['type']=='identifier' and name=='rawequal' and name not in functions and name not in scope:
+                    arguments=children(field(node,'arguments'))
+                    if len(arguments)!=2: fail('UNSUPPORTED_FEATURE','Lua rawequal arguments')
+                    left,lt=expression(arguments[0],region,scope,depth+1);right,rt=expression(arguments[1],region,scope,depth+1)
+                    return lua_equal(left,lt,right,rt,region),'bool'
                 if target['type']=='identifier' and name=='rawlen' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
                     if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua rawlen arguments')
