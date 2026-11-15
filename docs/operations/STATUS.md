@@ -2245,3 +2245,5 @@ Java and Go now generate the modeled primitive prototype toString/valueOf functi
 Ruby and Dart now generate the modeled primitive prototype toString/valueOf functions and receiver checks. A Boolean wrapper toString example returned true in each runtime. Other intrinsic descriptors, numeric radix and f64 formatting, primitive Symbol and comprehensive equivalence remain open.
 
 Swift and Kotlin now generate the modeled primitive prototype toString/valueOf functions and receiver checks. Swift compiled and returned true for a Boolean wrapper example; Kotlin only generated source because its compiler was unavailable. Other intrinsic descriptors, numeric radix/f64 formatting, Symbol and broad equivalence remain open.
+
+C/C++ and C# emit the modeled primitive prototype toString/valueOf functions; C supports String, Boolean and Number wrapper kinds and still rejects BigInt. A Boolean wrapper example compiled and returned true in C and C++. C# only generated source, and AMD64 inherits C lowering but was not executed. Other intrinsic descriptors, numeric radix/f64 formatting and Symbol remain open.
