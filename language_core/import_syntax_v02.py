@@ -1,6 +1,6 @@
 """Tree-sitter bound closed scalar source profiles, not a type checker.
 
-The closed scalar profiles include a bounded Kotlin class/heap subset.
+The closed profiles include bounded Kotlin, C# and PHP class/heap subsets.
 Unsupported syntax fails closed; language runtimes, external linkage and
 dependency artifacts remain unverified.
 """
@@ -41,7 +41,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def text(n):
         try: return raw[n['start']:n['end']].decode('utf-8')
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
-    class_specs={};method_owners={};constructor_nodes={}
+    class_specs={};method_owners={};constructor_nodes={};php_constructors={}
     def check_type(node):
         name=text(node);kind=('class:'+name if name in class_specs else _PROFILES[language].get(name))
         if kind is None: fail('UNSUPPORTED_FEATURE','source primitive type')
@@ -110,8 +110,52 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if language=='php':
         if not units or units[0]['type']!='php_tag' or text(units[0])!='<?php': fail('UNSUPPORTED_FEATURE','PHP source tag')
         units=units[1:]
+    if language=='php':
+        class_nodes=[node for node in units if node['type']=='class_declaration'];methods=[]
+        if len(class_nodes)>100: fail('RESOURCE_LIMIT','PHP class count')
+        for node in class_nodes:
+            name=text(field(node,'name'));parts=children(node)
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or any(name.lower()==other.lower() for other in class_specs) or [x['type'] for x in parts]!=['final_modifier','name','declaration_list']: fail('UNSUPPORTED_FEATURE','PHP class form')
+            fields=[];constructor=None;local_methods=[]
+            for member in children(field(node,'body')):
+                bits=children(member)
+                if member['type']=='property_declaration':
+                    if len(bits)!=3 or bits[0]['type']!='visibility_modifier' or text(bits[0])!='public' or bits[2]['type']!='property_element' or len(children(bits[2]))!=1: fail('UNSUPPORTED_FEATURE','PHP typed property')
+                    kind=_PROFILES['php'].get(text(field(member,'type')));field_name=text(field(bits[2],'name'))
+                    if kind is None or not re.fullmatch(r'\$[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name[1:] for x in fields): fail('UNSUPPORTED_FEATURE','PHP property type')
+                    fields.append((field_name[1:],kind,True))
+                elif member['type']=='method_declaration':
+                    name_node=field(member,'name');method_name=text(name_node)
+                    if method_name.lower()=='__construct':
+                        if constructor is not None: fail('CONFLICT','PHP constructor')
+                        constructor=member
+                    elif method_name.startswith('__'): fail('UNSUPPORTED_FEATURE','PHP magic method')
+                    else: local_methods.append(member)
+                else: fail('UNSUPPORTED_FEATURE','PHP class member')
+            if constructor is None or len(fields)>100: fail('UNSUPPORTED_FEATURE','PHP constructor required')
+            mods=[text(part) for part in children(constructor) if part['type']=='visibility_modifier']
+            if mods!=['public'] or any(part['type'] not in ('visibility_modifier','name','formal_parameters','compound_statement') for part in children(constructor)): fail('UNSUPPORTED_FEATURE','PHP constructor form')
+            params=[]
+            for param in children(field(constructor,'parameters')):
+                if param['type']!='simple_parameter': fail('UNSUPPORTED_FEATURE','PHP constructor parameter')
+                ptype=field(param,'type');pname=field(param,'name');kind=_PROFILES['php'].get(text(ptype));var=text(pname)
+                if kind is None or not re.fullmatch(re.escape(text(ptype))+r'\s+\$[A-Za-z_][A-Za-z0-9_]*',text(param)) or any(p[0]==var for p in params): fail('UNSUPPORTED_FEATURE','PHP constructor parameter')
+                params.append((var,kind))
+            writes={}
+            for statement in children(field(constructor,'body')):
+                parts2=children(statement)
+                if statement['type']!='expression_statement' or len(parts2)!=1 or parts2[0]['type']!='assignment_expression': fail('UNSUPPORTED_FEATURE','PHP constructor assignment')
+                left=field(parts2[0],'left');right=field(parts2[0],'right')
+                if left['type']!='member_access_expression' or text(field(left,'object'))!='$this' or raw[left['end']:right['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','PHP constructor field')
+                field_name=text(field(left,'name'));var=text(right);matches=[t for n,t in params if n==var];expected=[t for n,t,_ in fields if n==field_name]
+                if right['type']!='variable_name' or len(matches)!=1 or matches!=expected or field_name in writes: fail('UNSUPPORTED_FEATURE','PHP constructor binding')
+                writes[field_name]=var
+            if set(writes)!={field[0] for field in fields}: fail('UNSUPPORTED_FEATURE','PHP uninitialized property')
+            class_specs[name]=fields;php_constructors[name]=(params,writes)
+            for method in local_methods: method_owners[id(method)]=name;methods.append(method)
+        units=[node for node in units if node['type']!='class_declaration']+methods
     expected={'csharp':'method_declaration','kotlin':'function_declaration','rust':'function_item','php':'function_definition','lua':'function_declaration'}[language]
-    if not units or len(units)>1000 or any(n['type']!=expected and id(n) not in constructor_nodes for n in units): fail('UNSUPPORTED_FEATURE','source top-level functions')
+    if not units or len(units)>1000 or any(n['type']!=expected and id(n) not in constructor_nodes and not (language=='php' and id(n) in method_owners) for n in units): fail('UNSUPPORTED_FEATURE','source top-level functions')
     if language=='lua':
         if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','Lua signature')
         def read_signature(value):
@@ -124,7 +168,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     for node in units:
         name_node=field(node,'name');name=text(name_node)
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name): fail('UNSUPPORTED_FEATURE','source function name')
-        owner=method_owners.get(id(node));is_constructor=id(node) in constructor_nodes;key=(owner+'.@constructor' if is_constructor else owner+'.'+name) if owner else name.lower() if language=='php' else name
+        owner=method_owners.get(id(node));is_constructor=id(node) in constructor_nodes;key=(owner+'.@constructor' if is_constructor else owner+'.'+(name.lower() if language=='php' else name)) if owner else name.lower() if language=='php' else name
         if key in names: fail('INVALID_PROGRAM','duplicate source function')
         names.add(key)
         if language=='csharp':
@@ -143,8 +187,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if any(text(x)!='pub' for x in children(node) if x['type']=='visibility_modifier'): fail('UNSUPPORTED_FEATURE','Rust visibility')
             parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
         elif language=='php':
-            if not re.fullmatch(r'function[ \t\r\n]+',raw[node['start']:name_node['start']].decode('utf-8')): fail('UNSUPPORTED_FEATURE','PHP function form')
-            if any(x['type'] not in ('name','formal_parameters','primitive_type','compound_statement') for x in children(node)): fail('UNSUPPORTED_FEATURE','PHP function form')
+            prefix=raw[node['start']:name_node['start']].decode('utf-8')
+            if not re.fullmatch(r'public\s+function\s+' if owner else r'function\s+',prefix): fail('UNSUPPORTED_FEATURE','PHP function form')
+            if any(x['type'] not in ('visibility_modifier','name','formal_parameters','primitive_type','compound_statement') for x in children(node)): fail('UNSUPPORTED_FEATURE','PHP function form')
             parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
         else:
             if any(x['type'] not in ('identifier','parameters','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Lua function form')
@@ -205,12 +250,48 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if kind in ('identifier','variable_name'):
+            if language=='php' and value=='$this' and '@this' in scope: return scope['@this']
             if value not in scope:
                 receiver=scope.get('@this');fields=class_specs.get(receiver[1][6:],[]) if receiver else []
                 match=[item for item in fields if item[0]==value]
                 if not match: fail('UNRESOLVED_BINDING','source variable')
                 out=ident();region.append({'op':'load','id':out,'object':receiver[0],'field':value});return out,match[0][1]
             return scope[value]
+        if language=='php' and kind=='member_access_expression':
+            target=field(node,'object');member=field(node,'name')
+            if member['type']!='name' or raw[target['end']:member['start']].decode('utf-8').strip()!='->': fail('UNSUPPORTED_FEATURE','PHP property access')
+            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            match=[item for item in fields if item[0]==name]
+            if not match: fail('UNRESOLVED_BINDING','PHP class property')
+            out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
+        if language=='php' and kind=='object_creation_expression':
+            bits=children(node)
+            if len(bits)!=2 or bits[0]['type']!='name' or bits[1]['type']!='arguments': fail('UNSUPPORTED_FEATURE','PHP object creation')
+            name=text(bits[0])
+            if name not in php_constructors: fail('UNRESOLVED_BINDING','PHP constructor')
+            params,writes=php_constructors[name];values=[]
+            for arg in children(bits[1]):
+                nested=children(arg)
+                if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','PHP constructor argument')
+                values.append(expression(nested[0],region,scope,depth+1))
+            if [kind for _,kind in values]!=[kind for _,kind in params]: fail('INVALID_PROGRAM','PHP constructor signature')
+            by_name={name:value for (name,_),(value,_) in zip(params,values)}
+            out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':{field:by_name[writes[field]] for field,_,_ in class_specs[name]}});return out,'class:'+name
+        if language=='php' and kind=='member_call_expression':
+            target=field(node,'object');member=field(node,'name')
+            if member['type']!='name' or raw[target['end']:member['start']].decode('utf-8').strip()!='->': fail('UNSUPPORTED_FEATURE','PHP method target')
+            receiver=expression(target,region,scope,depth+1)
+            if not receiver[1].startswith('class:'): fail('INVALID_PROGRAM','PHP method receiver')
+            key=receiver[1][6:]+'.'+text(member).lower()
+            if key not in functions: fail('UNRESOLVED_BINDING','PHP instance method')
+            values=[receiver]
+            for arg in children(field(node,'arguments')):
+                nested=children(arg)
+                if arg['type']!='argument' or len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','PHP method argument')
+                values.append(expression(nested[0],region,scope,depth+1))
+            fid,expected,returns=functions[key]
+            if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','PHP method signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
         if language=='csharp' and kind=='member_access_expression':
             target=field(node,'expression');member=field(node,'name')
             if raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','C# field access')
@@ -603,6 +684,31 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def php_object_block(node,scope,returns):
+        region=[]
+        for statement in children(node):
+            parts=children(statement)
+            if statement['type']=='return_statement': region.extend(return_region(statement,scope,returns));continue
+            if statement['type']!='expression_statement' or len(parts)!=1 or parts[0]['type']!='assignment_expression': fail('UNSUPPORTED_FEATURE','PHP object block statement')
+            left=field(parts[0],'left');right=field(parts[0],'right')
+            if raw[left['end']:right['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','PHP object assignment')
+            if left['type']=='variable_name':
+                name=text(left)
+                if name=='$this': fail('UNSUPPORTED_FEATURE','PHP this assignment')
+                value,kind=expression(right,region,scope)
+                if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','PHP dynamic local type change')
+                scope[name]=(value,kind)
+            elif left['type']=='member_access_expression':
+                target=field(left,'object');member=field(left,'name')
+                if member['type']!='name' or raw[target['end']:member['start']].decode('utf-8').strip()!='->': fail('UNSUPPORTED_FEATURE','PHP property assignment')
+                receiver,kind=expression(target,region,scope);fields=class_specs.get(kind[6:],[]) if kind.startswith('class:') else []
+                match=[item for item in fields if item[0]==text(member)]
+                if len(match)!=1: fail('UNRESOLVED_BINDING','PHP property assignment')
+                value,t=expression(right,region,scope)
+                if t!=match[0][1]: fail('INVALID_PROGRAM','PHP property type')
+                region.append({'op':'store','object':receiver,'field':text(member),'value':value})
+            else: fail('UNSUPPORTED_FEATURE','PHP assignment target')
+        return region
     def dynamic_cfg(node,scope,returns):
         def convert(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','source CFG depth')
@@ -818,6 +924,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
+        elif language=='php' and class_specs and body['type']=='compound_statement' and len(parts)>1 and all(x['type'] in ('expression_statement','return_statement') for x in parts):
+            lowered=php_object_block(body,scope,returns)
         elif language in ('php','lua') and body['type'] in ('compound_statement','block'):
             pending=[body];has_loop=False
             while pending:

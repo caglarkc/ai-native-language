@@ -1,6 +1,7 @@
 """Closed multi-file same-namespace function bundles for scalar profiles.
 
-A single explicitly declared Kotlin package or PHP namespace is supported.
+A single explicitly declared Kotlin package or PHP namespace is supported,
+including their bounded class subsets.
 No dynamic loading, module initialization, imports or build-system semantics
 are inferred. Every supplied source is parsed and participates.
 """
@@ -41,7 +42,7 @@ def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=No
         current,units=namespace_units(language,units,raw)
         if namespace is None: namespace=current
         elif namespace!=current: fail('UNRESOLVED_BINDING','source bundle namespace')
-        if not units or any(node['type']!=expected and not (language=='kotlin' and node['type']=='class_declaration') for node in units): fail('UNSUPPORTED_FEATURE','source bundle declarations')
+        if not units or any(node['type']!=expected and not (language in ('kotlin','php') and node['type']=='class_declaration') for node in units): fail('UNSUPPORTED_FEATURE','source bundle declarations')
         for node in units:
             names=[x['node'] for x in node['children'] if x['field']=='name']
             if len(names)!=1: fail('UNSUPPORTED_FEATURE','source bundle function name')
