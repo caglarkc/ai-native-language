@@ -186,7 +186,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor(kind),'length':length})
             for i,(value,_) in enumerate(values):
                 index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)});region.append({'op':'arrayStore','array':array,'index':index,'value':value})
-            cid=list_specs.setdefault(kind,ident());obj=ident();region.append({'op':'alloc','id':obj,'class':cid,'fields':{'data':array,'length':length}})
+            if kind not in list_specs: list_specs[kind]=nominal_id('list',kind)
+            cid=list_specs[kind];obj=ident();region.append({'op':'alloc','id':obj,'class':cid,'fields':{'data':array,'length':length}})
             return obj,'list:'+kind
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
