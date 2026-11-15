@@ -1,7 +1,8 @@
 """Closed multi-file same-namespace function bundles for scalar profiles.
 
-No dynamic loading, module initialization, namespaces, imports or build-system
-semantics are inferred. Every supplied source is parsed and participates.
+A single explicitly declared Kotlin package or PHP namespace is supported.
+No dynamic loading, module initialization, imports or build-system semantics
+are inferred. Every supplied source is parsed and participates.
 """
 import json
 import re
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 from .codec import fail
 from .import_syntax_v02 import import_syntax
+from .syntax_namespace_v02 import namespace_units
 
 
 def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=None,program_id=None,timeout=20):
@@ -18,7 +20,7 @@ def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=No
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or entry_source not in sources: fail('INVALID_FORMAT','source bundle context')
     helper=Path(__file__).parent/'tree_sitter'/'parse.py';dependencies=Path(__file__).resolve().parent.parent/'.agent-local'/'tree-sitter'
     if not dependencies.is_dir(): fail('UNSUPPORTED_FEATURE','Tree-sitter dependencies unavailable')
-    suffix,expected=specs[language];parts=[];entry_names=[];total=0
+    suffix,expected=specs[language];parts=[];entry_names=[];total=0;namespace=None
     for path,source in sorted(sources.items()):
         if not isinstance(path,str) or not path.endswith(suffix) or not isinstance(source,str): fail('INVALID_FORMAT','source bundle file')
         try: raw=source.encode('utf-8')
@@ -36,6 +38,9 @@ def import_syntax_bundle(sources,*,language,entry_source,entry_name,signature=No
         if language=='php':
             if not units or units[0]['type']!='php_tag' or raw[units[0]['start']:units[0]['end']]!=b'<?php': fail('UNSUPPORTED_FEATURE','PHP source tag')
             units=units[1:]
+        current,units=namespace_units(language,units,raw)
+        if namespace is None: namespace=current
+        elif namespace!=current: fail('UNRESOLVED_BINDING','source bundle namespace')
         if not units or any(node['type']!=expected for node in units): fail('UNSUPPORTED_FEATURE','source bundle declarations')
         for node in units:
             names=[x['node'] for x in node['children'] if x['field']=='name']

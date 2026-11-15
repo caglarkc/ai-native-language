@@ -1,7 +1,8 @@
 """Closed C# partial static class fragments, parsed before scalar lowering.
 
-No compiler binding, namespaces, using directives, fields or general project
-build semantics are claimed. Every supplied fragment must participate.
+A single matching block or file-scoped namespace is supported. No compiler
+binding, using directives, fields or general project build semantics are claimed.
+Every supplied fragment must participate.
 """
 import json
 import re
@@ -10,13 +11,14 @@ import sys
 from pathlib import Path
 from .codec import fail
 from .import_syntax_v02 import import_syntax
+from .syntax_namespace_v02 import namespace_units
 
 
 def import_csharp_partial(sources,*,entry_source,entry_name=None,program_id=None,timeout=20):
     if not isinstance(sources,dict) or not 1<=len(sources)<=100 or entry_source not in sources: fail('INVALID_FORMAT','C# source context')
     helper=Path(__file__).parent/'tree_sitter'/'parse.py';dependencies=Path(__file__).resolve().parent.parent/'.agent-local'/'tree-sitter'
     if not dependencies.is_dir(): fail('UNSUPPORTED_FEATURE','Tree-sitter dependencies unavailable')
-    classname=None;visibility=None;members=[];entry_names=[];total=0
+    classname=None;visibility=None;namespace=None;members=[];entry_names=[];total=0
     for path,source in sorted(sources.items()):
         if not isinstance(path,str) or not path.endswith('.cs') or not isinstance(source,str): fail('INVALID_FORMAT','C# source context')
         try: raw=source.encode('utf-8')
@@ -36,7 +38,9 @@ def import_csharp_partial(sources,*,entry_source,entry_name=None,program_id=None
             if len(found)!=1: fail('UNSUPPORTED_FEATURE','C# partial class field')
             return found[0]
         def text(node): return raw[node['start']:node['end']].decode('utf-8')
-        units=children(root)
+        current_namespace,units=namespace_units('csharp',children(root),raw)
+        if namespace is None: namespace=current_namespace
+        elif namespace!=current_namespace: fail('UNRESOLVED_BINDING','C# partial namespace identity')
         if len(units)!=1 or units[0]['type']!='class_declaration': fail('UNSUPPORTED_FEATURE','C# partial static class')
         cls=units[0];parts=children(cls);mods=[text(x) for x in parts if x['type']=='modifier']
         if len(mods)!=len(set(mods)) or not {'static','partial'}<=set(mods) or set(mods)-{'public','internal','static','partial'} or {'public','internal'}<=set(mods): fail('UNSUPPORTED_FEATURE','C# partial class modifiers')
