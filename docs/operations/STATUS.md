@@ -1911,3 +1911,5 @@ Kotlin and C# generation now includes restricted forwarding accessors and data d
 PHP and Lua source generators include the restricted forwarding descriptors and own data definitions, with resource accounting and receiver preservation. Source generation succeeded; neither runtime is installed here, so execution is unverified. Lua's prior bigint restriction remains.
 
 Rust and R source generation includes restricted forwarding descriptors and own data definitions. Source generation succeeded; neither compiler/runtime is installed here and resulting code has not been executed. This does not implement general callable descriptors or default prototypes.
+
+C and C++ now generate the restricted forwarding descriptors and own data definitions, shared by the AMD64-via-C path. One inherited accessor program compiled and ran under C and C++; AMD64 assembly generation succeeded, without execution. General accessor functions and default prototypes remain open.
