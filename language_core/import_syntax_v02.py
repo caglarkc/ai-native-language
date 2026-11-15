@@ -168,6 +168,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind=='binary_expression':
             left_node=field(node,'left');right_node=field(node,'right')
             operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
+            logical={'csharp':{'&&':'and','||':'or'},'kotlin':{'&&':'and','||':'or'},'rust':{'&&':'and','||':'or'},'php':{'&&':'and','||':'or','and':'and','or':'or'},'lua':{'and':'and','or':'or'}}[language].get(operator)
+            if logical is not None:
+                left,lt=expression(left_node,region,scope,depth+1)
+                if lt!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
+                rhs=[];right,rt=expression(right_node,rhs,scope,depth+1)
+                if rt!='bool': fail('UNSUPPORTED_FEATURE','source logical operand')
+                short=ident();constant=[{'op':'const','id':short,'type':{'kind':'bool'},'value':logical=='or'}]
+                entry=ident();yes=ident();no=ident();out=ident();is_and=logical=='and'
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                        {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
+                        {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             allowed=('===','!==','<','>','<=','>=') if language=='php' else ('==','!=','<','>','<=','>=')
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
