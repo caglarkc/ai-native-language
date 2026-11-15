@@ -7,12 +7,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_rust(program, *, effect_manifest=None):
+def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Rust shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -116,7 +122,14 @@ def emit_rust(program, *, effect_manifest=None):
                 out.extend([indent+'        _ => panic!("invalid CFG program counter"),',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression='_as_'+t.kind+'(_global_read(_heap, '+rust_string(op['name'])+')?)'
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];variants={'bool':'Bool','i32':'I32','i64':'I64','bytes':'Bytes','text':'Text','unicode':'Unicode'}
+                out.append(indent+'_global_write(_heap, '+rust_string(op['name'])+', Value::'+variants[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];variants={'bool':'Bool','i32':'I32','i64':'I64','bytes':'Bytes'}
                 args=['Value::'+variants[param.kind]+'('+v(arg)+'.clone())' for arg,param in zip(op['args'],op['params'])]
@@ -168,7 +181,7 @@ def emit_rust(program, *, effect_manifest=None):
            '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Unit }',
            '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
-           '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>> }',
+           '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>, globals:std::collections::HashMap<String,Value> }',
            'impl Heap {',
            ' fn log(&mut self,parts:Vec<String>) { if self.events.len()>=100000 { panic!("RESOURCE_LIMIT") } self.events.push(parts) }',
            ' fn allocate(&mut self,kind:String,fields:Vec<(String,Value)>) -> Result<Option<Rc<RefCell<Obj>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let id=self.sequence; let o=Rc::new(RefCell::new(Obj{id,fields:fields.into_iter().collect()})); self.log(vec!["allocate".into(),id.to_string(),kind]); Ok(Some(o)) }',
@@ -202,6 +215,23 @@ def emit_rust(program, *, effect_manifest=None):
             symbol=rust_string(effect['symbol']);permission=rust_string(effect['permission']);digest=rust_string(effect['artifactSha256'])
             lines.append('    { let symbol='+symbol+'; if !permissions.contains(&'+permission+') { return Err("INVALID_EFFECT_BINDING".into()) }; let bytes=artifacts.get(&symbol).ok_or("INVALID_EFFECT_BINDING")?; if format!("{:x}",sha2::Sha256::digest(bytes))!='+digest+' { return Err("INVALID_EFFECT_BINDING".into()) }; let adapter=adapters.get(&symbol).cloned().ok_or("INVALID_EFFECT_BINDING")?; out.insert(symbol,adapter); }')
         lines.extend(['    Ok(out)','}'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['pub struct Project { heap:Rc<RefCell<Heap>>, contract:String }', 'fn _global_check(name:&str,value:&Value)->bool { match (name,value) {'])
+        for declaration in global_manifest['globals']:
+            raw=declaration['name'].encode('utf-8');name='String::from_utf8(vec!['+', '.join(str(x) for x in raw)+']).unwrap()';t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
+            if kind in ('bool','i32','i64'): pattern={'bool':'Bool','i32':'I32','i64':'I64'}[kind];check='matches!(value,Value::'+pattern+'(_))'
+            elif kind=='bytes': check='matches!(value,Value::Bytes(Some(x)) if x.len()<=1000000 && x.iter().all(|v| *v>=0 && *v<=255))'
+            elif kind=='unicode': check='matches!(value,Value::Unicode(Some(x)) if x.len()<=1000000 && x.iter().all(|v| *v>=0 && *v<=1114111))'+(' || matches!(value,Value::Unicode(None))' if nullable else '')
+            else: check='matches!(value,Value::Text(Some(x)) if x.len()<=1000000)'+(' || matches!(value,Value::Text(None))' if nullable else '')
+            lines.append('  (n,v) if n=='+name+' => '+check.replace('value','v')+',')
+        lines.extend(['  _=>false } }', 'pub fn new_project(initial:std::collections::HashMap<String,Value>)->Result<Project,String> { if initial.len()!='+str(len(global_manifest['globals']))+' { return Err("INVALID_GLOBAL".into()) };'])
+        for declaration in global_manifest['globals']:
+            name=rust_string(declaration['name']);lines.append('  { let name='+name+'; let value=initial.get(&name).ok_or("INVALID_GLOBAL")?; if !_global_check(&name,value) { return Err("INVALID_GLOBAL".into()) } }')
+        lines.extend(['  let heap=Rc::new(RefCell::new(Heap::default())); heap.borrow_mut().globals=initial; Ok(Project { heap,contract:'+rust_string(contract)+' })','}',
+          'fn _global_read(heap:&Rc<RefCell<Heap>>,name:String)->Result<Value,String> { let mut h=heap.borrow_mut(); let value=h.globals.get(&name).cloned().ok_or("INVALID_GLOBAL")?; h.log(vec!["global_load".into(),name]); Ok(value) }',
+          'fn _global_write(heap:&Rc<RefCell<Heap>>,name:String,value:Value)->Result<(),String> { if !_global_check(&name,&value) { return Err("INVALID_GLOBAL".into()) }; let mut h=heap.borrow_mut(); h.log(vec!["global_store".into(),name.clone()]); h.globals.insert(name,value); Ok(()) }'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+': '+typename(param['type']))
@@ -218,7 +248,10 @@ def emit_rust(program, *, effect_manifest=None):
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    if global_manifest is not None: args+=['project:&Project']
     if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
     bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
-    lines.append('pub fn run('+', '.join(args)+') -> Outcome { let heap=Rc::new(RefCell::new(Heap::default()));'+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events=heap.borrow().events.clone(); Outcome { result, events } }')
+    heap_init=('if project.contract!='+rust_string(contract)+' { return Outcome {result:Err("INVALID_GLOBAL".into()),events:vec![]} }; let heap=project.heap.clone(); let event_start=heap.borrow().events.len();' if global_manifest is not None else 'let heap=Rc::new(RefCell::new(Heap::default()));')
+    events=('heap.borrow().events[event_start..].to_vec()' if global_manifest is not None else 'heap.borrow().events.clone()')
+    lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events='+events+'; Outcome { result, events } }')
     return '\n'.join(lines)+'\n'

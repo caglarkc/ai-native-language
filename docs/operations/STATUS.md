@@ -422,3 +422,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# açık global manifestli çoklu public proje için tek sınıf, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; C# derleyicisi yok, derleme/çalıştırma, ABI, ref/array globals ve kapsamlı doğrulama açık.
 
 - Kotlin açık global manifestli çoklu public proje için tek object, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; Kotlin derleyicisi yok, derleme/çalıştırma, ABI, ref/array globals ve kapsamlı doğrulama açık.
+
+- Rust açık global manifestli çoklu public proje için tek kaynak, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; rustc yok, derleme/çalıştırma, ABI, ref/array globals ve kapsamlı doğrulama açık.
