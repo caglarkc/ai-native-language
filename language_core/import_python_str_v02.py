@@ -273,11 +273,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
                     obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
                     if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list append type')
-                    old=ident();length=ident();one=ident();size=ident();new=ident();zero=ident()
-                    region.extend([{'op':'load','id':old,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayNew','id':new,'element':descriptor(t),'length':size},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
-                    slot=ident();result=ident();test=ident();copy_value=ident();next_index=ident()
-                    region.append({'op':'loop','state':[{'id':slot,'initial':zero,'result':result}],'condition':[{'op':'lt','id':test,'left':slot,'right':length}],'test':test,'body':[{'op':'arrayLoad','id':copy_value,'array':old,'index':slot},{'op':'arrayStore','array':new,'index':slot,'value':copy_value},{'op':'add','id':next_index,'left':slot,'right':one}],'next':[next_index]})
-                    region.extend([{'op':'arrayStore','array':new,'index':length,'value':value},{'op':'store','object':obj,'field':'data','value':new},{'op':'store','object':obj,'field':'length','value':size}])
+                    array=ident();length=ident();one=ident();size=ident()
+                    region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayAppend','array':array,'value':value},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Attribute):
                     value,t=expr(item.value,region,scope);obj,kind=expr(item.targets[0].value,region,scope);field=item.targets[0].attr
                     if not kind.startswith('object:') or field not in class_specs[kind[7:]]['fields'] or class_specs[kind[7:]]['fields'][field][1]!=t: fail('UNSUPPORTED_FEATURE','Python object field assignment')

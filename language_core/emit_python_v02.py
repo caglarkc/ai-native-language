@@ -82,6 +82,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLoad':
                 scope[op['id']]=scope[op['array']].element;lines.append(prefix+v(op['id'])+' = _heap.array_load('+v(op['array'])+', '+v(op['index'])+')')
             elif kind=='arrayStore': lines.append(prefix+'_heap.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')')
+            elif kind=='arrayAppend': lines.append(prefix+'_heap.array_append('+v(op['array'])+', '+v(op['value'])+')')
             elif kind=='alloc':
                 scope[op['id']]=Type('ref',op['class']);fields='{'+', '.join(repr(k)+': '+v(x) for k,x in op['fields'].items())+'}'
                 lines.append(prefix+v(op['id'])+' = _heap.allocate('+repr(op['class'])+', '+fields+')')

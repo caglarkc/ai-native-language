@@ -211,6 +211,10 @@ class Heap:
         if type(index) is not int: fail('INVALID_PROGRAM','array index')
         if not 0<=index<len(values): raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
         self._check(element,value);self._log(('array_store',ref.object_id,index));values[index]=value
+    def array_append(self,ref,value):
+        element,values=self._array(ref);self._check(element,value)
+        if len(values)>=1000000 or self._array_elements>=1000000: fail('RESOURCE_LIMIT','array limit')
+        self._log(('array_append',ref.object_id,len(values)));values.append(value);self._array_elements+=1
     def events(self): return tuple(self._events)
 
 @dataclass(frozen=True)

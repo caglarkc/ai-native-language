@@ -202,6 +202,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLoad':
                 t=scope[op['array']].element;typ=typename(t)
                 expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
+            elif kind=='arrayAppend': emitted.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
             elif kind=='arrayStore':
                 emitted.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif kind=='alloc':
@@ -243,7 +244,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
            '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
-           '  private static final class Arr { final int id; final Object[] values; Arr(int id, int n, Object value) { this.id=id; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
+           '  private static final class Arr { final int id; Object[] values; int size; Arr(int id, int n, Object value) { this.id=id; size=n; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
            '  private static final class Heap {',
            '    int sequence=0, elements=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
@@ -253,9 +254,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
            '    void store(Obj obj, String field, Object value) { java.util.Objects.requireNonNull(obj); log("store",obj.id,field); obj.fields.put(field,value); }',
            '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; case "f64" -> new F64(0L); default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
-           '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.values.length; }',
-           '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
-           '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
+           '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.size; }',
+           '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
+           '    void arrayAppend(Arr a,Object value) { java.util.Objects.requireNonNull(a); if(a.size>=1000000 || elements>=1000000) throw new IllegalStateException("RESOURCE_LIMIT"); log("array_append",a.id,a.size); if(a.size==a.values.length) a.values=java.util.Arrays.copyOf(a.values,Math.min(1000000,Math.max(4,a.size*2))); a.values[a.size++]=value; elements++; }',
+           '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
            '  }',
            '  private static byte[] _bytesConcat(byte[] a, byte[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); byte[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
            '  private static int[] _unicodeConcat(int[] a, int[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',
