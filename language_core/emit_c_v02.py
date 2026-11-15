@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_f64
 from .values_v02 import Type
 
 
@@ -22,6 +22,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    reject_f64(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

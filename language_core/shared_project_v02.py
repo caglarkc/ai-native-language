@@ -11,7 +11,7 @@ from .runtime_v02 import evaluate
 from .values_v02 import Heap
 
 def decode_initial_state(state):
-    from .values_v02 import UnicodeText, ByteString
+    from .values_v02 import UnicodeText, ByteString, Float64
     if not isinstance(state,dict) or set(state)!={'format','globals'} or state['format']!='0.1' or not isinstance(state['globals'],list): fail('INVALID_FORMAT','stored global state')
     declarations=[];initial={};names=[]
     for item in state['globals']:
@@ -19,6 +19,7 @@ def decode_initial_state(state):
         name=item['name'];t=_type(item['type']);v=item['initial']
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
         if t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
+        elif t.kind=='f64' and isinstance(v,str) and len(v)==16 and all(x in '0123456789abcdef' for x in v): v=Float64(int(v,16))
         elif t.kind=='bytes' and isinstance(v,list): v=ByteString(tuple(v))
         elif t.kind in ('i32','i64','bigint') and isinstance(v,str):
             try: n=int(v)

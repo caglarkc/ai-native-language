@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_f64
 from .values_v02 import Type
 
 
@@ -22,6 +22,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    reject_f64(program)
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

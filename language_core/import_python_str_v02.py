@@ -5,7 +5,8 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32"):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False):
+    if type(float_profile) is not bool: fail('INVALID_FORMAT','Python float profile')
     if integer_profile not in ('i32','bigint'): fail('INVALID_FORMAT','Python integer profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
     try:
@@ -30,13 +31,14 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     revision=ident()
     def annotation(node):
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
+        if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
     def descriptor(kind): return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
-        if fn.name in names or fn.name in ('len','str','int','bool') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
+        if fn.name in names or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
@@ -45,6 +47,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             binding=global_bindings[node.id];result=ident();region.append({'op':'globalLoad','id':result,'name':binding['name'],'type':descriptor(binding['kind'])});return result,binding['kind']
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
+            if type(value) is float and float_profile:
+                from .values_v02 import Float64
+                region.append({'op':'f64','id':vid,'bits':format(Float64.from_float(value).bits,'016x')});return vid,'f64'
             if isinstance(value,str): region.append({'op':'unicode','id':vid,'points':[ord(c) for c in value]});return vid,'unicode'
             if type(value) is bool: region.append({'op':'const','id':vid,'type':{'kind':'bool'},'value':value});return vid,'bool'
             if type(value) is int and integer_profile=='bigint':
@@ -53,6 +58,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if type(value) is int and -(1<<31)<=value<(1<<31): region.append({'op':'const','id':vid,'type':{'kind':'i32'},'value':str(value)});return vid,'i32'
             fail('UNSUPPORTED_FEATURE','Python literal')
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and isinstance(node.operand,ast.Constant) and type(node.operand.value) is int: return expr(ast.Constant(value=-node.operand.value),region,scope,depth+1)
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and float_profile:
+            value,t=expr(node.operand,region,scope,depth+1)
+            if t!='f64': fail('UNSUPPORTED_FEATURE','Python negation')
+            result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.Not):
             value,t=expr(node.operand,region,scope,depth+1)
             if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
@@ -76,16 +85,22 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             value,kind=expr(node.value,region,scope,depth+1);index,t=expr(node.slice,region,scope,depth+1)
             if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
             result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
-        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.FloorDiv,ast.Mod)):
+        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if lt==rt=='unicode' and isinstance(node.op,ast.Add): operation='unicodeConcat';result_type='unicode'
-            elif lt==rt=='bigint': operation={ast.Add:'add',ast.Sub:'sub',ast.Mult:'mul',ast.FloorDiv:'floorDiv',ast.Mod:'mod'}[type(node.op)];result_type='bigint'
+            elif lt==rt=='f64' and type(node.op) in (ast.Add,ast.Sub,ast.Mult,ast.Div): operation={ast.Add:'f64Add',ast.Sub:'f64Sub',ast.Mult:'f64Mul',ast.Div:'f64Div'}[type(node.op)];result_type='f64'
+            elif lt==rt=='bigint' and not isinstance(node.op,ast.Div): operation={ast.Add:'add',ast.Sub:'sub',ast.Mult:'mul',ast.FloorDiv:'floorDiv',ast.Mod:'mod'}[type(node.op)];result_type='bigint'
             else: fail('UNSUPPORTED_FEATURE','Python arithmetic')
             result=ident();region.append({'op':operation,'id':result,'left':left,'right':right});return result,result_type
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
             comparison=node.ops[0]
+            if lt=='f64':
+                operation={ast.Eq:'f64Eq',ast.NotEq:'f64Eq',ast.Lt:'f64Lt',ast.LtE:'f64Le',ast.Gt:'f64Gt',ast.GtE:'f64Ge'}[type(comparison)];result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
+                if isinstance(comparison,ast.NotEq):
+                    inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
+                return result,'bool'
             if isinstance(comparison,(ast.Eq,ast.NotEq)):
                 if lt not in ('unicode','i32','bigint','bool'): fail('UNSUPPORTED_FEATURE','Python equality')
                 operation='unicodeEquals' if lt=='unicode' else 'eq'
@@ -121,12 +136,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     for fn in nodes:
         fid,kinds,returns=signatures[fn.name];params=[];scope={};body=[]
         for arg,t in zip(fn.args.args,kinds):
-            if arg.arg in signatures or arg.arg in ('len','str','int','bool'): fail('UNSUPPORTED_FEATURE','call target shadowing')
+            if arg.arg in signatures or arg.arg in ('len','str','int','bool','float'): fail('UNSUPPORTED_FEATURE','call target shadowing')
             value=ident();params.append({'id':value,'type':descriptor(t)});scope[arg.arg]=(value,t)
         # Python treats an assignment anywhere in a function as a local binding.
         # Reject shadowing up front even when the assignment occurs in a branch.
         for item in ast.walk(fn):
-            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool'}):
+            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool','float'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
         expansion=[0]
         def statements(items,scope,depth=0,*,branch=False,loop=False):

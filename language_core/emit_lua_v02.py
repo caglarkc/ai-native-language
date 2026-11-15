@@ -1,6 +1,6 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_f64
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
@@ -19,6 +19,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    reject_f64(program)
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')

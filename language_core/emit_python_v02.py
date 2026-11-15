@@ -18,8 +18,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
-    lines[-1:-1]=['def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
+    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
     if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
     extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
@@ -55,6 +55,10 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 elif t.kind=='bigint': expr='bounded_bigint('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+')';out=t
                 else: expr='_wrap('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+', '+t.kind[1:]+')';out=t
                 scope[op['id']]=out;lines.append(prefix+v(op['id'])+' = '+expr)
+            elif kind=='f64': scope[op['id']]=Type('f64');lines.append(prefix+v(op['id'])+' = Float64('+str(int(op['bits'],16))+')')
+            elif kind=='f64Neg': scope[op['id']]=Type('f64');lines.append(prefix+v(op['id'])+' = Float64('+v(op['value'])+'.bits ^ (1 << 63))')
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');lines.append(prefix+v(op['id'])+' = _fop('+v(op['left'])+', '+v(op['right'])+', '+repr(kind)+')')
             elif kind=='i32ToBigint': scope[op['id']]=Type('bigint');lines.append(prefix+v(op['id'])+' = '+v(op['value']))
             elif kind=='unicodeAtBig': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.at('+v(op['index'])+')')
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = ByteString('+repr(tuple(op['units']))+')')
@@ -147,6 +151,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
+        if kind=='f64':
+            lines.append('    if type('+name+') is not Float64: raise ValueError("invalid input")');continue
         if kind=='bigint':
             lines.append('    bounded_bigint('+name+')');continue
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')

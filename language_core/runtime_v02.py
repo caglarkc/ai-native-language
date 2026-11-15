@@ -6,7 +6,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Type, VMThrow, bounded_bigint, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, Type, VMThrow, bounded_bigint, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -54,7 +54,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -112,6 +112,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind in ('floorDiv','mod') and left.kind!='bigint': fail('INVALID_PROGRAM','bigint division operands')
                 if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
+            elif kind=='f64':
+                record(op,('op','id','bits'))
+                if not isinstance(op['bits'],str) or not re.fullmatch(r'[0-9a-f]{16}',op['bits']): fail('INVALID_PROGRAM','binary64 bits')
+                new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind=='f64Neg':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','binary64 operand')
+                new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                record(op,('op','id','left','right'))
+                if resolve(scope,op['left'])!=Type('f64') or resolve(scope,op['right'])!=Type('f64'): fail('INVALID_PROGRAM','binary64 operands')
+                new_id(op['id']);scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64')
             elif kind=='i32ToBigint':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','bigint conversion')
@@ -289,6 +301,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
         elif t.kind=='bytes': valid=type(value) is ByteString
+        elif t.kind=='f64': valid=type(value) is Float64
         elif t.kind=='bigint':
             valid=type(value) is int
             if valid: bounded_bigint(value,max_bigint_digits)
@@ -343,6 +356,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='f64': scope[op['id']]=Float64(int(op['bits'],16))
+                elif kind=='f64Neg': scope[op['id']]=Float64(scope[op['value']].bits ^ (1<<63))
+                elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                    a=scope[op['left']].to_float();b=scope[op['right']].to_float()
+                    if kind=='f64Div' and b==0.0: raise VMThrow('python.ZeroDivisionError')
+                    result=a+b if kind=='f64Add' else a-b if kind=='f64Sub' else a*b if kind=='f64Mul' else a/b if kind=='f64Div' else a==b if kind=='f64Eq' else a<b if kind=='f64Lt' else a<=b if kind=='f64Le' else a>b if kind=='f64Gt' else a>=b
+                    scope[op['id']]=Float64.from_float(result) if kind in ('f64Add','f64Sub','f64Mul','f64Div') else result
                 elif kind=='i32ToBigint': scope[op['id']]=scope[op['value']]
                 elif kind=='unicodeAtBig': scope[op['id']]=scope[op['text']].at(scope[op['index']])
                 elif kind=='bytes': scope[op['id']]=ByteString(tuple(op['units']))

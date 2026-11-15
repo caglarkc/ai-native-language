@@ -72,6 +72,21 @@ class UnicodeText:
         if not 0<=index<len(self.points): raise VMThrow('python.IndexError')
         return UnicodeText((self.points[index],))
 
+@dataclass(frozen=True)
+class Float64:
+    """IEEE binary64 payload; arithmetic NaN payloads are host-dependent."""
+    bits: int
+    def __post_init__(self):
+        if type(self.bits) is not int or not 0<=self.bits<1<<64: fail('INVALID_PROGRAM','binary64 bits')
+    @classmethod
+    def from_float(cls,value):
+        import struct
+        if type(value) is not float: fail('INVALID_PROGRAM','binary64 value')
+        return cls(int.from_bytes(struct.pack('>d',value),'big'))
+    def to_float(self):
+        import struct
+        return struct.unpack('>d',self.bits.to_bytes(8,'big'))[0]
+
 def bounded_bigint(value,limit=4096):
     """Bound arbitrary precision integers to 4096 decimal digits."""
     if type(limit) is not int or not 1<=limit<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
@@ -100,7 +115,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -110,7 +125,7 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class Ref:
@@ -136,6 +151,7 @@ class Heap:
             fail('INVALID_PROGRAM','null value')
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
+        if t.kind=='f64' and type(value) is Float64: return
         if t.kind=='bigint' and type(value) is int: bounded_bigint(value);return
         if t.kind=='text' and isinstance(value,Text): return
         if t.kind=='unicode' and isinstance(value,UnicodeText): return
@@ -176,7 +192,7 @@ class Heap:
         if len(self._objects)+len(self._arrays)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
         identifier=secrets.token_hex(16)
         while identifier in self._objects or identifier in self._arrays: identifier=secrets.token_hex(16)
-        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else None
+        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else Float64(0) if element.kind=='f64' else None
         self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
         return Ref(self._heap_id,identifier)
     def _array(self,ref):
