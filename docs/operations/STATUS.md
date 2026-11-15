@@ -1963,3 +1963,5 @@ Swift generation now supports the partial default prototype model; one inherited
 C/C++ and the AMD64-via-C path now emit the partial default prototype model. Identity/membership and reassigned-builtin enumeration examples compiled and ran under C and C++; AMD64 assembly was generated without execution. Builtin function values and general property attributes remain unsupported.
 
 Rust generation includes the partial default prototype model; only source generation was checked. The Rust compiler is unavailable, so borrow checking and execution remain unverified. Builtin function values, symbols and full descriptor semantics remain unsupported.
+
+Kotlin and C# source generation includes the partial default prototype model. Only source generation was checked because these compilers are unavailable here; builtin function values, symbols and general property descriptors remain unsupported.
