@@ -11,9 +11,12 @@ from .emit_java_v02 import emit_java
 from .emit_go_v02 import emit_go
 from .emit_csharp_v02 import emit_csharp
 from .emit_rust_v02 import emit_rust
-from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound
+from .emit_c_v02 import emit_c, emit_cpp
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound
 
 _TARGETS = {
+    'c': (emit_c, emit_c_bound, 'c-region-primitive', 'program.c', 'clang'),
+    'cpp': (emit_cpp, emit_cpp_bound, 'cpp-region-primitive', 'program.cpp', 'clang'),
     'rust': (emit_rust, emit_rust_bound, 'rust-region-primitive', 'program.rs', 'rustc'),
     'csharp': (emit_csharp, emit_csharp_bound, 'csharp-region-primitive', 'Program.cs', 'dotnet'),
     'go': (emit_go, emit_go_bound, 'go-region-primitive', 'program.go', 'go-toolchain'),
@@ -22,7 +25,7 @@ _TARGETS = {
     'javascript': (emit_javascript, emit_javascript_bound, 'javascript-region', 'program.js', 'node'),
     'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
 }
-_PLANNED = ('cpp', 'c', 'php', 'kotlin',
+_PLANNED = ('php', 'kotlin',
             'lua', 'amd64-sysv', 'swift', 'ruby', 'dart', 'r')
 
 

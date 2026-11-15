@@ -242,3 +242,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust P/0.2 primitive kaynak/target/manifest yolu eklendi: fonksiyon/call, if/loop/CFG, sayısal işlemler ve return; rustc bulunmadığı için yalnız kaynak üretimi smoke, derleme/çalıştırma yok. Text/Unicode, heap ve exception region ret; tam toolchain/ayar bağı açık.
 
 - Rust P/0.2 UTF-16/Python Unicode, nesne/dizi heap, sınırlı throw/handler/finally kaynak üretimi eklendi; try bölgelerinde return açık ret. Yalnız Unicode ve heap/try kaynak üretildi: rustc yok, derleme, çalıştırma ve iz karşılaştırması yapılmadı. Olay alanları metin ve kimlikler yerel sıralı; interpreter ile temsili eşdeğerlik açık risk.
+
+- C11/C++17 P/0.2 primitive fonksiyon/call, if/loop/CFG, aritmetik ve tagged sonuç kaynak üretimi, bağımsız hedef profilleri eklendi. Clang/clang++ ile i32 taşma ve iki CFG dalı temel smoke geçti. Text/Unicode, heap, try henüz ret; exact-width iki tümleyen ve derleyici/ABI sınırları sözleşmede açık. Kapsamlı doğrulama yapılmadı.
