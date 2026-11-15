@@ -19,7 +19,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -149,6 +149,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
+            elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictGet': t=scope[op['dict']].element;expression=cast(t,'_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+')')
+            elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
+            elif kind=='dictDelete': out.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
@@ -178,14 +183,20 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  private class VMThrow(val type: String): RuntimeException()',
            '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
+           '  internal class Dict(val id:Int, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
-           '    var sequence=0; var elements=0; val events=mutableListOf<Any>()',
+           '    var sequence=0; var elements=0; var keyUnits=0; val events=mutableListOf<Any>()',
            '    var effects:Map<String,(List<Any>)->Any> = emptyMap()',
            '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
+           '    fun dictNew():Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence); log("dict_new",d.id); return d }',
+           '    fun dictLength(d:Dict?):Int { if(d==null) throw VMThrow("java.lang.NullPointerException"); log("dict_length",d.id); return d.values.size }',
+           '    fun dictGet(d:Dict?,k:IntArray?):Any? { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_get",d.id,key); return d.values[key] }',
+           '    fun dictSet(d:Dict?,k:IntArray?,v:Any?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); val fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+key.size>1000000)) error("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values[key]=v; if(fresh) { elements++; keyUnits+=key.size } }',
+           '    fun dictDelete(d:Dict?,k:IntArray?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_delete",d.id,key); d.values.remove(key); elements--; keyUnits-=key.size }',
            '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; "f64" -> F64(0L); else -> null }; val a=Arr(++sequence,MutableList(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',

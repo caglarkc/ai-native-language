@@ -538,3 +538,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dinamik P dictionary Ruby, Go ve Java üreticilerine bağlandı. Ekle/sil/oku örneği Ruby ve Java'da 7 döndürdü; Go kaynağı derlendi. Anahtarlar Unicode kod noktalarını korur; olay kimlikleri/eşdeğerliği ve kapsamlı testler henüz doğrulanmadı.
 
 - Dinamik P dictionary Swift ve Dart VM üreticilerine bağlandı; ekle/sil/oku örneği ikisinde 7 döndürdü. Swift'in mevcut Event biçimi dictionary anahtarını taşımıyor; olay izi eşdeğerliği iddia edilmez. Heap doğrulaması nullable dictionary dizilerini ve Go'nun bu dizilerde null varsayılanını da düzenler; kapsamlı test yapılmadı.
+
+- Dinamik P dictionary C# ve Kotlin kaynak üreticilerine bağlandı; Python ekle/sil/oku örneğinin kaynakları üretildi. Derleyiciler yerel olarak bulunmadığından bu iki hedef çalıştırılmadı; kapsamlı testler ve olay eşdeğerliği doğrulanmadı.
