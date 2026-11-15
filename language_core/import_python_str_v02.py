@@ -5,7 +5,7 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
     try:
         if len(source.encode('utf-8'))>1024*1024: fail('RESOURCE_LIMIT','source size')
@@ -184,5 +184,8 @@ def import_python(source,*,program_id=None,entry_name=None):
                 else: fail('UNSUPPORTED_FEATURE','Python str statement')
             return region
         body=statements(fn.body,scope);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+    if symbol_metadata is not None:
+        if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
+        symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

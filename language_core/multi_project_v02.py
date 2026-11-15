@@ -124,6 +124,16 @@ class MultiProject:
         if set(manifest)=={'format','entryPackage','entry','byteStrings','sources'}:
             from .import_go_graph_v02 import verify_go_graph_sources
             verify_go_graph_sources(manifest,sources)
+        elif set(manifest)=={'format','entryModule','entry','sources'}:
+            records=manifest['sources']
+            if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','Python graph source set')
+            names=[]
+            for record in records:
+                if not isinstance(record,dict) or set(record)!={'path','module','sha256'}: fail('INVALID_FORMAT','Python graph source record')
+                name=record['path'];raw=sources.get(name)
+                if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=record['sha256']: fail('INTEGRITY_FAILURE','Python source artifact')
+                names.append(name)
+            if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Python graph source set')
         elif validate_manifest(manifest,sources)!=entry['sourceManifestHash']: fail('INTEGRITY_FAILURE','source manifest hash')
         return True
     def emit(self,module,name,target,*,expected_collection):
