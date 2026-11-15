@@ -37,7 +37,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
         items=flatten_sequence(items)
         for position,item in enumerate(items):
             kind=item['kind'];tail=items[position+1:]
-            if kind in ('local','globalSet','arraySet'):
+            if kind in ('local','globalSet','arraySet','objectSet'):
                 block['body'].extend(leaf(item,scope,depth+1));continue
             if kind=='return':
                 block['body'].extend(leaf(item,scope,depth+1));block['term']={'kind':'yieldUnit'};return
