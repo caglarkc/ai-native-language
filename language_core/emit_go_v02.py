@@ -38,7 +38,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
@@ -46,6 +46,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
         return False
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False,in_try=False):
         nonlocal sequence
@@ -64,6 +71,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 if in_try: lines.append(indent+'panic(completion{value:'+ (v(op['value']) if kind=='return' else 'nil') +'})')
                 else: lines.append(indent+('return '+v(op['value']) if kind=='return' else 'return nil' if top else 'return'))
                 continue
+            if kind=='cfgJump':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal CFG jump')
+                lines.append(indent+'panic(cfgJump{target:'+go_string(op['target'])+',args:[]any{'+', '.join(v(x) for x in op['args'])+'}})');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Go 0.2 nonterminal throw')
                 lines.append(indent+'panic(vmThrow{kind:'+v(op['value'])+'.kind,payload:'+v(op['value'])+'})');continue
@@ -120,6 +130,30 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                     out.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'continue _cfg'+uid]);return out
                 entry=blocks[op['entry']]
                 if entry['params']: lines.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
+                if has_cfg_jump:
+                    lines.extend([indent+'_pc'+uid+' := '+str(numbers[op['entry']]),indent+'_done'+uid+' := false',indent+'for !_done'+uid+' {',indent+'\tfunc() {',indent+'\t\tdefer func() {',indent+'\t\t\tif _panic := recover(); _panic != nil {',indent+'\t\t\t\t_jump, _ok := _panic.(cfgJump); if !_ok { panic(_panic) }',indent+'\t\t\t\tswitch _jump.target {'])
+                    for block in op['blocks']:
+                        level=indent+'\t\t\t\t';lines.append(level+'case '+go_string(block['id'])+':')
+                        for i,param in enumerate(block['params']): lines.append(level+'\t'+v(param['id'])+' = _jump.args['+str(i)+'].('+typename(param['type'])+')')
+                        lines.append(level+'\t_pc'+uid+' = '+str(numbers[block['id']]))
+                    lines.extend([indent+'\t\t\t\tdefault: panic(_panic)',indent+'\t\t\t\t}',indent+'\t\t\t}',indent+'\t\t}()',indent+'\t\tswitch _pc'+uid+' {'])
+                    def jump_edge(target,args,level):
+                        params=blocks[target]['params'];out=[]
+                        if params: out.append(level+', '.join(v(p['id']) for p in params)+' = '+', '.join(v(x) for x in args))
+                        out.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'return']);return out
+                    for block in op['blocks']:
+                        local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});lines.append(indent+'\t\tcase '+str(numbers[block['id']])+':')
+                        lines.extend(lower(block['body'],local,indent+'\t\t\t',top=top,in_try=True));term=block['term'];level=indent+'\t\t\t'
+                        if terminal(block['body']): pass
+                        elif term['kind']=='yield': lines.extend([level+v(op['id'])+' = '+v(term['value']),level+'_done'+uid+' = true',level+'return'])
+                        elif term['kind']=='yieldUnit': lines.extend([level+'_done'+uid+' = true',level+'return'])
+                        elif term['kind']=='jump': lines.extend(jump_edge(term['target'],term['args'],level))
+                        else:
+                            lines.append(level+'if '+v(term['condition'])+' {');lines.extend(jump_edge(term['trueTarget'],term['trueArgs'],level+'\t'));lines.append(level+'} else {');lines.extend(jump_edge(term['falseTarget'],term['falseArgs'],level+'\t'));lines.append(level+'}')
+                    lines.extend([indent+'\t\tdefault: panic("invalid CFG program counter")',indent+'\t\t}',indent+'\t}()',indent+'}'])
+                    if terminal([op]): lines.append(indent+'panic("unreachable CFG exit")')
+                    if kind=='cfg': scope[op['id']]=op['type']
+                    continue
                 lines.extend([indent+'_pc'+uid+' := '+str(numbers[op['entry']]),indent+'_cfg'+uid+':',indent+'for {',indent+'\tswitch _pc'+uid+' {'])
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});lines.append(indent+'\tcase '+str(numbers[block['id']])+':')
@@ -324,6 +358,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
           'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(name,value) }',
           'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=value }'])
+    if has_cfg_jump: lines.append('type cfgJump struct { target string; args []any }')
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+' '+typename(param['type']))
