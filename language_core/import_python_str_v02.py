@@ -7,7 +7,7 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode
+from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode, delete_stride
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
@@ -173,7 +173,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted
         return result
     def slice_range(node,obj,region,scope,depth):
-        if node.step is not None and not (isinstance(node.step,ast.Constant) and (node.step.value is None or type(node.step.value) is int and node.step.value==1)): fail('UNSUPPORTED_FEATURE','Python slice step')
+        if literal_step(node)!=1: fail('UNSUPPORTED_FEATURE','Python slice step')
         operands=[]
         for part in (node.lower,node.upper):
             if part is None or isinstance(part,ast.Constant) and part.value is None: operands.append(None);continue
@@ -185,6 +185,33 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         start=zero if operands[0] is None else normalize_bound(region,ident,*operands[0],length)
         end=length if operands[1] is None else normalize_bound(region,ident,*operands[1],length)
         end=ordered_end(region,ident,start,end)
+        return array,length,start,end
+    def literal_step(node):
+        step=node.step
+        if step is None or isinstance(step,ast.Constant) and step.value is None: return 1
+        try: stride=ast.literal_eval(step)
+        except (ValueError,TypeError,SyntaxError,MemoryError,RecursionError): fail('UNSUPPORTED_FEATURE','Python slice step')
+        if type(stride) is not int or stride==0: fail('UNSUPPORTED_FEATURE','Python slice step')
+        return max(-1000001,min(1000001,stride))
+    def strided_range(node,obj,kind,stride,region,scope,depth):
+        operands=[]
+        for part in (node.lower,node.upper):
+            if part is None or isinstance(part,ast.Constant) and part.value is None: operands.append(None);continue
+            bound,bt=expr(part,region,scope,depth+1)
+            if bt=='bool': bound=bool_as_integer(bound,'i32',region);bt='i32'
+            if bt not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','Python slice bound type')
+            operands.append((bound,bt))
+        length=ident();zero=ident()
+        if kind=='unicode': array=obj;region.append({'op':'unicodeLength','id':length,'text':obj})
+        else: array=ident();region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'load','id':array,'object':obj,'field':'data'}])
+        region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
+        if stride>0:
+            start=zero if operands[0] is None else normalize_bound(region,ident,*operands[0],length)
+            end=length if operands[1] is None else normalize_bound(region,ident,*operands[1],length)
+        else:
+            minus_one=ident();last=ident();region.extend([{'op':'const','id':minus_one,'type':{'kind':'i32'},'value':'-1'},{'op':'add','id':last,'left':length,'right':minus_one}])
+            start=last if operands[0] is None else normalize_reverse_bound(region,ident,*operands[0],length)
+            end=minus_one if operands[1] is None else normalize_reverse_bound(region,ident,*operands[1],length)
         return array,length,start,end
     def list_index(obj,index,region,message='list index out of range'):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
@@ -439,31 +466,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if isinstance(node.slice,ast.Slice):
                 if kind=='unicode' and node.slice.lower is None and node.slice.upper is None and node.slice.step is None: return value,kind
                 if kind!='unicode' and not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python slice operand')
-                step=node.slice.step;stride=1
-                if step is not None and not (isinstance(step,ast.Constant) and step.value is None):
-                    try: stride=ast.literal_eval(step)
-                    except (ValueError,TypeError,SyntaxError,MemoryError,RecursionError): fail('UNSUPPORTED_FEATURE','Python slice step')
-                    if type(stride) is not int or stride==0: fail('UNSUPPORTED_FEATURE','Python slice step')
+                stride=literal_step(node.slice)
                 if stride!=1 or kind=='unicode':
-                    operands=[]
-                    for part in (node.slice.lower,node.slice.upper):
-                        if part is None or isinstance(part,ast.Constant) and part.value is None: operands.append(None);continue
-                        bound,bt=expr(part,region,scope,depth+1)
-                        if bt=='bool': bound=bool_as_integer(bound,'i32',region);bt='i32'
-                        if bt not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','Python slice bound type')
-                        operands.append((bound,bt))
-                    length=ident();zero=ident()
-                    if kind=='unicode': array=value;region.append({'op':'unicodeLength','id':length,'text':value})
-                    else: array=ident();region.extend([{'op':'load','id':length,'object':value,'field':'length'},{'op':'load','id':array,'object':value,'field':'data'}])
-                    region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
-                    if stride>0:
-                        start=zero if operands[0] is None else normalize_bound(region,ident,*operands[0],length)
-                        end=length if operands[1] is None else normalize_bound(region,ident,*operands[1],length)
-                    else:
-                        minus_one=ident();last=ident();region.extend([{'op':'const','id':minus_one,'type':{'kind':'i32'},'value':'-1'},{'op':'add','id':last,'left':length,'right':minus_one}])
-                        start=last if operands[0] is None else normalize_reverse_bound(region,ident,*operands[0],length)
-                        end=minus_one if operands[1] is None else normalize_reverse_bound(region,ident,*operands[1],length)
-                    stride=max(-1000001,min(1000001,stride))
+                    array,length,start,end=strided_range(node.slice,value,kind,stride,region,scope,depth)
                     if kind=='unicode': return stride_unicode(region,ident,value,start,end,stride),'unicode'
                     element=kind[5:];stored='dynamic' if element=='unicode' else element
                     if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python slice element type')
@@ -680,7 +685,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     obj,kind=expr(item.targets[0].value,region,scope)
                     if isinstance(item.targets[0].slice,ast.Slice):
                         if not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python slice deletion')
-                        array,length,start,end=slice_range(item.targets[0].slice,obj,region,scope,depth);new_length=delete_range(region,ident,array,length,start,end);region.append({'op':'store','object':obj,'field':'length','value':new_length});continue
+                        stride=literal_step(item.targets[0].slice)
+                        if stride==1:
+                            array,length,start,end=slice_range(item.targets[0].slice,obj,region,scope,depth);new_length=delete_range(region,ident,array,length,start,end)
+                        else:
+                            array,length,start,end=strided_range(item.targets[0].slice,obj,kind,stride,region,scope,depth);new_length=delete_stride(region,ident,array,length,start,end,stride)
+                        region.append({'op':'store','object':obj,'field':'length','value':new_length});continue
                     key,kt=expr(item.targets[0].slice,region,scope)
                     if kind.startswith('list:'):
                         index=list_index_value(key,kt,region,'list assignment index out of range');array,index=list_index(obj,index,region,'list assignment index out of range')

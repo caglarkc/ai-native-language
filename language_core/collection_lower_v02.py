@@ -6,12 +6,12 @@ mutating; they do not claim native allocation or garbage-collection parity.
 """
 
 
-def _choose(region, ident, condition, yes_value, no_value, kind, yes_body=()):
+def _choose(region, ident, condition, yes_value, no_value, kind, yes_body=(), no_body=()):
     entry, yes, no, result = (ident() for _ in range(4))
     blocks = [
         {'id': entry, 'params': [], 'body': [], 'term': {'kind': 'branch', 'condition': condition, 'trueTarget': yes, 'trueArgs': [], 'falseTarget': no, 'falseArgs': []}},
         {'id': yes, 'params': [], 'body': list(yes_body), 'term': {'kind': 'yield', 'value': yes_value}},
-        {'id': no, 'params': [], 'body': [], 'term': {'kind': 'yield', 'value': no_value}},
+        {'id': no, 'params': [], 'body': list(no_body), 'term': {'kind': 'yield', 'value': no_value}},
     ]
     blocks.sort(key=lambda block: block['id'])
     region.append({'op': 'cfg', 'id': result, 'type': {'kind': kind}, 'entry': entry, 'args': [], 'blocks': blocks})
@@ -167,3 +167,35 @@ def stride_unicode(region, ident, text, start, end, step):
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta}],
                     'next':[next_cursor,next_value]}])
     return result_value
+
+
+def delete_stride(region, ident, array, length, start, end, step):
+    """Delete a proved progression in one stable compaction pass."""
+    zero,one,delta,mask,cursor,cursor_final,count,count_final,test,next_cursor,next_count,truth=(ident() for _ in range(12))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},
+                   {'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},
+                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
+                   {'op':'const','id':truth,'type':{'kind':'bool'},'value':True},
+                   {'op':'arrayNew','id':mask,'element':{'kind':'bool'},'length':length},
+                   {'op':'loop','state':[{'id':cursor,'initial':start,'result':cursor_final},{'id':count,'initial':zero,'result':count_final}],
+                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'body':[{'op':'arrayStore','array':mask,'index':cursor,'value':truth},
+                            {'op':'add','id':next_cursor,'left':cursor,'right':delta},
+                            {'op':'add','id':next_count,'left':count,'right':one}], 'next':[next_cursor,next_count]}])
+    read,write,read_final,write_final,condition,selected,item,incremented,next_write,next_read=(ident() for _ in range(10))
+    keep=[{'op':'arrayLoad','id':item,'array':array,'index':read}, {'op':'arrayStore','array':array,'index':write,'value':item},
+          {'op':'add','id':incremented,'left':write,'right':one}]
+    branch=[];next_write=_choose(branch,ident,selected,write,incremented,'i32',no_body=keep)
+    compact={'op':'loop','state':[{'id':read,'initial':zero,'result':read_final},{'id':write,'initial':zero,'result':write_final}],
+             'condition':[{'op':'lt','id':condition,'left':read,'right':length}],'test':condition,
+             'body':[{'op':'arrayLoad','id':selected,'array':mask,'index':read},*branch,{'op':'add','id':next_read,'left':read,'right':one}],
+             'next':[next_read,next_write]}
+    remaining,remaining_final,rem_test,next_remaining=(ident() for _ in range(4))
+    shrink={'op':'loop','state':[{'id':remaining,'initial':count_final,'result':remaining_final}],
+            'condition':[{'op':'lt','id':rem_test,'left':zero,'right':remaining}],'test':rem_test,
+            'body':[{'op':'arrayPop','array':array},{'op':'sub','id':next_remaining,'left':remaining,'right':one}], 'next':[next_remaining]}
+    active,new_length=ident(),ident()
+    region.extend([{'op':'lt','id':active,'left':zero,'right':count_final},
+                   {'op':'if','condition':active,'then':[compact,shrink],'else':[]},
+                   {'op':'sub','id':new_length,'left':length,'right':count_final}])
+    return new_length
