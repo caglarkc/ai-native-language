@@ -109,6 +109,13 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 if field_type!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':loaded});loaded=boxed
                 region.append({'op':'dictSet','dict':out,'key':key,'value':loaded})
             return out,'env'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='new.env':
+            if 'new.env' in scope or 'new.env' in functions or 'emptyenv' in scope or 'emptyenv' in functions: fail('UNSUPPORTED_FEATURE','R masked environment constructor')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=2 or text(field(args[0],'name'))!='parent': fail('UNSUPPORTED_FEATURE','R new.env arguments')
+            parent=field(args[0],'value')
+            if parent['type']!='call' or field(parent,'function')['type']!='identifier' or text(field(parent,'function'))!='emptyenv' or children(field(parent,'arguments')): fail('UNSUPPORTED_FEATURE','R environment parent')
+            out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}});return out,'env'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='list':
             if 'list' in scope or 'list' in functions: fail('UNSUPPORTED_FEATURE','R masked list function')
             values={};types={}
