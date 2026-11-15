@@ -95,7 +95,18 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() };e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
         return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":true,"value":e.expr(spec.Values[0],0)}
     case *ast.AssignStmt:
-        if len(n.Lhs)!=1 || len(n.Rhs)!=1 || (n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN) { reject() }
+        if len(n.Lhs)!=1 || len(n.Rhs)!=1 { reject() }
+        if n.Tok==token.ADD_ASSIGN || n.Tok==token.SUB_ASSIGN || n.Tok==token.MUL_ASSIGN {
+            var obj types.Object
+            switch target:=n.Lhs[0].(type) { case *ast.Ident: obj=e.info.Uses[target]; case *ast.SelectorExpr: obj=e.info.Uses[target.Sel]; default: reject() }
+            if obj==nil { reject() }; t:=kind(obj.Type()); if t!="i32" && t!="i64" { reject() }
+            left:=e.expr(n.Lhs[0],0);right:=e.expr(n.Rhs[0],0);if right["type"]!=t { reject() }
+            op:="add";if n.Tok==token.SUB_ASSIGN { op="sub" };if n.Tok==token.MUL_ASSIGN { op="mul" }
+            value:=map[string]any{"kind":"binary","type":t,"op":op,"left":left,"right":right}
+            if name,ok:=e.vars[obj]; ok { return map[string]any{"kind":"local","name":name,"type":t,"new":false,"value":value} }
+            if name,ok:=e.globals[obj]; ok { return map[string]any{"kind":"globalSet","name":name,"type":t,"value":value} };reject()
+        }
+        if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() }
         if selector,ok:=n.Lhs[0].(*ast.SelectorExpr); ok {
             if n.Tok!=token.ASSIGN { reject() }; name,ok:=e.globals[e.info.Uses[selector.Sel]]; if !ok { reject() }
             return map[string]any{"kind":"globalSet","name":name,"type":kind(e.info.TypeOf(selector)),"value":e.expr(n.Rhs[0],0)}
