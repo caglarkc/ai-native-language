@@ -2123,3 +2123,5 @@ A new P iterator completion guard now runs body finalizers before closing on ret
 Java and Go now lower the iterator completion guard across finally. The failing-close-after-return example produced JavaScript TypeError, and the continue-then-break example returned true in both compiled targets. Broader completion combinations and the other target runtimes remain unverified.
 
 Ruby and Dart now lower iterator completion guards across finally. The continue-then-break example returned true, and the failing close after a return/finally produced JavaScript TypeError in both runtimes. More completion combinations remain unverified.
+
+Swift now lowers iterator completion guards across finally. The continue-then-break example returned true and the failing-close-after-return example produced JavaScript TypeError. Other completion combinations and Swift closure reclamation remain unverified.

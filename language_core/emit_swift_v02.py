@@ -37,7 +37,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try' and has_cfg_jump:
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -47,7 +47,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -59,7 +59,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard') or item.get('op')=='try' and contains_return([item]): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -99,6 +99,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal throw')
                 out.append(indent+'throw VMError.thrown('+text(op['type'])+')');continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);pending='_iteratorPending'+uid;out.append(indent+'var '+pending+': Error? = nil');out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_try=True));out.append(indent+'} catch { '+pending+' = error }');out.append(indent+'if let _iteratorError'+uid+' = '+pending+' {');out.append(indent+'  if let _iteratorJump'+uid+' = _iteratorError'+uid+' as? _CfgJump, _iteratorJump'+uid+'.target == '+text(op['continueTarget'])+' { throw _iteratorError'+uid+' }');out.append(indent+'  if _iteratorError'+uid+' is _CfgJump || _iteratorError'+uid+' is _ReturnSignal {');out.append(indent+'    if try !_heap.jsIteratorDone('+iterator+') { try _heap.jsIteratorClose('+iterator+') }');out.append(indent+'  } else if let _languageError'+uid+' = _iteratorError'+uid+' as? VMError {');out.append(indent+'    if case .unsupported = _languageError'+uid+' { throw _languageError'+uid+' }');out.append(indent+'    do { if try !_heap.jsIteratorDone('+iterator+') { try _heap.jsIteratorClose('+iterator+') } } catch let _closeError as VMError { if case .unsupported = _closeError { throw _closeError } }');out.append(indent+'  }');out.append(indent+'  throw _iteratorError'+uid);out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_try=in_try));out.append(indent+'} catch let _iteratorError as VMError {');out.append(indent+'  if case .unsupported = _iteratorError { throw _iteratorError }');out.append(indent+'  do { if try !_heap.jsIteratorDone('+v(op['iterator'])+') { try _heap.jsIteratorClose('+v(op['iterator'])+') } } catch let _closeError as VMError { if case .unsupported = _closeError { throw _closeError } }');out.append(indent+'  throw _iteratorError');out.append(indent+'}');continue
             if kind=='try':
