@@ -761,3 +761,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Dart shared dictionary ABI `referenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Dart smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.
 
 - Swift shared dictionary ABI `referenceKind`/`referenceValue` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Swift smoke'ta 42/8 verdi (CFG uyarıları mevcut). Nullable/nested dict/array ve kapsamlı doğrulama açık.
+
+- C/C++ shared dictionary ABI `newDictionaryRef` ile sahipli nominal nesne/list değerlerini ve heap/nominal girdi kontrolünü destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi C11/C++17 smoke'ta 42/8 verdi. AMD64 SysV assembly üretildi, çalıştırılmadı. Nullable/nested dict/array, hostile-host ve kapsamlı doğrulama açık.
