@@ -1979,3 +1979,5 @@ The JS/TS importer now routes empty literals and directly identified ordinary-ob
 Java and Go now generate the selected Object.prototype builtin-function identity and invocation model. One combined typeof, toString, hasOwnProperty, propertyIsEnumerable, isPrototypeOf and valueOf example compiled and ran under each. Primitive receiver boxing, remaining builtins, symbols and full callable semantics remain unsupported.
 
 Ruby and Dart now generate the selected Object.prototype builtin-function identity and invocation model. One combined typeof, toString, hasOwnProperty, propertyIsEnumerable, isPrototypeOf and valueOf example ran in each. Remaining builtins, primitive receiver boxing and general callable semantics remain unsupported.
+
+Swift generation now covers the selected Object.prototype builtin function identity and calls. The combined typeof, toString, hasOwnProperty, propertyIsEnumerable, isPrototypeOf and valueOf example ran successfully. Other builtin behavior and general callable semantics remain open.
