@@ -552,6 +552,21 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if operator=='~=':
                     inverse=ident();region.append({'op':'not','id':inverse,'value':out});out=inverse
                 return out,'bool'
+            if language=='lua' and operator in ('==','~='):
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt=='dynamic' and rt in ('bool','i64') or rt=='dynamic' and lt in ('bool','i64'):
+                    dynamic,scalar,scalar_type=(left,right,rt) if lt=='dynamic' else (right,left,lt)
+                    matches=ident();entry=ident();yes=ident();no=ident();unboxed=ident();equal=ident();false=ident();out=ident()
+                    region.append({'op':'dynamicIs','id':matches,'value':dynamic,'type':descriptor(scalar_type)})
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':matches,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dynamicUnbox','id':unboxed,'value':dynamic,'type':descriptor(scalar_type)},{'op':'eq','id':equal,'left':unboxed,'right':scalar}],'term':{'kind':'yield','value':equal}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda b:b['id'])
+                    region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks})
+                elif lt in ('bool','i64') and rt in ('bool','i64'):
+                    out=ident()
+                    if lt==rt: region.append({'op':'eq','id':out,'left':left,'right':right})
+                    else: region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':False})
+                else: fail('UNSUPPORTED_FEATURE','Lua dynamic equality types')
+                if operator=='~=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,'bool'
             allowed=('===','!==','<','>','<=','>=') if language=='php' else ('==','!=','<','>','<=','>=')
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
