@@ -43,7 +43,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -55,7 +55,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump' or item.get('op') in ('try','jsIteratorGuardThrow') and contains_return([item]): has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard') or item.get('op') in ('try','jsIteratorGuardThrow') and contains_return([item]): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -257,6 +257,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 out.append(indent+'end')
                 if k=='cfg': scope[op['id']]=op['type']
                 continue
+            elif k=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);out.append(indent+'local _iteratorOk'+uid+', _iteratorError'+uid+' = pcall(function()');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _iteratorOk'+uid+' then');out.append(indent+'  if type(_iteratorError'+uid+') == "table" and _iteratorError'+uid+'.kind then');out.append(indent+'    local _closeOk'+uid+', _closeError'+uid+' = pcall(function() if not _heap:js_iterator_done('+iterator+') then _heap:js_iterator_close('+iterator+') end end)');out.append(indent+'    if not _closeOk'+uid+' and not (type(_closeError'+uid+') == "table" and _closeError'+uid+'.kind) then error(_closeError'+uid+',0) end');out.append(indent+'  elseif type(_iteratorError'+uid+') == "table" and (_iteratorError'+uid+'.tag == _returnTag or _iteratorError'+uid+'.tag == _jumpTag and _iteratorError'+uid+'.target ~= '+text(op['continueTarget'])+') then');out.append(indent+'    if not _heap:js_iterator_done('+iterator+') then _heap:js_iterator_close('+iterator+') end');out.append(indent+'  end');out.append(indent+'  error(_iteratorError'+uid+',0)');out.append(indent+'end');continue
             elif k=='jsIteratorGuardThrow':
                 sequence+=1;uid=str(sequence);out.append(indent+'local _iteratorOk'+uid+', _iteratorError'+uid+' = pcall(function()');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _iteratorOk'+uid+' then');out.append(indent+'  if type(_iteratorError'+uid+') == "table" and _iteratorError'+uid+'.kind then');out.append(indent+'    local _closeOk'+uid+', _closeError'+uid+' = pcall(function() if not _heap:js_iterator_done('+v(op['iterator'])+') then _heap:js_iterator_close('+v(op['iterator'])+') end end)');out.append(indent+'    if not _closeOk'+uid+' and not (type(_closeError'+uid+') == "table" and _closeError'+uid+'.kind) then error(_closeError'+uid+',0) end');out.append(indent+'  end');out.append(indent+'  error(_iteratorError'+uid+',0)');out.append(indent+'end');continue
             elif k=='try':

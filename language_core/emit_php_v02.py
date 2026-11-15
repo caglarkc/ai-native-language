@@ -32,7 +32,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             if item.get('op')=='stateScope': has_state=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
@@ -186,6 +186,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 args=['$_s'+refs[i] if i in refs else v(x) for i,x in enumerate(op['args'])]
                 out.append(indent+'throw new _CfgJump('+text(op['target'])+', ['+', '.join(args)+']);');continue
             elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
+            elif k=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);flag='$_iteratorClose'+uid;out.append(indent+flag+' = true;');out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  '+flag+' = false;');out.append(indent+'} catch (_CfgJump $_iteratorJump'+uid+') {');out.append(indent+'  if ($_iteratorJump'+uid+'->target === '+text(op['continueTarget'])+') '+flag+' = false;');out.append(indent+'  throw $_iteratorJump'+uid+';');out.append(indent+'} catch (VMThrow $_iteratorError'+uid+') {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  try { if (!$_heap->jsIteratorDone('+iterator+')) $_heap->jsIteratorClose('+iterator+'); } catch (VMThrow $_closeError'+uid+') {}');out.append(indent+'  throw $_iteratorError'+uid+';');out.append(indent+'} catch (Throwable $_hostError'+uid+') {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  throw $_hostError'+uid+';');out.append(indent+'} finally {');out.append(indent+'  if ('+flag+' && !$_heap->jsIteratorDone('+iterator+')) $_heap->jsIteratorClose('+iterator+');');out.append(indent+'}');continue
             elif k=='jsIteratorGuardThrow':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'} catch (VMThrow $_iteratorError'+uid+') {');out.append(indent+'  try { if (!$_heap->jsIteratorDone('+v(op['iterator'])+')) $_heap->jsIteratorClose('+v(op['iterator'])+'); } catch (VMThrow $_closeError'+uid+') {}');out.append(indent+'  throw $_iteratorError'+uid+';');out.append(indent+'}');continue
             elif k=='try':
