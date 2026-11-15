@@ -73,22 +73,34 @@ class UnicodeText:
         return UnicodeText((self.points[index],))
 
 @dataclass(frozen=True)
+class ByteString:
+    """Immutable bytes, including arbitrary non-UTF-8 Go string contents."""
+    units: tuple[int,...]
+    def __post_init__(self):
+        if not isinstance(self.units,tuple) or len(self.units)>1000000 or any(type(v) is not int or not 0<=v<=255 for v in self.units): fail('INVALID_PROGRAM','invalid byte string')
+    def concat(self,other):
+        if type(other) is not ByteString: fail('INVALID_PROGRAM','byte string operand')
+        if len(self.units)+len(other.units)>1000000: fail('RESOURCE_LIMIT','byte string limit')
+        return ByteString(self.units+other.units)
+
+@dataclass(frozen=True)
 class Type:
     kind: str
     nominal: Optional[str] = None
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
+            if self.element.kind=='bytes': fail('UNSUPPORTED_FEATURE','byte string array defaults')
             if self.element.kind in ('ref','text','unicode','array') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class Ref:
@@ -116,6 +128,7 @@ class Heap:
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
         if t.kind=='text' and isinstance(value,Text): return
         if t.kind=='unicode' and isinstance(value,UnicodeText): return
+        if t.kind=='bytes' and type(value) is ByteString: return
         if t.kind=='ref' and isinstance(value,Ref):
             obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if obj is not None and obj[0]==t.nominal: return

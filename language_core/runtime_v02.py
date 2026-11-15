@@ -6,7 +6,7 @@ separate work. No user-provided Python callback is executed by this evaluator.
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, Type, VMThrow, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Type, VMThrow, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -53,7 +53,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -91,8 +91,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
                 if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
-                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','ref','array'): fail('INVALID_PROGRAM','equality operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
+            elif kind=='bytes':
+                record(op,('op','id','units'))
+                if not isinstance(op['units'],list): fail('INVALID_PROGRAM','byte string units')
+                if len(op['units'])>1000000: fail('RESOURCE_LIMIT','byte string limit')
+                ByteString(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('bytes')
+            elif kind in ('bytesConcat','bytesLength'):
+                record(op,('op','id','left','right') if kind=='bytesConcat' else ('op','id','text'))
+                values=[op['left'],op['right']] if kind=='bytesConcat' else [op['text']]
+                if any(resolve(scope,x)!=Type('bytes') for x in values): fail('INVALID_PROGRAM','byte string input')
+                new_id(op['id']);scope[op['id']]=Type('bytes' if kind=='bytesConcat' else 'i32')
             elif kind=='unicode':
                 record(op,('op','id','points'))
                 if not isinstance(op['points'],list): fail('INVALID_PROGRAM','Unicode points')
@@ -251,6 +261,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if t.kind=='bool': valid=type(value) is bool
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
+        elif t.kind=='bytes': valid=type(value) is ByteString
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
@@ -285,6 +296,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         t=scope['__types__'][op['left']];bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='bytes': scope[op['id']]=ByteString(tuple(op['units']))
+                elif kind=='bytesConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
+                elif kind=='bytesLength': scope[op['id']]=len(scope[op['text']].units)
                 elif kind=='unicode': scope[op['id']]=UnicodeText(tuple(op['points']))
                 elif kind=='unicodeConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='unicodeLength': scope[op['id']]=len(scope[op['text']].points)

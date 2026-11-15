@@ -1,10 +1,11 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_byte_strings
 from .values_v02 import Type
 
 
 def emit_php(program):
+    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']

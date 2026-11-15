@@ -4,11 +4,12 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_byte_strings
 from .values_v02 import Type
 
 
 def emit_csharp(program):
+    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

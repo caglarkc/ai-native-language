@@ -17,7 +17,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None):
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident()
-    def descriptor(kind): return {'kind':'unicode','nullable':False} if kind=='bytes' else {'kind':kind}
+    def descriptor(kind): return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
@@ -26,11 +26,11 @@ def lower_scalar(nodes,*,entry_name,program_id=None):
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
             return scope[node['name']]
         if k=='literal':
-            out=ident();region.append({'op':'unicode','id':out,'points':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+            out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
         if k=='length':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bytes': fail('INVALID_PROGRAM','Scalar string length')
-            out=ident();region.append({'op':'unicodeLength','id':out,'text':value});return out,'i32'
+            out=ident();region.append({'op':'bytesLength','id':out,'text':value});return out,'i32'
         if k=='not':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bool': fail('INVALID_PROGRAM','Scalar boolean operand')
@@ -56,7 +56,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None):
             if op in ('gt','le'): left,right=right,left
             operation={'add':'add','sub':'sub','mul':'mul','eq':'eq','ne':'eq','lt':'lt','gt':'lt','le':'lt','ge':'lt'}.get(op)
             if operation is None: fail('UNSUPPORTED_FEATURE','Scalar binary operation')
-            if lt=='bytes' and op=='add': operation='unicodeConcat'
+            if lt=='bytes' and op=='add': operation='bytesConcat'
             out=ident();region.append({'op':operation,'id':out,'left':left,'right':right})
             if op in ('ne','le','ge'):
                 inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted

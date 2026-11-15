@@ -1,10 +1,11 @@
 """Experimental R/GMP lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_byte_strings
 from .values_v02 import Type
 
 
 def emit_r(program):
+    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

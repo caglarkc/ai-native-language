@@ -20,7 +20,7 @@ def _type(value,depth=0):
     if depth>32: fail('RESOURCE_LIMIT','array type depth')
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
-    if kind in ('bool','i32','i64','unit') and set(value)=={'kind'}: return Type(kind)
+    if kind in ('bool','i32','i64','bytes','unit') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
     if kind=='array' and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
@@ -113,3 +113,14 @@ def run(program, *, max_steps=100000,max_objects=10000,return_heap=False,argumen
         from .codec import CoreError
         raise CoreError('INVALID_PROGRAM','malformed 0.2 program') from exc
     return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,arguments=arguments)
+
+
+def reject_byte_strings(program):
+    """Fail closed until a target has implemented byte string semantics."""
+    stack=[program]
+    while stack:
+        item=stack.pop()
+        if isinstance(item,dict):
+            if item.get('kind')=='bytes' or item.get('op') in ('bytes','bytesConcat','bytesLength'): fail('UNSUPPORTED_FEATURE','byte strings unsupported by target')
+            stack.extend(item.values())
+        elif isinstance(item,list): stack.extend(item)

@@ -1,11 +1,12 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_byte_strings
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
 def emit_lua(program):
+    reject_byte_strings(program)
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')

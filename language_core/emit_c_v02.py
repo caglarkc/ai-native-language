@@ -3,12 +3,13 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_byte_strings
 from .values_v02 import Type
 
 
 def emit_c(program, *, cpp=False):
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
+    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

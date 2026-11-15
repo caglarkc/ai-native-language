@@ -37,7 +37,7 @@ _PROFILES={
     ('dart','0.2','dart-vm-scalar'): 'Dart VM analyzer-bound scalar subset',
     ('swift','0.2','swift-scalar'): 'Swift typed AST scalar subset',
     ('ruby','0.2','ruby-i32'): 'Ripper-bound closed-world Ruby i32/boolean subset',
-    ('go','0.2','go-byte-string'): 'Go scalar and internal byte-string subset; string entry inputs rejected',
+    ('go','0.2','go-byte-string'): 'Go scalar and byte-string subset; explicit bounded byte values',
     ('go','0.2','go-scalar'): 'Go typed scalar single-file subset',
     ('typescript','0.2','typescript-i32'): 'TypeScript-checked i32/boolean function subset',
     ('javascript','0.2','javascript-i32'): 'JavaScript Acorn-bound i32/boolean function subset',
