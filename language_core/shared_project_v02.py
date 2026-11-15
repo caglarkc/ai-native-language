@@ -80,21 +80,22 @@ class SharedProject:
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
-            self.heap._check(t,initial_values[name])
-            if t.kind=='bigint':
-                from .values_v02 import bounded_bigint
-                bounded_bigint(initial_values[name],self._max_bigint_digits)
+            self._check_value(t,initial_values[name])
             self._values[name]=initial_values[name]
+    def _check_value(self,t,value):
+        from .values_v02 import DynamicValue, bounded_bigint
+        self.heap._check(t,value)
+        if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+        elif t.kind=='dynamic' and isinstance(value,DynamicValue): self._check_value(value.type,value.value)
     def new_dictionary(self,element,items):
         """Create a typed Unicode-keyed dictionary owned by this project heap."""
-        from .values_v02 import UnicodeText, bounded_bigint
+        from .values_v02 import UnicodeText
         t=_type(element)
         if not isinstance(items,dict): fail('INVALID_FORMAT','dictionary entries')
         prepared=[]
         for key,value in items.items():
             if type(key) is not str: fail('INVALID_FORMAT','dictionary key')
-            self.heap._check(t,value)
-            if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+            self._check_value(t,value)
             prepared.append((UnicodeText.from_string(key),value))
         if self.heap._array_elements+len(prepared)>1000000 or self.heap._dict_key_units+sum(len(k.points) for k,_ in prepared)>1000000 or len(self.heap._events)+1+len(prepared)>self.heap._max_events: fail('RESOURCE_LIMIT','dictionary input limit')
         result=self.heap.allocate_dict(t)
@@ -107,12 +108,10 @@ class SharedProject:
         return [(UnicodeText(points).to_string(),value) for points,value in values.items()]
     def new_array(self,element,items):
         """Create a project-owned typed array, validating all items before allocation."""
-        from .values_v02 import bounded_bigint
         t=_type(element)
         if not isinstance(items,(list,tuple)): fail('INVALID_FORMAT','array entries')
         for value in items:
-            self.heap._check(t,value)
-            if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+            self._check_value(t,value)
         if self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+1+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','array input limit')
         result=self.heap.allocate_array(t,len(items))
         for index,value in enumerate(items): self.heap.array_store(result,index,value)
@@ -123,14 +122,13 @@ class SharedProject:
         return list(values)
     def new_list(self,nominal,items):
         """Construct the importer's typed list representation in this heap."""
-        from .values_v02 import Type, bounded_bigint
+        from .values_v02 import Type
         schema=self.heap._classes.get(nominal)
         if not isinstance(schema,dict) or set(schema)!={'data','length'} or schema['length']!=Type('i32') or schema['data'].kind!='array' or schema['data'].nullable: fail('INVALID_FORMAT','list class layout')
         if not isinstance(items,(list,tuple)): fail('INVALID_FORMAT','list entries')
         element=schema['data'].element
         for value in items:
-            self.heap._check(element,value)
-            if element.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
+            self._check_value(element,value)
         if len(self.heap._objects)+len(self.heap._arrays)+len(self.heap._dicts)+2>self.heap._max_objects or self.heap._array_elements+len(items)>1000000 or len(self.heap._events)+2+len(items)>self.heap._max_events: fail('RESOURCE_LIMIT','list input limit')
         data=self.new_array({'kind':element.kind},items) if element.kind in ('bool','i32','i64','bigint','f64','dynamic') else None
         if data is None: fail('UNSUPPORTED_FEATURE','list element ABI')
@@ -145,13 +143,11 @@ class SharedProject:
         return values
     def new_object(self,nominal,fields):
         """Create an object of a declared nominal class in the shared heap."""
-        from .values_v02 import bounded_bigint
         schema=self.heap._classes.get(nominal)
         if schema is None: fail('UNRESOLVED_BINDING','class not defined')
         if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
         for name,t in schema.items():
-            self.heap._check(t,fields[name])
-            if t.kind=='bigint': bounded_bigint(fields[name],self._max_bigint_digits)
+            self._check_value(t,fields[name])
         return self.heap.allocate(nominal,fields)
     def object_fields(self,ref):
         """Return the nominal type and a snapshot of the project's object fields."""
@@ -162,10 +158,7 @@ class SharedProject:
         self.heap._log(('global_load',name));return self._values[name]
     def write(self,name,t,value):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
-        self.heap._check(t,value)
-        if t.kind=='bigint':
-            from .values_v02 import bounded_bigint
-            bounded_bigint(value,self._max_bigint_digits)
+        self._check_value(t,value)
         self.heap._log(('global_store',name));self._values[name]=value
     def run(self,module,name,*,arguments=None,max_steps=100000):
         if (module,name) not in self._entries: fail('UNRESOLVED_BINDING','public entry')

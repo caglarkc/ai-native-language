@@ -184,7 +184,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
         if kind in ('dict','ref','array'):
-            lines.append('    _heap._check('+repr(item['type'])+', '+name+')');continue
+            lines.append('    _state._check_value('+repr(item['type'])+', '+name+')');continue
         if kind=='f64':
             lines.append('    if type('+name+') is not Float64: raise ValueError("invalid input")');continue
         if kind=='bigint':

@@ -365,7 +365,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     for t,value in zip(input_types,arguments):
         if t.kind in ('dict','ref','array'):
             if _shared_state is None: fail('UNSUPPORTED_FEATURE','reference input requires shared project')
-            _shared_state.heap._check(t,value);valid=True
+            _shared_state._check_value(t,value);valid=True
         elif t.kind=='bool': valid=type(value) is bool
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
