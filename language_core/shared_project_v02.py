@@ -49,7 +49,7 @@ class SharedProject:
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
-        self._types={};self._values={};self._entries={};classes={}
+        self._types={};self._values={};self._entries={};classes={};parents={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
             name=declaration['name']
@@ -62,8 +62,12 @@ class SharedProject:
             for entry in module['exports']:
                 own,instructions=materialize(entry['program'])
                 for name,fields in own.items():
-                    if name in classes and classes[name]!=fields: fail('INCOMPATIBLE_BUNDLE','shared class conflict')
+                    if name in classes and (classes[name]!=fields or parents.get(name)!=getattr(own,'parents',{}).get(name)): fail('INCOMPATIBLE_BUNDLE','shared class conflict')
                     classes[name]=fields
+                    if name in getattr(own,'parents',{}): parents[name]=own.parents[name]
+                for child,parent in getattr(own,'parents',{}).items():
+                    if child in parents and parents[child]!=parent: fail('INCOMPATIBLE_BUNDLE','shared parent conflict')
+                    parents[child]=parent
                 self._entries[(module['name'],entry['name'])]=(own,instructions)
                 stack=[instructions]
                 while stack:
@@ -73,7 +77,7 @@ class SharedProject:
                         stack.extend(node.values())
                     elif isinstance(node,list): stack.extend(node)
         self.heap=Heap(max_objects=max_objects,max_events=max_events)
-        for name,fields in classes.items(): self.heap.define_class(name,fields)
+        for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
             self.heap._check(t,initial_values[name])
@@ -136,9 +140,10 @@ def validate_global_manifest(program,manifest):
     return declared
 
 
-def validate_project_state(state,manifest,classes):
+def validate_project_state(state,manifest,classes,parents=None):
     if not isinstance(state,SharedProject): fail('INVALID_FORMAT','shared project state')
     declared={item['name']:_type(item['type']) for item in manifest['globals']}
     if declared!=state._types: fail('INCOMPATIBLE_BUNDLE','global contract')
     if any(state.heap._classes.get(name)!=fields for name,fields in classes.items()): fail('INCOMPATIBLE_BUNDLE','shared class contract')
+    if parents is not None and any(state.heap._parents.get(name)!=parent for name,parent in parents.items()): fail('INCOMPATIBLE_BUNDLE','shared parent contract')
     return state

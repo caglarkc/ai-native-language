@@ -31,6 +31,9 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             kind=op['op'];prefix=indent
             if kind=='input': scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _in'+str(input_positions[op['id']]))
             elif kind=='function': continue
+            elif kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));scope[op['id']]=functions[first]['returns'];choices='{'+', '.join(repr(name)+': _f'+callee for name,callee in sorted(op['candidates'].items()))+'}'
+                lines.append(prefix+v(op['id'])+' = '+choices+'[_heap.object_class('+v(op['receiver'])+')]('+', '.join([v(op['receiver'])]+[v(x) for x in op['args']])+').value')
             elif kind=='call':
                 scope[op['id']]=functions[op['callee']]['returns'];lines.append(prefix+v(op['id'])+' = _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+').value')
             elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')')
@@ -173,7 +176,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if keyword: args+=(', ' if args else '')+'*, '+', '.join(keyword)
     lines += ['', 'def run('+args+'):']
     if global_manifest is not None:
-        lines.append('    _state = validate_project_state(project_state, '+repr(global_manifest)+', '+repr(classes)+')')
+        lines.append('    _state = validate_project_state(project_state, '+repr(global_manifest)+', '+repr(classes)+', '+repr(getattr(classes,'parents',{}))+')')
         lines.append('    _heap = _state.heap; _event_start = len(_heap.events())')
     else: lines.append('    _heap = Heap()')
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
@@ -187,6 +190,6 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    bounded_bigint('+name+')');continue
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
-    for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')
+    for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+', '+repr(getattr(classes,'parents',{}).get(name))+')')
     lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'

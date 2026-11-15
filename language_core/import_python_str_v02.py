@@ -74,7 +74,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 overrides.add(method.name);sources[method.name]=method
             for method in sources.values():
                 generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
-            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'methods':methods,'method_sources':list(sources.values())}
+            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'methods':methods,'method_sources':list(sources.values()),'parent':cls.bases[0].id}
             continue
         if not cls.body or any(not isinstance(x,ast.FunctionDef) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python class form')
         constructors=[x for x in cls.body if x.name=='__init__']
@@ -93,7 +93,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if method is init: continue
             if method.name.startswith('__') or method.name in methods or method.name in fields or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python method form')
             generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
-        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'methods':methods,'method_sources':[x for x in cls.body if x is not init]}
+        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'methods':methods,'method_sources':[x for x in cls.body if x is not init],'parent':None}
     if (exception_names | set(class_specs)).intersection(global_bindings) or exception_names.intersection(class_specs): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
     signatures={};names=set()
     for fn in nodes:
@@ -101,6 +101,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float','isinstance') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         if any(arg.arg in exception_names or arg.arg in class_specs or arg.arg in ('len','str','int','bool','float','isinstance') for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
         names.add(fn.name);params=[('object:'+method_owners[fn.name]) if i==0 and fn.name in method_owners else annotation(x.annotation,allow_list=True) for i,x in enumerate(a.args)];signatures[fn.name]=(ident(),params,annotation(fn.returns,allow_list=True))
+    def subtype(child,parent):
+        while child is not None:
+            if child==parent: return True
+            child=class_specs[child]['parent']
+        return False
+    def compatible_type(actual,expected):
+        return actual==expected or actual.startswith('object:') and expected.startswith('object:') and subtype(actual[7:],expected[7:])
     def list_index(obj,index,region):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -184,9 +191,21 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and not node.keywords:
             obj,kind=expr(node.func.value,region,scope,depth+1)
             if not kind.startswith('object:') or node.func.attr not in class_specs[kind[7:]]['methods']: fail('UNSUPPORTED_FEATURE','Python method binding')
-            callee,expected,returns=signatures[class_specs[kind[7:]]['methods'][node.func.attr]];args=[(obj,kind)]+[expr(x,region,scope,depth+1) for x in node.args]
-            if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','Python method signature')
-            result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
+            base=kind[7:];callee,expected,returns=signatures[class_specs[base]['methods'][node.func.attr]];args=[(obj,kind)]+[expr(x,region,scope,depth+1) for x in node.args]
+            if len(args)!=len(expected) or any(not compatible_type(t,e) for (_,t),e in zip(args,expected)): fail('INVALID_PROGRAM','Python method signature')
+            descendants=[name for name in class_specs if subtype(name,base)]
+            result=ident()
+            if len(descendants)>1:
+                candidates={}
+                for name in descendants:
+                    spec=class_specs[name];method=spec['methods'].get(node.func.attr)
+                    if method is None: fail('UNSUPPORTED_FEATURE','Python virtual method binding')
+                    target,types,ret=signatures[method]
+                    if ret!=returns or types[1:]!=expected[1:]: fail('UNSUPPORTED_FEATURE','Python override signature')
+                    candidates[spec['id']]=target
+                region.append({'op':'virtualCall','id':result,'receiver':obj,'candidates':candidates,'args':[x for x,_ in args[1:]]})
+            else: region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]})
+            return result,returns
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and not node.keywords:
             name=node.func.id
             if name in scope: fail('UNRESOLVED_BINDING','local shadows call target')
@@ -230,7 +249,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 return result,'i32'
             if name in signatures:
                 callee,expected,returns=signatures[name];args=[expr(x,region,scope,depth+1) for x in node.args]
-                if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','Python call signature')
+                if len(args)!=len(expected) or any(not compatible_type(t,e) for (_,t),e in zip(args,expected)): fail('INVALID_PROGRAM','Python call signature')
                 result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
             fail('UNRESOLVED_BINDING','Python call')
         if isinstance(node,ast.Subscript):
@@ -350,7 +369,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     region.append({'op':'try','body':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'handlers':handlers_value,'finally':statements(item.finalbody,dict(scope),depth+1,branch=True,loop=loop)})
                 elif isinstance(item,ast.Return) and item.value is not None:
                     value,t=expr(item.value,region,scope)
-                    if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
+                    if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
                     obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
@@ -486,5 +505,5 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     entry=entries[0];fid,kinds,entry_return=signatures[entry.name]
     if any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
-    classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
+    classes=[{'id':spec['id'],'name':name,**({'parent':class_specs[spec['parent']]['id']} if spec['parent'] is not None else {}),'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

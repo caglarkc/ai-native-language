@@ -157,12 +157,22 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]
-    def define_class(self, nominal, fields):
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]
+    def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
         if len(fields)>4096 or any(not isinstance(name,str) or not name or len(name)>4096 or not isinstance(t,Type) or t.kind=='unit' for name,t in fields.items()): fail('INVALID_PROGRAM','field definition')
+        if parent is not None and (not isinstance(parent,str) or not parent or parent==nominal): fail('INVALID_PROGRAM','parent class')
         self._classes[nominal]=dict(fields)
+        if parent is not None: self._parents[nominal]=parent
+    def is_subclass(self,child,parent):
+        seen=set()
+        while child not in seen:
+            if child==parent: return True
+            seen.add(child);child=self._parents.get(child)
+            if child is None: return False
+        fail('INVALID_PROGRAM','class inheritance cycle')
+    def object_class(self,ref): return self._object(ref)[0]
     def _log(self,event):
         if len(self._events)>=self._max_events: fail('RESOURCE_LIMIT','effect trace limit')
         self._events.append(event)
@@ -181,7 +191,7 @@ class Heap:
         if t.kind=='bytes' and type(value) is ByteString: return
         if t.kind=='ref' and isinstance(value,Ref):
             obj=self._objects.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
-            if obj is not None and obj[0]==t.nominal: return
+            if obj is not None and self.is_subclass(obj[0],t.nominal): return
         if t.kind=='array' and isinstance(value,Ref):
             array=self._arrays.get(value.object_id) if value.heap_id==self._heap_id and isinstance(value.object_id,str) else None
             if array is not None and array[0]==t.element: return

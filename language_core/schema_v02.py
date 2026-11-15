@@ -26,15 +26,19 @@ def _type(value,depth=0):
     if kind in ('array','dict') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
+class ClassTable(dict):
+    def __init__(self): super().__init__();self.parents={}
+
+
 def materialize(program):
     if not isinstance(program,dict) or set(program) not in ({'programId','revision','classes','instructions'},{'programId','revision','classes','instructions','entryName'}): fail('INVALID_PROGRAM','0.2 program fields')
     _id(program['programId']);_id(program['revision'])
     if 'entryName' in program and (not isinstance(program['entryName'],str) or not program['entryName'] or len(program['entryName'].encode('utf-8'))>4096): fail('INVALID_PROGRAM','0.2 entry name')
     if not isinstance(program['classes'],list) or not isinstance(program['instructions'],list): fail('INVALID_PROGRAM','0.2 tables')
     if len(program['classes'])>10000: fail('RESOURCE_LIMIT','0.2 class count')
-    classes={}; class_ids=[]; class_names=set(); field_count=0
+    classes=ClassTable(); class_ids=[]; class_names=set(); field_count=0
     for cls in program['classes']:
-        if not isinstance(cls,dict) or set(cls) not in ({'id','fields'},{'id','name','fields'}) or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
+        if not isinstance(cls,dict) or set(cls) not in ({'id','fields'},{'id','name','fields'},{'id','fields','parent'},{'id','name','fields','parent'}) or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
         if 'name' in cls and (not isinstance(cls['name'],str) or not cls['name'] or len(cls['name'].encode('utf-8'))>4096): fail('INVALID_PROGRAM','0.2 class name')
         if 'name' in cls:
             if cls['name'] in class_names: fail('INVALID_PROGRAM','duplicate 0.2 class name')
@@ -49,6 +53,15 @@ def materialize(program):
             names.append(name);fields[name]=_type(field['type'])
         if names!=sorted(set(names)): fail('INVALID_PROGRAM','0.2 field ordering')
         classes[cid]=fields
+        if 'parent' in cls: classes.parents[cid]=_id(cls['parent'])
+    for child,parent in classes.parents.items():
+        if parent not in classes or child==parent: fail('UNRESOLVED_BINDING','parent class')
+        for field,t in classes[parent].items():
+            if classes[child].get(field)!=t: fail('INVALID_PROGRAM','inherited field layout')
+        seen={child};current=parent
+        while current in classes.parents:
+            if current in seen: fail('INVALID_PROGRAM','class inheritance cycle')
+            seen.add(current);current=classes.parents[current]
     if class_ids!=sorted(set(class_ids)): fail('INVALID_PROGRAM','0.2 class ordering')
     def region(items,depth=0):
         if not isinstance(items,list) or depth>128: fail('RESOURCE_LIMIT','0.2 region depth')
@@ -171,5 +184,15 @@ def reject_exception_objects(instructions):
         if isinstance(node,dict):
             if node.get('op') in ('exceptionNew','exceptionMessage','exceptionIs','throwValue') or 'bind' in node and 'body' in node and 'type' in node:
                 fail('UNSUPPORTED_FEATURE','exception object lowering unavailable')
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
+
+
+def reject_virtual_calls(instructions):
+    pending=[instructions]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if node.get('op')=='virtualCall': fail('UNSUPPORTED_FEATURE','virtual dispatch lowering unavailable')
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)

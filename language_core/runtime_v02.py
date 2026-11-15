@@ -30,8 +30,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     def resolve(scope,key):
         if not isinstance(key,str) or key not in scope: fail('UNRESOLVED_BINDING','region value')
         return scope[key]
+    parents=getattr(classes,'parents',{})
+    def is_subclass(child,parent):
+        seen=set()
+        while child not in seen:
+            if child==parent: return True
+            seen.add(child);child=parents.get(child)
+            if child is None: return False
+        fail('INVALID_PROGRAM','class inheritance cycle')
     def compatible(actual,expected):
-        return actual==expected or (actual.kind in ('text','unicode','ref','array','dict') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
+        if actual==expected: return True
+        if actual.kind=='ref' and expected.kind=='ref': return (not actual.nullable or expected.nullable) and is_subclass(actual.nominal,expected.nominal)
+        return actual.kind in ('text','unicode','array','dict') and actual.kind==expected.kind and actual.element==expected.element and not actual.nullable and expected.nullable
     def handler_items(handlers):
         if isinstance(handlers,dict):
             if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
@@ -77,6 +87,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(op['units'],list): fail('INVALID_PROGRAM','text units')
                 if len(op['units'])>1000000: fail('RESOURCE_LIMIT','text limit')
                 Text(tuple(op['units']));new_id(op['id']);scope[op['id']]=Type('text')
+            elif kind=='virtualCall':
+                record(op,('op','id','receiver','candidates','args'));receiver=resolve(scope,op['receiver']);candidates=op['candidates']
+                if receiver.kind!='ref' or not isinstance(candidates,dict) or not isinstance(op['args'],list): fail('INVALID_PROGRAM','virtual call receiver')
+                required={name for name in classes if is_subclass(name,receiver.nominal)}
+                if set(candidates)!=required: fail('UNRESOLVED_BINDING','virtual call candidates')
+                returns=None
+                for nominal,callee in candidates.items():
+                    if callee not in functions: fail('UNRESOLVED_BINDING','virtual call function')
+                    fn=functions[callee];params=fn['params']
+                    if not params or params[0]['type']!=Type('ref',nominal) or len(op['args'])!=len(params)-1 or any(not compatible(resolve(scope,arg),param['type']) for arg,param in zip(op['args'],params[1:])): fail('INVALID_PROGRAM','virtual call signature')
+                    if fn['returns'].kind=='unit' or returns is not None and returns!=fn['returns']: fail('INVALID_PROGRAM','virtual call return')
+                    returns=fn['returns']
+                if returns is None: fail('INVALID_PROGRAM','empty virtual call')
+                new_id(op['id']);scope[op['id']]=returns
             elif kind in ('call','callUnit'):
                 record(op,('op','id','callee','args') if kind=='call' else ('op','callee','args'))
                 if not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['args'],list): fail('UNRESOLVED_BINDING','function call')
@@ -354,7 +378,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not valid: fail('INVALID_PROGRAM','input type')
     if _shared_state is None:
         heap=Heap(max_objects=max_objects)
-        for name,fields in classes.items(): heap.define_class(name,fields)
+        for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
     else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
     def execute(region,scope,depth=0):
@@ -366,6 +390,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             try:
                 if kind=='input': scope[op['id']]=arguments[input_index];input_index+=1
                 elif kind=='function': continue
+                elif kind=='virtualCall':
+                    receiver=scope[op['receiver']];nominal=heap.object_class(receiver);fn=functions[op['candidates'][nominal]];local={'__types__':value_types,fn['params'][0]['id']:receiver}
+                    for param,arg in zip(fn['params'][1:],op['args']): local[param['id']]=scope[arg]
+                    outcome=execute(fn['body'],local,depth+1)
+                    if outcome.kind=='throw': return outcome
+                    if outcome.kind!='return': fail('INVALID_PROGRAM','function did not return')
+                    scope[op['id']]=outcome.value
                 elif kind in ('call','callUnit'):
                     fn=functions[op['callee']];local={'__types__':value_types}
                     for param,arg in zip(fn['params'],op['args']): local[param['id']]=scope[arg]

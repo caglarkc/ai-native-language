@@ -180,11 +180,12 @@ class MultiProject:
 def validate_shared_classes(collection):
     """Reject conflicting nominal layouts before sharing a heap."""
     from .schema_v02 import materialize
-    classes={}
+    classes={};parents={}
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program'])
             for name,fields in own.items():
-                if name in classes and classes[name]!=fields: fail('INCOMPATIBLE_BUNDLE','shared class conflict')
-                classes[name]=fields
+                parent=getattr(own,'parents',{}).get(name)
+                if name in classes and (classes[name]!=fields or parents.get(name)!=parent): fail('INCOMPATIBLE_BUNDLE','shared class conflict')
+                classes[name]=fields;parents[name]=parent
     return classes
