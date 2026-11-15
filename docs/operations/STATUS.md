@@ -302,3 +302,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python Unicode importer loop içi if/else tek yerel güncellemesini typed CFG yield ile state'e bağlar; iki dalda `axx`/`ayy` adapter temel smoke geçti. Çoklu değişken dal merge, while-else, break/continue, sınırsız int ve genel Python semantiği açık.
 
 - Acorn JS/TS kaynak importer loop içindeki tek yerel if/else atamasını typed CFG yield ile bağlar; iki dal 3/4 temel smoke geçti. Çoklu yerel merge ve genel JS/TS kontrol akışı açık.
+
+- Go P/0.2 kaynak profili go/parser + go/types ile tek dosya import-free scalar fonksiyon/helper, int32/int64/bool, wrap aritmetik ve if/erken return alır. Helper/dal overflow, erken return, division/pointer ret smoke geçti. İlk no-else örneği desteklenmedi, erken return continuation eklendikten sonra geçti. Go panic bölme, local/döngü, pointer/interface/goroutine, modül ve toolchain byte bağı açık. Go cache repo .agent-local içinde tutulur.

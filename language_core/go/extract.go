@@ -1,0 +1,92 @@
+// Read-only go/parser and go/types extraction of a conservative scalar subset.
+package main
+
+import (
+    "encoding/json"
+    "fmt"
+    "go/ast"
+    "go/constant"
+    "go/parser"
+    "go/token"
+    "go/types"
+    "io"
+    "os"
+)
+
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string }
+func reject() { panic("unsupported Go source") }
+func kind(t types.Type) string {
+    switch { case types.Identical(t,types.Typ[types.Bool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64" }; reject(); return ""
+}
+func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
+    if depth>64 { reject() }
+    if p,ok:=x.(*ast.ParenExpr); ok { return e.expr(p.X,depth+1) }
+    t:=kind(e.info.TypeOf(x)); tv:=e.info.Types[x]
+    if tv.Value!=nil {
+        if t=="bool" { return map[string]any{"kind":"literal","type":t,"value":constant.BoolVal(tv.Value)} }
+        value,ok:=constant.Int64Val(tv.Value); if !ok { reject() }
+        return map[string]any{"kind":"literal","type":t,"value":fmt.Sprint(value)}
+    }
+    switch n:=x.(type) {
+    case *ast.Ident:
+        obj:=e.info.Uses[n]; name,ok:=e.vars[obj]; if !ok { reject() }; return map[string]any{"kind":"variable","type":t,"name":name}
+    case *ast.UnaryExpr:
+        if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
+    case *ast.BinaryExpr:
+        ops:=map[token.Token]string{token.ADD:"add",token.SUB:"sub",token.MUL:"mul",token.QUO:"div",token.EQL:"eq",token.NEQ:"ne",token.LSS:"lt",token.GTR:"gt",token.LEQ:"le",token.GEQ:"ge",token.LAND:"and",token.LOR:"or"}
+        op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }
+        return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
+    case *ast.CallExpr:
+        name,ok:=n.Fun.(*ast.Ident); if !ok || n.Ellipsis.IsValid() { reject() }
+        obj:=e.info.Uses[name]; callee,ok:=e.functions[obj]; if !ok { reject() }
+        args:=[]map[string]any{}; for _,arg:=range n.Args { args=append(args,e.expr(arg,depth+1)) }
+        return map[string]any{"kind":"call","type":t,"callee":callee,"args":args}
+    }; reject();return nil
+}
+func returns(s ast.Stmt) bool {
+    switch n:=s.(type) {
+    case *ast.ReturnStmt: return true
+    case *ast.BlockStmt: return len(n.List)>0 && returns(n.List[len(n.List)-1])
+    case *ast.IfStmt: return n.Else!=nil && returns(n.Body) && returns(n.Else)
+    }; return false
+}
+func (e *extractor) sequence(items []ast.Stmt,depth int) map[string]any {
+    if depth>64 { reject() }
+    out:=[]map[string]any{}
+    for i,item:=range items {
+        if branch,ok:=item.(*ast.IfStmt); ok && branch.Else==nil {
+            if branch.Init!=nil || !returns(branch.Body) || i+1>=len(items) { reject() }
+            out=append(out,map[string]any{"kind":"if","condition":e.expr(branch.Cond,0),"then":e.stmt(branch.Body,depth+1),"else":e.sequence(items[i+1:],depth+1)})
+            return map[string]any{"kind":"sequence","items":out}
+        }
+        out=append(out,e.stmt(item,depth+1))
+    }
+    return map[string]any{"kind":"sequence","items":out}
+}
+func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
+    if depth>64 { reject() }
+    switch n:=s.(type) {
+    case *ast.BlockStmt:
+        return e.sequence(n.List,depth+1)
+    case *ast.ReturnStmt:
+        if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
+    case *ast.IfStmt:
+        if n.Init!=nil || n.Else==nil { reject() };return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":e.stmt(n.Else,depth+1)}
+    };reject();return nil
+}
+func main() {
+    defer func(){ if recover()!=nil { fmt.Fprintln(os.Stderr,"unsupported Go source");os.Exit(2) } }()
+    source,err:=io.ReadAll(io.LimitReader(os.Stdin,1048577));if err!=nil || len(source)>1048576 { reject() }
+    fset:=token.NewFileSet();file,err:=parser.ParseFile(fset,"source.go",source,parser.AllErrors);if err!=nil || len(file.Imports)>0 { reject() }
+    info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{}}
+    conf:=types.Config{};pkg,err:=conf.Check("source",fset,[]*ast.File{file},info);if err!=nil { reject() }
+    e:=extractor{info:info,functions:map[types.Object]string{}}
+    for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl); if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name]; if obj==nil || obj.Pkg()!=pkg { reject() }; e.functions[obj]=fn.Name.Name }
+    result:=[]map[string]any{}
+    for _,decl:=range file.Decls { fn:=decl.(*ast.FuncDecl); obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() }
+        params:=[]map[string]any{};e.vars=map[types.Object]string{}
+        for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" { reject() }; name:=fmt.Sprintf("p%d",i); e.vars[p]=name; params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
+        result=append(result,map[string]any{"name":fn.Name.Name,"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
+    }
+    out,err:=json.Marshal(map[string]any{"functions":result});if err!=nil || len(out)>8388608 { reject() };os.Stdout.Write(out)
+}

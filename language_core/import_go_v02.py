@@ -1,0 +1,104 @@
+"""go/parser + go/types bound scalar function import for P/0.2.
+
+Only a closed single-file package is accepted. Division, imports, pointer,
+interface, goroutine, local variables and unsupported effects are rejected.
+"""
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+from .codec import fail
+from .schema_v02 import validate
+
+
+def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30):
+    if not isinstance(source,str): fail('INVALID_FORMAT','Go source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','Go source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','Go source size')
+    executable=go or shutil.which('go')
+    if not executable: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
+    root=Path(__file__).resolve().parent.parent;cache=root/'.agent-local'/'go-import-cache';cache.mkdir(parents=True,exist_ok=True)
+    env=os.environ.copy();env.update({'GOCACHE':str(cache),'GOTOOLCHAIN':'local','GOWORK':'off','GO111MODULE':'off','GOPROXY':'off'})
+    try: result=subprocess.run([executable,'run',str(Path(__file__).parent/'go'/'extract.go')],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,env=env)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','Go parser deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
+    if result.returncode: fail('UNSUPPORTED_FEATURE','Go syntax, types or subset unsupported')
+    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','Go AST size')
+    try: parsed=json.loads(result.stdout);nodes=parsed['functions']
+    except (KeyError,ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','Go extractor response')
+    if not isinstance(nodes,list) or not nodes or len(nodes)>1000: fail('RESOURCE_LIMIT','Go function count')
+    entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name)]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one exported Go entry')
+    issued=set()
+    def ident():
+        while True:
+            x=secrets.token_hex(16)
+            if x!='0'*32 and x not in issued: issued.add(x);return x
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
+    def expression(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Go expression depth')
+        k=node['kind'];t=node['type']
+        if k=='variable':
+            if node['name'] not in scope: fail('UNRESOLVED_BINDING','Go variable')
+            return scope[node['name']]
+        if k=='literal':
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':t},'value':node['value']});return out,t
+        if k=='not':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if kind!='bool': fail('INVALID_PROGRAM','Go boolean operand')
+            out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+        if k=='call':
+            if node['callee'] not in signatures: fail('UNRESOLVED_BINDING','Go call target')
+            fid,expected,returns=signatures[node['callee']];args=[expression(x,region,scope,depth+1) for x in node['args']]
+            if [t for _,t in args]!=expected or returns!=t: fail('INVALID_PROGRAM','Go call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        if k=='binary':
+            op=node['op'];left,lt=expression(node['left'],region,scope,depth+1)
+            if op in ('and','or'):
+                if lt!='bool': fail('INVALID_PROGRAM','Go boolean operand')
+                right_body=[];right,rt=expression(node['right'],right_body,scope,depth+1)
+                if rt!='bool': fail('INVALID_PROGRAM','Go boolean operand')
+                entry=ident();yes=ident();no=ident();out=ident();literal=ident();is_and=op=='and';constant={'op':'const','id':literal,'type':{'kind':'bool'},'value':not is_and}
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':right_body if is_and else [constant],'term':{'kind':'yield','value':right if is_and else literal}},{'id':no,'params':[],'body':[constant] if is_and else right_body,'term':{'kind':'yield','value':literal if is_and else right}}]
+                blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            right,rt=expression(node['right'],region,scope,depth+1)
+            if lt!=rt: fail('INVALID_PROGRAM','Go operand types')
+            if op=='div': fail('UNSUPPORTED_FEATURE','Go panic semantics for division')
+            if op in ('gt','le'): left,right=right,left
+            operation={'add':'add','sub':'sub','mul':'mul','eq':'eq','ne':'eq','lt':'lt','gt':'lt','le':'lt','ge':'lt'}.get(op)
+            if operation is None: fail('UNSUPPORTED_FEATURE','Go binary operation')
+            out=ident();region.append({'op':operation,'id':out,'left':left,'right':right})
+            if op in ('ne','le','ge'):
+                inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+            return out,t
+        fail('UNSUPPORTED_FEATURE','Go expression')
+    def statements(node,scope,returns,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Go control depth')
+        k=node['kind'];region=[]
+        if k=='sequence':
+            for item in node['items']: region.extend(statements(item,scope,returns,depth+1))
+        elif k=='return':
+            value,t=expression(node['value'],region,scope)
+            if t!=returns: fail('INVALID_PROGRAM','Go return type')
+            region.append({'op':'return','value':value})
+        elif k=='if':
+            condition,t=expression(node['condition'],region,scope)
+            if t!='bool': fail('INVALID_PROGRAM','Go condition type')
+            region.append({'op':'if','condition':condition,'then':statements(node['then'],dict(scope),returns,depth+1),'else':statements(node['else'],dict(scope),returns,depth+1)})
+        else: fail('UNSUPPORTED_FEATURE','Go statement')
+        return region
+    functions=[]
+    for n in nodes:
+        fid,kinds,returns=signatures[n['name']];scope={};params=[]
+        for p,t in zip(n['params'],kinds):
+            value=ident();scope[p['name']]=(value,t);params.append({'id':value,'type':{'kind':t}})
+        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statements(n['body'],scope,returns)})
+    selected=entries[0];fid,kinds,returns=signatures[selected['name']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':selected['name'],'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})

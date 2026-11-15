@@ -60,3 +60,5 @@ TypeScript 0.2 manifest profili, kilitli TypeScript 5.9.3 derleyicisiyle single-
 C/C++ 0.2 profilleri clang AST bağlamasından doğrudan typed region/if/fonksiyon/call üretir; signed aritmetik, preprocessor, örtük dönüşümler ve gerçek build graph reddedilir. Yalnız tek dosyalı kapalı dünya scalar alt kümesidir; 0.1→0.2 migration adayını otomatik etkinleştirmez.
 
 Acorn JS/TypeScript import yolu loop içinde tek yerel atayan if/else'yi typed CFG yield ile birleştirir. Çoklu yerel merge ve genel JS/TS kontrol akışı henüz yoktur.
+
+Go P/0.2 kaynak profili yerel go/parser ve go/types ile tek dosyalı import-free package, int32/int64/bool, statik aynı-package fonksiyon/call, sarmalayan aritmetik/karşılaştırma, kısa devre ve sınırlı if/erken return alır. Bölme Go panic kimliği henüz modellenmediğinden, pointer/interface/goroutine, yereller/döngüler, harici import ve genel package/build reddedilir. Go toolchain byte bağı ve kapsamlı oracle yoktur.

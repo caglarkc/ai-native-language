@@ -17,9 +17,11 @@ from .import_c import import_c
 from .import_c_v02 import import_c as import_c02
 from .import_javascript_ast_v02 import import_javascript
 from .import_typescript_v02 import import_typescript
+from .import_go_v02 import import_go
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
+    ('go','0.2','go-scalar'): 'Go typed scalar single-file subset',
     ('typescript','0.2','typescript-i32'): 'TypeScript-checked i32/boolean function subset',
     ('javascript','0.2','javascript-i32'): 'JavaScript Acorn-bound i32/boolean function subset',
     ('java','0.1','java-scalar'): 'Java single-file bound scalar subset',
@@ -51,7 +53,7 @@ def validate_manifest(manifest, sources):
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
     if (language,semantic,profile)==('javascript','0.2','javascript-i32'):
         if 'signature' not in manifest: fail('INVALID_FORMAT','JavaScript signature required')
     elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
@@ -90,7 +92,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
-    if (language,semantic,profile)==('typescript','0.2','typescript-i32'): program=import_typescript(source,program_id=program_id,entry_name=manifest['entry'])
+    if (language,semantic,profile)==('go','0.2','go-scalar'): program=import_go(source,program_id=program_id,entry_name=manifest['entry'])
+    elif (language,semantic,profile)==('typescript','0.2','typescript-i32'): program=import_typescript(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('javascript','0.2','javascript-i32'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
     elif (language,semantic,profile)==('java','0.2','java-region'):
