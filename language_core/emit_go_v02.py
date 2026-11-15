@@ -26,7 +26,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -157,6 +157,11 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
+            elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+').('+typename(t)+')'
+            elif kind=='dictSet': lines.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
+            elif kind=='dictDelete': lines.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
             elif kind=='arrayNew':
                 t=Type('array',element=op['element']);typename(op['element'])
                 expression='_heap.arrayNew('+go_string(op['element'].kind)+', '+v(op['length'])+')'
@@ -187,12 +192,18 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         return lines
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
-           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }',
-           'type Heap struct { sequence int; elements int; events []any; effects map[string]func([]any)any; globals map[string]any }',
+           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; values map[string]any }',
+           'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
            'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
            'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
+           'func _dictKey(k *Unicode) string { if k==nil { panic("INVALID_PROGRAM") }; b:=make([]byte,0,4*len(k.Points)); for _,x:=range k.Points { u:=uint32(x); b=append(b,byte(u>>24),byte(u>>16),byte(u>>8),byte(u)) }; return string(b) }',
+           'func (h *Heap) dictNew() *Dict { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; d:=&Dict{id:h.sequence,values:map[string]any{}}; h.log("dict_new",d.id); return d }',
+           'func (h *Heap) dictLength(d *Dict) int32 { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("dict_length",d.id); return int32(len(d.values)) }',
+           'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return v }',
+           'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points) } }',
+           'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); h.elements--; h.keyUnits-=len(k.Points) }',
            'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
            'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
            'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{"java.lang.ArrayIndexOutOfBoundsException"}) } }',

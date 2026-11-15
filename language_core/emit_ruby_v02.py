@@ -69,6 +69,11 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' == '+v(op['right'])
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expr='@heap.dict_new'
+            elif kind=='dictLength': t=Type('i32');expr='@heap.dict_length('+v(op['dict'])+')'
+            elif kind=='dictGet': t=scope[op['dict']].element;expr='@heap.dict_get('+v(op['dict'])+', '+v(op['key'])+')'
+            elif kind=='dictSet': out.append(indent+'@heap.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
+            elif kind=='dictDelete': out.append(indent+'@heap.dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);expr='@heap.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expr='@heap.array_length('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expr='@heap.array_load('+v(op['array'])+', '+v(op['index'])+')'
@@ -131,12 +136,17 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type', '  def initialize(type); @type=type; super(type); end', 'end',
            'class Program',
-           '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)',
-           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @events=[]; end',
+           '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
+           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
            '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,fields.dup); log("allocate",o.id,kind); o; end',
            '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("load",o.id,f); o.fields.fetch(f); end',
            '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
+           '    def dict_new; raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; d=Dict.new(@sequence,{}); log("dict_new",d.id); d; end',
+           '    def dict_length(d); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_length",d.id); d.values.length; end',
+           '    def dict_get(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_get",d.id,k.dup); d.values.fetch(k); end',
+           '    def dict_set(d,k,v); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; fresh=!d.values.key?(k); raise "RESOURCE_LIMIT" if fresh && (@elements>=1000000 || @key_units+k.length>1000000); log("dict_set",d.id,k.dup); d.values[k.dup.freeze]=v; if fresh; @elements+=1; @key_units+=k.length; end; end',
+           '    def dict_delete(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_delete",d.id,k.dup); d.values.delete(k); @elements-=1; @key_units-=k.length; end',
            '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64" || kind=="bigint") ? 0 : kind=="f64" ? FloatValue.new(0) : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,Array.new(n,x)); log("array_new",a.id,n); a; end',
            '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
