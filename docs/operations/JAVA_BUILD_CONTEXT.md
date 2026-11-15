@@ -20,6 +20,10 @@ Each source record has `path` and `sha256`; entries have `module`, `source`, and
   types are currently `i32`, `i64`, or `bool`; Java uses `int`, `long`, or
   `boolean`. `artifactSha256` hashes the separately supplied adapter artifact,
   not the JAR. Each external call must match a binding and javac attribution.
+  For a Java `void` method, add `javaReturns: "void"` and set `returns` to
+  `{"kind":"bool"}`. The trusted adapter must return a boolean acknowledgement;
+  it is discarded by the Java program. A missing or mismatched declaration is
+  rejected. This is an adapter ABI convention, not Java's return value.
 - Optional `descriptor`: `{kind, path, sha256}` for a `maven-pom` or
   `gradle-lock`, supplied in `build_files`. The narrow POM check compares literal
   compile-scope direct dependencies with the classpath. The lock check compares
