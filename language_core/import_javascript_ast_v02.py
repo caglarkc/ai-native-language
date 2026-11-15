@@ -213,6 +213,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if operator in ('!==','<=','>='):
                     inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
                 return out,'bool'
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
+            callee=node['callee'];prop=callee.get('property',{})
+            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name')!='push': fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            array,kind=expression(callee['object'],region,scope,depth+1)
+            if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array push receiver')
+            arguments=node.get('arguments',[])
+            if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript array push arguments')
+            values=[expression(arg,region,scope,depth+1) for arg in arguments]
+            if any(t!=kind.split(':')[1] for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
+            for value,_ in values: region.append({'op':'arrayAppend','array':array,'value':value})
+            result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
             if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
@@ -264,13 +275,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         value,t=expression(declaration['init'],region,scope);scope[var]=(value,t);mutable[var]=item['kind']=='let'
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
-                    call=item['expression'];callee=call['callee'];base=callee.get('object',{});prop=callee.get('property',{})
-                    if call.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name')!='push' or len(call.get('arguments',[]))!=1: fail('UNSUPPORTED_FEATURE','JavaScript array push')
-                    array,kind=expression(base,region,scope)
-                    if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array push receiver')
-                    value,t=expression(call['arguments'][0],region,scope)
-                    if t!=kind.split(':')[1]: fail('UNSUPPORTED_FEATURE','JavaScript array push type')
-                    region.append({'op':'arrayAppend','array':array,'value':value})
+                    expression(item['expression'],region,scope)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
