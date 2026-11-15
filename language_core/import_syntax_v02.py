@@ -325,7 +325,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
     if any(t and t.startswith(('borrow:','borrow_mut:')) for _,t in selected[0]['params']): fail('UNSUPPORTED_FEATURE','Rust reference entry ABI')
     if language=='rust' and any(t and t.startswith('class:') and t[6:] not in rust_copy_classes for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust non-Copy entry ABI')
-    if language=='rust' and any(t and t.startswith('rustarray:') for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust array entry ABI')
+    if language=='rust' and not project_handles and any(t and t.startswith('rustarray:') for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust array entry requires project handles')
     if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -1962,7 +1962,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             lowered.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
-    args=[rust_copy(item['id'],kind,entry_setup) if language=='rust' and kind.startswith('class:') else item['id'] for item,kind in zip(inputs,kinds)]
+    args=[]
+    for item,kind in zip(inputs,kinds):
+        value=item['id']
+        if language=='rust' and kind.startswith('rustarray:'):
+            length=ident();expected=ident();same=ident();different=ident();entry_setup.extend([{'op':'arrayLength','id':length,'array':value},{'op':'const','id':expected,'type':{'kind':'i32'},'value':kind.split(':')[2]},{'op':'eq','id':same,'left':length,'right':expected},{'op':'not','id':different,'value':same},{'op':'if','condition':different,'then':[{'op':'throw','type':'rust.InvalidArrayLength'}],'else':[]}]);value=rust_copy(value,kind,entry_setup)
+        elif language=='rust' and kind.startswith('class:'): value=rust_copy(value,kind,entry_setup)
+        args.append(value)
     call={'op':'callUnit','callee':fid,'args':args} if language=='rust' and returns=='rustunit' else {'op':'call','id':out,'callee':fid,'args':args}
     finish={'op':'returnUnit'} if language=='rust' and returns=='rustunit' else {'op':'return','value':out}
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+move_definitions+inputs+entry_setup+[call,finish]})
