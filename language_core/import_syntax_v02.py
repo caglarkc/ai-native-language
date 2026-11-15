@@ -52,6 +52,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={};rust_copy_classes=set();rust_clone_classes=set()
     def check_type(node):
         name=text(node)
+        if language=='rust' and name=='usize': return 'rustusize'
         if language=='rust' and node['type']=='array_type':
             element=field(node,'element');length=field(node,'length');kind=_PROFILES['rust'].get(text(element));raw_length=text(length)
             if kind not in ('i32','i64','bool') or length['type']!='integer_literal' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',raw_length) or int(raw_length)>1000000: fail('UNSUPPORTED_FEATURE','Rust array type')
@@ -305,6 +306,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             else:
                 if param['type'] not in ('parameter','simple_parameter'): fail('UNSUPPORTED_FEATURE','source parameter')
                 var=text(field(param,'pattern' if language=='rust' else 'name'));type_node=field(param,'type');kind=check_type(type_node)
+                if language=='rust' and kind=='rustusize': fail('UNSUPPORTED_FEATURE','Rust usize parameter domain')
                 if language=='php':
                     if not re.fullmatch(re.escape(text(type_node))+r'[ \t]+\$[A-Za-z_][A-Za-z0-9_]*',text(param)): fail('UNSUPPORTED_FEATURE','PHP parameter form')
                 elif language=='rust':
@@ -805,6 +807,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
         if language in ('rust','csharp') and kind in ('type_cast_expression','cast_expression'):
             target=check_type(field(node,'type'));value,t=expression(field(node,'value'),region,scope,depth+1)
+            if language=='rust' and t=='rustusize' and target=='rustusize': return value,'rustusize'
             if language=='rust' and t=='rustusize' and target=='i64': return value,'i64'
             if language=='rust' and t=='rustusize' and target=='i32': out=ident();region.append({'op':'i64ToI32','id':out,'value':value});return out,'i32'
             if target=='i64' and t in ('i32','i64'):
