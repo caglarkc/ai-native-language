@@ -75,10 +75,10 @@ func (e *extractor) sliceValue(x ast.Expr,t string,depth int) map[string]any {
 }
 func (e *extractor) isRangeIndex(obj types.Object) bool { _,ok:=e.rangeIndexes[obj];return ok }
 func (e *extractor) sliceIndex(n *ast.IndexExpr,depth int) (map[string]any,any) {
-    id,ok:=n.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];bound,ok:=e.bounds[obj];if !ok { reject() }
+    id,ok:=n.X.(*ast.Ident);if !ok { reject() };obj:=e.info.Uses[id];_,ok=e.bounds[obj];if !ok { reject() };minimum,ok:=e.lowerBounds[obj];if !ok { reject() }
     v:=e.info.Types[n.Index].Value
-    if v!=nil { index,ok:=constant.Int64Val(v);if !ok || index<0 || index>=int64(bound) { reject() };return e.expr(n.X,depth+1),index }
-    index,ok:=n.Index.(*ast.Ident);if !ok { reject() };indexObject:=e.info.Uses[index];indexBound,ok:=e.rangeIndexes[indexObject];if !ok || ((indexBound<0 || bound<0 || indexBound>bound) && e.rangeSources[indexObject]!=obj) { reject() };name,ok:=e.vars[indexObject];if !ok { reject() }
+    if v!=nil { index,ok:=constant.Int64Val(v);if !ok || index<0 || index>=int64(minimum) { reject() };return e.expr(n.X,depth+1),index }
+    index,ok:=n.Index.(*ast.Ident);if !ok { reject() };indexObject:=e.info.Uses[index];indexBound,ok:=e.rangeIndexes[indexObject];if !ok || ((indexBound<0 || indexBound>minimum) && e.rangeSources[indexObject]!=obj) { reject() };name,ok:=e.vars[indexObject];if !ok { reject() }
     return e.expr(n.X,depth+1),map[string]any{"kind":"variable","type":"i32","name":name}
 }
 func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
