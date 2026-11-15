@@ -1947,3 +1947,5 @@ Fixed-type captured `let` cells also work across the importer's supported non-lo
 Supported fixed-type captured `let` cells now pass through the existing CFG loop lowering. One while-loop getter example passed in P/Python/Node, and a break example passed in P. Per-iteration lexical bindings, try capture, dynamic type changes and broad control-flow conformance remain unsupported or unverified.
 
 The supported mutable accessor capture profile also boxes captured bool/i32 function parameters, so getter reads observe later parameter assignment. A small P/Python/Node example passed; Node used the existing bigint-backed i32 host ABI. General closure lifetime, dynamic type changes and try capture remain open.
+
+Supported fixed-type mutable accessor cells now also pass through the importer's existing try/finally CFG lowering. A try/finally example passed in P/Python/Node and a throw/catch/finally example in P. This does not establish general exception/closure conformance or per-iteration binding semantics.
