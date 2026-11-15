@@ -24,7 +24,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','unit':''}
@@ -158,7 +158,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+go_string(op['element'].kind+('?' if op['element'].nullable else ''))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -195,19 +195,19 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         return lines
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
-           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; values map[string]any; order []string }',
+           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
            'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
            'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
            'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
            'func _dictKey(k *Unicode) string { if k==nil { panic("INVALID_PROGRAM") }; b:=make([]byte,0,4*len(k.Points)); for _,x:=range k.Points { u:=uint32(x); b=append(b,byte(u>>24),byte(u>>16),byte(u>>8),byte(u)) }; return string(b) }',
-           'func (h *Heap) dictNew() *Dict { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; d:=&Dict{id:h.sequence,values:map[string]any{}}; h.log("dict_new",d.id); return d }',
+           'func (h *Heap) dictNew(kind string) *Dict { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; d:=&Dict{id:h.sequence,kind:kind,values:map[string]any{}}; h.log("dict_new",d.id); return d }',
            'func (h *Heap) dictLength(d *Dict) int32 { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("dict_length",d.id); return int32(len(d.values)) }',
            'func (h *Heap) dictKeyAt(d *Dict,i int32) *Unicode { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int(i)>=len(d.order) { panic(vmThrow{"python.IndexError"}) }; key:=d.order[i]; points:=make([]int32,0,len(key)/4); for j:=0;j<len(key);j+=4 { points=append(points,int32(uint32(key[j])<<24 | uint32(key[j+1])<<16 | uint32(key[j+2])<<8 | uint32(key[j+3]))) }; h.log("dict_key_at",d.id,i); return &Unicode{points} }',
            'func (h *Heap) dictContains(d *Dict,k *Unicode) bool { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; _,ok:=d.values[_dictKey(k)]; h.log("dict_contains",d.id,append([]int32{},k.Points...)); return ok }',
-           'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return v }',
-           'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points); d.order=append(d.order,key) } }',
+           'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return _dictionaryValue(d.kind,v) }',
+           'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; v=_dictionaryValue(d.kind,v); h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points); d.order=append(d.order,key) } }',
            'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); for i,x:=range d.order { if x==key { d.order=append(d.order[:i],d.order[i+1:]...); break } }; h.elements--; h.keyUnits-=len(k.Points) }',
            'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil); case "dict": value=(*Dict)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
            'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
@@ -251,10 +251,19 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             symbol=go_string(effect['symbol']);permission=go_string(effect['permission']);digest=go_string(effect['artifactSha256'])
             lines.append('  { if !permissions['+permission+'] { panic("effect permission denied") }; data,ok:=artifacts['+symbol+']; if !ok { panic("missing artifact") }; hash:=sha256.Sum256(data); if hex.EncodeToString(hash[:])!='+digest+' { panic("adapter integrity failure") }; adapter,ok:=adapters['+symbol+']; if !ok || adapter==nil { panic("invalid adapter") }; out['+symbol+']=adapter }')
         lines.extend(['  return out','}'])
+    cases=['case "bool": if _,ok:=v.(bool); !ok { panic("invalid dictionary value") }', 'case "i32": if _,ok:=v.(int32); !ok { panic("invalid dictionary value") }', 'case "i64": if _,ok:=v.(int64); !ok { panic("invalid dictionary value") }', 'case "unicode", "unicode?": if v==nil && kind=="unicode?" { return v }; x,ok:=v.(*Unicode); if ok && x==nil && kind=="unicode?" { return x }; if !ok || x==nil || len(x.Points)>1000000 { panic("invalid dictionary value") }; for _,n:=range x.Points { if n<0 || n>1114111 { panic("invalid dictionary value") } }; return &Unicode{Points:append([]int32{},x.Points...)}']
+    if has_bigint: cases.append('case "bigint": x,ok:=v.(*big.Int); if !ok { panic("invalid dictionary value") }; return new(big.Int).Set(_big(x))')
+    if has_f64: cases.append('case "f64": if _,ok:=v.(F64); !ok { panic("invalid dictionary value") }')
+    lines.append('func _dictionaryValue(kind string,v any) any { switch kind { '+ '; '.join(cases) +' }; return v }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        allowed=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
+        allow_expr=' && '.join('kind!='+go_string(x) for x in allowed)
         lines.extend(['type Project struct { heap *Heap; contract string }',
+          'type DictionaryHandle struct { owner *Heap; value *Dict }', 'type DictionaryEntry struct { Key []int32; Value any }',
+          'func NewDictionary(project *Project,kind string,entries []DictionaryEntry) *DictionaryHandle { if project==nil || project.heap==nil || ('+allow_expr+') { panic("invalid dictionary contract") }; h:=project.heap; if len(entries)+len(h.events)+1>100000 { panic("RESOURCE_LIMIT") }; seen:=map[string]bool{}; checked:=make([]DictionaryEntry,0,len(entries)); units,work:=0,0; for _,e:=range entries { work+=len(e.Key); if work>1000000 { panic("RESOURCE_LIMIT") }; k:=&Unicode{Points:append([]int32{},e.Key...)}; for _,x:=range k.Points { if x<0 || x>1114111 { panic("invalid dictionary key") } }; key:=_dictKey(k); if !seen[key] { seen[key]=true; units+=len(k.Points) }; checked=append(checked,DictionaryEntry{Key:k.Points,Value:_dictionaryValue(kind,e.Value)}) }; if h.sequence>=10000 || h.elements+len(seen)>1000000 || h.keyUnits+units>1000000 { panic("RESOURCE_LIMIT") }; d:=h.dictNew(kind); for _,e:=range checked { h.dictSet(d,&Unicode{Points:e.Key},e.Value) }; return &DictionaryHandle{owner:h,value:d} }',
+          'func DictionaryItems(project *Project,handle *DictionaryHandle) []DictionaryEntry { if project==nil || handle==nil || handle.owner!=project.heap { panic("invalid dictionary handle") }; h:=project.heap; out:=make([]DictionaryEntry,0,len(handle.value.order)); for i:=range handle.value.order { k:=h.dictKeyAt(handle.value,int32(i)); out=append(out,DictionaryEntry{Key:k.Points,Value:h.dictGet(handle.value,k)}) }; return out }',
           'func _globalCheck(name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
@@ -278,6 +287,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
+    args=[v(op['id'])+' '+('*DictionaryHandle' if op['type'].kind=='dict' else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+'.value' if op['type'].kind=='dict' else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project *Project']
     if effect_manifest is not None: args+=['effectArtifacts map[string][]byte','effectAdapters map[string]func([]any)any','effectPermissions map[string]bool']
     lines.append('func Run('+', '.join(args)+') (result Result) {')
@@ -296,8 +307,11 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         lines.append('\tif project==nil || project.heap==nil || project.contract!='+go_string(contract)+' { panic("invalid project state") }; _heap:=project.heap; eventStart:=len(_heap.events)')
     else: lines.append('\t_heap := &Heap{events:[]any{}}')
+    for op in inputs:
+        if op['type'].kind=='dict':
+            arg=v(op['id']);lines.append('\tif '+arg+'==nil || '+arg+'.owner!=_heap || '+arg+'.value.kind!='+go_string(op['type'].element.kind)+' { panic("invalid dictionary handle") }')
     if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}', '}'])
+    lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(*Dict); ok { value=&DictionaryHandle{owner:_heap,value:d} }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}'), '}'])
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
