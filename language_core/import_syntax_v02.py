@@ -397,7 +397,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
                 for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='return_expression' and not loop:
-                region.extend(return_region(parts[0],scope,returns,depth+1));break
+                if index!=len(items)-1: fail('UNSUPPORTED_FEATURE','Rust statements after return')
+                region.extend(return_region(parts[0],scope,returns,depth+1))
             elif index==len(items)-1 and not loop and kind!='expression_statement':
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')

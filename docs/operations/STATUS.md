@@ -963,3 +963,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - A JavaScript/TypeScript assignment to a previously declared mutable module global may now begin runtime initialization directly. A JavaScript source-to-P smoke returned 42; a separate typed TypeScript initializer-call-with-argument source-to-P smoke also returned 42. General module effects and emitted TypeScript execution remain unverified.
 
 - Rust's Tree-sitter scalar source profile now lowers explicitly typed local bindings, mutable assignment, and bounded `while` loops using existing explicit wrapping arithmetic. A Rust-style `wrapping_add` loop returned 42 in P. Rust compilation/type checking, ownership, general control flow, loop-local declarations and broader validation remain absent; unsupported forms fail closed.
+
+- Rust bounded block lowering rejects statements after an explicit return instead of silently skipping them; Rust source compilation is not available to prove unreachable code resolves and type-checks.
