@@ -2011,3 +2011,5 @@ PHP and Lua source generation includes invocation-scoped user iterator callbacks
 R source generation includes invocation-scoped user iterator callbacks. Only generation was checked because R is unavailable. Source Symbol.iterator, shared-project lifetime and full abrupt-completion semantics remain open.
 
 Rust source generation includes invocation-scoped user iterator callbacks with dispatch after releasing the heap RefCell borrow. Only generation was checked because rustc is unavailable. Source Symbol.iterator, shared-project lifetime, borrow-check validation and full abrupt-completion behavior remain open.
+
+P and all target generators now include a checked literal-prototype operation: dynamic object/null values set the prototype and other modeled primitive/function values are ignored. The JS/TS importer uses it for dynamically typed `__proto__` values. Source generation succeeded for 17 targets; a dynamic object prototype example passed in P/Python/Node/Java/Go/C, and a primitive-value check passed in P. Targets without local runtimes and broader semantics remain unverified.

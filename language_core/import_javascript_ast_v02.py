@@ -217,6 +217,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             value,vt=expression(prop['value'],region,scope,depth+1)
                             if vt=='jsobject': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)})
                             elif vt in ('bool','i32','text') or vt=='dynamic' and nullish_literal(prop['value'],scope): pass
+                            elif vt=='dynamic': region.append({'op':'jsObjectSetLiteralPrototype','object':obj,'prototype':value})
                             else: fail('UNSUPPORTED_FEATURE','JavaScript literal prototype value')
                         continue
                     if prop.get('type')=='SpreadElement':

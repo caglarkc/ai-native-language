@@ -125,6 +125,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_callable_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
             elif kind=='jsObjectSetPrototype': lines.append(prefix+'_heap.js_object_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
+            elif kind=='jsObjectSetLiteralPrototype': lines.append(prefix+'_heap.js_object_set_literal_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
             elif kind=='jsIteratorNewUser':
                 if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 scope[op['id']]=Type('jsiterator');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'

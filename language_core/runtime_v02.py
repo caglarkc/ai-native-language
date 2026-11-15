@@ -294,7 +294,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or op['mode'] not in ('get','set') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript callable accessor descriptor')
                 fn=functions[op['callee']];expected=[Type('jsobject')]+([Type('dynamic')] if op['mode']=='set' else [])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if op['mode']=='get' else 'unit'): fail('INVALID_PROGRAM','JavaScript callable accessor signature')
-            elif kind=='jsObjectSetPrototype':
+            elif kind in ('jsObjectSetPrototype','jsObjectSetLiteralPrototype'):
                 record(op,('op','object','prototype'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['prototype'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript object prototype')
             elif kind=='jsIteratorNewUser':
@@ -651,6 +651,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],make_accessor(fn,depth),tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])
+                elif kind=='jsObjectSetLiteralPrototype': heap.js_object_set_literal_prototype(scope[op['object']],scope[op['prototype']])
                 elif kind=='jsIteratorNewUser':
                     if _shared_state is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                     def make_iterator(fn,call_depth):

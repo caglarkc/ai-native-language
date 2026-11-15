@@ -387,6 +387,9 @@ class Heap:
             if cursor==ref: raise VMThrow('javascript.TypeError')
             cursor=self._js_object(cursor)['prototype']
         self._log(('js_prototype_set',ref.object_id));obj['prototype']=parent
+    def js_object_set_literal_prototype(self,ref,value):
+        self._js_object(ref);kind,_=self._js_value(value)
+        if kind in ('jsobject','jsnull'): self.js_object_set_prototype(ref,value)
     def js_object_get(self,ref,key,*,own=False,_depth=0):
         if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
