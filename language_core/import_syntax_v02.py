@@ -1619,12 +1619,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if kind=='block':
                 return {'kind':'sequence','items':[convert(x,depth+1,nested,not nested and i==len(parts)-1) for i,x in enumerate(parts)]}
             if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','if_expression','break_expression','continue_expression'):
-                return convert(parts[0],depth+1,nested,False)
+                tail_value=implicit and parts[0]['type']=='if_expression' and not text(item).rstrip().endswith(';')
+                return convert(parts[0],depth+1,nested,tail_value)
             if kind=='while_expression':
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
                 return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True)}
             if kind=='if_expression':
+                if implicit and returns!='rustunit': return {'kind':'return','source':item}
                 condition=field(item,'condition');consequence=field(item,'consequence')
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','Rust CFG branch')
@@ -1698,7 +1700,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_expression': has_loop=True;break
+                if item['type']=='while_expression' or item['type']=='if_expression' and returns=='rustunit' or item['type']=='expression_statement' and any(child['type']=='if_expression' for child in children(item)): has_loop=True;break
                 pending.extend(children(item))
             rust_mutable={name:record['parameterMutable'].get(name,False) or name=='@this' and record['receiverMutable'] for name in scope}
             lowered=rust_cfg(body,scope,rust_mutable,returns) if has_loop else rust_block(body,scope,rust_mutable,returns)
