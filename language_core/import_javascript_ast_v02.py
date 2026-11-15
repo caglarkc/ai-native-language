@@ -88,6 +88,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,t=expression(node['argument'],region,scope,depth+1)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+        if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
+            left,lt=expression(node['left'],region,scope,depth+1)
+            if lt!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+            right_region=[];right,rt=expression(node['right'],right_region,scope,depth+1)
+            if rt!='bool': fail('UNSUPPORTED_FEATURE','JavaScript logical operand')
+            short_region=[];short=ident();short_region.append({'op':'const','id':short,'type':{'kind':'bool'},'value':node['operator']=='||'})
+            entry=ident();yes=ident();no=ident();out=ident();is_and=node['operator']=='&&'
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':left,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':right_region if is_and else short_region,'term':{'kind':'yield','value':right if is_and else short}},
+                    {'id':no,'params':[],'body':short_region if is_and else right_region,'term':{'kind':'yield','value':short if is_and else right}}]
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+        if k=='ConditionalExpression':
+            condition,t=expression(node['test'],region,scope,depth+1)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+            yes_region=[];yes_value,yes_type=expression(node['consequent'],yes_region,scope,depth+1)
+            no_region=[];no_value,no_type=expression(node['alternate'],no_region,scope,depth+1)
+            if yes_type!=no_type: fail('UNSUPPORTED_FEATURE','JavaScript conditional type')
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':yes_region,'term':{'kind':'yield','value':yes_value}},
+                    {'id':no,'params':[],'body':no_region,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':yes_type},'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if k=='BinaryExpression':
             operator=node['operator']
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
