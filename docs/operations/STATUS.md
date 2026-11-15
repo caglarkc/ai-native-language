@@ -2103,3 +2103,5 @@ Java and Go now generate callable Symbol.iterator accessor descriptors and own-d
 Ruby and Dart now generate callable Symbol.iterator accessor descriptors and own-data definitions. Both ran the inherited setter/Object.assign and getter-driven iterator examples successfully. The getter example exposed a Dart definite-assignment compilation failure for unreachable CFG blocks; CFG slots now use lazy failing initializers so an actual invalid read remains explicit. Broader CFG and descriptor behavior remain unverified.
 
 Swift now generates callable Symbol.iterator accessor descriptors and own-data definitions. Getter-driven iteration and inherited setter/Object.assign examples ran successfully. Broader descriptor behavior and closure ownership/reclamation remain unverified.
+
+C/C++ now generate callable Symbol.iterator accessor descriptors and own-data definitions. Getter-driven iteration and inherited setter/Object.assign examples compiled and ran successfully in both; AMD64 assembly generated for the setter example but was not executed. Callback allocation remains context-owned, and broader descriptor behavior is unverified.
