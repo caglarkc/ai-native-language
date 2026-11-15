@@ -180,6 +180,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 obj=ident();region.append({'op':'jsObjectNew','id':obj})
                 for prop in properties:
                     if prop is prototype[0]: continue
+                    if prop.get('type')=='SpreadElement':
+                        source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
+                        if vt=='dynamic' and (source.get('type')=='Literal' and source.get('raw')=='null' or source.get('type')=='Identifier' and source.get('name')=='undefined' and unshadowed_builtin('undefined',scope)): continue
+                        if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
+                        iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident()
+                        region.append({'op':'jsObjectKeys','id':iterator,'object':value})
+                        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectGet','id':field,'object':value,'key':key},{'op':'jsObjectSet','object':obj,'key':key,'value':field}],'next':[]})
+                        continue
                     if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
                     if prop.get('computed'):
