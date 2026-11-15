@@ -30,7 +30,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Java address input requires project state')
@@ -545,12 +545,18 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
           '  public static AddressHandle fieldAddress(Project p,ObjectHandle h,String field) { if(p==null || h==null || h.heap!=p.heap || h.value.owner!=p.heap || field==null) throw new IllegalArgumentException("invalid address input"); '+''.join('if(h.value.type.equals('+java_string(cid)+') && field.equals('+java_string(name)+')) return new AddressHandle(p.heap,p.heap.addressField(h.value,field,'+java_string(t.kind)+')); ' for cid,fields in classes.items() for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'throw new IllegalArgumentException("unsupported address field"); }',
           '  public static void invalidateArrayAddressBase(Project p,ArrayHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid array handle"); p.heap.addressInvalidate(h.value); }',
           '  public static void invalidateObjectAddressBase(Project p,ObjectHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid object handle"); p.heap.addressInvalidate(h.value); }',
-          '  private static Object _globalCheck(String name,Object value) {'])
+          '  private static Object _globalCheck(Heap heap,String name,Object value) {'])
         for declaration in global_manifest['globals']:
             name=java_string(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             lines.append('    if (name.equals('+name+')) {')
             if nullable: lines.append('      if (value==null) return null;')
-            if kind=='f64': lines.append('      if (!(value instanceof F64)) throw new IllegalArgumentException("invalid global value"); return value;')
+            if kind=='dynamic':
+                lines.append('      if (value instanceof DynamicHandle handle) value=handle.value; if (!(value instanceof Dynamic d)) throw new IllegalArgumentException("invalid dynamic global");')
+                lines.append('      if (d.tag.equals('+java_string(repr(Type('jsnull')))+') || d.tag.equals('+java_string(repr(Type('jsundefined')))+')) { if(d.value!=null) throw new IllegalArgumentException("invalid nullish global"); return d; }')
+                lines.append('      if (d.tag.equals('+java_string(repr(Type('jsobject')))+') || d.tag.equals('+java_string(repr(Type('jsfunction')))+')) { heap.jsKind(d); return d; }')
+                lines.append('      if (d.tag.equals('+java_string(repr(Type('text')))+')) { if(!(d.value instanceof String)) throw new IllegalArgumentException("invalid text global"); return d; }')
+                lines.append('      Dynamic checked=_dynamicCheck(d); if(checked.value instanceof Obj o && o.owner!=heap) throw new IllegalArgumentException("foreign dynamic object"); return checked;')
+            elif kind=='f64': lines.append('      if (!(value instanceof F64)) throw new IllegalArgumentException("invalid global value"); return value;')
             elif kind=='bigint': lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value"); return _big(b);')
             elif kind in ('bool','i32','i64'):
                 typ={'bool':'Boolean','i32':'Integer','i64':'Long'}[kind];lines.append('      if (!(value instanceof '+typ+')) throw new IllegalArgumentException("invalid global value"); return value;')
@@ -561,10 +567,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         lines.extend(['    throw new IllegalArgumentException("unknown global");','  }',
           '  public static Project newProject(java.util.Map<String,Object> initial) { if(initial==null || initial.size()!='+str(len(global_manifest['globals']))+') throw new IllegalArgumentException("invalid globals"); Heap h=new Heap();'])
         for declaration in global_manifest['globals']:
-            name=java_string(declaration['name']);lines.append('    if (!initial.containsKey('+name+')) throw new IllegalArgumentException("missing global"); h.globals.put('+name+',_globalCheck('+name+',initial.get('+name+')));')
+            name=java_string(declaration['name']);lines.append('    if (!initial.containsKey('+name+')) throw new IllegalArgumentException("missing global"); h.globals.put('+name+',_globalCheck(h,'+name+',initial.get('+name+')));')
         lines.extend(['    return new Project(h,'+java_string(contract)+');','  }',
-          '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(name,h.globals.get(name)); }',
-          '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(name,value); h.log("global_store",name); h.globals.put(name,value); }'])
+          '  public static DynamicHandle dynamicJSNull() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsnull')))+',null)); }',
+          '  public static DynamicHandle dynamicJSUndefined() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsundefined')))+',null)); }',
+          '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(h,name,h.globals.get(name)); }',
+          '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(h,name,value); h.log("global_store",name); h.globals.put(name,value); }'])
     if has_cfg_jump:
         lines.insert(1,'  private static Object _resolveSlot(Object value) { return value instanceof _StateRef ? ((_StateRef)value).get() : value; }')
         lines.insert(1,'  private interface _StateRef { Object get(); }')
