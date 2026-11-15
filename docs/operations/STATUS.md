@@ -1011,3 +1011,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - The bounded Python bigint `range(stop)` CFG now also accepts a newly introduced loop target when all uses remain inside the loop, and an already-initialized compatible local. A three-iteration sum returned 3; a new target read after the loop remains explicitly rejected because the empty-range unbound case is not yet represented. General range/iterable semantics remain open.
 
 - The shared Go loop CFG example also returned 34 in emitted Ruby under the local Ruby runtime. This is one smoke and does not establish general Ruby target compatibility.
+
+- Python range CFG now rejects any function-local assignment/deletion of the `range` name, including one that precedes the loop; this prevents mistaking a shadowed callable for the builtin. A basic shadowing check returned `UNSUPPORTED_FEATURE`.
