@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 import secrets
 from .codec import fail
+from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 
 class VMThrow(Exception):
     def __init__(self, type_name):
@@ -427,6 +428,19 @@ class Heap:
         return ref
     def _js_reject_wrapper_mutation(self,obj):
         if obj.get('boxed') is not None or obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper mutation or descriptor')
+    def _js_wrapper_key_is_fixed(self,obj,key):
+        boxed=obj.get('boxed')
+        if boxed is None or boxed.type.kind!='text': return False
+        units=key.units
+        if units==tuple(map(ord,'length')): return True
+        if not units or len(units)>7 or len(units)>1 and units[0]==48 or any(c<48 or c>57 for c in units): return False
+        return int(''.join(map(chr,units)))<len(boxed.value.units)
+    def _js_check_wrapper_key_mutation(self,obj,key):
+        if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
+    def _js_check_intrinsic_key(self,obj,key):
+        kind=obj.get('intrinsic')
+        if kind is not None and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind]):
+            fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
     def js_object_get_prototype(self,ref):
         parent=self._js_object(ref)['prototype'];self._log(('js_prototype_get',ref.object_id))
         return DynamicValue(Type('jsnull'),None) if parent is None else DynamicValue(Type('jsobject'),parent)
@@ -547,7 +561,7 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype property')
+            self._js_check_intrinsic_key(obj,key)
             value=obj['properties'].get(key.units)
             if value is not None:
                 self._log(('js_property_get',ref.object_id,key.units))
@@ -567,17 +581,17 @@ class Heap:
         self._js_object(ref);cursor=ref;found=False
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype membership')
+            self._js_check_intrinsic_key(obj,key)
             if key.units in obj['properties']: found=True;break
             cursor=None if own else obj['prototype']
         self._log(('js_property_has',ref.object_id,key.units,own));return found
     def js_object_set(self,ref,key,value,*,_depth=0):
         if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);cursor=ref
+        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);cursor=ref
         while cursor is not None:
             candidate=self._js_object(cursor)
-            if candidate.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype setter')
+            self._js_check_intrinsic_key(candidate,key)
             descriptor=candidate['properties'].get(key.units)
             if isinstance(descriptor,JSProtoAccessor):
                 self._log(('js_property_set',ref.object_id,key.units))
@@ -598,7 +612,7 @@ class Heap:
         if fresh: self._dict_key_units+=len(key.units)
     def js_object_define_forward_accessor(self,ref,key,mode,field):
         if not isinstance(key,Text) or not isinstance(field,Text) or mode not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);old=obj['properties'].get(key.units);fresh=old is None
+        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);old=obj['properties'].get(key.units);fresh=old is None
         if fresh and (len(obj['properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter)
@@ -609,7 +623,7 @@ class Heap:
         if fresh: self._dict_key_units+=len(key.units)
     def js_object_define_callable_accessor(self,ref,key,mode,callback,captures):
         if not isinstance(key,Text) or mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript callable accessor')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);old=obj['properties'].get(key.units);fresh=old is None
+        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);old=obj['properties'].get(key.units);fresh=old is None
         if fresh and (len(obj['properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
@@ -620,14 +634,17 @@ class Heap:
         if fresh: self._dict_key_units+=len(key.units)
     def js_object_define_data(self,ref,key,value):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
+        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
         if fresh and (len(obj['properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_define',ref.object_id,key.units));obj['properties'][key.units]=value;obj['non_enumerable'].discard(key.units)
         if fresh: self._dict_key_units+=len(key.units)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
     def js_object_delete(self,ref,key):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_property_delete',ref.object_id,key.units))
+        obj=self._js_object(ref)
+        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic descriptor')
+        self._log(('js_property_delete',ref.object_id,key.units))
+        if self._js_wrapper_key_is_fixed(obj,key): return False
         if key.units in obj['properties']:
             old=obj['properties'].pop(key.units);obj['non_enumerable'].discard(key.units);self._dict_key_units-=len(key.units)
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
