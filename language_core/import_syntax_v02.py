@@ -401,11 +401,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def lua_integer_key(value,region):
         from .numeric_lower_v02 import signed_i64_decimal
         number=signed_i64_decimal(region,ident,value);prefix=ident();out=ident();region.extend([{'op':'unicode','id':prefix,'points':[105,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':number}]);return out
-    def lua_key(key,region,scope,depth=0,*,write=False):
+    def lua_key(key,region,scope,depth=0):
         if isinstance(key,str):
             out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]});return out
         if key.get('type')=='nil':
-            if write: fail('UNSUPPORTED_FEATURE','Lua nil table write key')
             out=ident();region.append({'op':'unicode','id':out,'points':[110,58,110,105,108]});return out
         value,kind=expression(key,region,scope,depth+1)
         if kind=='i64': return lua_integer_key(value,region)
@@ -418,6 +417,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         fail('UNSUPPORTED_FEATURE','Lua dynamic table key type')
     def lua_table_store(obj,key,value,kind,region,*,raw=False):
         if not raw: obj,_=lua_follow(obj,key,'newindex',region)
+        nil_key=ident();invalid=ident();region.extend([{'op':'unicode','id':nil_key,'points':[110,58,110,105,108]},{'op':'eq','id':invalid,'left':key,'right':nil_key},{'op':'if','condition':invalid,'then':[{'op':'throw','type':'lua.Error'}],'else':[]}])
         if kind!='dynamic':
             boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
         is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
@@ -565,7 +565,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 elif len(parts)==2:
                     key=field(item,'name');prefix=raw[item['start']:key['start']].decode('utf-8').strip();between=raw[key['end']:value_node['start']].decode('utf-8').strip()
                     if not prefix and between=='=' and key['type']=='identifier' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)): encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1)
-                    elif prefix=='[' and re.fullmatch(r'\]\s*=',between): encoded=lua_key(key,region,scope,depth+1,write=True)
+                    elif prefix=='[' and re.fullmatch(r'\]\s*=',between): encoded=lua_key(key,region,scope,depth+1)
                     else: fail('UNSUPPORTED_FEATURE','Lua table key')
                 else: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
                 value,t=expression(value_node,region,scope,depth+1);lua_table_store(out,encoded,value,t,region,raw=True)
@@ -877,7 +877,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if len(arguments)!=expected: fail('UNSUPPORTED_FEATURE','Lua raw table arguments')
                     obj,t=expression(arguments[0],region,scope,depth+1)
                     if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua raw table receiver')
-                    key=lua_key(arguments[1],region,scope,depth+1,write=name=='rawset')
+                    key=lua_key(arguments[1],region,scope,depth+1)
                     if name=='rawset':
                         value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,value,t,region,raw=True);return obj,'luatable'
                     exists=ident();region.append({'op':'dictContains','id':exists,'dict':obj,'key':key});return lua_raw_value(obj,key,exists,region),'dynamic'
@@ -1266,7 +1266,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','Lua local type change')
                 scope[name]=(value,kind)
             elif left['type'] in ('dot_index_expression','bracket_index_expression') and not local:
-                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region);key=lua_key(name,region,scope,write=True)
+                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region);key=lua_key(name,region,scope)
                 value,t=expression(right,region,scope);lua_table_store(receiver,key,value,t,region)
             else: fail('UNSUPPORTED_FEATURE','Lua table assignment target')
         return region
