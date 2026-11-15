@@ -21,7 +21,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','exception':'PException','unit':'void'}
@@ -229,6 +231,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    private int sequence=0, elements=0, keyUnits=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
            '    public System.Collections.Generic.Dictionary<string,object> Globals = new System.Collections.Generic.Dictionary<string,object>();',
+           '    public bool CanAllocateList(int n) { return n>=0 && (long)sequence+2<=10000 && (long)elements+n<=1000000 && (long)Events.Count+n+2<=100000; }',
            '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
            '    public string ObjectClass(Obj o) { if(o==null) throw new PThrow("java.lang.NullPointerException"); return o.Kind; }',
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence, Kind=kind }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
@@ -274,7 +277,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
+        lines.extend(['  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
@@ -295,6 +298,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    args=[('ObjectHandle' if op['type'].kind=='ref' else typename(op['type']))+' '+v(op['id']) for op in inputs]
+    values=', '.join(v(op['id'])+('.value' if op['type'].kind=='ref' else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
@@ -310,7 +315,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
     if global_manifest is not None: lines.append('    if(project==null || project.contract!='+string_literal(contract)+') throw new System.ArgumentException("invalid project"); var _heap=project.heap; int eventStart=_heap.Events.Count;')
     else: lines.append('    var _heap = new Heap();')
+    for op in inputs:
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join(arg+'.value.Kind != '+string_literal(cid) for cid in allowed)
+            lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || ('+condition+')) throw new System.ArgumentException("invalid object handle");')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; ', '') for line in lines]
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'

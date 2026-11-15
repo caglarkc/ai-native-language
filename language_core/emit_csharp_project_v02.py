@@ -5,6 +5,8 @@ from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_csharp_v02 import emit_csharp
+from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_csharp_project(collection):
@@ -36,5 +38,25 @@ def emit_csharp_project(collection):
         elif kind=='i64': expression='long.MinValue' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','C# project global initializer')
         values.append('    initial.Add('+key+', '+expression+');')
+    def cs(value):
+        raw=value.encode('utf-16-le','surrogatepass');return 'new string(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=['  private static object _objectValue(string kind,object value) { if(kind=="bool" && value is bool || kind=="i32" && value is int || kind=="i64" && value is long || kind=="f64" && value is F64) return value; if(kind=="bigint" && value is System.Numerics.BigInteger) return _big((System.Numerics.BigInteger)value); if(kind=="unicode" && value is int[]) { var a=(int[])value; if(a.Length>1000000) throw new System.ArgumentException(); foreach(var x in a) if(x<0 || x>1114111) throw new System.ArgumentException(); return a.Clone(); } throw new System.ArgumentException("invalid field"); }',
+      '  public static ObjectHandle NewObject(Project project,string kind,System.Collections.Generic.Dictionary<string,object> fields) { if(project==null || fields==null) throw new System.ArgumentException();']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
+        keys=', '.join(cs(name) for name in fields);checks=', '.join('_objectValue('+cs(t.kind)+',fields['+cs(name)+'])' for name,t in fields.items());exists=' || '.join('!fields.ContainsKey('+cs(name)+')' for name in fields) or 'false'
+        api.append('    if(kind=='+cs(cid)+') { if(fields.Count!='+str(len(fields))+' || '+exists+') throw new System.ArgumentException(); return new ObjectHandle { owner=project.heap,value=project.heap.Allocate(kind,new string[]{'+keys+'},new object[]{'+checks+'}) }; }')
+    api.extend(['    throw new System.ArgumentException("unsupported object class");','  }', '  public static System.Collections.Generic.Dictionary<string,object> ObjectFields(Project project,ObjectHandle handle) { if(project==null || handle==null || handle.owner!=project.heap) throw new System.ArgumentException(); var result=new System.Collections.Generic.Dictionary<string,object>(); foreach(var item in handle.value.Fields) result.Add(item.Key,item.Value is int[] ? ((int[])item.Value).Clone() : item.Value); return result; }', '  private static string _listKind(string kind) {'])
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        api.append('    if(kind=='+cs(cid)+') return '+cs(data.element.kind)+';')
+    api.extend(['    throw new System.ArgumentException("unsupported list class");','  }',
+      '  public static ObjectHandle NewList(Project project,string kind,System.Collections.Generic.IList<object> items) { if(project==null || items==null) throw new System.ArgumentException(); string element=_listKind(kind); var checkedValues=new object[items.Count]; for(int i=0;i<items.Count;i++) checkedValues[i]=_objectValue(element,items[i]); var h=project.heap; if(!h.CanAllocateList(items.Count)) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var data=h.ArrayNew(element,items.Count); for(int i=0;i<checkedValues.Length;i++) h.ArrayStore(data,i,checkedValues[i]); return new ObjectHandle { owner=h,value=h.Allocate(kind,new string[]{"data","length"},new object[]{data,checkedValues.Length}) }; }',
+      '  public static object[] ListItems(Project project,ObjectHandle handle) { if(project==null || handle==null || handle.owner!=project.heap) throw new System.ArgumentException(); _listKind(handle.value.Kind); var data=handle.value.Fields["data"] as Arr; if(data==null || !(handle.value.Fields["length"] is int) || (int)handle.value.Fields["length"]!=data.Values.Count) throw new System.ArgumentException(); return data.Values.ToArray(); }'])
     init='  public static Project NewInitializedProject() { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    return NewProject(initial);\n  }\n'
-    return {'source':prefix+'\n'.join(parts)+init+'}\n','public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
