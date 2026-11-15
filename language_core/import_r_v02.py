@@ -74,7 +74,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     else: issued.add(program_id)
     revision=ident();functions={};list_shapes={};class_ids={};class_fields={}
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('list:','env:')) else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind[5:]],'nullable':False} if kind.startswith('list:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='env' else {'kind':kind}
     for r in records:
         kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
         if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')
@@ -85,7 +85,13 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         if k=='extract_operator' and node.get('operator')=='$':
             target=field(node,'lhs');member=field(node,'rhs')
             if member['type']!='identifier': fail('UNSUPPORTED_FEATURE','R list field')
-            obj,t=expression(target,region,scope,depth+1);name=text(member);fields=class_fields.get(t.split(':',1)[1],[]) if t.startswith(('list:','env:')) else []
+            obj,t=expression(target,region,scope,depth+1);name=text(member)
+            if t=='env':
+                key=ident();exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
+                region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':exists,'dict':obj,'key':key}])
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':obj,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
+                blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
+            fields=class_fields.get(t[5:],[]) if t.startswith('list:') else []
             matches=[item for item in fields if item[0]==name]
             if len(matches)!=1: fail('UNSUPPORTED_FEATURE','R missing or partially matched list field')
             out=ident();region.append({'op':'load','id':out,'object':obj,'field':name});return out,matches[0][1]
@@ -97,10 +103,12 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if parent['type']!='call' or field(parent,'function')['type']!='identifier' or text(field(parent,'function'))!='emptyenv' or children(field(parent,'arguments')): fail('UNSUPPORTED_FEATURE','R environment parent')
             value,t=expression(field(args[0],'value'),region,scope,depth+1)
             if not t.startswith('list:'): fail('UNSUPPORTED_FEATURE','R environment initial bindings')
-            name=t.split(':',1)[1];values={}
-            for field_name,_ in class_fields[name]:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':field_name});values[field_name]=loaded
-            out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'env:'+name
+            name=t[5:];out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}})
+            for field_name,field_type in class_fields[name]:
+                loaded=ident();key=ident();region.extend([{'op':'load','id':loaded,'object':value,'field':field_name},{'op':'unicode','id':key,'points':[ord(ch) for ch in field_name]}])
+                if field_type!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':loaded});loaded=boxed
+                region.append({'op':'dictSet','dict':out,'key':key,'value':loaded})
+            return out,'env'
         if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='list':
             if 'list' in scope or 'list' in functions: fail('UNSUPPORTED_FEATURE','R masked list function')
             values={};types={}
@@ -114,6 +122,25 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if shape not in list_shapes:
                 name='RList_'+str(len(list_shapes));list_shapes[shape]=name;class_ids[name]=ident();class_fields[name]=list(shape)
             name=list_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'list:'+name
+        if k=='null':
+            null=ident();out=ident();region.extend([{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':out,'value':null}]);return out,'dynamic'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='exists':
+            if 'exists' in scope or 'exists' in functions: fail('UNSUPPORTED_FEATURE','R masked exists')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=3 or any(arg['type']!='argument' for arg in args) or len(children(args[0]))!=1 or len(children(args[1]))!=2 or len(children(args[2]))!=2 or text(field(args[1],'name'))!='envir' or text(field(args[2],'name'))!='inherits' or field(args[2],'value')['type']!='false': fail('UNSUPPORTED_FEATURE','R exists arguments')
+            key_node=field(args[0],'value');spelling=text(key_node)
+            if key_node['type']!='string' or len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ord(ch)>126 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','R environment binding name')
+            obj,t=expression(field(args[1],'value'),region,scope,depth+1)
+            if t!='env': fail('UNSUPPORTED_FEATURE','R exists environment')
+            key=ident();out=ident();region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in spelling[1:-1]]},{'op':'dictContains','id':out,'dict':obj,'key':key}]);return out,'bool'
+        if k=='call' and field(node,'function')['type']=='identifier' and text(field(node,'function'))=='is.null':
+            if 'is.null' in scope or 'is.null' in functions: fail('UNSUPPORTED_FEATURE','R masked is.null')
+            args=[arg for arg in children(field(node,'arguments')) if arg['type']!='comma']
+            if len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=1: fail('UNSUPPORTED_FEATURE','R is.null arguments')
+            value,t=expression(field(args[0],'value'),region,scope,depth+1);out=ident()
+            if t=='dynamic': region.append({'op':'dynamicIs','id':out,'value':value,'type':{'kind':'text','nullable':True}})
+            else: region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':False})
+            return out,'bool'
         if k=='identifier':
             if value not in scope: fail('UNRESOLVED_BINDING','R variable')
             return scope[value]
@@ -145,7 +172,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
         if k=='binary_operator' and node.get('operator') in ('==','!=','<','>','<=','>='):
             operator=node['operator'];left,lt=expression(field(node,'lhs'),region,scope,depth+1);right,rt=expression(field(node,'rhs'),region,scope,depth+1)
-            if lt.startswith(('list:','env:')) or rt.startswith(('list:','env:')): fail('UNSUPPORTED_FEATURE','R compound comparison')
+            if (lt.startswith('list:') or lt=='env' or rt.startswith('list:') or rt=='env'): fail('UNSUPPORTED_FEATURE','R compound comparison')
             if lt!=rt or operator not in ('==','!=') and lt!='i32': fail('UNSUPPORTED_FEATURE','R comparison types')
             if operator in ('>','<='): left,right=right,left
             out=ident();region.append({'op':'eq' if operator in ('==','!=') else 'lt','id':out,'left':left,'right':right})
@@ -184,6 +211,8 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if len(args)!=1 or args[0]['type']!='argument': fail('UNSUPPORTED_FEATURE','R return')
             node=field(args[0],'value')
         value,t=expression(node,region,scope)
+        if t=='dynamic' and returns in ('i32','bool'):
+            out=ident();region.append({'op':'dynamicUnbox','id':out,'value':value,'type':descriptor(returns)});value=out;t=returns
         if t!=returns: fail('INVALID_PROGRAM','R return type')
         region.append({'op':'return','value':value});return region
     def list_block(node,scope,returns):
@@ -200,13 +229,16 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 elif left['type']=='extract_operator' and left.get('operator')=='$':
                     target=field(left,'lhs');member=field(left,'rhs')
                     if target['type']!='identifier' or member['type']!='identifier' or text(target) not in scope: fail('UNSUPPORTED_FEATURE','R list replacement target')
-                    obj,t=scope[text(target)];fields=class_fields.get(t.split(':',1)[1],[]) if t.startswith(('list:','env:')) else [];name=text(member);match=[item for item in fields if item[0]==name]
+                    obj,t=scope[text(target)];name=text(member)
+                    if t=='env':
+                        if index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
+                        value,kind=expression(right,region,scope);key=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]})
+                        if kind!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
+                        region.append({'op':'dictSet','dict':obj,'key':key,'value':value});continue
+                    fields=class_fields.get(t[5:],[]) if t.startswith('list:') else [];match=[item for item in fields if item[0]==name]
                     if len(match)!=1: fail('UNSUPPORTED_FEATURE','R list replacement field')
                     value,kind=expression(right,region,scope)
                     if kind!=match[0][1]: fail('UNSUPPORTED_FEATURE','R list field type change')
-                    if t.startswith('env:'):
-                        if index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
-                        region.append({'op':'store','object':obj,'field':name,'value':value});continue
                     copied={}
                     for field_name,_ in fields:
                         if field_name==name: copied[field_name]=value
