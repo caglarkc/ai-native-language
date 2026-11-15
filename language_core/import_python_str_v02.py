@@ -566,6 +566,30 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='insert' and len(item.value.args)==2 and not item.value.keywords:
+                    call=item.value;obj,kind=expr(call.func.value,region,scope);position,pt=expr(call.args[0],region,scope);value,vt=expr(call.args[1],region,scope)
+                    if not kind.startswith('list:') or pt not in ('bool','i32','bigint'): fail('UNSUPPORTED_FEATURE','Python list insert')
+                    element=kind[5:]
+                    if element=='dynamic' and vt!='dynamic':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;vt='dynamic'
+                    if element!=vt: fail('UNSUPPORTED_FEATURE','Python list insert value type')
+                    if element=='unicode':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
+                    if pt=='bool': position=bool_as_integer(position,'i32',region);pt='i32'
+                    if pt=='bigint':
+                        lo=ident();hi=ident();below=ident();inside=ident();above=ident();region.extend([{'op':'const','id':lo,'type':{'kind':'bigint'},'value':str(-(1<<63))},{'op':'const','id':hi,'type':{'kind':'bigint'},'value':str(1<<63)},{'op':'lt','id':below,'left':position,'right':lo},{'op':'lt','id':inside,'left':position,'right':hi},{'op':'not','id':above,'value':inside},{'op':'if','condition':below,'then':exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'Python int too large to convert to C ssize_t'),'else':[]},{'op':'if','condition':above,'then':exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'Python int too large to convert to C ssize_t'),'else':[]}])
+                    array=ident();length=ident();zero=ident();one=ident();region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    numeric_zero=zero;numeric_length=length
+                    if pt=='bigint':
+                        numeric_zero=ident();numeric_length=ident();region.extend([{'op':'const','id':numeric_zero,'type':{'kind':'bigint'},'value':'0'},{'op':'i32ToBigint','id':numeric_length,'value':length}])
+                    def choose(condition,yes_value,no_value,yes_body=None):
+                        entry=ident();yes=ident();no=ident();result=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':yes_body or [],'term':{'kind':'yield','value':yes_value}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':no_value}}];blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':result,'type':descriptor(pt),'entry':entry,'args':[],'blocks':blocks});return result
+                    negative=ident();adjusted=ident();region.append({'op':'lt','id':negative,'left':position,'right':numeric_zero});position=choose(negative,adjusted,position,[{'op':'add','id':adjusted,'left':position,'right':numeric_length}])
+                    below=ident();region.append({'op':'lt','id':below,'left':position,'right':numeric_zero});position=choose(below,numeric_zero,position)
+                    above=ident();region.append({'op':'lt','id':above,'left':numeric_length,'right':position});position=choose(above,numeric_length,position)
+                    if pt=='bigint':
+                        converted=ident();region.append({'op':'bigintToIndex','id':converted,'value':position});position=converted
+                    cursor=ident();final=ident();test=ident();previous=ident();old=ident();size=ident();region.extend([{'op':'arrayAppend','array':array,'value':value},{'op':'loop','state':[{'id':cursor,'initial':length,'result':final}],'condition':[{'op':'lt','id':test,'left':position,'right':cursor}],'test':test,'body':[{'op':'sub','id':previous,'left':cursor,'right':one},{'op':'arrayLoad','id':old,'array':array,'index':previous},{'op':'arrayStore','array':array,'index':cursor,'value':old}],'next':[previous]},{'op':'arrayStore','array':array,'index':position,'value':value},{'op':'add','id':size,'left':length,'right':one},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr in ('clear','reverse','extend') and not item.value.keywords:
                     call=item.value;name=call.func.attr;obj,kind=expr(call.func.value,region,scope)
                     if kind.startswith('map:') and name=='clear' and not call.args:
