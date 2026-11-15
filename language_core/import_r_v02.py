@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 
 def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeout=20):
@@ -154,6 +155,36 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         fid,kinds,returns=functions[record['name']];scope={};params=[]
         for name,t in zip(record['params'],kinds):
             value=ident();scope[name]=(value,t);params.append({'id':value,'type':{'kind':t}})
-        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(record['body'],scope,returns)})
+        def cfg_record(n,depth=0,implicit=False):
+            if depth>64: fail('RESOURCE_LIMIT','R CFG depth')
+            kind=n['type'];parts=children(n)
+            if kind=='braced_expression':
+                return {'kind':'sequence','items':[cfg_record(item,depth+1,implicit and index==len(parts)-1) for index,item in enumerate(parts)]}
+            if kind=='while_statement':
+                return {'kind':'loop','condition':field(n,'condition'),'body':cfg_record(field(n,'body'),depth+1)}
+            if kind=='if_statement':
+                if implicit: fail('UNSUPPORTED_FEATURE','R implicit conditional return')
+                alternatives=[x['node'] for x in n['children'] if x['field']=='alternative']
+                if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','R CFG else')
+                return {'kind':'if','condition':field(n,'condition'),'then':cfg_record(field(n,'consequence'),depth+1),'else':cfg_record(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
+            if kind in ('break','next'): return {'kind':'break' if kind=='break' else 'continue'}
+            if kind=='binary_operator' and n.get('operator')=='<-': return {'kind':'local','source':n}
+            if kind=='call' and text(field(n,'function'))=='return' or implicit: return {'kind':'return','source':n}
+            fail('UNSUPPORTED_FEATURE','R CFG statement')
+        def cfg_leaf(item,local,depth):
+            source=item['source']
+            if item['kind']=='return': return statement(source,local,returns,depth)
+            left=field(source,'lhs');right=field(source,'rhs');name=text(left)
+            if left['type']!='identifier' or name not in local: fail('UNSUPPORTED_FEATURE','R CFG unbound assignment')
+            region=[];value,t=expression(right,region,local,depth+1)
+            if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','R CFG assignment type')
+            local[name]=(value,t);return region
+        pending=[record['body']];has_loop=False
+        while pending:
+            current=pending.pop()
+            if current['type']=='while_statement': has_loop=True;break
+            pending.extend(children(current))
+        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else statement(record['body'],scope,returns)
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=functions[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
