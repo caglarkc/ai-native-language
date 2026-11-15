@@ -75,6 +75,14 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='codePointLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_length()')
             elif kind=='codePointAt': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').codepoint_at('+v(op['index'])+')')
             elif kind=='charAt': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _text('+v(op['text'])+').char_at('+v(op['index'])+')')
+            elif kind=='dictNew':
+                scope[op['id']]=Type('dict',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_dict('+repr(op['element'])+')')
+            elif kind=='dictLength':
+                scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = _heap.dict_length('+v(op['dict'])+')')
+            elif kind=='dictGet':
+                scope[op['id']]=scope[op['dict']].element;lines.append(prefix+v(op['id'])+' = _heap.dict_get('+v(op['dict'])+', '+v(op['key'])+')')
+            elif kind=='dictSet': lines.append(prefix+'_heap.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='dictDelete': lines.append(prefix+'_heap.dict_delete('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='arrayNew':
                 scope[op['id']]=Type('array',element=op['element']);lines.append(prefix+v(op['id'])+' = _heap.allocate_array('+repr(op['element'])+', '+v(op['length'])+')')
             elif kind=='arrayLength':

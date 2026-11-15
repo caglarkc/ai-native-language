@@ -18,7 +18,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not isinstance(name,str) or not name or not isinstance(fields,dict) or any(not isinstance(k,str) or not isinstance(t,Type) or t.kind=='unit' for k,t in fields.items()): fail('INVALID_PROGRAM','class schema')
     def check_nominal(t):
         if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','nominal class')
-        if t.kind=='array': check_nominal(t.element)
+        if t.kind in ('array','dict'): check_nominal(t.element)
     for fields in classes.values():
         for t in fields.values(): check_nominal(t)
     issued=set(); value_types={}; functions={}; input_types=[]; count=0
@@ -31,7 +31,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         if not isinstance(key,str) or key not in scope: fail('UNRESOLVED_BINDING','region value')
         return scope[key]
     def compatible(actual,expected):
-        return actual==expected or (actual.kind in ('text','unicode','ref','array') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
+        return actual==expected or (actual.kind in ('text','unicode','ref','array','dict') and actual.kind==expected.kind and actual.nominal==expected.nominal and actual.element==expected.element and not actual.nullable and expected.nullable)
     def handler_items(handlers):
         if isinstance(handlers,dict):
             if any(not isinstance(k,str) or not k for k in handlers): fail('INVALID_PROGRAM','handlers')
@@ -177,6 +177,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='arrayStore':
                     if not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array element type')
                 else: new_id(op['id']);scope[op['id']]=Type('i32') if kind=='arrayLength' else array.element
+            elif kind=='dictNew':
+                record(op,('op','id','element'));element=op['element']
+                if not isinstance(element,Type): fail('INVALID_PROGRAM','dictionary element type')
+                check_nominal(element);new_id(op['id']);scope[op['id']]=Type('dict',element=element)
+            elif kind in ('dictLength','dictGet','dictSet','dictDelete'):
+                record(op,('op','id','dict') if kind=='dictLength' else ('op','id','dict','key') if kind=='dictGet' else ('op','dict','key','value') if kind=='dictSet' else ('op','dict','key'))
+                dictionary=resolve(scope,op['dict'])
+                if dictionary.kind!='dict': fail('INVALID_PROGRAM','dictionary operand')
+                if kind!='dictLength' and resolve(scope,op['key'])!=Type('unicode'): fail('INVALID_PROGRAM','dictionary key type')
+                if kind=='dictSet':
+                    if not compatible(resolve(scope,op['value']),dictionary.element): fail('INVALID_PROGRAM','dictionary value type')
+                elif kind in ('dictLength','dictGet'): new_id(op['id']);scope[op['id']]=Type('i32') if kind=='dictLength' else dictionary.element
             elif kind=='arrayAppend':
                 record(op,('op','array','value'));array=resolve(scope,op['array'])
                 if array.kind!='array' or not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array append type')
@@ -392,6 +404,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='dictNew': scope[op['id']]=heap.allocate_dict(op['element'])
+                elif kind=='dictLength': scope[op['id']]=heap.dict_length(scope[op['dict']])
+                elif kind=='dictGet': scope[op['id']]=heap.dict_get(scope[op['dict']],scope[op['key']])
+                elif kind=='dictSet': heap.dict_set(scope[op['dict']],scope[op['key']],scope[op['value']])
+                elif kind=='dictDelete': heap.dict_delete(scope[op['dict']],scope[op['key']])
                 elif kind=='arrayNew': scope[op['id']]=heap.allocate_array(op['element'],scope[op['length']])
                 elif kind=='arrayLength': scope[op['id']]=heap.array_length(scope[op['array']])
                 elif kind=='arrayLoad': scope[op['id']]=heap.array_load(scope[op['array']],scope[op['index']])

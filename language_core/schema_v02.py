@@ -23,7 +23,7 @@ def _type(value,depth=0):
     if kind in ('bool','i32','i64','bytes','bigint','f64','unit') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
-    if kind=='array' and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
+    if kind in ('array','dict') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
 def materialize(program):
@@ -82,7 +82,7 @@ def materialize(program):
                 out['type']=_type(node.get('type')); params=node.get('params')
                 if not isinstance(params,list): fail('INVALID_PROGRAM','effect parameters')
                 out['params']=[_type(t) for t in params]
-            elif node.get('op')=='arrayNew': out['element']=_type(node.get('element'))
+            elif node.get('op') in ('arrayNew','dictNew'): out['element']=_type(node.get('element'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
                 if t.kind in ('i32','i64','bigint'):
