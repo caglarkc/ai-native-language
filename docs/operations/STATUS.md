@@ -1975,3 +1975,5 @@ P/Python/JavaScript now expose per-heap identities for the modeled Object.protot
 Fixed dynamic default-prototype literals and spread to define own data properties, avoiding inherited `__proto__` setter invocation. A computed `['__proto__']` literal example passed in P/Python/Node.
 
 The JS/TS importer now routes empty literals and directly identified ordinary-object uses (including builtin calls, membership and Object methods) through the default-prototype model, preserving the existing typed-object route elsewhere. Explicit `__proto__: Object.prototype` is also recognized. Three small literal/alias-independent P/Python/Node examples passed; the source-use analysis is conservative and full object/literal semantics remain open.
+
+Java and Go now generate the selected Object.prototype builtin-function identity and invocation model. One combined typeof, toString, hasOwnProperty, propertyIsEnumerable, isPrototypeOf and valueOf example compiled and ran under each. Primitive receiver boxing, remaining builtins, symbols and full callable semantics remain unsupported.
