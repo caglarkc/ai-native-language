@@ -3,16 +3,15 @@
 Generated source is unverified and rejects abrupt return in try regions.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_byte_strings
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
 def emit_rust(program):
-    reject_byte_strings(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','unit':'()'}
+    names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','unit':'()'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
         return names[t.kind]
@@ -47,7 +46,7 @@ def emit_rust(program):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+value+'.clone())'
+                    if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array'}[t.kind]+'('+value+'.clone())'
                 else: value='Value::Unit' if top else '()'
                 out.append(indent+'return Ok('+value+');');continue
             if kind=='throw':
@@ -115,6 +114,9 @@ def emit_rust(program):
             if kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='None' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else (typename(t)+'::MIN' if value==-(1<<(int(t.kind[1:])-1)) else str(value)+'_'+typename(t))
             elif kind=='text': t=Type('text');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'u16' for x in op['units'])+']))'
+            elif kind=='bytes': t=Type('bytes');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['units'])+']))'
+            elif kind=='bytesConcat': t=Type('bytes');expression='_unicode_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
+            elif kind=='bytesLength': t=Type('i32');expression=v(op['text'])+'.as_ref().unwrap().len() as i32'
             elif kind=='unicode': t=Type('unicode');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['points'])+']))'
             elif kind=='concat': t=Type('text');expression='_concat(&'+v(op['left'])+', &'+v(op['right'])+')?'
             elif kind=='length': t=Type('i32');expression='_text(&'+v(op['text'])+')?.len() as i32'
@@ -131,16 +133,16 @@ def emit_rust(program):
             elif kind=='arrayLoad':
                 t=scope[op['array']].element;expression='_as_'+t.kind+'(_heap.borrow_mut().array_load(&'+v(op['array'])+', '+v(op['index'])+')?)'
             elif kind=='arrayStore':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().array_store(&'+v(op['array'])+', '+v(op['index'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);pairs=[]
                 for field,key in op['fields'].items():
-                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[ft.kind]+'('+v(key)+'.clone()))')
+                    ft=scope[key];pairs.append('('+rust_string(field)+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array'}[ft.kind]+'('+v(key)+'.clone()))')
                 expression='_heap.borrow_mut().allocate('+rust_string(op['class'])+', vec!['+', '.join(pairs)+'])?'
             elif kind=='load':
                 t=classes[scope[op['object']].nominal][op['field']];expression='_as_'+t.kind+'(_heap.borrow_mut().load(&'+v(op['object'])+', '+rust_string(op['field'])+')?)'
             elif kind=='store':
-                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
+                t=scope[op['value']];out.append(indent+'_heap.borrow_mut().store(&'+v(op['object'])+', '+rust_string(op['field'])+', Value::'+{'bool':'Bool','i32':'I32','i64':'I64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array'}[t.kind]+'('+v(op['value'])+'.clone()))?;');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
@@ -153,7 +155,7 @@ def emit_rust(program):
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Rust 0.2 explicit terminal return required')
         return out
     lines=['use std::rc::Rc;', 'use std::cell::RefCell;',
-           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Unit }',
+           '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Unit }',
            '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
            '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>> }',
@@ -180,7 +182,7 @@ def emit_rust(program):
            'fn _unicode_at(s:&Option<std::rc::Rc<Vec<i32>>>,i:i32) -> Result<Option<std::rc::Rc<Vec<i32>>>,String> { let s=s.as_ref().unwrap(); let mut n=i as i64; if n<0 { n+=s.len() as i64 } if n<0 || n>=s.len() as i64 { return Err("python.IndexError".into()) } Ok(Some(std::rc::Rc::new(vec![s[n as usize]]))) }',
            'fn _div32(a:i32,b:i32)->Result<i32,String> { if b==0 { return Err("java.lang.ArithmeticException".into()); } Ok(a.wrapping_div(b)) }',
            'fn _div64(a:i64,b:i64)->Result<i64,String> { if b==0 { return Err("java.lang.ArithmeticException".into()); } Ok(a.wrapping_div(b)) }']
-    for kind, variant in (('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('ref','Ref'),('array','Array')):
+    for kind, variant in (('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array')):
         lines.append('fn _as_'+kind+'(v:Value)->'+names[kind]+' { if let Value::'+variant+'(x)=v { x } else { panic!("INVALID_PROGRAM") } }')
     for fn in functions.values():
         scope={};params=[]
@@ -190,10 +192,11 @@ def emit_rust(program):
     lines.append('fn _execute(_heap: &Rc<RefCell<Heap>>'+''.join(', '+a for a in args)+') -> Result<Value,String> {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
-        if kind in ('text','unicode'):
+        if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('    if '+arg+'.is_none() { return Err("INVALID_INPUT".into()); }')
             lines.append('    if let Some(value)=&'+arg+' {')
             lines.append('        if value.len()>1000000 { return Err("INVALID_INPUT".into()); }')
+            if kind=='bytes': lines.append('        if value.iter().any(|point| *point<0 || *point>255) { return Err("INVALID_INPUT".into()); }')
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
