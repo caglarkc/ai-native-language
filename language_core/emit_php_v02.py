@@ -26,14 +26,15 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
         if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
-    pending=[instructions];has_cfg_jump=False
+    pending=[instructions];has_cfg_jump=False;has_state=False
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
             if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op')=='stateScope': has_state=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent):
         nonlocal sequence
         out=[]
@@ -117,7 +118,16 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
                 if k=='callUnit': out.append(indent+expr+';');continue
             elif k=='return': out.append(indent+'return '+v(op['value'])+';');continue
             elif k=='returnUnit': out.append(indent+'return null;');continue
-            elif k=='cfgJump': out.append(indent+'throw new _CfgJump('+text(op['target'])+', ['+', '.join(v(x) for x in op['args'])+']);');continue
+            elif k=='stateScope':
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'$_s'+slot['id']+' = new _StateCell('+v(slot['initial'])+');')
+                out.extend(lower(op['body'],dict(scope),indent));continue
+            elif k=='stateGet': t=slot_types[op['slot']];expr='$_s'+op['slot']+'->value'
+            elif k=='stateSet': out.append(indent+'$_s'+op['slot']+'->value = '+v(op['value'])+';');continue
+            elif k=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['$_s'+refs[i] if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'throw new _CfgJump('+text(op['target'])+', ['+', '.join(args)+']);');continue
             elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
             elif k=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'}')
@@ -164,7 +174,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
                     out.append(indent+'  } catch (_CfgJump $_jump'+uid+') {')
                     for index,block in enumerate(op['blocks']):
                         level=indent+'    ';out.append(level+('if' if index==0 else 'elseif')+' ($_jump'+uid+'->target === '+text(block['id'])+') {')
-                        if block['params']: out.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = $_jump'+uid+'->args;')
+                        if block['params']: out.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = array_map(fn($x) => $x instanceof _StateCell ? $x->value : $x, $_jump'+uid+'->args);')
                         out.append(level+'  $_pc'+uid+' = '+str(index)+';');out.append(level+'  continue;');out.append(level+'}')
                     out.append(indent+'    else { throw $_jump'+uid+'; }');out.append(indent+'  }')
                 out.append(indent+'}')
@@ -242,6 +252,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check('+name+',$initial['+name+']);')
         lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
+    if has_state or has_cfg_jump: lines.insert(2,'class _StateCell { public $value; function __construct($value) { $this->value=$value; } }')
     if has_cfg_jump: lines.insert(2,'class _CfgJump extends Exception { public string $target; public array $args; function __construct($target,$args) { $this->target=$target; $this->args=$args; } }')
     for fn in functions.values():
         for p in fn['params']: check(p['type'])

@@ -1091,3 +1091,5 @@ Dart now emits the lexical state cells and deferred cleanup jump arguments as we
 Swift now emits lexical cleanup state cells and resolves deferred CFG arguments after cleanup. A local Swift run of a Java int break/finally source returned 42; the compiler issued unused-variable and unreachable-code warnings. Broader validation remains deferred.
 
 Ruby now emits the same lexical state cells and delayed jump argument resolution. A local Ruby run of the Python bigint break/finally smoke returned 42; other completion shapes and broader validation remain deferred.
+
+PHP source generation now includes lexical cleanup cells and delayed jump argument resolution. Generation was checked on a Java int CFG; PHP is not installed locally, so syntax, execution, and completion semantics have not been verified.
