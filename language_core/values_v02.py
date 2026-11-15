@@ -481,6 +481,8 @@ class Heap:
         kind,raw=self._js_value(value);self._check(Type('text'),key)
         if kind=='jsobject': return self.js_object_get(raw,key)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        if kind in ('bool','i32','f64','bigint') and key.units and len(key.units)<=7 and all(48<=c<=57 for c in key.units) and (len(key.units)==1 or key.units[0]!=48):
+            return self.js_primitive_get(DynamicValue(Type('text'),Text(())),key)
         if kind=='text':
             if key.units==tuple(ord(c) for c in 'length'): return DynamicValue(Type('i32'),len(raw.units))
             units=key.units
@@ -488,6 +490,8 @@ class Heap:
                 index=int(''.join(chr(c) for c in units))
                 if index<len(raw.units): return DynamicValue(Type('text'),Text((raw.units[index],)))
                 if self._js_default_prototype is None or key.units not in self._js_object(self._js_default_prototype)['properties']: return DynamicValue(Type('jsundefined'),None)
+                inherited=self._js_object(self._js_default_prototype)['properties'][key.units]
+                if isinstance(inherited,DynamicValue): return inherited
         fail('UNSUPPORTED_FEATURE','JavaScript primitive property requires prototype boxing')
     def js_require_object(self,value):
         kind,ref=self._js_value(value)

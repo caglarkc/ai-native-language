@@ -464,7 +464,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
             if kind=='dynamic':
                 key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
-            if kind=='text' and node.get('computed'):
+            if kind in ('text','bool','i32') and node.get('computed'):
                 key=js_property_key(node,region,scope,depth);value=dynamic_value(value,kind,region);result=ident();region.append({'op':'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind.startswith('object:'):
                 obj,name,t=object_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
