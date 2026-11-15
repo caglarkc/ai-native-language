@@ -5,12 +5,18 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -37,7 +43,13 @@ def emit_lua(program, *, effect_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+'local '+v(op['id'])+' = _in'+str(inputs.index(op)));continue
-            if k=='effectCall':
+            if k=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expr='_state:read('+text(op['name'])+')'
+            elif k=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'_state:write('+text(op['name'])+', '+v(op['value'])+')');continue
+            elif k=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=['_effect_value('+v(arg)+', "bytes")' if param.kind=='bytes' else v(arg) for arg,param in zip(op['args'],op['params'])];expr='_effect_value(_effects['+text(op['symbol'])+']('+', '.join(args)+'), '+text(t.kind)+')'
             elif k=='const':
@@ -146,17 +158,37 @@ def emit_lua(program, *, effect_manifest=None):
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        insert_at=next(i for i,x in enumerate(lines) if x=='local function run(...)')
+        helper=['local function _global_check(name,value)']
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);helper.append('  if name=='+name+' then')
+            if nullable: helper.append('    if value==nil then return nil end')
+            if kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
+            elif kind in ('i32','i64'): helper.append('    if math.type(value)~="integer"'+(' or value < -2147483648 or value > 2147483647' if kind=='i32' else '')+' then error("invalid global") end; return value')
+            else:
+                upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;helper.append('    if type(value)~="table" or #value>1000000 then error("invalid global") end; local out={}; local count=0; for k,v in pairs(value) do if math.type(k)~="integer" or k<1 or k>#value or math.type(v)~="integer" or v<0 or v>'+str(upper)+' then error("invalid global") end; out[k]=v; count=count+1 end; if count~=#value then error("invalid global") end; return out')
+            helper.append('  end')
+        helper.extend(['  error("unknown global")','end', 'local function newProject(initial) if type(initial)~="table" then error("invalid globals") end; local n=0; for _ in pairs(initial) do n=n+1 end; if n~='+str(len(global_manifest['globals']))+' then error("invalid globals") end; local state={heap=_new_heap(),contract='+text(contract)+',globals={}}'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; state.globals['+name+']=_global_check('+name+',initial['+name+'])')
+        helper.extend(['  function state:read(name) if self.globals[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(name,self.globals[name]) end', '  function state:write(name,value) value=_global_check(name,value); self.heap:log({"global_store",name}); self.globals[name]=value end', '  return state','end'])
+        lines[insert_at:insert_at]=helper
     if effect_manifest is not None:
         lines.insert(0,'local _digest = require("openssl.digest")')
         insert_at=next(i for i,x in enumerate(lines) if x=='local function run(...)')
         lines.insert(insert_at,'local function _effect_value(x,kind) if kind=="bool" then if type(x)~="boolean" then error("invalid effect result") end; return x elseif kind=="bytes" then if type(x)~="table" or #x>1000000 then error("invalid effect result") end; local out={}; local count=0; for k,v in pairs(x) do if math.type(k)~="integer" or k<1 or k>#x or math.type(v)~="integer" or v<0 or v>255 then error("invalid effect result") end; out[k]=v; count=count+1 end; if count~=#x then error("invalid effect result") end; return out else if math.type(x)~="integer" or (kind=="i32" and (x < -2147483648 or x > 2147483647)) then error("invalid effect result") end; return x end end')
-    lines.append('  if select("#",...) ~= '+str(len(inputs)+(3 if effect_manifest is not None else 0))+' then error("invalid input arity") end')
+    lines.append('  if select("#",...) ~= '+str(len(inputs)+(1 if global_manifest is not None else 0)+(3 if effect_manifest is not None else 0))+' then error("invalid input arity") end')
     if effect_manifest is not None:
-        lines.append('  local artifacts,adapters,permissions=args['+str(len(inputs)+1)+'],args['+str(len(inputs)+2)+'],args['+str(len(inputs)+3)+']; if type(artifacts)~="table" or type(adapters)~="table" or type(permissions)~="table" then error("invalid effect bindings") end; local ac,dc=0,0; for _ in pairs(artifacts) do ac=ac+1 end; for _ in pairs(adapters) do dc=dc+1 end; if ac~='+str(len(effect_manifest['effects']))+' or dc~='+str(len(effect_manifest['effects']))+' then error("invalid effect bindings") end; local _effects={}')
+        lines.append('  local artifacts,adapters,permissions=args['+str(len(inputs)+1+(1 if global_manifest is not None else 0))+'],args['+str(len(inputs)+2+(1 if global_manifest is not None else 0))+'],args['+str(len(inputs)+3+(1 if global_manifest is not None else 0))+']; if type(artifacts)~="table" or type(adapters)~="table" or type(permissions)~="table" then error("invalid effect bindings") end; local ac,dc=0,0; for _ in pairs(artifacts) do ac=ac+1 end; for _ in pairs(adapters) do dc=dc+1 end; if ac~='+str(len(effect_manifest['effects']))+' or dc~='+str(len(effect_manifest['effects']))+' then error("invalid effect bindings") end; local _effects={}')
         for effect in effect_manifest['effects']:
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('  if permissions['+permission+']~=true or type(artifacts['+symbol+'])~="string" or type(adapters['+symbol+'])~="function" then error("invalid effect binding") end; local hash=_digest.new("sha256"):final(artifacts['+symbol+']); hash=(hash:gsub(".",function(c) return string.format("%02x",string.byte(c)) end)); if hash~='+digest+' then error("invalid effect binding") end; _effects['+symbol+']=adapters['+symbol+']')
 
+    if global_manifest is not None:
+        lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; local eventStart=#_heap.events')
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
         if t.kind=='bool': condition='type('+arg+') ~= "boolean"'
@@ -175,4 +207,7 @@ def emit_lua(program, *, effect_manifest=None):
         lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'    '));lines.append('    return nil');lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
     lines.extend(['  local ok,value=pcall(_execute)', '  if ok then return {kind="return",value=value,events=_heap.events} end', '  if type(value)=="table" and value.kind then return {kind="throw",value=value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    if global_manifest is not None:
+        lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
+        lines[-1]='return {run=run,newProject=newProject}'
     return '\n'.join(lines)+'\n'

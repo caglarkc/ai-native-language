@@ -178,6 +178,9 @@ class LinkedProject:
                         if target=='php':
                             from .emit_php_v02 import emit_php
                             return emit_php(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='lua':
+                            from .emit_lua_v02 import emit_lua
+                            return emit_lua(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
