@@ -1083,6 +1083,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if kind in ('else_statement','else_clause'):
                 if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source CFG else')
                 return convert(parts[0],depth+1)
+            if language=='lua' and kind=='for_statement':
+                clause=field(item,'clause');body=field(item,'body')
+                if clause['type']!='for_numeric_clause' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Lua numeric for form')
+                name_node=field(clause,'name')
+                if name_node['type']!='identifier' or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(name_node)): fail('UNSUPPORTED_FEATURE','Lua numeric for binding')
+                steps=[part['node'] for part in clause['children'] if part['field']=='step']
+                if len(steps)>1: fail('UNSUPPORTED_FEATURE','Lua numeric for step')
+                uid=ident();meta={'name':text(name_node),'counter':'@for_counter_'+uid,'limit':'@for_limit_'+uid,'step':'@for_step_'+uid,'done':'@for_done_'+uid,'start':field(clause,'start'),'end':field(clause,'end'),'stepNode':steps[0] if steps else None}
+                init={'kind':'local','source':{'synthetic':'forInit','meta':meta}}
+                sync={'kind':'local','source':{'synthetic':'forSync','meta':meta}}
+                update={'kind':'local','source':{'synthetic':'forUpdate','meta':meta}}
+                cleanup={'kind':'local','source':{'synthetic':'forCleanup','meta':meta}}
+                return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'forCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1)]},'post':update},cleanup]}
             if kind=='while_statement': return {'kind':'loop','condition':field(item,'condition'),'body':convert(field(item,'body'),depth+1)}
             if kind=='if_statement':
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
@@ -1101,6 +1114,27 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         def leaf(item,local,depth):
             source=item['source']
             if item['kind']=='return': return return_region(source,local,returns,depth)
+            if language=='lua' and 'synthetic' in source:
+                meta=source['meta'];kind=source['synthetic'];region=[]
+                if kind=='forInit':
+                    if meta['name'] in local: fail('UNSUPPORTED_FEATURE','Lua numeric for shadowing')
+                    start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
+                    if meta['stepNode'] is None:
+                        step=ident();region.append({'op':'const','id':step,'type':{'kind':'i64'},'value':'1'});step_type='i64'
+                    else: step,step_type=expression(meta['stepNode'],region,local)
+                    if st!='i64' or et!='i64' or step_type!='i64': fail('UNSUPPORTED_FEATURE','Lua numeric for type')
+                    zero=ident();is_zero=ident();done=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'eq','id':is_zero,'left':step,'right':zero},{'op':'if','condition':is_zero,'then':[{'op':'throw','type':'lua.Error'}],'else':[]},{'op':'const','id':done,'type':{'kind':'bool'},'value':False}])
+                    local[meta['name']]=(start,'i64');local[meta['counter']]=(start,'i64');local[meta['limit']]=(end,'i64');local[meta['step']]=(step,'i64');local[meta['done']]=(done,'bool')
+                elif kind=='forSync': local[meta['name']]=local[meta['counter']]
+                elif kind=='forCleanup':
+                    for name in ('name','counter','limit','step','done'): local.pop(meta[name],None)
+                elif kind=='forUpdate':
+                    cursor=local[meta['counter']][0];step=local[meta['step']][0];zero=ident();maximum=ident();minimum=ident();positive=ident();high=ident();low=ident();positive_over=ident();negative_over=ident();overflow=ident();entry=ident();yes=ident();no=ident()
+                    region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'const','id':maximum,'type':{'kind':'i64'},'value':str((1<<63)-1)},{'op':'const','id':minimum,'type':{'kind':'i64'},'value':str(-(1<<63))},{'op':'lt','id':positive,'left':zero,'right':step},{'op':'sub','id':high,'left':maximum,'right':step},{'op':'sub','id':low,'left':minimum,'right':step},{'op':'lt','id':positive_over,'left':high,'right':cursor},{'op':'lt','id':negative_over,'left':cursor,'right':low}])
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':positive,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':positive_over}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':negative_over}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':overflow,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks})
+                    entry=ident();yes=ident();no=ident();next_value=ident();incremented=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':overflow,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':cursor}},{'id':no,'params':[],'body':[{'op':'add','id':incremented,'left':cursor,'right':step}],'term':{'kind':'yield','value':incremented}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':next_value,'type':{'kind':'i64'},'entry':entry,'args':[],'blocks':blocks});local[meta['counter']]=(next_value,'i64');local[meta['done']]=(overflow,'bool')
+                else: fail('UNSUPPORTED_FEATURE','Lua numeric for lowering')
+                return region
             if language=='lua':
                 wrapper={'type':'block','children':[{'field':None,'node':source}]}
                 return lua_table_block(wrapper,local,returns)
@@ -1123,6 +1157,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
         def condition(node,region,local):
+            if language=='lua' and node.get('synthetic')=='forCondition':
+                meta=node['meta'];cursor=local[meta['counter']][0];limit=local[meta['limit']][0];step=local[meta['step']][0];done=local[meta['done']][0]
+                zero=ident();positive=ident();past_up=ident();past_down=ident();within_up=ident();within_down=ident();active=ident();choice=ident();result=ident();entry=ident();yes=ident();no=ident()
+                region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'lt','id':positive,'left':zero,'right':step},{'op':'lt','id':past_up,'left':limit,'right':cursor},{'op':'lt','id':past_down,'left':cursor,'right':limit},{'op':'not','id':within_up,'value':past_up},{'op':'not','id':within_down,'value':past_down},{'op':'not','id':active,'value':done}])
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':positive,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':within_up}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':within_down}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':choice,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks})
+                entry=ident();yes=ident();no=ident();false=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':active,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':choice}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return result,'bool'
             value,kind=expression(node,region,local)
             return (lua_truth(value,kind,region),'bool') if language=='lua' else (value,kind)
         return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
@@ -1297,11 +1337,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
-        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement') for item in parts):
+        elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement','for_statement') for item in parts):
             pending=[body];has_control=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','if_statement'): has_control=True;break
+                if item['type'] in ('while_statement','if_statement','for_statement'): has_control=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_control else lua_table_block(body,scope,returns)
         elif language=='php' and class_specs and body['type']=='compound_statement' and len(parts)>1 and all(x['type'] in ('expression_statement','return_statement') for x in parts):

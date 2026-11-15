@@ -1491,3 +1491,5 @@ A focused P linker smoke rebound a virtual-call candidate to another module and 
 R modeled `assign` now rejects an empty computed binding name before changing the environment; a small P smoke observed a throw. Exact R error payload/wording is still not represented.
 
 The bounded PHP string profile now lowers the unshadowed built-in `strlen` on byte-string operands via P byte length and integer widening; a P smoke counted four bytes including NUL and UTF-8 bytes. Scalar coercions and arbitrary library binding remain restricted; other target execution was not checked.
+
+Lua integer numeric `for` now lowers to shared CFG with once-evaluated start/end/step, positive or negative steps, separate visible loop variable, break and overflow-safe completion. P smokes covered ascending/descending, nesting, mutation of the visible variable, boundaries and zero-step rejection; one Node smoke summed 1..3 to 6. Floating numeric loops, lexical shadowing, empty-body parsing, exact Lua error payload and other target execution remain open.
