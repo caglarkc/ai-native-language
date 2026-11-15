@@ -103,6 +103,11 @@ class Extract {
     if(!supportedType(t) && !(extended && t.equals("char") && path.getLeaf() instanceof MethodInvocationTree)) throw new IllegalArgumentException("unsupported type");
     return t;
   }
+  static boolean sameOrSubclass(TreePath value,String target) {
+    String actual=type(value);if(actual.equals(target)) return true;
+    ClassTree targetClass=nestedClasses.get(target);
+    return targetClass!=null && nestedClasses.containsKey(actual) && javaTypes.isSubtype(trees.getTypeMirror(value),trees.getTypeMirror(nestedPaths.get(targetClass)));
+  }
   static String signature(ExecutableElement e) {
     StringJoiner s=new StringJoiner(",", ((multi || nestedClasses.containsKey(e.getEnclosingElement().toString())) ? e.getEnclosingElement().toString()+"." : "")+e.getSimpleName()+"(", ")");
     for (VariableElement p:e.getParameters()) s.add(p.asType().toString());
@@ -334,7 +339,7 @@ class Extract {
     }
     if(t instanceof ReturnTree r && r.getExpression()!=null) {
       TreePath ep=new TreePath(path,r.getExpression());
-      if(!type(ep).equals(returnType) && !(extended && type(ep).equals("char") && returnType.equals("int"))) throw new IllegalArgumentException("return conversion");
+      if(!sameOrSubclass(ep,returnType) && !(extended && type(ep).equals("char") && returnType.equals("int"))) throw new IllegalArgumentException("return conversion");
       return "{\"kind\":\"return\",\"expression\":"+expression(ep,0)+"}";
     }
     if(extended && t instanceof TryTree attempt && attempt.getResources().isEmpty()) {
