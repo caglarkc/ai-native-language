@@ -1267,3 +1267,5 @@ Python CFG `enumerate` also supports annotated dictionaries and their `keys()`/`
 Python CFG now supports the specific nested binding `for i, (key, value) in enumerate(d.items(), ...)` for annotated mappings under the same no-mutation restriction. Other nested unpacking remains rejected. A bigint-profile interpreter smoke with continue returned 7; cross-target validation remains deferred.
 
 Python internal built-in lists now support no-argument `copy()` as a shallow copy through common P operations, preserving tagged references within dynamic lists. The new list has separate backing storage. Subclass/overridden methods and external list ABI remain outside this profile. Basic P and generated Node copy/mutation smokes returned 6; wider target behavior remains unverified.
+
+Python built-in dictionaries now support no-argument shallow `copy()` through ordered P dictionary operations. The dictionary container is independent while stored reference values remain shared. Custom mapping/subclass copy methods and broad ABI support are outside this profile. Basic P and generated Node mutation smokes returned 6; other targets and comprehensive tests are deferred.
