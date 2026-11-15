@@ -38,7 +38,16 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set()
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
+    if language=='c':
+        pending=[tree];cell_kinds=set()
+        while pending:
+            item=pending.pop();pending.extend(item.get('inner',[]))
+            typ=item.get('type',{}).get('qualType')
+            if typ in ('int *','long *','_Bool *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool'}[typ])
+        for kind in sorted(cell_kinds): cell_classes[kind]=ident()
+        for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool')):
+            if kind in cell_classes: mapping[typename]='scalarptr:'+kind
     # Only complete scalar C records and compiler-proven trivial C++ aggregates.
     for node in tree.get('inner',[]):
         if node.get('isImplicit') or node.get('kind') not in ('RecordDecl','CXXRecordDecl'): continue
@@ -58,7 +67,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
     def descriptor(kind):
+        if kind.startswith(('scalarptr:','cell:')):
+            return {'kind':'ref','nominal':cell_classes[kind.split(':',1)[1]],'nullable':kind.startswith('scalarptr:')}
         return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:')) else {'kind':kind}
+    def is_pointer(kind): return kind.startswith(('ptr:','scalarptr:'))
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
         if node.get('kind') in ('RecordDecl','CXXRecordDecl'): continue
@@ -81,15 +93,25 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
-    if entry_signature[2].startswith(('struct:','ptr:')) or any(t.startswith(('struct:','ptr:')) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct or pointer public ABI')
+    if entry_signature[2].startswith('struct:') or is_pointer(entry_signature[2]) or any(t.startswith('struct:') or is_pointer(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct or pointer public ABI')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
-        if returns.startswith('ptr:'): fail('UNSUPPORTED_FEATURE','C pointer return ABI')
+        if is_pointer(returns): fail('UNSUPPORTED_FEATURE','C pointer return ABI')
         frame_locals={item['id'] for stmt in body.get('inner',[]) if stmt.get('kind')=='DeclStmt' for item in stmt.get('inner',[]) if item.get('kind')=='VarDecl'}
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t.startswith('struct:'))
+        frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
+        addressed=set();pending=[body]
+        while pending:
+            item=pending.pop();pending.extend(item.get('inner',[]));children=item.get('inner',[])
+            if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
+                ref=children[0].get('referencedDecl',{}).get('id');typ=mapping.get(children[0].get('type',{}).get('qualType'))
+                if ref in frame_locals and typ in cell_classes: addressed.add(ref)
+        prelude=[]
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
+            if param['id'] in addressed:
+                cell=ident();prelude.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':pid}});scope[param['id']]=(cell,'cell:'+t)
         current=[scope]
         def pointer_value(value,kind,region):
             if kind not in pointer_wrappers:
@@ -140,9 +162,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
-            if condition and typename in mapping and mapping[typename].startswith('ptr:'):
+            if condition and typename in mapping and is_pointer(mapping[typename]):
                 value,t=expr(n,region,depth+1);empty=pointer_is_null(value,t,region);out=ident();region.append({'op':'not','id':out,'value':empty});return out,'bool'
-            if kind=='ImplicitCastExpr' and n.get('castKind')=='NullToPointer' and typename in mapping and mapping[typename].startswith('ptr:') and len(children)==1:
+            if kind=='ImplicitCastExpr' and n.get('castKind')=='NullToPointer' and typename in mapping and is_pointer(mapping[typename]) and len(children)==1:
                 out=ident();region.append({'op':'const','id':out,'type':descriptor(mapping[typename]),'value':None});return out,mapping[typename]
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
@@ -172,15 +194,20 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='DeclRefExpr':
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
-                return current[0][ref]
+                value,t=current[0][ref]
+                if t.startswith('cell:'):
+                    loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[5:]
+                return value,t
             if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='DeclRefExpr':
                 ref=children[0].get('referencedDecl',{}).get('id')
-                if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
-                value,t=current[0][ref];ptr='ptr:'+t[7:];return pointer_value(value,ptr,region),ptr
+                if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith(('struct:','cell:')): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
+                value,t=current[0][ref];ptr='ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
             if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
-                if not t.startswith('ptr:'): fail('UNSUPPORTED_FEATURE','C pointer dereference')
+                if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
+                if t.startswith('scalarptr:'):
+                    loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':'value'});return loaded,t[10:]
                 return value,'struct:'+t[4:]
             if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
                 ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
@@ -325,11 +352,18 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
                 value,t=expr(children[0],region)
                 if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
-                local[name]=(copy_struct(value,t,region),t);return region
+                if name in addressed:
+                    cell=ident();region.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':value}});local[name]=(cell,'cell:'+t)
+                else: local[name]=(copy_struct(value,t,region),t)
+                return region
             if kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','*=','/=','%=','++','--'):
                 target=children[0] if children else {};ref=target.get('referencedDecl',{}).get('id')
-                if target.get('kind')!='DeclRefExpr' or ref not in local or local[ref][1] not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
-                left,t=local[ref];operator='+' if n['opcode']=='++' else '-' if n['opcode']=='--' else n['opcode'][0]
+                if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
+                original,stored_kind=local[ref];t=stored_kind[5:] if stored_kind.startswith('cell:') else stored_kind
+                if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
+                if stored_kind.startswith('cell:'): left=ident();region.append({'op':'load','id':left,'object':original,'field':'value'})
+                else: left=original
+                operator='+' if n['opcode']=='++' else '-' if n['opcode']=='--' else n['opcode'][0]
                 if n['opcode'] in ('++','--'):
                     if len(children)!=1: fail('UNSUPPORTED_FEATURE','C increment')
                     right=ident();region.append({'op':'const','id':right,'type':{'kind':t},'value':'1'})
@@ -337,7 +371,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if len(children)!=2: fail('UNSUPPORTED_FEATURE','C compound assignment')
                     right,rt=expr(children[1],region)
                     if rt!=t or n.get('computeResultType',{}).get('qualType')!=target.get('type',{}).get('qualType'): fail('UNSUPPORTED_FEATURE','C compound assignment conversion')
-                value,_=(checked_signed if operator in ('+','-') else checked_product_or_division)(left,right,t,operator,region);local[ref]=(value,t);return region
+                value,_=(checked_signed if operator in ('+','-') else checked_product_or_division)(left,right,t,operator,region)
+                if stored_kind.startswith('cell:'): region.append({'op':'store','object':original,'field':'value','value':value})
+                else: local[ref]=(value,t)
+                return region
             if kind=='CXXOperatorCallExpr' and len(children)==3:
                 callee,target,rhs=children
                 callee_children=callee.get('inner',[]);rhs_children=rhs.get('inner',[])
@@ -358,12 +395,21 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if value_type!=matches[0][1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
                     region.append({'op':'store','object':obj,'field':matches[0][0],'value':value});return region
                 if target.get('kind')=='UnaryOperator' and target.get('opcode')=='*':
-                    obj,t=expr(target,region);value,value_type=expr(children[1],region)
-                    if not t.startswith('struct:') or t!=value_type: fail('UNSUPPORTED_FEATURE','C pointer assignment')
-                    assign_struct(obj,value,t,region);return region
+                    target_children=target.get('inner',[])
+                    if len(target_children)!=1: fail('UNSUPPORTED_FEATURE','C pointer assignment')
+                    obj,pt=expr(target_children[0],region)
+                    if not is_pointer(pt): fail('UNSUPPORTED_FEATURE','C pointer assignment')
+                    guard_pointer(obj,pt,region);value,value_type=expr(children[1],region)
+                    if pt.startswith('scalarptr:') and value_type==pt[10:]: region.append({'op':'store','object':obj,'field':'value','value':value});return region
+                    if pt.startswith('ptr:') and value_type=='struct:'+pt[4:]: assign_struct(obj,value,value_type,region);return region
+                    fail('UNSUPPORTED_FEATURE','C pointer assignment type')
                 if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C local assignment')
                 value,t=expr(children[1],region)
-                if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C assignment conversion')
+                stored_kind=local[ref][1]
+                if stored_kind.startswith('cell:'):
+                    if t!=stored_kind[5:]: fail('UNSUPPORTED_FEATURE','C assignment conversion')
+                    region.append({'op':'store','object':local[ref][0],'field':'value','value':value});return region
+                if t!=stored_kind: fail('UNSUPPORTED_FEATURE','C assignment conversion')
                 if t.startswith('struct:'): assign_struct(local[ref][0],value,t,region)
                 else: local[ref]=(value,t)
                 return region
@@ -374,7 +420,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 else statement(body)
-        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
+        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in fields]} for name,(nominal,fields) in structs.items()]
+    for kind,nominal in cell_classes.items():
+        name='__C_cell_'+kind
+        while name in structs: name='_'+name
+        classes.append({'id':nominal,'name':name,'fields':[{'name':'value','type':descriptor(kind)}]})
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
