@@ -60,10 +60,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
         if not isinstance(name,str) or len(bodies)>1 or len(children)!=len(params)+len(bodies) or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
         result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
-        if result_type not in mapping or mapping[result_type].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C return type')
+        if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
         try: kinds=[mapping[x['type']['qualType']] for x in params]
         except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
-        if any(t.startswith('struct:') for t in kinds): fail('UNSUPPORTED_FEATURE','C struct parameter ABI')
         if len(params)>64: fail('RESOURCE_LIMIT','C parameter count')
         decls.append((node,name,kinds,mapping[result_type]))
         if bodies:
@@ -75,11 +74,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if not definitions or len(definitions)>1000: fail('RESOURCE_LIMIT','C function count')
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
+    entry_signature=signatures[entries[0]['id']]
+    if entry_signature[2].startswith('struct:') or any(t.startswith('struct:') for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct public ABI')
     functions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
         for param,t in zip(parameters,kinds):
-            pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':{'kind':t}})
+            pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
         current=[scope]
         def bool_to_int(value,region):
             entry=ident();yes=ident();no=ident();one=ident();zero=ident();out=ident()
@@ -184,6 +185,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if target.get('kind')!='DeclRefExpr' or target_id not in signatures: fail('UNRESOLVED_BINDING','C call target')
                 call_id,expected,ret=signatures[target_id];args=[expr(x,region,depth+1) for x in children[1:]]
                 if [t for _,t in args]!=expected: fail('UNSUPPORTED_FEATURE','C argument conversion')
+                args=[(copy_struct(v,t,region),t) for v,t in args]
                 value=ident();region.append({'op':'call','id':value,'callee':call_id,'args':[v for v,_ in args]});return value,ret
             if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
@@ -204,7 +206,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if n.get('kind')=='ReturnStmt' and len(children)==1:
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
-                region.append({'op':'return','value':value})
+                region.append({'op':'return','value':copy_struct(value,t,region)})
             elif n.get('kind')=='IfStmt' and len(children)==3:
                 condition,t=expr(children[0],region,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C truthiness conversion')
@@ -240,7 +242,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if len(children)!=1: fail('UNSUPPORTED_FEATURE','C return')
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
-                region.append({'op':'return','value':value});return region
+                region.append({'op':'return','value':copy_struct(value,t,region)});return region
             if kind=='VarDecl':
                 typ=mapping.get(n.get('type',{}).get('qualType'));name=n.get('id')
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
@@ -267,7 +269,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 else statement(body)
-        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':lowered})
+        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in fields]} for name,(nominal,fields) in structs.items()]
     return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
