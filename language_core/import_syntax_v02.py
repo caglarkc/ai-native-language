@@ -343,6 +343,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin compound assignment type')
                     result=ident();region.append({'op':{'+=':'add','-=':'sub','*=':'mul'}[operator],'id':result,'left':scope[name][0],'right':value});value=result
                 scope[name]=(value,t)
+            elif kind=='unary_expression':
+                target=field(statement,'argument');name=text(target)
+                before=raw[statement['start']:target['start']].decode('utf-8').strip();after=raw[target['end']:statement['end']].decode('utf-8').strip()
+                if target['type']!='identifier' or (before,after) not in (('++',''),('--',''),('','++'),('','--')) or name not in scope or not mutable.get(name,False) or scope[name][1] not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin local increment')
+                one=ident();result=ident();region.append({'op':'const','id':one,'type':{'kind':scope[name][1]},'value':'1'});region.append({'op':'add' if '++' in (before,after) else 'sub','id':result,'left':scope[name][0],'right':one});scope[name]=(result,scope[name][1])
             elif kind=='while_statement':
                 condition=field(statement,'condition');bodies=[x for x in parts if x is not condition]
                 if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin loop body')

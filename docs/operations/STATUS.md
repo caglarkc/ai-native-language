@@ -937,3 +937,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python runtime initialization now also accepts supported positional arguments in calls to resolved supplied functions, using a bounded synthetic wrapper so arguments and calls execute in order. A two-module `dep.setup(40 + 2)` smoke returned 42. Keyword arguments, broad callable semantics, arbitrary effects and full project initialization remain unsupported.
 
 - Kotlin's bounded scalar local/while profile accepts same-type primitive `+=`, `-=`, and `*=` on mutable locals with fixed-width operations. A Tree-sitter-to-P loop smoke returned 42; no Kotlin compiler execution, overloaded operators, general scope/control flow, or broad validation was performed.
+
+- Kotlin primitive mutable locals additionally support statement-position prefix/postfix increment and decrement, including bounded while bodies; Tree-sitter-to-P smoke returned 42. Expression-position increments and Kotlin compiler verification remain open.
