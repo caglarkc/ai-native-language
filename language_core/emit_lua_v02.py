@@ -1,6 +1,6 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
@@ -16,10 +16,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    reject_f64(program)
     classes,instructions=materialize(program)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -68,6 +67,10 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
                 else:
                     expr='('+a+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[k]+' '+b+')'
                     if k in ('add','sub','mul') and operand.kind=='i32': expr='_wrap32('+expr+')'
+            elif k=='f64': t=Type('f64');expr='string.char('+', '.join(str(x) for x in bytes.fromhex(op['bits']))+')'
+            elif k=='f64Neg': t=Type('f64');expr='_f64_neg('+v(op['value'])+')'
+            elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='i32ToBigint': t=Type('bigint');expr='_bint.frominteger('+v(op['value'])+')'
             elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at_big('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -142,6 +145,10 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
 
     lines=['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
            'local function _throw(kind) error({kind=kind},0) end',
+           'if string.packsize(">d")~=8 then error("IEEE binary64 required") end',
+           'local function _f64_neg(a) return string.char(a:byte(1) ~ 128)..a:sub(2) end',
+           'local function _f64_op(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Div" and y==0 then _throw("python.ZeroDivisionError") end; local z; if k=="f64Add" then z=x+y elseif k=="f64Sub" then z=x-y elseif k=="f64Mul" then z=x*y elseif k=="f64Div" then z=x/y else error("INVALID_PROGRAM") end; return string.pack(">d",z) end',
+           'local function _f64_compare(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Eq" then return x==y elseif k=="f64Lt" then return x<y elseif k=="f64Le" then return x<=y elseif k=="f64Gt" then return x>y elseif k=="f64Ge" then return x>=y else error("INVALID_PROGRAM") end end',
            'local function _wrap32(x) return ((x + 0x80000000) & 0xffffffff) - 0x80000000 end',
            'local function _div(a,b,bits) if b==0 then _throw("java.lang.ArithmeticException") end; if a==math.mininteger and b==-1 then return a end; local q=a//b; if a%b~=0 and ((a<0)~=(b<0)) then q=q+1 end; return bits==32 and _wrap32(q) or q end',
            'local function _text(s) if s==nil then _throw("java.lang.NullPointerException") end; return s end',
@@ -158,7 +165,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
            '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:log({"load",o.id,f}); return o.fields[f] end',
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:log({"store",o.id,f}); o.fields[f]=v end',
-           '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
+           '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="f64" then value=string.rep(string.char(0),8) end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
            '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
            '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
            '  function h:array_load(a,i) self:check(a,i); self:log({"array_load",a.id,i}); return a.values[i+1] end',
@@ -172,7 +179,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
           'local function _big_parse(x) if _bint.isbint(x) then return _bint.tobint(_big_check(x),true) end; if type(x)~="string" or not x:match("^%-?%d+$") or x=="-0" then error("invalid bigint") end; local d=x:sub(1,1)=="-" and x:sub(2) or x; if #d>4096 or (#d>1 and d:sub(1,1)=="0") then error("invalid bigint") end; return _big_check(_bint(x)) end',
           'local function _big_div(a,b,kind) if _bint.iszero(b) then _throw("python.ZeroDivisionError") end; if kind=="floorDiv" then return _big_check(a//b) else return _big_check(a%b) end end',
           'local function _unicode_at_big(s,i) if i<_bint(-2147483648) or i>_bint(2147483647) then _throw("python.IndexError") end; return _unicode_at(s,_bint.tointeger(i)) end']
-        lines=[line.replace('elseif kind=="i32" or kind=="i64" then value=0 end;', 'elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
+        lines=[line.replace('elseif kind=="f64" then value=string.rep(string.char(0),8) end;', 'elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
@@ -181,7 +188,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);helper.append('  if name=='+name+' then')
             if nullable: helper.append('    if value==nil then return nil end')
-            if kind=='bigint': helper.append('    return _big_parse(value)')
+            if kind=='f64': helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end; return value')
+            elif kind=='bigint': helper.append('    return _big_parse(value)')
             elif kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
             elif kind in ('i32','i64'): helper.append('    if math.type(value)~="integer"'+(' or value < -2147483648 or value > 2147483647' if kind=='i32' else '')+' then error("invalid global") end; return value')
             else:
@@ -209,7 +217,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
         if t.kind=='bigint':
             lines.append('  '+arg+' = _big_parse('+arg+')');continue
-        if t.kind=='bool': condition='type('+arg+') ~= "boolean"'
+        if t.kind=='f64': condition='type('+arg+') ~= "string" or #'+arg+' ~= 8'
+        elif t.kind=='bool': condition='type('+arg+') ~= "boolean"'
         elif t.kind in ('i32','i64'):
             condition='math.type('+arg+') ~= "integer"'
             if t.kind=='i32': condition+=' or '+arg+' < -2147483648 or '+arg+' > 2147483647'
