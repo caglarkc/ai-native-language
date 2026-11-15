@@ -655,3 +655,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 
 - Düzeltme: 251d2c5 mevcut `emit_java_project_v02` dosyasını yanlışlıkla değiştirmişti; 243833d önceki mimariyi, sınıf sözleşmesi doğrulamasını ve `newInitializedProject` davranışını geri getirdi. Eklenen MultiProject revision denetimi korundu; orijinal çoklu giriş üreticisi ve ortak sözlük smoke JDK 17'de tekrar 42/42 verdi.
 - Java ortak Program/Project üzerinde scalar alanlı nesne handle girdisi, `newObject` ve `objectFields` eklendi; bir girişin nesne alanına yazdığı 42 diğer girişte ve host okumasında görüldü. Heap sahipliği ve nominal alt sınıf doğrulanır. Nullable nesne, karmaşık alanlar, liste/array ve dynamic public ABI hâlâ eksik; genel Java/Python proje semantiği ve kapsamlı doğrulama yok.
+
+- Java çoklu girişli ortak Project, sayısal typed Python listeleri için `newList`/`listItems` sağlar; ilk girişin append ettiği öğe ikinci girişten ve hosttan JDK 17 smoke'ta 42/8/[42, 8] olarak görüldü. Heterojen dynamic listeler, iç içe referanslar, bağımsız array handle ve kapsamlı doğrulama hâlâ eksiktir.
