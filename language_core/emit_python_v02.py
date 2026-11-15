@@ -116,6 +116,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsFunctionNew':
                 scope[op['id']]=Type('dynamic');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+')')
+            elif kind=='jsSymbolNew':
+                scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_new('+v(op['description'])+')')
             elif kind in ('jsCallBuiltin','jsCall'):
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsObjectGetPrototype': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_prototype('+v(op['object'])+')')

@@ -281,6 +281,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 fn=functions[op['callee']];expected=[Type('jsobject')]+[Type('dynamic')]*op['arity']+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript function signature')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSymbolNew':
+                record(op,('op','id','description'))
+                if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsCallBuiltin','jsCall'):
                 record(op,('op','id','function','receiver','args'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['receiver'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript builtin call')
@@ -708,6 +712,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDeleteIteratorSymbol': scope[op['id']]=heap.js_object_delete_iterator_symbol(scope[op['object']])
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
+                elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
                 elif kind=='jsToObject': scope[op['id']]=heap.js_to_object(scope[op['value']])
                 elif kind=='jsPrimitiveGet': scope[op['id']]=heap.js_primitive_get(scope[op['value']],scope[op['key']])
                 elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])

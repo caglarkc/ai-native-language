@@ -117,7 +117,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction','jssymbol'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -131,7 +131,7 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction','jssymbol') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class ExceptionValue:
@@ -168,6 +168,11 @@ class JSUserFunction:
     object_id: str
 
 @dataclass(frozen=True)
+class JSSymbol:
+    heap_id: str
+    symbol_id: str
+
+@dataclass(frozen=True)
 class JSProtoAccessor:
     pass
 
@@ -199,7 +204,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -227,6 +232,7 @@ class Heap:
             fail('INVALID_PROGRAM','null value')
         if t.kind=='jsfunction' and isinstance(value,JSBuiltinPlaceholder) and value.heap_id==self._heap_id and self._js_builtin_functions.get(value.name) is value: return
         if t.kind=='jsfunction' and isinstance(value,JSUserFunction) and value.heap_id==self._heap_id and value.object_id in self._js_user_functions: return
+        if t.kind=='jssymbol' and isinstance(value,JSSymbol) and value.heap_id==self._heap_id and value.symbol_id in self._js_symbols: return
         if t.kind=='exception' and isinstance(value,ExceptionValue): return
         if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
         if t.kind=='bool' and type(value) is bool: return
@@ -315,11 +321,11 @@ class Heap:
         return self._js_objects[ref.object_id]
     def _js_value(self,value):
         self._check(Type('dynamic'),value)
-        if value.type.kind not in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
+        if value.type.kind not in ('jsundefined','jsnull','jsobject','jsfunction','jssymbol','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
         return value.type.kind,value.value
     def js_typeof(self,value):
         kind,_=self._js_value(value)
-        return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','jsfunction':'function','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
+        return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','jsfunction':'function','jssymbol':'symbol','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
     def js_to_property_key(self,value):
         kind,v=self._js_value(value)
         if kind=='text': return v
@@ -331,7 +337,7 @@ class Heap:
     def js_truthy(self,value):
         kind,v=self._js_value(value)
         if kind in ('jsundefined','jsnull'): return False
-        if kind=='jsobject': return True
+        if kind in ('jsobject','jssymbol'): return True
         if kind=='text': return bool(v.units)
         if kind=='f64':
             number=v.to_float();return number!=0.0 and number==number
@@ -350,6 +356,15 @@ class Heap:
         if self._js_function_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript function limit')
         identifier=self._js_allocate_id();ref=JSUserFunction(self._heap_id,identifier)
         self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
+    def js_symbol_new(self,description):
+        kind,_=self._js_value(description)
+        if kind=='jssymbol': raise VMThrow('javascript.TypeError')
+        text=None if kind=='jsundefined' else self.js_to_property_key(description)
+        size=0 if text is None else len(text.units)
+        if self._js_symbol_units+size>1000000: fail('RESOURCE_LIMIT','JavaScript symbol description limit')
+        identifier=self._js_allocate_id();symbol=JSSymbol(self._heap_id,identifier)
+        self._js_symbols[identifier]=text;self._js_symbol_units+=size;self._log(('js_symbol_new',identifier))
+        return DynamicValue(Type('jssymbol'),symbol)
     def js_call(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
