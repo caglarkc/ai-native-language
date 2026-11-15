@@ -4,7 +4,7 @@ Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -19,12 +19,11 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
@@ -176,6 +175,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='text':
                 t=Type('text');typ='String'
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='f64': t=Type('f64');typ='F64';expression='new F64(0x'+op['bits']+'L)'
+            elif kind=='f64Neg': t=Type('f64');typ='F64';expression='new F64('+v(op['value'])+'.bits() ^ Long.MIN_VALUE)'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');typ=typename(t);expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+java_string(kind)+')'
             elif kind=='i32ToBigint': t=Type('bigint');typ=typename(t);expression='java.math.BigInteger.valueOf('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');typ='int[]';expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');typ='byte[]';expression='new byte[]{'+', '.join('(byte)'+str(x) for x in op['units'])+'}'
@@ -232,6 +235,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         return emitted
 
     lines=['public final class Program {', '  private Program() {}',
+           '  public record F64(long bits) {}',
+           '  private static F64 _f64Op(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); if(k.equals("f64Div") && y==0.0) throw new PThrow("python.ZeroDivisionError"); double z=switch(k) { case "f64Add" -> x+y; case "f64Sub" -> x-y; case "f64Mul" -> x*y; case "f64Div" -> x/y; default -> throw new IllegalArgumentException("invalid float operation"); }; return new F64(Double.doubleToRawLongBits(z)); }',
+           '  private static boolean _f64Compare(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); return switch(k) { case "f64Eq" -> x==y; case "f64Lt" -> x<y; case "f64Le" -> x<=y; case "f64Gt" -> x>y; case "f64Ge" -> x>=y; default -> throw new IllegalArgumentException("invalid float comparison"); }; }',
            '  public record Result(String kind, Object value, java.util.List<Object> events) {}',
            '  private static final class PThrow extends RuntimeException { final String type; PThrow(String type) { this.type=type; } }',
            '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
@@ -246,7 +252,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
            '    void store(Obj obj, String field, Object value) { java.util.Objects.requireNonNull(obj); log("store",obj.id,field); obj.fields.put(field,value); }',
-           '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
+           '    Arr arrayNew(String type, int n) { if (n<0) throw new NegativeArraySizeException(); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Object value=switch (type) { case "bool" -> Boolean.FALSE; case "i32" -> Integer.valueOf(0); case "i64" -> Long.valueOf(0); case "bigint" -> java.math.BigInteger.ZERO; case "f64" -> new F64(0L); default -> null; }; Arr a=new Arr(++sequence,n,value); elements+=n; log("array_new",a.id,n); return a; }',
            '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.values.length; }',
            '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
            '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.values.length) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
@@ -283,7 +289,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             name=java_string(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
             lines.append('    if (name.equals('+name+')) {')
             if nullable: lines.append('      if (value==null) return null;')
-            if kind=='bigint': lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value"); return _big(b);')
+            if kind=='f64': lines.append('      if (!(value instanceof F64)) throw new IllegalArgumentException("invalid global value"); return value;')
+            elif kind=='bigint': lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value"); return _big(b);')
             elif kind in ('bool','i32','i64'):
                 typ={'bool':'Boolean','i32':'Integer','i64':'Long'}[kind];lines.append('      if (!(value instanceof '+typ+')) throw new IllegalArgumentException("invalid global value"); return value;')
             elif kind=='text': lines.append('      if (!(value instanceof String s) || s.length()>1000000) throw new IllegalArgumentException("invalid global value"); return value;')
@@ -311,7 +318,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
     for op in inputs:
-        if op['type'].kind=='bigint':
+        if op['type'].kind=='f64':
+            arg=v(op['id']);lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid float input");')
+        elif op['type'].kind=='bigint':
             arg=v(op['id']);lines.append('    _big('+arg+');')
         elif op['type'].kind=='text':
             arg=v(op['id']); condition=(arg+' != null && ' if op['type'].nullable else '')+arg+'.length() > 1000000'
