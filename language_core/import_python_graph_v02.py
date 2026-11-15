@@ -38,6 +38,33 @@ def import_python_graph(manifest,sources,*,program_id=None):
         trees[module]=tree;paths[module]=path;names.append(path)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Python source set')
     functions={};classes={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
+    def initializer(node,module,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Python initializer depth')
+        if isinstance(node,ast.Constant) and type(node.value) in (bool,int,float,str): return node.value
+        if isinstance(node,ast.Name) and node.id in globals_by_module[module]:
+            value=initial_values[globals_by_module[module][node.id]['name']]
+            return value.to_string() if isinstance(value,UnicodeText) else value.to_float() if isinstance(value,Float64) else value
+        if isinstance(node,ast.UnaryOp) and isinstance(node.op,(ast.UAdd,ast.USub)):
+            value=initializer(node.operand,module,depth+1)
+            if type(value) not in (int,float): fail('UNSUPPORTED_FEATURE','Python initializer unary type')
+            return value if isinstance(node.op,ast.UAdd) else -value
+        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
+            left=initializer(node.left,module,depth+1);right=initializer(node.right,module,depth+1)
+            if type(left)!=type(right) or type(left) not in (int,float,str): fail('UNSUPPORTED_FEATURE','Python initializer binary type')
+            if type(left) is str and not isinstance(node.op,ast.Add): fail('UNSUPPORTED_FEATURE','Python initializer string operation')
+            if type(left) is int and isinstance(node.op,ast.Div): fail('UNSUPPORTED_FEATURE','Python integer division initializer')
+            if type(left) is float and isinstance(node.op,(ast.FloorDiv,ast.Mod)): fail('UNSUPPORTED_FEATURE','Python float initializer operation')
+            if type(left) is int and (left.bit_length()>13607 or right.bit_length()>13607): fail('RESOURCE_LIMIT','Python initializer integer')
+            if type(left) is str and len(left)+len(right)>1000000: fail('RESOURCE_LIMIT','Python initializer string')
+            try:
+                if isinstance(node.op,ast.Add): return left+right
+                if isinstance(node.op,ast.Sub): return left-right
+                if isinstance(node.op,ast.Mult): return left*right
+                if isinstance(node.op,ast.Div): return left/right
+                if isinstance(node.op,ast.FloorDiv): return left//right
+                return left%right
+            except (ArithmeticError,ValueError,OverflowError): fail('UNSUPPORTED_FEATURE','Python initializer exception')
+        fail('UNSUPPORTED_FEATURE','Python global initializer')
     for module,tree in trees.items():
         imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         for node in tree.body:
@@ -51,8 +78,7 @@ def import_python_graph(manifest,sources,*,program_id=None):
             elif isinstance(node,ast.AnnAssign) and isinstance(node.target,ast.Name) and isinstance(node.annotation,ast.Name) and node.value is not None:
                 name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.annotation.id)
                 if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
-                try: value=ast.literal_eval(node.value)
-                except (ValueError,TypeError,SyntaxError): fail('UNSUPPORTED_FEATURE','Python global initializer')
+                value=initializer(node.value,module)
                 if kind=='f64' and type(value) is float: value=Float64.from_float(value)
                 elif kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
                 elif kind=='bigint' and type(value) is int:
