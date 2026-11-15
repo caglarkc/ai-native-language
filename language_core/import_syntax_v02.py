@@ -265,9 +265,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if len(parts)!=4 or [x['type'] for x in parts]!=['identifier','function_value_parameters','user_type','function_body']: fail('UNSUPPORTED_FEATURE','Kotlin function form')
             parameters=parts[1];return_kind=check_type(parts[2]);body=parts[3]
         elif language=='rust':
-            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','type_identifier','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
+            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','type_identifier','unit_type','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
             if any(text(x)!='pub' for x in children(node) if x['type']=='visibility_modifier'): fail('UNSUPPORTED_FEATURE','Rust visibility')
-            parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
+            parameters=field(node,'parameters');return_nodes=[part['node'] for part in node['children'] if part['field']=='return_type']
+            if len(return_nodes)>1: fail('UNSUPPORTED_FEATURE','Rust return type')
+            return_kind='rustunit' if not return_nodes or return_nodes[0]['type']=='unit_type' and text(return_nodes[0])=='()' else check_type(return_nodes[0]);body=field(node,'body')
         elif language=='php':
             prefix=raw[node['start']:name_node['start']].decode('utf-8')
             if not re.fullmatch(r'public\s+function\s+' if owner else r'function\s+',prefix): fail('UNSUPPORTED_FEATURE','PHP function form')
@@ -310,6 +312,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
     if any(t and t.startswith(('borrow:','borrow_mut:')) for _,t in selected[0]['params']): fail('UNSUPPORTED_FEATURE','Rust reference entry ABI')
     if language=='rust' and any(t and t.startswith('class:') and t[6:] not in rust_copy_classes for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust non-Copy entry ABI')
+    if language=='rust' and selected[0]['returns']=='rustunit': fail('UNSUPPORTED_FEATURE','Rust unit entry ABI')
     if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -334,6 +337,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     class_ids={name:class_id(name) for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
     def descriptor(kind):
         if kind=='luakey': return {'kind':'dynamic'}
+        if kind=='rustunit': return {'kind':'bool'}
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
@@ -508,6 +512,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
+        if language=='rust' and kind=='unit_expression':
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':True});return out,'rustunit'
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if language=='csharp' and kind=='interpolated_string_expression':
@@ -1077,6 +1083,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if k=='function_body' and language=='kotlin' and text(node).lstrip().startswith('='): implicit=True
             return return_region(parts[0],scope,returns,depth+1,explicit=explicit,implicit=implicit)
         if k in ('return_statement','return_expression'):
+            if language=='rust' and returns=='rustunit' and not parts:
+                out=ident();return [{'op':'const','id':out,'type':{'kind':'bool'},'value':True},{'op':'return','value':out}]
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source return form')
             return return_region(parts[0],scope,returns,depth+1,explicit=True,implicit=implicit)
         if k in ('if_statement','if_expression'):
@@ -1677,7 +1685,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':descriptor(kind)})
             if name=='@this' and record['receiverMutable'] or record['parameterMutable'].get(name,False) and kind.startswith('class:') or kind.startswith('borrow_mut:'): mutable_refs.add(value)
         body=record['body'];parts=children(body)
-        if language=='rust' and body['type']=='block' and len(parts)>1:
+        if language=='rust' and body['type']=='block' and (len(parts)>1 or returns=='rustunit'):
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
@@ -1717,6 +1725,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
         if record['constructor']: lowered.append({'op':'returnUnit'})
+        if language=='rust' and returns=='rustunit':
+            result=ident();lowered.extend([{'op':'const','id':result,'type':{'kind':'bool'},'value':True},{'op':'return','value':result}])
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
     args=[rust_copy(item['id'],kind,entry_setup) if language=='rust' and kind.startswith('class:') else item['id'] for item,kind in zip(inputs,kinds)]
