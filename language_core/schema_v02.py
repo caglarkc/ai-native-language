@@ -152,10 +152,11 @@ def reject_f64(program):
         elif isinstance(item,list): stack.extend(item)
 
 
-def reject_dict_abi(instructions):
+def reject_dict_abi(instructions, *, allow_scalar_handles=False):
     """Reject dictionary boundary values until target-owned handles exist."""
-    if any(op['op']=='input' and op['type'].kind=='dict' or op['op']=='function' and op['returns'].kind=='dict' for op in instructions):
-        fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned handles')
+    types=[op['type'] for op in instructions if op['op']=='input' and op['type'].kind=='dict']+[op['returns'] for op in instructions if op['op']=='function' and op['returns'].kind=='dict']
+    if types and (not allow_scalar_handles or any(t.element.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.element.nullable for t in types)):
+        fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned scalar handles')
     outputs={op['id'] for op in instructions if op.get('op')=='dictNew'}
-    if any(op.get('op')=='return' and op.get('value') in outputs for op in instructions):
+    if not allow_scalar_handles and any(op.get('op')=='return' and op.get('value') in outputs for op in instructions):
         fail('UNSUPPORTED_FEATURE','dictionary public ABI requires target-owned handles')
