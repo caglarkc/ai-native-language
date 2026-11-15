@@ -1547,3 +1547,5 @@ C/C++ scalar condition comparisons now include `>`, `<=`, `>=`, and `!=`, includ
 The R environment subset now supports unmasked `get(name, envir=env, inherits=FALSE)` with computed Unicode names and dynamic values; an absent name throws the existing `r.Error` completion. P smoke returned 7 for an existing binding and threw for a missing binding. Native R error message/condition object, inherited lookup, promises, active bindings and full target behavior remain unmodeled or unverified.
 
 C comparison and short-circuit logical expressions now also produce the required integer 0/1 outside condition context; C++ produces bool. A C/C++ P smoke of `(x > y) || x` checked zero and nonzero cases. Pointer, floating-point, side-effecting expression order, and wider compiler/target conformance remain open; comprehensive tests were deferred.
+
+C/C++ scalar logical negation `!` now uses zero/nonzero condition semantics and preserves the C integer versus C++ bool result type. Basic P checks returned 1/0 and true/false for zero/-1 respectively; wider cases and native target equivalence remain unverified.

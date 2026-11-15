@@ -77,7 +77,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return expr(children[0],region,depth+1,condition=True)
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename=='bool' and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
-            if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||')):
+            if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||') or kind=='UnaryOperator' and n.get('opcode')=='!'):
                 operand,t=expr(n,region,depth+1)
                 if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C scalar condition')
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
@@ -96,6 +96,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
                 return current[0][ref]
+            if kind=='UnaryOperator' and n.get('opcode')=='!' and len(children)==1:
+                operand,t=expr(children[0],region,depth+1,condition=True)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','C logical negation operand')
+                value=ident();region.append({'op':'not','id':value,'value':operand});return predicate_result(value,region,condition)
             if kind=='BinaryOperator' and len(children)==2 and n.get('opcode') in ('&&','||'):
                 left,lt=expr(children[0],region,depth+1,condition=True)
                 if lt!='bool': fail('UNSUPPORTED_FEATURE','C logical truthiness conversion')
