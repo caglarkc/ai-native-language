@@ -38,11 +38,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
-    accessor_functions={};user_functions={}
+    accessor_functions={};user_functions={};has_iterator_guard=False;ambiguous_iterator_errors=False
     pending=[instructions]
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
+            if item.get('op')=='jsIteratorGuardThrow': has_iterator_guard=True
+            if item.get('op') in ('throwValue','effectCall') or item.get('op')=='throw' and item.get('type') in ('RESOURCE_LIMIT','INVALID_INPUT','UNSUPPORTED_FEATURE'): ambiguous_iterator_errors=True
             if item.get('op')=='jsObjectDefineCallableAccessor': accessor_functions[item['callee']]=item['mode']
             elif item.get('op')=='jsFunctionNew': user_functions[item['callee']]=item['arity']
             elif item.get('op')=='jsIteratorNewUser':
@@ -50,6 +52,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 if item['closeFunction'] is not None: accessor_functions[item['closeFunction']]='get'
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
+    if has_iterator_guard and ambiguous_iterator_errors: fail('UNSUPPORTED_FEATURE','C iterator guard cannot classify arbitrary external error payloads')
     if (accessor_functions or user_functions) and global_manifest is not None: fail('UNSUPPORTED_FEATURE','JavaScript callbacks in shared project state')
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','address':'Addr *','dynamic':'Dynamic *','exception':'PException *','unit':'void','jsobject':'JSObj *','jsiterator':'JSIter *','jsundefined':'void *','jsnull':'void *'}
@@ -62,7 +65,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
@@ -159,6 +162,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal throw')
                 out.append(indent+'_ctx->error = '+c_string(op['type'])+'; _ctx->exception = NULL;');out.append(guard(indent));continue
+            if kind=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);catch='_iteratorCatch'+uid;end='_iteratorEnd'+uid
+                out.append(indent+'{');out.append(indent+'  const char *_iteratorError'+uid+' = NULL; PException *_iteratorPayload'+uid+' = NULL;');out.append(indent+'  {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch,return_label=return_label));out.append(indent+'  }');out.append(indent+'  goto '+end+';');out.append(indent+catch+':;');out.append(indent+'  _iteratorError'+uid+' = _ctx->error; _iteratorPayload'+uid+' = _ctx->exception;');out.append(indent+'  if (strcmp(_iteratorError'+uid+', "RESOURCE_LIMIT")==0 || strcmp(_iteratorError'+uid+', "INVALID_INPUT")==0 || strcmp(_iteratorError'+uid+', "UNSUPPORTED_FEATURE")==0) { '+guard('')+' }');out.append(indent+'  _ctx->error = NULL; _ctx->exception = NULL;');out.append(indent+'  _js_iterator_close(_ctx, '+v(op['iterator'])+');');out.append(indent+'  if (_ctx->error && (strcmp(_ctx->error, "RESOURCE_LIMIT")==0 || strcmp(_ctx->error, "INVALID_INPUT")==0 || strcmp(_ctx->error, "UNSUPPORTED_FEATURE")==0)) { '+guard('')+' }');out.append(indent+'  _ctx->error = _iteratorError'+uid+'; _ctx->exception = _iteratorPayload'+uid+';');out.append(guard(indent+'  '));out.append(indent+end+':;');out.append(indent+'}');continue
             if kind=='try':
                 sequence+=1;uid=str(sequence);catch='_catch'+uid;final='_final'+uid;end='_done'+uid
                 out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL; PException *_payload'+uid+' = NULL;',indent+'  {'])

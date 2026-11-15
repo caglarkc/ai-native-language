@@ -2073,3 +2073,5 @@ The throw-preserving iterator guard now also generates Java and Go. A small body
 Ruby and Dart now generate the iterator throw guard. The small source example reported JavaScript TypeError in both; Ruby additionally preserved an injected `javascript.Error` against a TypeError from close. The injected P form was rejected by Dart as a nonterminal throw, so distinct-error precedence there remains unverified.
 
 Swift now emits the iterator throw guard; a small body-call failure and failing close example reported JavaScript TypeError. Distinct-error precedence and broader Swift closure lifetime remain unverified.
+
+C/C++ now emit the iterator throw guard, and the small body-call failure/failing-close example compiled and ran in both. Because this runtime shares string codes between engine errors and throws, guarded programs with arbitrary exception values, effect calls or colliding reserved throw names are explicitly rejected; AMD64 inherits the same restriction. Distinct-error precedence and assembly execution are unverified.
