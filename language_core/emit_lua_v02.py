@@ -20,7 +20,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -126,6 +127,13 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dictGet': t=scope[op['dict']].element;expr='_heap:dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif k=='dictSet': out.append(indent+'_heap:dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif k=='dictDelete': out.append(indent+'_heap:dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
+            elif k=='addressFromArray': t=Type('address',element=scope[op['array']].element);expr='_heap:address_array('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expr='_heap:address_field('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='addressAdd': t=Type('address',element=scope[op['address']].element);expr='_heap:address_add('+v(op['address'])+', '+v(op['delta'])+')'
+            elif k=='addressLoad': t=scope[op['address']].element;expr='_heap:address_load('+v(op['address'])+')'
+            elif k=='addressStore': out.append(indent+'_heap:address_store('+v(op['address'])+', '+v(op['value'])+')');continue
+            elif k in ('addressEq','addressLt','addressDiff'): t=Type('i64' if k=='addressDiff' else 'bool');expr='_heap:address_compare('+v(op['left'])+', '+v(op['right'])+', '+text({'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[k])+')'
+            elif k=='addressInvalidate': out.append(indent+'_heap:address_invalidate('+v(op['base'])+')');continue
             elif k=='arrayNew': t=Type('array',element=op['element']);expr='_heap:array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif k=='arrayLength': t=Type('i32');expr='_heap:array_length('+v(op['array'])+')'
             elif k=='arrayLoad': t=scope[op['array']].element;expr='_heap:array_load('+v(op['array'])+', '+v(op['index'])+')'
@@ -232,7 +240,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _cp_at(s,index) s=_text(s); local i,n=1,0; while i<=#s do local w=_width(s,i); if n==index then local r={s[i]}; if w==2 then r[2]=s[i+1] end; return r end; i=i+w; n=n+1 end; _throw("java.lang.StringIndexOutOfBoundsException") end',
            'local function _unicode_at(s,i) if i<0 then i=i+#s end; if i<0 or i>=#s then _throw("python.IndexError") end; return {s[i+1]} end',
            'local function _matches(t,c) if type(t)=="table" then if t.type==c then return true end; for _,x in ipairs(t.ancestors) do if x==c then return true end end; return false end; local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
-           'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={},objects={},dictionaries={},arrays={}}',
+           'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={},objects={},dictionaries={},arrays={},addresses={},address_count=0,address_epoch={},address_dead={}}',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
            '  function h:object_class(o) if not o then _throw("java.lang.NullPointerException") end; return o.kind end',
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self.objects[o]=true; self:log({"allocate",o.id,kind}); return o end',
@@ -249,8 +257,17 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
            '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
            '  function h:array_load(a,i) self:check(a,i); self:log({"array_load",a.id,i}); return a.values[i+1] end',
-           '  function h:array_append(a,v) if not a then _throw("java.lang.NullPointerException") end; if a.n>=1000000 or self.elements>=1000000 then error("RESOURCE_LIMIT") end; self:log({"array_append",a.id,a.n}); a.n=a.n+1; a.values[a.n]=v; self.elements=self.elements+1 end',
-           '  function h:array_pop(a) if not a then _throw("java.lang.NullPointerException") end; if a.n==0 then _throw("java.lang.ArrayIndexOutOfBoundsException") end; self:log({"array_pop",a.id,a.n-1}); a.values[a.n]=nil; a.n=a.n-1; self.elements=self.elements-1 end',
+           '  function h:address_mint(base,field,offset) if self.address_dead[base] then _throw("c.UndefinedBehavior") end; if self.address_count>=10000 then error("RESOURCE_LIMIT") end; local p={}; self.addresses[p]={base=base,field=field,offset=offset,epoch=self.address_epoch[base] or 0}; self.address_count=self.address_count+1; return p end',
+           '  function h:address_check(p) if not p then _throw("c.UndefinedBehavior") end; local a=self.addresses[p]; if not a then error("invalid address") end; if self.address_dead[a.base] or (self.address_epoch[a.base] or 0)~=a.epoch then _throw("c.UndefinedBehavior") end; local n=a.field and 1 or a.base.n; if a.offset<0 or a.offset>n then _throw("c.UndefinedBehavior") end; return a,n end',
+           '  function h:address_array(a,i) if not a then _throw("c.UndefinedBehavior") end; if not self.arrays[a] then error("foreign array") end; if i<0 or i>a.n then _throw("c.UndefinedBehavior") end; return self:address_mint(a,nil,i) end',
+           '  function h:address_field(o,f) if not o then _throw("c.UndefinedBehavior") end; if not self.objects[o] then error("foreign object") end; return self:address_mint(o,f,0) end',
+           '  function h:address_add(p,d) local a,n=self:address_check(p); if d < -a.offset or d > n-a.offset then _throw("c.UndefinedBehavior") end; return self:address_mint(a.base,a.field,a.offset+d) end',
+           '  function h:address_load(p) local a,n=self:address_check(p); if a.offset==n then _throw("c.UndefinedBehavior") end; if a.field then return self:load(a.base,a.field) end; return self:array_load(a.base,a.offset) end',
+           '  function h:address_store(p,v) local a,n=self:address_check(p); if a.offset==n then _throw("c.UndefinedBehavior") end; if a.field then self:store(a.base,a.field,v) else self:array_store(a.base,a.offset,v) end end',
+           '  function h:address_compare(p,q,op) if op=="eq" and (not p or not q) then return p==q end; local a=self:address_check(p); local b=self:address_check(q); if a.base~=b.base or a.field~=b.field then _throw("c.UnsupportedPointerComparison") end; if op=="eq" then return a.offset==b.offset elseif op=="lt" then return a.offset<b.offset end; return a.offset-b.offset end',
+           '  function h:address_invalidate(base) if not self.arrays[base] and not self.objects[base] then error("invalid address base") end; self.address_dead[base]=true end',
+           '  function h:array_append(a,v) if not a then _throw("java.lang.NullPointerException") end; if a.n>=1000000 or self.elements>=1000000 then error("RESOURCE_LIMIT") end; self:log({"array_append",a.id,a.n}); a.n=a.n+1; a.values[a.n]=v; self.elements=self.elements+1; self.address_epoch[a]=(self.address_epoch[a] or 0)+1 end',
+           '  function h:array_pop(a) if not a then _throw("java.lang.NullPointerException") end; if a.n==0 then _throw("java.lang.ArrayIndexOutOfBoundsException") end; self:log({"array_pop",a.id,a.n-1}); a.values[a.n]=nil; a.n=a.n-1; self.elements=self.elements-1; self.address_epoch[a]=(self.address_epoch[a] or 0)+1 end',
            '  function h:array_store(a,i,v) self:check(a,i); self:log({"array_store",a.id,i}); a.values[i+1]=v end',
            '  return h end',
            'local function run(...)', '  local args={...}; local _heap=_new_heap()']
