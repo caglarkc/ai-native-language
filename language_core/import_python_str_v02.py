@@ -34,8 +34,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     def annotation(node,*,allow_list=False):
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='dict':
             if not isinstance(node.slice,ast.Tuple) or len(node.slice.elts)!=2 or not isinstance(node.slice.elts[0],ast.Name) or node.slice.elts[0].id!='str': fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
-            kind=annotation(node.slice.elts[1])
-            if kind not in ('bool','i32','bigint','f64','unicode'): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
+            kind=annotation(node.slice.elts[1],allow_list=True)
+            if kind not in ('bool','i32','bigint','f64','unicode') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary annotation')
             return 'map:'+kind
         if allow_list and isinstance(node,ast.Subscript) and isinstance(node.value,ast.Name) and node.value.id=='list':
             kind=annotation(node.slice)
@@ -128,7 +128,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary key type')
                 pairs.append((k,v,vt))
             kind=pairs[0][2]
-            if kind not in ('bool','i32','bigint','f64','unicode') or any(t!=kind for _,_,t in pairs): fail('UNSUPPORTED_FEATURE','Python dictionary value type')
+            if kind not in ('bool','i32','bigint','f64','unicode') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary value type')
+            if any(t!=kind for _,_,t in pairs): fail('UNSUPPORTED_FEATURE','Python heterogeneous dictionary values')
             result=ident();region.append({'op':'dictNew','id':result,'element':descriptor(kind)})
             for k,v,_ in pairs: region.append({'op':'dictSet','dict':result,'key':k,'value':v})
             return result,'map:'+kind
