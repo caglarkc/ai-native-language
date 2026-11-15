@@ -2101,3 +2101,5 @@ P, Python and JavaScript now support invocation-scoped callable getter/setter de
 Java and Go now generate callable Symbol.iterator accessor descriptors and own-data definition, including prototype receiver semantics and accessor resource accounting. The getter-driven iterator and inherited setter/Object.assign examples each compiled and returned true in both. Other targets still reject the new descriptor operations until extended.
 
 Ruby and Dart now generate callable Symbol.iterator accessor descriptors and own-data definitions. Both ran the inherited setter/Object.assign and getter-driven iterator examples successfully. The getter example exposed a Dart definite-assignment compilation failure for unreachable CFG blocks; CFG slots now use lazy failing initializers so an actual invalid read remains explicit. Broader CFG and descriptor behavior remain unverified.
+
+Swift now generates callable Symbol.iterator accessor descriptors and own-data definitions. Getter-driven iteration and inherited setter/Object.assign examples ran successfully. Broader descriptor behavior and closure ownership/reclamation remain unverified.
