@@ -14,9 +14,10 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
 
-def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None):
+def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20,project_handles=False,nominal_namespace=None,aggregate_ownership=False):
     if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C source language')
     if type(project_handles) is not bool: fail('INVALID_FORMAT','C project handle mode')
+    if type(aggregate_ownership) is not bool or aggregate_ownership and not project_handles: fail('INVALID_FORMAT','C aggregate ownership policy')
     if nominal_namespace is not None:
         if not project_handles or not isinstance(nominal_namespace,str) or not nominal_namespace: fail('INVALID_FORMAT','C nominal namespace')
         try: namespace_size=len(nominal_namespace.encode('utf-8'))
@@ -156,8 +157,42 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if unsupported_entry(entry_signature[2],result=True) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
     public_pointer_structs={t[4:] for t in [*entry_signature[1],entry_signature[2]] if t.startswith('ptr:')}
     public_value_structs={t[7:] for t in [*entry_signature[1],entry_signature[2]] if t.startswith('struct:')}
+    public_anchors={}
+    def public_layout(name,seen=None):
+        seen=set() if seen is None else seen
+        if len(seen)>64: fail('RESOURCE_LIMIT','C public struct depth')
+        if name in seen: fail('UNSUPPORTED_FEATURE','C recursive public struct layout')
+        seen=seen|{name};complex_layout=False
+        anchor=next((field for field,kind,_,boxed in structs[name][1] if kind in ('bool','i32','i64') and not boxed),None)
+        if anchor is None: fail('UNSUPPORTED_FEATURE','C public struct lifetime anchor')
+        public_anchors[name]=anchor
+        for _,kind,_,boxed in structs[name][1]:
+            if kind in ('bool','i32','i64'): complex_layout |= boxed
+            elif kind.startswith('struct:') and not boxed: public_layout(kind[7:],seen);complex_layout=True
+            else: fail('UNSUPPORTED_FEATURE','C public struct field layout')
+        return complex_layout
+    for name in public_pointer_structs | public_value_structs: public_layout(name)
+    def public_subobjects(name):
+        result=[]
+        for _,kind,_,boxed in structs[name][1]:
+            if boxed: result.append(('cell',kind))
+            elif kind.startswith('struct:'):
+                result.append(('struct',kind[7:]));result.extend(public_subobjects(kind[7:]))
+        return result
+    roots=[t.split(':',1)[1] for t in entry_signature[1] if t.startswith(('ptr:','struct:'))]
+    if len(roots)>1 and any(public_layout(name) for name in roots): fail('UNSUPPORTED_FEATURE','C public aggregate ownership across inputs')
     for name in public_pointer_structs | public_value_structs:
-        if any(kind not in ('bool','i32','i64') or boxed for _,kind,_,boxed in structs[name][1]): fail('UNSUPPORTED_FEATURE','C public struct pointer layout')
+        subobjects=public_subobjects(name)
+        if len(subobjects)!=len(set(subobjects)): fail('UNSUPPORTED_FEATURE','C public aggregate repeated subobject type')
+    def probe_public(name,obj,region):
+        probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':public_anchors[name]})
+        for field,kind,_,boxed in structs[name][1]:
+            if boxed:
+                cell=ident();probe=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':field},{'op':'addressFromField','id':probe,'object':cell,'field':'value'}])
+            elif kind.startswith('struct:'):
+                child=ident();region.append({'op':'load','id':child,'object':obj,'field':field});probe_public(kind[7:],child,region)
+    if not aggregate_ownership and any(public_layout(name) for name in public_pointer_structs): fail('UNSUPPORTED_FEATURE','C public aggregate pointer requires ownership contract')
+    if entry_signature[2].startswith('scalarptr:') and any(public_layout(name) for name in public_pointer_structs): fail('UNSUPPORTED_FEATURE','C escaping public subobject address')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
@@ -239,8 +274,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             is_null=pointer_is_null(value,kind,region);region.append({'op':'if','condition':is_null,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]})
         def check_return_pointer(value,kind,region):
             if not kind.startswith('ptr:') or kind[4:] not in public_pointer_structs: return
-            is_null=pointer_is_null(value,kind,region);probe=ident();first=structs[kind[4:]][1][0][0]
-            region.append({'op':'if','condition':is_null,'then':[],'else':[{'op':'addressFromField','id':probe,'object':value,'field':first}]})
+            is_null=pointer_is_null(value,kind,region);alive=[];probe_public(kind[4:],value,alive)
+            region.append({'op':'if','condition':is_null,'then':[],'else':alive})
         def frame_addressable(node):
             kind=node.get('kind');parts=node.get('inner',[])
             if kind in ('MemberExpr','ParenExpr','ImplicitCastExpr') and len(parts)==1: return frame_addressable(parts[0])
@@ -275,9 +310,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             matches=[item for item in fields if item[2]==node.get('referencedMemberDecl') and item[0]==node.get('name')]
             if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
             if node.get('isArrow') and t.startswith('ptr:') and t[4:] in public_pointer_structs:
-                name,kind,_,boxed=matches[0]
-                if boxed or kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','C public struct pointer field')
-                probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':name})
+                probe_public(t[4:],obj,region)
             return obj,matches[0]
         def array_location(node,region,depth=0,*,one_past=False):
             parts=node.get('inner',[])
@@ -563,7 +596,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
                 if t.startswith('ptr:') and t[4:] in public_pointer_structs:
-                    first=structs[t[4:]][1][0][0];probe=ident();region.append({'op':'addressFromField','id':probe,'object':value,'field':first})
+                    probe_public(t[4:],value,region)
                 if t.startswith('scalarptr:'):
                     loaded=ident()
                     if array_pointer_mode: region.append({'op':'addressLoad','id':loaded,'address':value})
@@ -920,7 +953,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     for item,kind in zip(inputs,kinds):
         value=item['id']
         if kind.startswith('struct:'):
-            first=structs[kind[7:]][1][0][0];probe=ident();entry_setup.append({'op':'addressFromField','id':probe,'object':value,'field':first})
+            probe_public(kind[7:],value,entry_setup)
             value=copy_struct(value,kind,entry_setup)
         entry_args.append(value)
     entry_call={'op':'callUnit','callee':fid,'args':entry_args} if returns=='unit' else {'op':'call','id':result,'callee':fid,'args':entry_args}
