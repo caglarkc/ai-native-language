@@ -17,7 +17,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable object input ABI')
@@ -160,6 +160,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)]
+                allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments=v(op['value'])+', <String>{'+', '.join(text(x) for x in tags)+'}, <String>{'+', '.join(text(x) for x in allowed)+'}'
+                if kind=='dynamicRefIs': t=Type('bool');expression='_dynamicRefIs('+arguments+')'
+                else: t=op['type'];expression='_dynamicRefUnbox('+arguments+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+') as '+typename(t)
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+text(op['element'].kind)+')'
@@ -196,18 +202,20 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'F64 _f64Op(F64 a,F64 b,String k) { final x=a.value,y=b.value; if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); switch(k) { case "f64Add": return F64.fromDouble(x+y); case "f64Sub": return F64.fromDouble(x-y); case "f64Mul": return F64.fromDouble(x*y); case "f64Div": return F64.fromDouble(x/y); default: throw StateError("INVALID_PROGRAM"); } }',
            'bool _f64Compare(F64 a,F64 b,String k) { final x=a.value,y=b.value; switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw StateError("INVALID_PROGRAM"); } }',
            'class Dynamic { final String tag; final Object? value; const Dynamic(this.tag,this.value); }',
+           'bool _dynamicRefIs(Dynamic x,Set<String> tags,Set<String> allowed) => tags.contains(x.tag) && x.value is Obj && allowed.contains((x.value as Obj).kind);',
+           'Obj _dynamicRefUnbox(Dynamic x,Set<String> tags,Set<String> allowed) { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj; }',
            'Object? _dynamicUnbox(Dynamic x,String tag) { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value; }',
            'class PException { final String type; final List<String> ancestors; final List<int> message; PException(this.type,List<String> a,List<int> m):ancestors=List.unmodifiable(a),message=List.unmodifiable(m); }',
            'class VMThrow implements Exception { final String type; final PException? payload; VMThrow(this.type):payload=null; VMThrow.object(PException x):type=x.type,payload=x; }',
            'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
            'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
-           'class Obj { final int id; final String kind; final Map<String,Object?> fields; Obj(this.id,this.kind,this.fields); }',
+           'class Obj { final int id; final String kind; final Heap owner; final Map<String,Object?> fields; Obj(this.id,this.kind,this.owner,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  String objectClass(Obj? o) { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind; }',
-           '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
+           '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,this,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
            '  Object? load(Obj? o,String f) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["load",o.id,f]); return o.fields[f]; }',
            '  void store(Obj? o,String f,Object? v) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log(["store",o.id,f]); o.fields[f]=v; }',
            '  Dict dictNew(String kind) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final d=Dict(++sequence,kind); log(["dict_new",d.id]); return d; }',
