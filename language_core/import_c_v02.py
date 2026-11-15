@@ -150,7 +150,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return value,'struct:'+t[4:]
             if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
                 ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
-                if not re.fullmatch(r'void \(const '+re.escape(typename)+r' &\)(?: noexcept)?',ctor) or child.get('kind')!='ImplicitCastExpr' or child.get('castKind')!='NoOp' or len(child.get('inner',[]))!=1 or child['inner'][0].get('type',{}).get('qualType')!=typename: fail('UNSUPPORTED_FEATURE','C++ struct constructor')
+                constructor=r'void \((?:const '+re.escape(typename)+r' &|'+re.escape(typename)+r' &&)\)(?: noexcept)?'
+                if not re.fullmatch(constructor,ctor) or child.get('kind')!='ImplicitCastExpr' or child.get('castKind')!='NoOp' or len(child.get('inner',[]))!=1 or child['inner'][0].get('type',{}).get('qualType')!=typename: fail('UNSUPPORTED_FEATURE','C++ struct constructor')
                 return expr(child['inner'][0],region,depth+1)
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('struct:'):
                 struct_kind=mapping[typename];nominal,fields=structs[struct_kind[7:]]
