@@ -247,6 +247,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+').('+typename(t)+')'
             elif kind=='arrayAppend': lines.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+')');continue
+            elif kind=='arrayPop': lines.append(indent+'_heap.arrayPop('+v(op['array'])+')');continue
             elif kind=='arrayStore': lines.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(go_string(k) for k in op['fields']);values=', '.join(v(x) for x in op['fields'].values())
@@ -296,6 +297,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) } }',
            'func (h *Heap) arrayLoad(a *Arr, i int32) any { h.arrayIndex(a,i); h.log("array_load",a.id,i); return a.values[i] }',
            'func (h *Heap) arrayAppend(a *Arr,value any) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if len(a.values)>=1000000 || h.elements>=1000000 { panic("RESOURCE_LIMIT") }; h.log("array_append",a.id,len(a.values)); a.values=append(a.values,value); h.elements++ }',
+           'func (h *Heap) arrayPop(a *Arr) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; n:=len(a.values); if n==0 { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) }; h.log("array_pop",a.id,n-1); a.values[n-1]=nil; a.values=a.values[:n-1]; h.elements-- }',
            'func (h *Heap) arrayStore(a *Arr, i int32, value any) { h.arrayIndex(a,i); h.log("array_store",a.id,i); a.values[i]=value }',
            'type Text struct { Units []uint16 }', 'type Unicode struct { Points []int32 }',
            'func _text(s *Text) *Text { if s == nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; return s }',

@@ -298,6 +298,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
             elif kind=='arrayAppend':
                 t=scope[op['value']];out.extend([indent+'_array_append(_ctx, '+v(op['array'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
+            elif kind=='arrayPop': out.extend([indent+'_array_pop(_ctx, '+v(op['array'])+');',guard(indent)]);continue
             elif kind=='arrayStore':
                 t=scope[op['value']];out.extend([indent+'_array_store(_ctx, '+v(op['array'])+', '+v(op['index'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
             elif kind=='alloc':
@@ -394,6 +395,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     link='info.next' if has_bigint else 'next'
     lines.append('static void *_resize(Context *c,void *p,size_t n) { Allocation *old=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=old) link=&(*link)->'+link+'; if(!*link) abort(); Allocation *next=old->'+link+'; Allocation *a=(Allocation*)realloc(old,sizeof(Allocation)+n); if(!a) abort(); a->'+link+'=next; *link=a; return a+1; }')
     lines.append('static void _array_append(Context *c,Arr *a,Value v) { if(!a) { c->error="java.lang.NullPointerException"; return; } if(a->size>=1000000 || c->elements>=1000000) abort(); _log(c,"array_append",a->id,NULL,(int64_t)a->size); if(a->size==a->capacity) { size_t n=a->capacity ? a->capacity*2 : 4; if(n>1000000) n=1000000; a->values=(Value*)_resize(c,a->values,n*sizeof(Value)); a->capacity=n; } a->values[a->size++]=v; c->elements++; }')
+    lines.append('static void _array_pop(Context *c,Arr *a) { if(!a) { c->error="java.lang.NullPointerException"; return; } if(!a->size) { c->error="java.lang.ArrayIndexOutOfBoundsException"; return; } _log(c,"array_pop",a->id,NULL,(int64_t)(a->size-1)); memset(&a->values[--a->size],0,sizeof(Value)); c->elements--; }')
     lines.extend(['static PException *_exception_new(Context *c,const char *type,const char *const *ancestors,size_t n,const Text *message) { PException *e=(PException*)_alloc(c,sizeof(PException)); e->type=type; e->count=n; e->ancestors=(const char**)_alloc(c,n*sizeof(char*)); if(n) memcpy(e->ancestors,ancestors,n*sizeof(char*)); e->message=_new_text(c,message->units,message->size); return e; }', 'static bool _matches_exception(PException *e,const char *name) { if(!e) return false; if(strcmp(e->type,name)==0) return true; for(size_t i=0;i<e->count;i++) if(strcmp(e->ancestors[i],name)==0) return true; return false; }'])
     cleanup='if(a->info.cleanup) a->info.cleanup(a+1); ' if has_bigint else ''
     lines.append('static void _dealloc(Context *c,void *p) { Allocation *a=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=a) link=&(*link)->'+link+'; if(!*link) abort(); *link=a->'+link+'; '+cleanup+'free(a); }')

@@ -238,6 +238,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expression='_heap.ArrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.ArrayLoad('+v(op['array'])+', '+v(op['index'])+')')
             elif kind=='arrayAppend': out.append(indent+'_heap.ArrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
+            elif kind=='arrayPop': out.append(indent+'_heap.ArrayPop('+v(op['array'])+');');continue
             elif kind=='arrayStore': out.append(indent+'_heap.ArrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(string_literal(k) for k in op['fields']);values=', '.join(v(x) for x in op['fields'].values())
@@ -299,6 +300,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Count; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
            '    public void ArrayAppend(Arr a,object value) { if(a==null) throw new PThrow("java.lang.NullPointerException"); if(a.Values.Count>=1000000 || elements>=1000000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Log("array_append",a.Id,a.Values.Count); a.Values.Add(value); elements++; }',
+           '    public void ArrayPop(Arr a) { if(a==null) throw new PThrow("java.lang.NullPointerException"); int n=a.Values.Count; if(n==0) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); Log("array_pop",a.Id,n-1); a.Values.RemoveAt(n-1); elements--; }',
            '    public void ArrayStore(Arr a, int i, object value) { Check(a,i); Log("array_store",a.Id,i); a.Values[i]=value; }',
            '  }',
            '  private static string _text(string s) { if (s==null) throw new PThrow("java.lang.NullPointerException"); return s; }',

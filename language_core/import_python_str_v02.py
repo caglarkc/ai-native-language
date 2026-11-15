@@ -274,6 +274,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and not node.keywords:
             obj,kind=expr(node.func.value,region,scope,depth+1)
+            if kind.startswith('list:') and node.func.attr=='pop':
+                if node.args: fail('UNSUPPORTED_FEATURE','Python list pop index')
+                element=kind[5:];length=ident();zero=ident();empty=ident();one=ident();index=ident();array=ident();value=ident()
+                region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':length,'right':zero},{'op':'if','condition':empty,'then':index_error('pop from empty list'),'else':[]},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':index,'left':length,'right':one},{'op':'load','id':array,'object':obj,'field':'data'},{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayPop','array':array},{'op':'store','object':obj,'field':'length','value':index}])
+                if element=='unicode':
+                    unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('unicode')});value=unboxed
+                return value,element
             if kind.startswith('list:') and node.func.attr=='copy':
                 if node.args: fail('UNSUPPORTED_FEATURE','Python list copy arguments')
                 element=kind[5:];stored='dynamic' if element=='unicode' else element
@@ -543,6 +550,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='pop' and not item.value.args and not item.value.keywords:
+                    expr(item.value,region,scope)
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
                     obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
                     if kind=='list:dynamic' and t!='dynamic':

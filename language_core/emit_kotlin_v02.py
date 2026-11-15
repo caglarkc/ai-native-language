@@ -227,6 +227,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
             elif kind=='arrayAppend': out.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+')');continue
+            elif kind=='arrayPop': out.append(indent+'_heap.arrayPop('+v(op['array'])+')');continue
             elif kind=='arrayStore': out.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);keys=', '.join(text(k) for k in op['fields']);vals=', '.join(v(x) for x in op['fields'].values())
@@ -281,6 +282,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
            '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); log("array_append",a.id,a.values.size); a.values.add(v); elements++ }',
+           '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements-- }',
            '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); log("array_store",x.id,i); x.values[i]=v }',
            '  }',
            '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',

@@ -253,6 +253,10 @@ class Heap:
         element,values=self._array(ref);self._check(element,value)
         if len(values)>=1000000 or self._array_elements>=1000000: fail('RESOURCE_LIMIT','array limit')
         self._log(('array_append',ref.object_id,len(values)));values.append(value);self._array_elements+=1
+    def array_pop(self,ref):
+        _,values=self._array(ref)
+        if not values: raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
+        self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1
     def allocate_dict(self,element):
         Type('dict',element=element)
         if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')

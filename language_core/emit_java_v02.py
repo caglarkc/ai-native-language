@@ -273,6 +273,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                 t=scope[op['array']].element;typ=typename(t)
                 expression=cast(t,'_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+')')
             elif kind=='arrayAppend': emitted.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
+            elif kind=='arrayPop': emitted.append(indent+'_heap.arrayPop('+v(op['array'])+');');continue
             elif kind=='arrayStore':
                 emitted.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif kind=='alloc':
@@ -347,6 +348,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
            '    int arrayLength(Arr a) { java.util.Objects.requireNonNull(a); log("array_length",a.id); return a.size; }',
            '    Object arrayLoad(Arr a, int i) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_load",a.id,i); return a.values[i]; }',
            '    void arrayAppend(Arr a,Object value) { java.util.Objects.requireNonNull(a); if(a.size>=1000000 || elements>=1000000) throw new IllegalStateException("RESOURCE_LIMIT"); log("array_append",a.id,a.size); if(a.size==a.values.length) a.values=java.util.Arrays.copyOf(a.values,Math.min(1000000,Math.max(4,a.size*2))); a.values[a.size++]=value; elements++; }',
+           '    void arrayPop(Arr a) { java.util.Objects.requireNonNull(a); if(a.size==0) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.size-1); a.values[--a.size]=null; elements--; }',
            '    void arrayStore(Arr a, int i, Object value) { java.util.Objects.requireNonNull(a); if (i<0 || i>=a.size) throw new ArrayIndexOutOfBoundsException(); log("array_store",a.id,i); a.values[i]=value; }',
            '  }',
            '  private static byte[] _bytesConcat(byte[] a, byte[] b) { if ((long)a.length+b.length>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); byte[] result=java.util.Arrays.copyOf(a,a.length+b.length); System.arraycopy(b,0,result,a.length,b.length); return result; }',

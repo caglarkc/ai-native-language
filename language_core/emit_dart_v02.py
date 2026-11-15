@@ -215,6 +215,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+') as '+typename(t)
             elif kind=='arrayAppend': out.append(indent+'_heap.arrayAppend('+v(op['array'])+', '+v(op['value'])+');');continue
+            elif kind=='arrayPop': out.append(indent+'_heap.arrayPop('+v(op['array'])+');');continue
             elif kind=='arrayStore': out.append(indent+'_heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);fields=', '.join(text(k)+': '+v(x) for k,x in op['fields'].items());expression='_heap.allocate('+text(op['class'])+', <String,Object?>{'+fields+'})'
@@ -266,6 +267,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
            '  void arrayAppend(Arr? a,Object? v) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.length>=1000000 || elements>=1000000) throw StateError("RESOURCE_LIMIT"); log(["array_append",a.id,a.values.length]); a.values.add(v); elements++; }',
+           '  void arrayPop(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log(["array_pop",a.id,a.values.length-1]); a.values.removeLast(); elements--; }',
            '  void arrayStore(Arr? a,int i,Object? v) { final x=check(a,i); log(["array_store",x.id,i]); x.values[i]=v; }',
            '}',
            'bool _matches(String value,String caught) { String? t=value; while(t!=null) { if(t==caught) return true; switch(t) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": t="java.lang.Exception"; break; case "java.lang.Exception": t="java.lang.Throwable"; break; default: t=null; } } return false; }',

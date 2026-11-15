@@ -247,6 +247,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='arrayAppend':
                 record(op,('op','array','value'));array=resolve(scope,op['array'])
                 if array.kind!='array' or not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array append type')
+            elif kind=='arrayPop':
+                record(op,('op','array'));array=resolve(scope,op['array'])
+                if array.kind!='array': fail('INVALID_PROGRAM','array pop type')
             elif kind=='alloc':
                 record(op,('op','id','class','fields')); name=op['class']; fields=op['fields']
                 if not isinstance(name,str) or name not in classes or not isinstance(fields,dict) or set(fields)!=set(classes[name]): fail('UNRESOLVED_BINDING','class fields')
@@ -546,6 +549,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='arrayLoad': scope[op['id']]=heap.array_load(scope[op['array']],scope[op['index']])
                 elif kind=='arrayStore': heap.array_store(scope[op['array']],scope[op['index']],scope[op['value']])
                 elif kind=='arrayAppend': heap.array_append(scope[op['array']],scope[op['value']])
+                elif kind=='arrayPop': heap.array_pop(scope[op['array']])
                 elif kind=='alloc': scope[op['id']]=heap.allocate(op['class'],{k:scope[v] for k,v in op['fields'].items()})
                 elif kind=='load': scope[op['id']]=heap.load(scope[op['object']],op['field'])
                 elif kind=='store': heap.store(scope[op['object']],op['field'],scope[op['value']])

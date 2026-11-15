@@ -107,6 +107,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='arrayLength': t=Type('i32');expr='@heap.array_length('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expr='@heap.array_load('+v(op['array'])+', '+v(op['index'])+')'
             elif kind=='arrayAppend': out.append(indent+'@heap.array_append('+v(op['array'])+', '+v(op['value'])+')');continue
+            elif kind=='arrayPop': out.append(indent+'@heap.array_pop('+v(op['array'])+')');continue
             elif kind=='arrayStore': out.append(indent+'@heap.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
             elif kind=='alloc':
                 t=Type('ref',op['class']);fields=', '.join(text(k)+' => '+v(x) for k,x in op['fields'].items());expr='@heap.allocate('+text(op['class'])+', {'+fields+'})'
@@ -208,6 +209,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
            '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; end',
+           '    def array_pop(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if a.values.empty?; log("array_pop",a.id,a.values.length-1); a.values.pop; @elements-=1; end',
            '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
            '  def _dynamic_ref_is(x,tags,allowed); x.instance_of?(Dynamic) && tags.include?(x.tag) && @heap.owns_object?(x.value) && allowed.include?(x.value.kind); end',
            '  def _dynamic_ref_unbox(x,tags,allowed); raise VMThrow.new("python.TypeError") unless _dynamic_ref_is(x,tags,allowed); x.value; end',
