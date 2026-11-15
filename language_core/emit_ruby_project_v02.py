@@ -23,7 +23,7 @@ def emit_ruby_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
-        elif kind in ('i32','i64'): expression=str(value)
+        elif kind in ('i32','i64','bigint'): expression=str(value)
         else: fail('UNSUPPORTED_FEATURE','Ruby project global initializer')
         values.append(key+' => '+expression)
     first=next(iter(names.values()));factory='\nmodule ProjectFactory\n  def self.new_initialized_project\n    '+first+'.new.create_project_state({'+', '.join(values)+'})\n  end\nend\n'
