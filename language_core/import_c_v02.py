@@ -39,23 +39,24 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={}
-    # Restrict this first struct profile to complete C records with scalar fields.
-    # C++ records can have constructors, inheritance and lifetime effects.
+    # Only complete scalar C records and compiler-proven trivial C++ aggregates.
     for node in tree.get('inner',[]):
-        if node.get('isImplicit') or node.get('kind')!='RecordDecl': continue
-        name=node.get('name');members=node.get('inner',[])
-        if language!='c' or node.get('tagUsed')!='struct' or not node.get('completeDefinition') or not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in structs or not members: fail('UNSUPPORTED_FEATURE','C struct declaration')
+        if node.get('isImplicit') or node.get('kind') not in ('RecordDecl','CXXRecordDecl'): continue
+        name=node.get('name');members=[item for item in node.get('inner',[]) if not item.get('isImplicit')]
+        data=node.get('definitionData',{})
+        if node.get('tagUsed')!='struct' or not node.get('completeDefinition') or not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in structs or not members or language=='cpp' and not (data.get('isAggregate') and data.get('isTrivial') and data.get('isTriviallyCopyable')): fail('UNSUPPORTED_FEATURE','C struct declaration')
         fields=[]
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             fields.append((field_name,mapping[typ],member['id']))
         kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
+        if language=='cpp': mapping[name]=kind
     def descriptor(kind):
         return {'kind':'ref','nominal':structs[kind[7:]][0],'nullable':False} if kind.startswith('struct:') else {'kind':kind}
     for node in tree.get('inner',[]):
         if node.get('isImplicit'): continue
-        if node.get('kind')=='RecordDecl': continue
+        if node.get('kind') in ('RecordDecl','CXXRecordDecl'): continue
         if node.get('kind')!='FunctionDecl': fail('UNSUPPORTED_FEATURE','C top-level declaration')
         name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
         if not isinstance(name,str) or len(bodies)>1 or len(children)!=len(params)+len(bodies) or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
@@ -126,6 +127,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=n.get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNRESOLVED_BINDING','C local binding')
                 return current[0][ref]
+            if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
+                ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
+                if not re.fullmatch(r'void \(const '+re.escape(typename)+r' &\)(?: noexcept)?',ctor) or child.get('kind')!='ImplicitCastExpr' or child.get('castKind')!='NoOp' or len(child.get('inner',[]))!=1 or child['inner'][0].get('type',{}).get('qualType')!=typename: fail('UNSUPPORTED_FEATURE','C++ struct constructor')
+                return expr(child['inner'][0],region,depth+1)
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('struct:'):
                 struct_kind=mapping[typename];nominal,fields=structs[struct_kind[7:]]
                 if len(children)!=len(fields): fail('UNSUPPORTED_FEATURE','C partial struct initialization')
