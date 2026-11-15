@@ -40,7 +40,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         op=region[-1]
         if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
-        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -58,12 +58,37 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
+    pending=[instructions];has_jump=False;max_jump_args=0
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_jump=True;max_jump_args=max(max_jump_args,len(item['args']))
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    if max_jump_args>1024: fail('RESOURCE_LIMIT','C CFG jump argument count')
+    cfg_context=[];try_context=[]
+    def frame_slots(region):
+        slots=[];pending=[region]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('op')=='function': continue
+                if item.get('op')=='stateScope': slots.extend(item['slots'])
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        return slots
+    def route_jump(level):
+        if try_context and cfg_context:
+            return [level+'if (_jump.depth < '+str(len(try_context))+') goto '+try_context[-1]+';',level+'goto '+cfg_context[-1][0]+';']
+        if cfg_context: return [level+'goto '+cfg_context[-1][0]+';']
+        if try_context: return [level+'goto '+try_context[-1]+';']
+        return [level+'abort();']
     sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False,returns=None,error_label=None,return_label=None):
         nonlocal sequence
         out=[]
         def guard(level):
-            if error_label: return level+'if (_ctx->error) { _completion = false; goto '+error_label+'; }'
+            if error_label: return level+'if (_ctx->error) { _completion = false; '+('_jump.target = NULL; ' if has_jump else '')+'goto '+error_label+'; }'
             if top: return level+'if (_ctx->error) return _zero();'
             if returns.kind=='unit': return level+'if (_ctx->error) return;'
             return level+'if (_ctx->error) return 0;'
@@ -76,7 +101,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if return_label:
                     value='_value_'+variant(scope[op['value']])+'('+v(op['value'])+')' if kind=='return' else '_zero()'
-                    out.append(indent+'_completion_value = '+value+'; _completion = true; _ctx->error = NULL; _ctx->exception = NULL; goto '+return_label+';')
+                    out.append(indent+'_completion_value = '+value+'; _completion = true; '+('_jump.target = NULL; ' if has_jump else '')+'_ctx->error = NULL; _ctx->exception = NULL; goto '+return_label+';')
                     continue
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal return')
                 if top:
@@ -88,12 +113,22 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             if kind=='stateScope':
                 out.append(indent+'{')
                 for slot in op['slots']:
-                    slot_types[slot['id']]=slot['type'];out.append(indent+'  '+typename(slot['type'])+' _s'+slot['id']+' = '+v(slot['initial'])+';')
+                    slot_types[slot['id']]=slot['type']
+                    if has_jump: out.append(indent+'  _s'+slot['id']+' = _value_'+variant(slot['type'])+'('+v(slot['initial'])+');')
+                    else: out.append(indent+'  '+typename(slot['type'])+' _s'+slot['id']+' = '+v(slot['initial'])+';')
                 out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label));out.append(indent+'}');continue
             if kind=='stateGet':
-                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = _s'+op['slot']+';');continue
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = _s'+op['slot']+('.data.'+variant(t) if has_jump else '')+';');continue
             if kind=='stateSet':
-                out.append(indent+'_s'+op['slot']+' = '+v(op['value'])+';');continue
+                t=slot_types[op['slot']];out.append(indent+'_s'+op['slot']+' = '+('_value_'+variant(t)+'('+v(op['value'])+')' if has_jump else v(op['value']))+';');continue
+            if kind=='cfgJump':
+                target=next((ctx for ctx in reversed(cfg_context) if op['target'] in ctx[1]),None)
+                if target is None: fail('UNRESOLVED_BINDING','C CFG jump target')
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                out.append(indent+'_jump.target = '+c_string(op['target'])+'; _jump.depth = '+str(target[2])+'; _completion = false; _ctx->error = NULL; _ctx->exception = NULL;')
+                for i,arg in enumerate(op['args']):
+                    out.append(indent+'_jump.args['+str(i)+'] = _value_'+variant(scope[arg])+'('+v(arg)+'); _jump.refs['+str(i)+'] = '+('&_s'+refs[i] if i in refs else 'NULL')+';')
+                out.extend(route_jump(indent));continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C nonterminal throw')
                 out.append(indent+'_ctx->exception = '+v(op['value'])+'; _ctx->error = '+v(op['value'])+'->type;');out.append(guard(indent));continue
@@ -103,7 +138,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             if kind=='try':
                 sequence+=1;uid=str(sequence);catch='_catch'+uid;final='_final'+uid;end='_done'+uid
                 out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL; PException *_payload'+uid+' = NULL;',indent+'  {'])
+                try_context.append(final)
                 out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch,return_label=final))
+                try_context.pop()
                 out.extend([indent+'  }',indent+'  goto '+final+';',indent+catch+':;',indent+'  _pending'+uid+' = _ctx->error; _payload'+uid+' = _ctx->exception; _ctx->error = NULL; _ctx->exception = NULL;'])
                 handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
                 for i,(name,body,poly,bind) in enumerate(handlers):
@@ -111,12 +148,22 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                     out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
                     if bind is not None:
                         out.append(indent+'    if (!_payload'+uid+') abort();');out.append(indent+'    PException *'+v(bind)+' = _payload'+uid+';');local[bind]=Type('exception')
+                    try_context.append(final)
                     out.extend(lower(body,local,indent+'    ',top=top,returns=returns,error_label=final,return_label=final));out.append(indent+'  }')
+                    try_context.pop()
                 if handlers: out.append(indent+'  else { _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+'; }')
                 else: out.append(indent+'  _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+';')
-                out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _payload'+uid+' = _ctx->exception; _ctx->error = NULL; _ctx->exception = NULL;',indent+'  bool _saved_completion'+uid+' = _completion; Value _saved_value'+uid+' = _completion_value; _completion = false;',indent+'  {'])
+                out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _payload'+uid+' = _ctx->exception; _ctx->error = NULL; _ctx->exception = NULL;',indent+'  bool _saved_completion'+uid+' = _completion; Value _saved_value'+uid+' = _completion_value; _completion = false;'])
+                if has_jump: out.append(indent+'  JumpState _saved_jump'+uid+' = _jump; _jump.target = NULL;')
+                out.append(indent+'  {');try_context.append(end)
                 out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,returns=returns,error_label=end,return_label=end))
-                out.extend([indent+'  }',indent+'  if (!_ctx->error && !_completion) { _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+'; _completion = _saved_completion'+uid+'; _completion_value = _saved_value'+uid+'; }',indent+end+':;',guard(indent+'  ')])
+                try_context.pop();out.append(indent+'  }')
+                condition='!_ctx->error && !_completion'+(' && !_jump.target' if has_jump else '')
+                restore='_ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+'; _completion = _saved_completion'+uid+'; _completion_value = _saved_value'+uid+';'
+                if has_jump: restore+=' _jump = _saved_jump'+uid+';'
+                out.extend([indent+'  if ('+condition+') { '+restore+' }',indent+end+':;',guard(indent+'  ')])
+                if has_jump:
+                    out.append(indent+'  if (_jump.target) {');out.extend(route_jump(indent+'    '));out.append(indent+'  }')
                 if return_label: out.append(indent+'  if (_completion) goto '+return_label+';')
                 elif top: out.append(indent+'  if (_completion) return _completion_value;')
                 elif returns.kind=='unit': out.append(indent+'  if (_completion) return;')
@@ -151,7 +198,18 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                     for i,param in enumerate(params): lines.append(level+v(param['id'])+' = _edge'+uid+'_'+str(i)+';')
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target])+';',level+'continue;']);return lines
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+';')
-                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {',indent+'  switch (_pc'+uid+') {'])
+                out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {'])
+                dispatch='_dispatch'+uid
+                if has_jump:
+                    out.extend([indent+dispatch+':;',indent+'  if (_jump.target) {'])
+                    for j,block in enumerate(op['blocks']):
+                        out.append(indent+'    '+('if' if j==0 else 'else if')+' (strcmp(_jump.target, '+c_string(block['id'])+') == 0) {')
+                        for i,param in enumerate(block['params']):
+                            out.append(indent+'      '+v(param['id'])+' = (_jump.refs['+str(i)+'] ? _jump.refs['+str(i)+']->data.'+variant(param['type'])+' : _jump.args['+str(i)+'].data.'+variant(param['type'])+');')
+                        out.append(indent+'      _jump.target = NULL; _pc'+uid+' = '+str(numbers[block['id']])+';');out.append(indent+'    }')
+                    out.append(indent+'    else {');out.extend(route_jump(indent+'      '));out.extend([indent+'    }',indent+'  }'])
+                out.append(indent+'  switch (_pc'+uid+') {')
+                cfg_context.append((dispatch,blocks,len(try_context)))
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top,returns=returns,error_label=error_label,return_label=return_label));term=block['term'];level=indent+'      '
                     if terminal(block['body']): pass
@@ -161,6 +219,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                     else:
                         out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
                     out.append(indent+'    }')
+                cfg_context.pop()
                 out.extend([indent+'    default: abort();',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
                 if kind=='cfgUnit' and terminal([op]): out.append(indent+'abort();')
                 if kind=='cfg': scope[op['id']]=op['type']
@@ -381,11 +440,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     for fn in functions.values():
         params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+');')
+    if has_jump: lines.append('typedef struct { const char *target; size_t depth; Value args['+str(max(1,max_jump_args))+']; Value *refs['+str(max(1,max_jump_args))+']; } JumpState;')
+    def frame(region):
+        if not has_jump: return []
+        return ['  JumpState _jump = {0};']+['  Value _s'+slot['id']+' = _zero();' for slot in frame_slots(region)]
     for fn in functions.values():
         scope={p['id']:p['type'] for p in fn['params']};params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
-        lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
+        lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(fn['body']));lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(instructions));lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
     if global_manifest is not None: args+=['Project *project']
     if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
     if cpp: lines.append('extern "C" {')
