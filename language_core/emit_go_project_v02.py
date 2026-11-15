@@ -34,6 +34,7 @@ def emit_go_project(collection):
         key='string([]byte{'+', '.join(str(x) for x in name.encode('utf-8'))+'})'
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='string([]byte{'+', '.join(str(x) for x in value.units)+'})'
+        elif kind=='bigint': expression='_bigParse(string([]byte{'+', '.join(str(x) for x in str(value).encode('utf-8'))+'}))'
         elif kind=='i32': expression='int32('+str(value)+')'
         elif kind=='i64': expression='int64(-9223372036854775807-1)' if value==-(1<<63) else 'int64('+str(value)+')'
         else: fail('UNSUPPORTED_FEATURE','Go project global initializer')

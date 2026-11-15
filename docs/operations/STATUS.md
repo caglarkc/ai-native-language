@@ -446,3 +446,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby P bigint lowering native Integer ile eklendi: 4096 basamak sınırı, Python işaretli floor division/modulo, büyük Unicode index ve shared global. Python kaynak→Ruby 80 basamak negatif floor ve çoklu public ortak büyük global temel smoke geçti; diğer henüz uygulanmayan hedefler ret, bağımsız oracle/kapsamlı test açık.
 
 - Java P bigint lowering `java.math.BigInteger` ile eklendi: 4096 basamak sınırı, Python işaretli floor division/modulo, büyük Unicode index ve shared global. Python→Java 80 basamak negatif floor ve çoklu public ortak büyük global JDK 17 temel smoke geçti; diğer henüz uygulanmayan hedefler ret, bağımsız oracle/kapsamlı test açık.
+
+- Go P bigint lowering `math/big.Int` ile eklendi: 4096 basamak sınırı, Python işaretli floor/modulo, büyük Unicode index, girdi ve shared global kopyaları. Python→Go 80 basamak negatif floor ve çoklu public ortak büyük global compile/run smoke geçti. Host'a dönen mutable bigint ve heap ABI'sinin tüm alias durumları, bağımsız oracle ve kapsamlı doğrulama açık.

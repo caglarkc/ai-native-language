@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -19,12 +19,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
+    import json
+    has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','ref':'*Obj','array':'*Arr','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','ref':'*Obj','array':'*Arr','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -133,8 +134,10 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='const':
                 t=op['type'];typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
-                value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+                value=op['value'];expression='_bigParse('+go_string(str(value))+')' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='big.NewInt(int64('+v(op['value'])+'))'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='string([]byte{'+', '.join(str(x) for x in op['units'])+'})'
             elif kind=='bytesConcat': t=Type('bytes');expression='_bytesConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='int32(len('+v(op['text'])+'))'
@@ -162,10 +165,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 t=classes[scope[op['object']].nominal][op['field']];expression='_heap.load('+v(op['object'])+', '+go_string(op['field'])+').('+typename(t)+')'
             elif kind=='store': lines.append(indent+'_heap.store('+v(op['object'])+', '+go_string(op['field'])+', '+v(op['value'])+')');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand)
                 t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_textEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else ('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right'])
+                    expression=a+'.Cmp('+b+') == 0' if kind=='eq' else a+'.Cmp('+b+') < 0' if kind=='lt' else '_bigDiv('+a+', '+b+', '+go_string(kind)+')' if kind in ('floorDiv','mod') else '_big(new(big.Int).'+{'add':'Add','sub':'Sub','mul':'Mul'}[kind]+'('+a+', '+b+'))'
+                else: expression=('_textEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else ('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='unicode' else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': lines.append(indent+expression);continue
@@ -200,6 +206,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }',
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
+    if has_bigint:
+        lines.insert(1,'import "math/big"')
+        lines=[line.replace('case "i64": value=int64(0);', 'case "i64": value=int64(0); case "bigint": value=big.NewInt(0);') for line in lines]
+        lines.extend(['func _big(x *big.Int) *big.Int { if x==nil || len(new(big.Int).Abs(x).String())>4096 { panic("RESOURCE_LIMIT") }; return x }',
+          'func _bigParse(s string) *big.Int { x,ok:=new(big.Int).SetString(s,10); if !ok { panic("INVALID_PROGRAM") }; return _big(x) }',
+          'func _bigDiv(a,b *big.Int,kind string) *big.Int { if b.Sign()==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; q,r:=new(big.Int),new(big.Int); q.QuoRem(a,b,r); if r.Sign()!=0 && a.Sign()!=b.Sign() { q.Sub(q,big.NewInt(1)); r.Add(r,b) }; if kind=="floorDiv" { return _big(q) }; return _big(r) }',
+          'func _unicodeAtBig(s *Unicode,i *big.Int) *Unicode { if !i.IsInt64() || i.Int64() < -2147483648 || i.Int64()>2147483647 { panic(vmThrow{"python.IndexError"}) }; return _unicodeAt(s,int32(i.Int64())) }'])
     if effect_manifest is not None:
         lines.insert(1, 'import ("crypto/sha256"; "encoding/hex")')
         lines.append('func _effectValue(x any, kind string) any { switch kind { case "bool": if _,ok:=x.(bool); ok { return x }; case "i32": if _,ok:=x.(int32); ok { return x }; case "i64": if _,ok:=x.(int64); ok { return x }; case "bytes": if v,ok:=x.(string); ok && len(v)<=1000000 { return v } }; panic("invalid effect result") }')
@@ -215,15 +228,15 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['type Project struct { heap *Heap; contract string }',
           'func _globalCheck(name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
-            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bytes':'string'}[kind]
-            bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else ''
+            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','bytes':'string'}[kind]
+            bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''
             lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
         lines.extend(['  default: panic("unknown global") } }',
           'func NewProject(initial map[string]any) *Project { if len(initial)!='+str(len(global_manifest['globals']))+' { panic("invalid globals") }; h:=&Heap{events:[]any{},globals:map[string]any{}}'])
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);lines.append('  { value,ok:=initial['+name+']; if !ok { panic("missing global") }; h.globals['+name+']=_globalCheck('+name+',value) }')
         lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
-          'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return value }',
+          'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(name,value) }',
           'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=value }'])
     for fn in functions.values():
         scope={};params=[]
@@ -241,6 +254,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     lines.append('func Run('+', '.join(args)+') (result Result) {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
+        if kind=='bigint': lines.append('\t'+arg+' = new(big.Int).Set(_big('+arg+'))')
         if kind=='bytes': lines.append('\tif len('+arg+') > 1000000 { panic("invalid input") }')
         if kind in ('text','unicode'):
             field='Units' if kind=='text' else 'Points'; typ='uint16' if kind=='text' else 'int32'
