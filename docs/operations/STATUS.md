@@ -868,3 +868,4 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ripper Ruby kaynak profili bool `&&`/`||`/`and`/`or` kısa devresi ve aynı tür dallı `?:` ifadelerini P CFG'ye indirger; P smoke false ve 42. Ruby nil/truthiness, dinamik değerler ve genel Ruby kaynak semantiği hâlâ ret.
 - TypeScript compiler/Acorn kaynak yolunda bool koşullu `?:` örneği P smoke 42 verdi; sayı profili yalnız açık i32 alt kümesidir ve genel TS/Number desteği değildir.
 - Swift compiler-typed kaynak profili standart Bool `&&`/`||` autoclosure kısa devresini ve aynı tür ternary'yi P CFG ile indirger; tam standart overload kimliği kontrol edilir. Swift compiler AST→P smoke false ve 42; özel overload, throwing async ve genel Swift semantiği hâlâ ret.
+- Dart analyzer bağlı `?:` ifadeleri bool koşul ve aynı tip dallarla ortak scalar CFG'ye indirgenir; Dart kaynak→P smoke 42. Dinamik/nullable tür birleşimi, web Number davranışı ve genel Dart kapsamı hâlâ ret.

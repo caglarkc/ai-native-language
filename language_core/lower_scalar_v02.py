@@ -42,6 +42,17 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
             fid,expected,returns=signatures[node['callee']];args=[expression(x,region,scope,depth+1) for x in node['args']]
             if [t for _,t in args]!=expected or returns!=t: fail('INVALID_PROGRAM','Scalar call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        if k=='conditional':
+            condition,ct=expression(node['condition'],region,scope,depth+1)
+            if ct!='bool': fail('INVALID_PROGRAM','Scalar conditional type')
+            yes_body=[];yes_value,yes_type=expression(node['then'],yes_body,scope,depth+1)
+            no_body=[];no_value,no_type=expression(node['else'],no_body,scope,depth+1)
+            if yes_type!=t or no_type!=t: fail('INVALID_PROGRAM','Scalar conditional branches')
+            entry=ident();yes=ident();no=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                    {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
+                    {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+            blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':descriptor(t),'entry':entry,'args':[],'blocks':blocks});return out,t
         if k=='binary':
             op=node['op'];left,lt=expression(node['left'],region,scope,depth+1)
             if op in ('and','or'):

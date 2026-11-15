@@ -36,6 +36,11 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
     }
     reject();
   }
+  if(expr is ConditionalExpression) {
+    final condition=expression(expr.condition,vars,functions,depth+1), yes=expression(expr.thenExpression,vars,functions,depth+1), no=expression(expr.elseExpression,vars,functions,depth+1);
+    if(condition['type']!='bool' || yes['type']!=type || no['type']!=type) reject();
+    return {'kind':'conditional','type':type,'condition':condition,'then':yes,'else':no};
+  }
   if(expr is BinaryExpression) {
     final operator=expr.operator.lexeme;
     const ops={'+':'add','-':'sub','*':'mul','==':'eq','!=':'ne','<':'lt','>':'gt','<=':'le','>=':'ge','&&':'and','||':'or'};
