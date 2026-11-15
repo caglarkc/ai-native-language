@@ -304,3 +304,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Acorn JS/TS kaynak importer loop içindeki tek yerel if/else atamasını typed CFG yield ile bağlar; iki dal 3/4 temel smoke geçti. Çoklu yerel merge ve genel JS/TS kontrol akışı açık.
 
 - Go P/0.2 kaynak profili go/parser + go/types ile tek dosya import-free scalar fonksiyon/helper, int32/int64/bool, wrap aritmetik ve if/erken return alır. Helper/dal overflow, erken return, division/pointer ret smoke geçti. İlk no-else örneği desteklenmedi, erken return continuation eklendikten sonra geçti. Go panic bölme, local/döngü, pointer/interface/goroutine, modül ve toolchain byte bağı açık. Go cache repo .agent-local içinde tutulur.
+
+- Go P/0.2 importer başlatılmış var/short local ve condition-only for state ile genişletildi; local loop smoke 3. Açık `go-byte-string` profilinde Go string byte'ları P unicode 0..255 code point olarak taşınır; concat ve explicit `int32(len(s))` smoke geçti. Byte input aralığı P şemasında zorlanmaz, çağıranın profile uyması gerekir; byte index/order, branch assignment, Go panic, pointer/interface, kaynak package/build açık.

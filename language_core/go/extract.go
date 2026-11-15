@@ -13,10 +13,10 @@ import (
     "os"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; nextVar int }
 func reject() { panic("unsupported Go source") }
 func kind(t types.Type) string {
-    switch { case types.Identical(t,types.Typ[types.Bool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64" }; reject(); return ""
+    switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
 func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     if depth>64 { reject() }
@@ -24,6 +24,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
     t:=kind(e.info.TypeOf(x)); tv:=e.info.Types[x]
     if tv.Value!=nil {
         if t=="bool" { return map[string]any{"kind":"literal","type":t,"value":constant.BoolVal(tv.Value)} }
+        if t=="bytes" { data:=[]int{}; for _,b:=range []byte(constant.StringVal(tv.Value)) { data=append(data,int(b)) }; return map[string]any{"kind":"literal","type":t,"value":data} }
         value,ok:=constant.Int64Val(tv.Value); if !ok { reject() }
         return map[string]any{"kind":"literal","type":t,"value":fmt.Sprint(value)}
     }
@@ -38,6 +39,12 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
         name,ok:=n.Fun.(*ast.Ident); if !ok || n.Ellipsis.IsValid() { reject() }
+        if _,ok:=e.info.Uses[name].(*types.TypeName); ok && t=="i32" && len(n.Args)==1 {
+            call,ok:=n.Args[0].(*ast.CallExpr); if !ok || len(call.Args)!=1 { reject() }
+            builtin,ok:=call.Fun.(*ast.Ident); if !ok { reject() }; object,ok:=e.info.Uses[builtin].(*types.Builtin)
+            if !ok || object.Name()!="len" { reject() }; value:=e.expr(call.Args[0],depth+1); if value["type"]!="bytes" { reject() }
+            return map[string]any{"kind":"length","type":"i32","value":value}
+        }
         obj:=e.info.Uses[name]; callee,ok:=e.functions[obj]; if !ok { reject() }
         args:=[]map[string]any{}; for _,arg:=range n.Args { args=append(args,e.expr(arg,depth+1)) }
         return map[string]any{"kind":"call","type":t,"callee":callee,"args":args}
@@ -72,6 +79,21 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
     case *ast.IfStmt:
         if n.Init!=nil || n.Else==nil { reject() };return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":e.stmt(n.Else,depth+1)}
+    case *ast.DeclStmt:
+        decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
+        spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)!=1 || spec.Names[0].Name=="_" { reject() }
+        obj:=e.info.Defs[spec.Names[0]]; if obj==nil { reject() };e.nextVar++;name:=fmt.Sprintf("l%d",e.nextVar);e.vars[obj]=name
+        return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":true,"value":e.expr(spec.Values[0],0)}
+    case *ast.AssignStmt:
+        if len(n.Lhs)!=1 || len(n.Rhs)!=1 || (n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN) { reject() }
+        id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
+        var obj types.Object
+        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id] }
+        name,ok:=e.vars[obj]; if !ok { reject() }
+        return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
+    case *ast.ForStmt:
+        if n.Init!=nil || n.Post!=nil || n.Cond==nil { reject() }
+        return map[string]any{"kind":"loop","condition":e.expr(n.Cond,0),"body":e.stmt(n.Body,depth+1)}
     };reject();return nil
 }
 func main() {
