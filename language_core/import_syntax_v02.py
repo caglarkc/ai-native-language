@@ -410,6 +410,29 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='csharp' and kind=='interpolated_string_expression':
+            if not value.startswith('$\"') or not value.endswith('\"') or any(part['type'] not in ('interpolation_start','string_content','escape_sequence','interpolation') for part in children(node)): fail('UNSUPPORTED_FEATURE','C# interpolated string form')
+            parts=[part for part in children(node) if part['type']=='interpolation'];cursor=node['start']+2;end=node['end']-1;result=None
+            def add(part):
+                nonlocal result
+                if result is None: result=part
+                else: out=ident();region.append({'op':'concat','id':out,'left':result,'right':part});result=out
+            def literal(start,stop):
+                if start==stop: return
+                try: fragment=raw[start:stop].decode('utf-8')
+                except UnicodeError: fail('INVALID_FORMAT','C# string Unicode')
+                if '{' in fragment or '}' in fragment: fail('UNSUPPORTED_FEATURE','C# escaped interpolation braces')
+                out=ident();region.append({'op':'text','id':out,'units':csharp_quoted_string('\"'+fragment+'\"')});add(out)
+            for part in parts:
+                if part['start']<cursor or part['end']>end: fail('INVALID_FORMAT','C# interpolation range')
+                literal(cursor,part['start']);inside=[item for item in children(part) if item['type']!='interpolation_brace']
+                if len(inside)!=1: fail('UNSUPPORTED_FEATURE','C# interpolation alignment or format')
+                item,t=expression(inside[0],region,scope,depth+1)
+                if t!='text': fail('UNSUPPORTED_FEATURE','C# interpolation conversion')
+                empty=ident();text_id=ident();region.extend([{'op':'text','id':empty,'units':[]},{'op':'textOrElse','id':text_id,'text':item,'fallback':empty}]);add(text_id);cursor=part['end']
+            literal(cursor,end)
+            if result is None: result=ident();region.append({'op':'text','id':result,'units':[]})
+            return result,'text'
         if language=='csharp' and kind=='string_literal':
             out=ident();region.append({'op':'text','id':out,'units':csharp_quoted_string(value)});return out,'text'
         if language=='csharp' and kind=='null_literal':
