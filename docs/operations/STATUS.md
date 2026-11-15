@@ -264,3 +264,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP P/0.2 primitive fonksiyon/call/if/loop/CFG ve aritmetik kaynak yolu/bağlı hedef profili eklendi. Yalnız kaynak üretim smoke: PHP/GMP bulunmadı, derleme/çalıştırma yapılmadı; text/Unicode, heap/try ve GMP/ortam bütünlüğü açık.
 
 - Lua P/0.2 primitive/text/Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally kaynak/bağlı profil eklendi. Try içinde return ve muhafazakâr yerel değişken sınırı açık ret. Lua runtime yok: yalnız kaynak üretim smoke; syntax, çalışma, iz ve semantik testleri yapılmadı.
+
+- PHP 8.1+/GMP P/0.2 text/Unicode, nesne/dizi ve throw/handler/finally kaynak yolu eklendi. Yalnız Unicode kaynak üretim smoke: PHP/GMP yok, hiçbir syntax, çalışma veya heap/iz karşılaştırması yapılmadı. GMP eklentisi/tüm ortam hash bağı açık.

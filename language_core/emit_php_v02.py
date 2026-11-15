@@ -1,4 +1,4 @@
-"""Experimental PHP/GMP lowering of primitive P/0.2 regions."""
+"""Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
 from .schema_v02 import materialize
 from .values_v02 import Type
@@ -6,12 +6,12 @@ from .values_v02 import Type
 
 def emit_php(program):
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','PHP 0.2 classes')
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
+    def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','text','unicode','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -21,19 +21,48 @@ def emit_php(program):
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];check(op['type']);out.append(indent+v(op['id'])+' = $_in'+str(inputs.index(op))+';');continue
             if k=='const':
-                t=op['type'];check(t);x=op['value'];expr=('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
+                t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
+            elif k in ('text','unicode'): t=Type(k);expr='['+', '.join(str(x) for x in op['units' if k=='text' else 'points'])+']'
+            elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='length': t=Type('i32');expr='gmp_init(count(_text('+v(op['text'])+')),10)'
+            elif k=='charAt': t=Type('i32');expr='gmp_init(_char_at('+v(op['text'])+', '+v(op['index'])+'),10)'
+            elif k=='codePointLength': t=Type('i32');expr='gmp_init(_cp_length('+v(op['text'])+'),10)'
+            elif k=='codePointAt': t=Type('text');expr='_cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textEquals': t=Type('bool');expr='_text('+v(op['left'])+') === '+v(op['right'])
+            elif k=='unicodeConcat': t=Type('unicode');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='unicodeLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
+            elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' === '+v(op['right'])
+            elif k=='arrayNew': t=Type('array',element=op['element']);expr='$_heap->arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif k=='arrayLength': t=Type('i32');expr='gmp_init($_heap->arrayLength('+v(op['array'])+'),10)'
+            elif k=='arrayLoad': t=scope[op['array']].element;expr='$_heap->arrayLoad('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayStore': out.append(indent+'$_heap->arrayStore('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+');');continue
+            elif k=='alloc': t=Type('ref',op['class']);expr='$_heap->allocate('+text(op['class'])+', ['+', '.join(text(n)+'=>'+v(x) for n,x in op['fields'].items())+'])'
+            elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='$_heap->load('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='store': out.append(indent+'$_heap->store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+');');continue
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
             elif k in ('add','sub','mul','div','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];check(operand);t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind=='bool': expr=a+' === '+b
+                if k=='eq' and operand.kind in ('bool','text','unicode','ref','array'): expr=a+' === '+b
                 elif k in ('eq','lt'): expr='gmp_cmp('+a+', '+b+') '+('=== 0' if k=='eq' else '< 0')
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
                 else: expr='_wrap(gmp_'+{'add':'add','sub':'sub','mul':'mul'}[k]+'('+a+', '+b+'), '+operand.kind[1:]+')'
             elif k in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];check(t);expr='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                t=functions[op['callee']]['returns'];check(t);expr='_f'+op['callee']+'($_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if k=='callUnit': out.append(indent+expr+';');continue
             elif k=='return': out.append(indent+'return '+v(op['value'])+';');continue
             elif k=='returnUnit': out.append(indent+'return null;');continue
+            elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
+            elif k=='try':
+                sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'}')
+                hs=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if hs:
+                    out.append(indent+'catch (VMThrow $_error'+uid+') {')
+                    for j,(name,body,poly) in enumerate(hs):
+                        test='_matches($_error'+uid+'->kind, '+text(name)+')' if poly else '$_error'+uid+'->kind === '+text(name)
+                        out.append(indent+'  '+('if' if j==0 else 'elseif')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    '));out.append(indent+'  }')
+                    out.append(indent+'  else { throw $_error'+uid+'; }');out.append(indent+'}')
+                out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'}');continue
             elif k=='if': out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'}');continue
             elif k=='loop':
                 local=dict(scope)
@@ -65,19 +94,45 @@ def emit_php(program):
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr+';')
         return out
     lines=['<?php','declare(strict_types=1);','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
+           'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
+           'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
+           'class Heap { public int $sequence=0,$elements=0; public array $events=[];',
+           '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
+           '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
+           '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
+           '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
+           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64") ? gmp_init(0) : null); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
+           '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
+           '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
+           '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',
+           '  function arrayStore($a,$i,$v) { $j=$this->check($a,$i); $this->log(["array_store",$a->id,$j]); $a->values[$j]=$v; }', '}',
+           'function _text($s) { if($s===null) throw new VMThrow("java.lang.NullPointerException"); return $s; }',
+           'function _concat($a,$b) { if(count($a)+count($b)>1000000) throw new RuntimeException("RESOURCE_LIMIT"); return array_merge($a,$b); }',
+           'function _char_at($s,$i) { $s=_text($s); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($s))>=0) throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); return $s[gmp_intval($i)]; }',
+           'function _width($s,$i) { return $s[$i]>=0xd800 && $s[$i]<=0xdbff && $i+1<count($s) && $s[$i+1]>=0xdc00 && $s[$i+1]<=0xdfff ? 2 : 1; }',
+           'function _cp_length($s) { $s=_text($s); $n=0; for($i=0;$i<count($s);$n++) $i+=_width($s,$i); return $n; }',
+           'function _cp_at($s,$index) { $s=_text($s); $n=0; for($i=0;$i<count($s);$n++) { $w=_width($s,$i); if(gmp_cmp($index,$n)===0) return array_slice($s,$i,$w); $i+=$w; } throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); }',
+           'function _unicode_at($s,$index) { if(gmp_cmp($index,0)<0) $index=gmp_add($index,count($s)); if(gmp_cmp($index,0)<0 || gmp_cmp($index,count($s))>=0) throw new VMThrow("python.IndexError"); return [$s[gmp_intval($index)]]; }',
+           'function _matches($t,$c) { $p=["java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"]; while($t!==null) { if($t===$c) return true; $t=$p[$t]??null; } return false; }',
            'function _wrap(GMP $x,int $bits): GMP { $m=gmp_pow(2,$bits); $h=gmp_pow(2,$bits-1); return gmp_sub(gmp_mod(gmp_add($x,$h),$m),$h); }',
            'function _div(GMP $a,GMP $b,int $bits): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("java.lang.ArithmeticException"); return _wrap(gmp_div_q($a,$b,GMP_ROUND_ZERO),$bits); }']
     for fn in functions.values():
         for p in fn['params']: check(p['type'])
-        check(fn['returns']);lines.append('function _f'+fn['id']+'('+', '.join(v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
+        check(fn['returns']);lines.append('function _f'+fn['id']+'($_heap'+''.join(', '+v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
     args=['$_in'+str(i) for i in range(len(inputs))]
-    lines.append('function _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  '));lines.extend(['  return null;', '}'])
+    lines.append('function _execute($_heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'  '));lines.extend(['  return null;', '}'])
     lines.append('function run('+', '.join(args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
+        if t.kind in ('text','unicode'):
+            upper='65535' if t.kind=='text' else '1114111';condition='!is_array('+a+') || !array_is_list('+a+') || count('+a+')>1000000'
+            if t.nullable: condition=a+' !== null && ('+condition+')'
+            lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
+            lines.append('  if ('+a+' !== null) foreach ('+a+' as $point) if (!is_int($point) || $point<0 || $point>'+upper+') throw new InvalidArgumentException("invalid input");')
+            continue
         if t.kind=='bool': condition='!is_bool('+a+')'
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
         lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
-    lines.extend(['  try { return ["kind"=>"return","value"=>_execute('+', '.join(args)+'),"events"=>[]]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>[]]; }','}'])
+    lines.extend(['  $_heap=new Heap();', '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>$_heap->events]; }','}'])
     return '\n'.join(lines)+'\n'

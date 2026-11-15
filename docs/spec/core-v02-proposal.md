@@ -37,6 +37,6 @@ Ruby P/0.2 primitive/UTF-16/Python Unicode, fonksiyon/call/loop/CFG, nesne/dizi 
 
 Dart VM P/0.2 primitive/UTF-16/Python Unicode, fonksiyon/call/if/loop/typed CFG, nesne/dizi heap ve throw/handler/finally kaynak üretimi eklendi; belirli yalnız try ile biten dönüş şekilleri açık ret. Yerel Dart VM i32 taşma, Unicode negatif indeks ve handler/heap temel smoke geçti; heap karşılaştırması yalnız değer/olay sayısı, sıralı kimlik ve ayrıntılı iz eşlemesi açık. Dart Web/JavaScript sayısal semantiği, tüm SDK/runtime ve derleme ayarları doğrulanmadı.
 
-PHP/GMP P/0.2 primitive fonksiyon/call/if/loop/CFG kaynak yolu eklendi; text/Unicode, heap ve try açık ret. PHP ve GMP yerelde yok; yalnız kaynak üretim smoke, derleme/çalıştırma yok. PHP binary özeti GMP eklentisini veya tüm ortamı bağlamaz.
+PHP 8.1+/GMP P/0.2 primitive/UTF-16/Python Unicode, fonksiyon/call/if/loop/CFG, nesne/dizi ve throw/handler/finally kaynak yolu eklendi. PHP ve GMP yerelde yok; yalnız kaynak üretim smoke, derleme/çalıştırma yok. PHP binary özeti GMP eklentisini veya tüm ortamı bağlamaz.
 
 Lua 64-bit integer runtime için P/0.2 primitive/UTF-16/Python Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally kaynak yolu eklendi. Try içinde return ve kaynak yerel değişken sayısı için muhafazakâr sınır açık ret. Lua runtime yok; yalnız kaynak üretildi, syntax/çalışma/iz doğrulanmadı.
