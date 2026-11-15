@@ -89,7 +89,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif (language,semantic,profile)==('python','0.2','python-heap'): program=python_heap02(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
-    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':'selected-class-only' if language=='java' and semantic=='0.2' else 'single-file-subset','status':'unverified'}
+    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'single-file-subset','status':'unverified'}
 
 
 def import_package(source_manifest,sources,package_manifest,core,artifacts,*,program_id=None,java=None,clang=None):

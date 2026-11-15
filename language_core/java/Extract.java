@@ -11,6 +11,8 @@ import java.util.*;
 class Extract {
   static Trees trees;
   static boolean extended;
+  static boolean multi;
+  static Set<Element> owners=new HashSet<>();
   static TypeElement owner;
   static Set<Element> visibleVariables;
   static Map<String,ClassTree> nestedClasses=new LinkedHashMap<>();
@@ -41,7 +43,7 @@ class Extract {
     return t;
   }
   static String signature(ExecutableElement e) {
-    StringJoiner s=new StringJoiner(",", e.getSimpleName()+"(", ")");
+    StringJoiner s=new StringJoiner(",", (multi ? e.getEnclosingElement().toString()+"." : "")+e.getSimpleName()+"(", ")");
     for (VariableElement p:e.getParameters()) s.add(p.asType().toString());
     return s.toString();
   }
@@ -117,9 +119,13 @@ class Extract {
       TreePath selectPath=new TreePath(path,select); TreePath receiver=new TreePath(selectPath,select.getExpression());
       return "{\"kind\":\"length\",\"type\":\"int\",\"text\":"+expression(receiver,depth+1)+"}";
     }
-    if(t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree && call.getTypeArguments().isEmpty()) {
+    if(t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty() && (call.getMethodSelect() instanceof IdentifierTree || multi && call.getMethodSelect() instanceof MemberSelectTree)) {
       Element e=trees.getElement(path);
-      if(!(e instanceof ExecutableElement m) || !m.getEnclosingElement().equals(owner) || !m.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("call binding");
+      if(!(e instanceof ExecutableElement m) || !owners.contains(m.getEnclosingElement()) || !m.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("call binding");
+      if(call.getMethodSelect() instanceof MemberSelectTree select) {
+        TreePath selectPath=new TreePath(path,select); Element receiver=trees.getElement(new TreePath(selectPath,select.getExpression()));
+        if(!(receiver instanceof TypeElement) || !receiver.equals(m.getEnclosingElement())) throw new IllegalArgumentException("call receiver");
+      }
       if(call.getArguments().size()!=m.getParameters().size()) throw new IllegalArgumentException("call arity");
       StringJoiner args=new StringJoiner(",","[","]");
       for(int i=0;i<call.getArguments().size();i++) {
@@ -218,7 +224,7 @@ class Extract {
   public static void main(String[] args) throws Exception {
     try {
       if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
-      extended=args.length==2;
+      extended=args.length==2; multi=args.length==2 && args[1].equals("v02-multi");
       Map<String,String> sources=new LinkedHashMap<>();
       if(args.length==2 && args[1].equals("v02-multi")) {
         DataInputStream in=new DataInputStream(System.in); int count=in.readInt();
@@ -242,8 +248,8 @@ class Extract {
         inputs.add(new SimpleJavaFileObject(URI.create("string:///"+name),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}});
       }
       JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,inputs);
-      CompilationUnitTree unit=null;
-      for(CompilationUnitTree parsed:task.parse()) if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed;
+      CompilationUnitTree unit=null; List<CompilationUnitTree> units=new ArrayList<>();
+      for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
       if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
       if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
@@ -258,7 +264,12 @@ class Extract {
       }
       task.analyze();
       if(diagnostics.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) throw new IllegalArgumentException("javac errors");
-      trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp);
+      trees=Trees.instance(task); TreePath cp=TreePath.getPath(unit,cls); owner=(TypeElement)trees.getElement(cp); owners.add(owner);
+      List<CompilationUnitTree> helperUnits=new ArrayList<>();
+      if(multi) for(CompilationUnitTree other:units) if(other!=unit) {
+        if(other.getPackageName()!=null || !other.getImports().isEmpty() || other.getTypeDecls().size()!=1 || !(other.getTypeDecls().get(0) instanceof ClassTree helper) || helper.getKind()!=Tree.Kind.CLASS || !helper.getModifiers().getFlags().contains(Modifier.PUBLIC) || helper.getExtendsClause()!=null || !helper.getImplementsClause().isEmpty() || !helper.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("helper class form");
+        TypeElement element=(TypeElement)trees.getElement(TreePath.getPath(other,helper)); owners.add(element); helperUnits.add(other);
+      }
       StringJoiner classes=new StringJoiner(",","[","]");
       if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
         TreePath np=new TreePath(cp,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);
@@ -297,6 +308,20 @@ class Extract {
         visibleVariables=new HashSet<>(e.getParameters());
         TreePath body=new TreePath(mp,m.getBody());
         methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
+      }
+      for(CompilationUnitTree other:helperUnits) {
+        ClassTree helper=(ClassTree)other.getTypeDecls().get(0); TreePath hp=TreePath.getPath(other,helper); owner=(TypeElement)trees.getElement(hp);
+        for(Tree member:helper.getMembers()) {
+          if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("helper class member");
+          if(m.getName().contentEquals("<init>")) continue;
+          TreePath mp=new TreePath(hp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
+          if(!m.getModifiers().getFlags().contains(Modifier.STATIC) || m.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || !m.getModifiers().getAnnotations().isEmpty() || !m.getTypeParameters().isEmpty() || !m.getThrows().isEmpty() || m.getBody()==null) throw new IllegalArgumentException("helper method form");
+          String ret=e.getReturnType().toString(); if(!supportedType(ret)) throw new IllegalArgumentException("helper return type");
+          StringJoiner params=new StringJoiner(",","[","]");
+          for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!supportedType(pt)) throw new IllegalArgumentException("helper parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
+          visibleVariables=new HashSet<>(e.getParameters()); TreePath body=new TreePath(mp,m.getBody());
+          methods.add("{\"public\":false,\"name\":"+q(e.getSimpleName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
+        }
       }
       System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
