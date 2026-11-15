@@ -250,3 +250,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ P/0.2 nesne/alan/dizi heap ve sınırlı throw/handler/finally lowering eklendi; try içinde return açık ret. C11/C++17 dizi, Unicode alan adı içeren nesne ve handler/heap temel smoke geçti; yalnız dönüş değeri ve olay sayısı karşılaştırıldı. Olay kimlikleri yerel sıralı, detaylar eşlenmedi; allocation/limit abort ve caller result_release yükümlülüğü sürüyor.
 
 - Kotlin/JVM P/0.2 primitive/text/Unicode/fonksiyon/CFG/nesne/dizi/throw-handler-finally kaynak yolu ve bağlı hedef profili eklendi; try içinde return ret. Kotlin derleyicisi yok: yalnız kaynak üretim smoke, derleme/çalıştırma ve iz doğrulaması yapılmadı. Kotlin compiler/stdlib ve JVM ortam bütünü bağlanmadı.
+
+- Swift P/0.2 primitive fonksiyon/call, if/loop/CFG ve aritmetik kaynak yolu ile bağlı hedef profili eklendi; Swift 6.3.3 i32 taşma temel smoke geçti. Text/Unicode, heap ve exception region açık ret; SDK/runtime/toolchain bütünü ve kapsamlı semantik testler açık.
