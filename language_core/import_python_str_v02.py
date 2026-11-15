@@ -717,15 +717,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     # Mapping iteration can only enter this path with a statically
                     # identified dictionary name. Calls and writes are excluded so
                     # its key set cannot change through an alias during iteration.
-                    source_expr=item.iter;map_mode='keys';enumerated=False;start=None
+                    source_expr=item.iter;map_mode='keys';enumerated=False;start=None;view=False
                     if isinstance(source_expr,ast.Call) and isinstance(source_expr.func,ast.Name) and source_expr.func.id=='enumerate':
                         keywords=source_expr.keywords
                         if not 1<=len(source_expr.args)<=2 or len(keywords)>1 or keywords and (keywords[0].arg!='start' or len(source_expr.args)!=1) or (len(source_expr.args)==2 or keywords) and integer_profile!='bigint' or 'enumerate' in scope or 'enumerate' in global_bindings or 'enumerate' in signatures or 'enumerate' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='enumerate' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python enumerate binding')
                         enumerated=True;start=source_expr.args[1] if len(source_expr.args)==2 else keywords[0].value if keywords else None;source_expr=source_expr.args[0]
                     if isinstance(source_expr,ast.Call) and isinstance(source_expr.func,ast.Attribute) and source_expr.func.attr in ('keys','values','items') and not source_expr.args and not source_expr.keywords:
-                        map_mode=source_expr.func.attr;source_expr=source_expr.func.value
+                        view=True;map_mode=source_expr.func.attr;source_expr=source_expr.func.value
                     mapping=isinstance(source_expr,ast.Name) and source_expr.id in map_names
-                    if enumerated and mapping or not enumerated and source_expr is not item.iter and not mapping or ((map_mode=='items' or enumerated)!=(len(names)==2)): fail('UNSUPPORTED_FEATURE','Python CFG mapping view')
+                    if view and not mapping or enumerated and map_mode=='items' or not enumerated and source_expr is not item.iter and not mapping or ((map_mode=='items' or enumerated)!=(len(names)==2)): fail('UNSUPPORTED_FEATURE','Python CFG mapping view')
                     if mapping and any(isinstance(n,(ast.Call,ast.Delete)) or isinstance(n,(ast.Assign,ast.AnnAssign,ast.AugAssign)) and any(isinstance(t,(ast.Subscript,ast.Attribute)) and isinstance(t.ctx,(ast.Store,ast.Del)) for t in ast.walk(n)) for statement in item.body for n in ast.walk(statement)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during CFG iteration')
                     token=ident();counter='__p_list_counter_'+token;source='__p_list_source_'+token;ordinal='__p_list_ordinal_'+token
                     mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
@@ -781,7 +781,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='listInit':
                     value,t=expr(item['source'],region,local,depth)
-                    if not (t.startswith(('list:','map:')) or t=='unicode') or t.startswith('map:') and (not item['mapping'] or item['enumerated']): fail('UNSUPPORTED_FEATURE','Python CFG iteration operand')
+                    if not (t.startswith(('list:','map:')) or t=='unicode') or t.startswith('map:') and not item['mapping']: fail('UNSUPPORTED_FEATURE','Python CFG iteration operand')
                     if item['enumerated']:
                         if item['start'] is None:
                             ordinal=ident();number_type='bigint' if integer_profile=='bigint' else 'i32';region.append({'op':'const','id':ordinal,'type':{'kind':number_type},'value':'0'})
