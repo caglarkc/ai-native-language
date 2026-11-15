@@ -1923,3 +1923,5 @@ The JavaScript/TypeScript importer can now lower a capture-free getter containin
 Java and Go generation now support invocation-scoped callable accessors with explicit captured-value snapshots. A constant getter and setter, and an inherited property combining callable getter with forwarding setter, compiled and ran in each target. Shared-project callback lifetimes and mutable lexical capture remain explicitly unsupported; broader validation remains deferred.
 
 The supported callable-accessor source profile can capture already-initialized immutable `const` bindings by value (references retain object identity). Mutable lexical bindings, temporal-dead-zone references, general closures and shared project state remain unsupported. A small const-capture getter/setter example returned the expected value in P, Python, Node, Java and Go.
+
+Ruby and Dart generation now supports invocation-scoped callable accessors with captured-value snapshots. One const-capture getter with inherited forwarding setter ran successfully in each target. Mutable closures, shared-project callbacks and full descriptor semantics remain open.
