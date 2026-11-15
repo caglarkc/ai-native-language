@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 from .values_v02 import Text
 
 def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False,project_handles=False,nominal_namespace=None):
@@ -316,7 +317,28 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         fid,parameter_types,returns=signatures[method['signature']];params=[];scope={}
         for param,t in zip(method['params'],parameter_types):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
-        body=statement(method['body'],scope)
+        if method['body']['kind']=='cfg':
+            def cfg_record(node,depth=0):
+                if depth>64: fail('RESOURCE_LIMIT','Java CFG depth')
+                kind=node['kind']
+                if kind=='sequence': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in node['items']]}
+                if kind=='if': return {'kind':'if','condition':node['condition'],'then':cfg_record(node['then'],depth+1),'else':cfg_record(node['else'],depth+1)}
+                if kind=='loop': return {'kind':'loop','condition':node['condition'],'body':cfg_record(node['body'],depth+1),'post':cfg_record(node.get('post',{'kind':'sequence','items':[]}),depth+1)}
+                if kind in ('break','continue'): return {'kind':kind}
+                if kind=='assign': return {'kind':'local','source':node}
+                if kind=='leaf': return {'kind':'return' if node['value']['kind'] in ('return','returnUnit') else 'local','source':node['value']}
+                fail('UNSUPPORTED_FEATURE','Java CFG statement')
+            def cfg_leaf(node,local,depth):
+                source=node['source']
+                if source['kind']=='assign':
+                    name=source['name']
+                    if name not in local: fail('UNRESOLVED_BINDING','Java CFG local assignment')
+                    region=[];value,t=expression(source['expression'],region,local,depth)
+                    if t!=local[name][1]: fail('INVALID_PROGRAM','Java CFG assignment type')
+                    local[name]=(value,t);return region
+                return statement(source,local,depth)
+            body=lower_cfg(cfg_record(method['body']['body']),scope,ident=ident,expression=expression,descriptor=descriptor,leaf=cfg_leaf)
+        else: body=statement(method['body'],scope)
         if returns=='unit': body.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
     if graph_metadata is not None:

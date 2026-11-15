@@ -289,6 +289,74 @@ class Extract {
     }
     throw new IllegalArgumentException("unsupported expression");
   }
+
+  static boolean containsLoop(Tree tree) {
+    Boolean found=new TreeScanner<Boolean,Void>() {
+      @Override public Boolean reduce(Boolean a,Boolean b) { return Boolean.TRUE.equals(a)||Boolean.TRUE.equals(b); }
+      @Override public Boolean visitWhileLoop(WhileLoopTree n,Void p) { return true; }
+      @Override public Boolean visitForLoop(ForLoopTree n,Void p) { return true; }
+    }.scan(tree,null);
+    return Boolean.TRUE.equals(found);
+  }
+  static String methodBody(TreePath path,String returns) {
+    if(!extended || !containsLoop(path.getLeaf())) return statement(path,returns,0);
+    return "{\"kind\":\"cfg\",\"body\":"+cfgStatement(path,returns,0)+"}";
+  }
+  static String cfgStatement(TreePath path,String returns,int depth) {
+    if(depth>64) throw new IllegalArgumentException("CFG control depth");Tree t=path.getLeaf();
+    if(t instanceof BlockTree block) {
+      StringJoiner items=new StringJoiner(",","[","]");
+      for(StatementTree child:block.getStatements()) items.add(cfgStatement(new TreePath(path,child),returns,depth+1));
+      return "{\"kind\":\"sequence\",\"items\":"+items+"}";
+    }
+    if(t instanceof BreakTree b) { if(b.getLabel()!=null) throw new IllegalArgumentException("labeled break");return "{\"kind\":\"break\"}"; }
+    if(t instanceof ContinueTree c) { if(c.getLabel()!=null) throw new IllegalArgumentException("labeled continue");return "{\"kind\":\"continue\"}"; }
+    if(t instanceof IfTree branch) {
+      TreePath test=new TreePath(path,branch.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
+      String other=branch.getElseStatement()==null ? "{\"kind\":\"sequence\",\"items\":[]}" : cfgStatement(new TreePath(path,branch.getElseStatement()),returns,depth+1);
+      return "{\"kind\":\"if\",\"condition\":"+expression(test,0)+",\"then\":"+cfgStatement(new TreePath(path,branch.getThenStatement()),returns,depth+1)+",\"else\":"+other+"}";
+    }
+    if(t instanceof WhileLoopTree loop) {
+      TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
+      return "{\"kind\":\"loop\",\"condition\":"+expression(test,0)+",\"body\":"+cfgStatement(new TreePath(path,loop.getStatement()),returns,depth+1)+"}";
+    }
+    if(t instanceof ForLoopTree loop) {
+      StringJoiner init=new StringJoiner(",","[","]"),post=new StringJoiner(",","[","]");
+      for(StatementTree item:loop.getInitializer()) init.add(cfgStatement(new TreePath(path,item),returns,depth+1));
+      String condition="{\"kind\":\"literal\",\"type\":\"boolean\",\"value\":\"true\"}";
+      if(loop.getCondition()!=null) { TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");condition=expression(test,0); }
+      String body=cfgStatement(new TreePath(path,loop.getStatement()),returns,depth+1);
+      for(ExpressionStatementTree item:loop.getUpdate()) post.add(cfgStatement(new TreePath(path,item),returns,depth+1));
+      return "{\"kind\":\"sequence\",\"items\":"+init.toString().substring(0,init.length()-1)+(init.length()>2?",":"")+"{\"kind\":\"loop\",\"condition\":"+condition+",\"body\":"+body+",\"post\":{\"kind\":\"sequence\",\"items\":"+post+"}}]}";
+    }
+    if(t instanceof VariableTree variable) {
+      Element e=trees.getElement(path);
+      if(e==null) throw new IllegalArgumentException("CFG local");
+      for(Element existing:visibleVariables) if(existing.getSimpleName().contentEquals(e.getSimpleName())) throw new IllegalArgumentException("CFG local shadowing");
+      return "{\"kind\":\"leaf\",\"value\":"+statement(path,returns,depth+1)+"}";
+    }
+    if(t instanceof ExpressionStatementTree es) {
+      Tree expr=es.getExpression();TreePath ep=new TreePath(path,expr);Tree target=null;Tree rhs=null;String operator=null;
+      if(expr instanceof AssignmentTree a) { target=a.getVariable();rhs=a.getExpression(); }
+      else if(expr instanceof CompoundAssignmentTree a && Set.of(Tree.Kind.PLUS_ASSIGNMENT,Tree.Kind.MINUS_ASSIGNMENT,Tree.Kind.MULTIPLY_ASSIGNMENT).contains(expr.getKind())) { target=a.getVariable();rhs=a.getExpression();operator=expr.getKind()==Tree.Kind.PLUS_ASSIGNMENT?"add":expr.getKind()==Tree.Kind.MINUS_ASSIGNMENT?"sub":"mul"; }
+      else if(expr instanceof UnaryTree u && Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(expr.getKind())) { target=u.getExpression();operator=expr.getKind()==Tree.Kind.PREFIX_INCREMENT || expr.getKind()==Tree.Kind.POSTFIX_INCREMENT?"add":"sub"; }
+      if(target instanceof IdentifierTree) {
+        TreePath tp=new TreePath(ep,target);Element e=trees.getElement(tp);
+        if(visibleVariables.contains(e)) {
+          String typ=type(tp),value;
+          if(operator==null) { TreePath rp=new TreePath(ep,rhs);if(!typ.equals(type(rp))) throw new IllegalArgumentException("CFG assignment conversion");value=expression(rp,0); }
+          else {
+            if(!Set.of("int","long").contains(typ)) throw new IllegalArgumentException("CFG arithmetic type");
+            String right;if(rhs==null) right="{\"kind\":\"literal\",\"type\":"+q(typ)+",\"value\":\"1\"}";
+            else { TreePath rp=new TreePath(ep,rhs);if(!typ.equals(type(rp))) throw new IllegalArgumentException("CFG arithmetic conversion");right=expression(rp,0); }
+            value="{\"kind\":\"binary\",\"type\":"+q(typ)+",\"op\":"+q(operator)+",\"left\":"+expression(tp,0)+",\"right\":"+right+"}";
+          }
+          return "{\"kind\":\"assign\",\"name\":"+q(e.getSimpleName().toString())+",\"expression\":"+value+"}";
+        }
+      }
+    }
+    return "{\"kind\":\"leaf\",\"value\":"+statement(path,returns,depth+1)+"}";
+  }
   static String statement(TreePath path, String returnType, int depth) {
     if(depth>64) throw new IllegalArgumentException("control-flow depth");
     Tree t=path.getLeaf();
@@ -637,7 +705,7 @@ class Extract {
         for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!supportedType(pt)) throw new IllegalArgumentException("parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
         visibleVariables=new HashSet<>(e.getParameters());
         TreePath body=new TreePath(mp,m.getBody());
-        methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
+        methods.add("{\"public\":"+m.getModifiers().getFlags().contains(Modifier.PUBLIC)+",\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+methodBody(body,ret)+"}");
       }
       for(CompilationUnitTree other:helperUnits) {
         ClassTree helper=(ClassTree)other.getTypeDecls().get(0); TreePath hp=TreePath.getPath(other,helper); owner=(TypeElement)trees.getElement(hp);
@@ -651,7 +719,7 @@ class Extract {
           StringJoiner params=new StringJoiner(",","[","]");
           for(VariableElement p:e.getParameters()) {String pt=p.asType().toString(); if(!supportedType(pt)) throw new IllegalArgumentException("helper parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(pt)+"}");}
           visibleVariables=new HashSet<>(e.getParameters()); TreePath body=new TreePath(mp,m.getBody());
-          methods.add("{\"public\":false,\"name\":"+q(e.getSimpleName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
+          methods.add("{\"public\":false,\"name\":"+q(e.getSimpleName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+methodBody(body,ret)+"}");
         }
       }
       if(extended) for(var entry:nestedClasses.entrySet()) {
@@ -662,7 +730,7 @@ class Extract {
           StringJoiner params=new StringJoiner(",","[","]");params.add("{\"name\":\"@this\",\"type\":"+q(entry.getKey())+"}");
           for(VariableElement p:e.getParameters()) { if(!supportedType(p.asType().toString())) throw new IllegalArgumentException("instance parameter type"); params.add("{\"name\":"+q(p.getSimpleName().toString())+",\"type\":"+q(p.asType().toString())+"}"); }
           visibleVariables=new HashSet<>(e.getParameters());TreePath body=new TreePath(mp,m.getBody());
-          methods.add("{\"public\":false,\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(e.getReturnType().toString())+",\"params\":"+params+",\"body\":"+statement(body,e.getReturnType().toString(),0)+"}");
+          methods.add("{\"public\":false,\"name\":"+q(m.getName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(e.getReturnType().toString())+",\"params\":"+params+",\"body\":"+methodBody(body,e.getReturnType().toString())+"}");
         }
       }
       instanceOwner=null;
