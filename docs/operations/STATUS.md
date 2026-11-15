@@ -576,3 +576,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - P tagged dynamic box/is/unbox ve dynamic dizi varsayılanı JavaScript/TypeScript, Ruby, Go ve Java üretiminde de temsil edilir. Heterojen liste ve `isinstance(str)` örneği Node, Ruby, Go ve Java'da `world`, Node sözlük örneği `other`/`hello` verdi. Bunlar genel Python dinamik semantiği veya bool'un int alt tür ilişkisi değildir; diğer hedefler ve kapsamlı testler bekliyor.
 
 - Heterojen P değerinde Python `isinstance(value, int)`, bool dahil Python alt tür ilişkisini kontrol eder; P ve Node örneklerinde bool/int/string için true/true/false görüldü. Bool'u int'e dönüştürmeden kimliği korunur; int daraltmasıyla genel aritmetik veya nesne davranışı henüz desteklenmez.
+
+- Tagged dynamic değerler Dart VM ve Swift üretimine yayıldı; heterojen liste/append/`isinstance(str)` örneği ikisinde `world` döndürdü. Genel dinamik nesne davranışı ve kapsamlı testler henüz yok.

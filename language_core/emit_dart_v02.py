@@ -20,7 +20,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -136,6 +136,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'!.length'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+') as '+typename(t)
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
@@ -169,6 +172,8 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'class F64 { final int hi,lo; const F64(this.hi,this.lo); double get value { final b=ByteData(8); b.setUint32(0,hi); b.setUint32(4,lo); return b.getFloat64(0); } static F64 fromDouble(double x) { final b=ByteData(8); b.setFloat64(0,x); return F64(b.getUint32(0),b.getUint32(4)); } }',
            'F64 _f64Op(F64 a,F64 b,String k) { final x=a.value,y=b.value; if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); switch(k) { case "f64Add": return F64.fromDouble(x+y); case "f64Sub": return F64.fromDouble(x-y); case "f64Mul": return F64.fromDouble(x*y); case "f64Div": return F64.fromDouble(x/y); default: throw StateError("INVALID_PROGRAM"); } }',
            'bool _f64Compare(F64 a,F64 b,String k) { final x=a.value,y=b.value; switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw StateError("INVALID_PROGRAM"); } }',
+           'class Dynamic { final String tag; final Object? value; const Dynamic(this.tag,this.value); }',
+           'Object? _dynamicUnbox(Dynamic x,String tag) { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value; }',
            'class VMThrow implements Exception { final String type; VMThrow(this.type); }',
            'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
@@ -185,7 +190,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Object? dictGet(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_get",d.id,List<int>.of(k)]); return d.values[key]; }',
            '  void dictSet(Dict? d,List<int>? k,Object? v) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","), fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+k.length>1000000)) throw StateError("RESOURCE_LIMIT"); log(["dict_set",d.id,List<int>.of(k)]); d.values[key]=v; if(fresh) { elements++; keyUnits+=k.length; } }',
            '  void dictDelete(Dict? d,List<int>? k) { if(d==null) throw VMThrow("java.lang.NullPointerException"); final key=k!.join(","); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log(["dict_delete",d.id,List<int>.of(k)]); d.values.remove(key); elements--; keyUnits-=k.length; }',
-           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : null; final a=Arr(++sequence,List<Object?>.filled(n,value,growable:true)); elements+=n; log(["array_new",a.id,n]); return a; }',
+           '  Arr arrayNew(String kind,int n) { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements+n>1000000 || sequence>=10000) throw StateError("RESOURCE_LIMIT"); final value=kind=="bool" ? false : kind=="i32" || kind=="i64" ? 0 : kind=="bigint" ? BigInt.zero : kind=="f64" ? const F64(0,0) : kind=="dynamic" ? Dynamic('+text(repr(Type('bool')))+',false) : null; final a=Arr(++sequence,List<Object?>.filled(n,value,growable:true)); elements+=n; log(["array_new",a.id,n]); return a; }',
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
