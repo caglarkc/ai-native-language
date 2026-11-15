@@ -218,3 +218,28 @@ def validate_shared_classes(collection):
                 if name in classes and (classes[name]!=fields or parents.get(name)!=parent): fail('INCOMPATIBLE_BUNDLE','shared class conflict')
                 classes[name]=fields;parents[name]=parent
     return classes
+
+
+def shared_class_declarations(collection):
+    """Union compatible nominal layouts for emission without changing IDs.
+
+    Duplicate optional display names from distinct source modules are omitted
+    only in the emitted view; persisted source programs remain unchanged.
+    """
+    validate_shared_classes(collection)
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    seen=set();duplicates=set()
+    for cls in merged.values():
+        name=cls.get('name')
+        if name is not None:
+            if name in seen: duplicates.add(name)
+            seen.add(name)
+    for cls in merged.values():
+        if cls.get('name') in duplicates: cls.pop('name')
+    return [merged[key] for key in sorted(merged)]

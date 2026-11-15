@@ -3,6 +3,7 @@ import hashlib
 import copy
 import re
 from .codec import fail
+from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_java_v02 import emit_java
@@ -15,14 +16,7 @@ def emit_java_project(collection):
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     # All entries share one nominal universe.  Materialize the union in each
     # emitted program so runtime helpers and address-field contracts agree.
-    merged={}
-    for module in collection['modules']:
-        for entry in module['exports']:
-            for cls in entry['program']['classes']:
-                old=merged.get(cls['id'])
-                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
-                merged[cls['id']]=copy.deepcopy(cls)
-    shared_classes=[merged[key] for key in sorted(merged)]
+    shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
     from .java_build_v02 import effect_manifest_from_build
     for module in collection['modules']:

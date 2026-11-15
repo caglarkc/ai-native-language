@@ -3,6 +3,7 @@ import hashlib
 import copy
 import json
 from .codec import fail
+from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .schema_v02 import materialize
@@ -13,14 +14,7 @@ def emit_javascript_project(collection,*,typescript=False):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if type(typescript) is not bool: fail('INVALID_FORMAT','TypeScript option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
-    merged={}
-    for module in collection['modules']:
-        for entry in module['exports']:
-            for cls in entry['program']['classes']:
-                old=merged.get(cls['id'])
-                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
-                merged[cls['id']]=copy.deepcopy(cls)
-    shared_classes=[merged[key] for key in sorted(merged)]
+    shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state']);names={};parts=[];first=None;layout=None
     for module in collection['modules']:
         for entry in module['exports']:

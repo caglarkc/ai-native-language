@@ -3,6 +3,7 @@ import hashlib
 import copy
 import re
 from .codec import fail
+from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_c_v02 import emit_c
@@ -14,14 +15,7 @@ def emit_c_project(collection,*,cpp=False):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
-    merged={}
-    for module in collection['modules']:
-        for entry in module['exports']:
-            for cls in entry['program']['classes']:
-                old=merged.get(cls['id'])
-                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
-                merged[cls['id']]=copy.deepcopy(cls)
-    shared_classes=[merged[key] for key in sorted(merged)]
+    shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
         for entry in module['exports']:
