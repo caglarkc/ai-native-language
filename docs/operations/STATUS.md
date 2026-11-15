@@ -917,3 +917,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python's opt-in module runtime initialization now retains simple assignments to previously declared module globals after initializer calls as ordered synthetic runtime steps. With bigint semantics, `setup(); x = x + 2` produced 42 in a bounded shared-project smoke. Synthetic names reject collisions and source references. Arbitrary statements, declarations after calls, cross-module writes, cycles and full Python initialization remain unsupported; broader target verification is deferred.
 
 - The same Python runtime initialization profile now permits nested conditional branches containing assignments to declared module globals, evaluated at runtime after preceding initializer steps. A bigint setup/conditional smoke produced 42. Other branch statements, cross-module effects and general initialization are still rejected or unsupported.
+
+- A narrow Python bigint module initializer with a runtime conditional was also emitted as a JavaScript shared project and returned 42 under Node. This is one cross-target smoke, not a broad compatibility result.
