@@ -803,3 +803,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Lua shared Project scalar/dynamic sahipli array handle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. Lua yok; sözdizimi/çalıştırma, bigint/ref/nested array ve kapsamlı doğrulama açık.
 
 - R/GMP shared Project scalar/dynamic sahipli array handle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. R/GMP yok; sözdizimi/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
+
+- Javac bağlı Java kaynak alımı, statik iç sınıf kurucularında tipleri tam eşleşen parametreleri ve `this.field = parameter`/literal atamalarını destekler; argümanlar allocation öncesi sırayla değerlendirilir. `new Box(n)` alan okuması P smoke'ta 42, varsayılan kurucu smoke'ta 0 verdi. Aşırı yükleme, dönüşümler, constructor çağrıları/yan etkileri, genel instance method ve kapsamlı doğrulama açık.

@@ -69,7 +69,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='text': return {'kind':'text','nullable':True}
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
         return {'kind':kind}
-    classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])}
+    classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])};class_constructor_params={item['name']:item.get('constructorParams',[]) for item in parsed.get('classes',[])}
     for item in parsed.get('classes',[]):
         fields={field['name']:mapping[field['type']] for field in item['fields']};class_fields[item['name']]=fields
         classes.append({'id':class_ids[item['name']],'name':item['name'],'fields':[{'name':name,'type':descriptor(fields[name])} for name in sorted(fields)]})
@@ -103,13 +103,16 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,typ
         if kind=='alloc':
             if x['type'] not in class_fields: fail('UNRESOLVED_BINDING','Java class')
+            params=class_constructor_params[x['type']]; args=[expression(item,region,scope,depth+1) for item in x.get('args',[])]
+            if len(args)!=len(params) or any(t!=mapping[p['type']] for (_,t),p in zip(args,params)): fail('INVALID_PROGRAM','Java constructor arguments')
+            constructor_scope=dict(scope);constructor_scope.update({p['name']:value for p,value in zip(params,args)})
             fields={}
             for name,t in class_fields[x['type']].items():
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
             result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields})
             for initializer in class_initializers[x['type']]:
-                value,_=expression(initializer['expression'],region,scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
+                value,_=expression(initializer['expression'],region,constructor_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
             return result,typ
         if kind=='load':
             obj,obj_type=expression(x['object'],region,scope,depth+1)
