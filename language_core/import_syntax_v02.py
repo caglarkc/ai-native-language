@@ -1350,7 +1350,23 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     names=children(pieces[0]);values=children(pieces[1])
                     if len(names) not in (1,2) or any(name['type']!='identifier' for name in names) or len(names)==2 and text(names[0])==text(names[1]) or len(values)!=1 or values[0]['type']!='function_call': fail('UNSUPPORTED_FEATURE','Lua ipairs bindings')
                     call=values[0];target=field(call,'name');args=children(field(call,'arguments'))
-                    if target['type']!='identifier' or text(target)!='ipairs' or len(args)!=1: fail('UNSUPPORTED_FEATURE','Lua generic iterator')
+                    if target['type']!='identifier' or text(target) not in ('ipairs','pairs') or len(args)!=1: fail('UNSUPPORTED_FEATURE','Lua generic iterator')
+                    if text(target)=='pairs':
+                        if len(names)!=2: fail('UNSUPPORTED_FEATURE','Lua pairs bindings')
+                        unused=text(names[0]);pending=[body]
+                        while pending:
+                            item=pending.pop();pending.extend(children(item))
+                            if item['type']=='identifier' and text(item)==unused or item['type']=='function_call': fail('UNSUPPORTED_FEATURE','Lua pairs key use or call')
+                            if item['type']=='assignment_statement':
+                                parts=children(item)
+                                if len(parts)!=2 or parts[0]['type']!='variable_list' or any(x['type']!='identifier' for x in children(parts[0])): fail('UNSUPPORTED_FEATURE','Lua pairs table mutation')
+                        uid=ident();meta={'index':unused,'value':text(names[1]),'counter':'@pairs_counter_'+uid,'table':'@pairs_table_'+uid,'element':'@pairs_element_'+uid,'user':'@pairs_user_'+uid,'source':args[0]}
+                        init={'kind':'local','source':{'synthetic':'pairsInit','meta':meta}}
+                        sync={'kind':'local','source':{'synthetic':'pairsSync','meta':meta}}
+                        update={'kind':'local','source':{'synthetic':'pairsUpdate','meta':meta}}
+                        cleanup={'kind':'local','source':{'synthetic':'pairsCleanup','meta':meta}}
+                        filtered={'kind':'if','condition':{'synthetic':'pairsUser','meta':meta},'then':convert(body,depth+1),'else':{'kind':'sequence','items':[]}}
+                        return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'pairsCondition','meta':meta},'body':{'kind':'sequence','items':[sync,filtered]},'post':update},cleanup]}
                     uid=ident();meta={'index':text(names[0]),'value':text(names[1]) if len(names)==2 else '@ipairs_value_'+uid,'counter':'@ipairs_counter_'+uid,'table':'@ipairs_table_'+uid,'element':'@ipairs_element_'+uid,'source':args[0]}
                     init={'kind':'local','source':{'synthetic':'ipairsInit','meta':meta}}
                     sync={'kind':'local','source':{'synthetic':'ipairsSync','meta':meta}}
@@ -1388,6 +1404,21 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if item['kind']=='return': return return_region(source,local,returns,depth)
             if language=='lua' and 'synthetic' in source:
                 meta=source['meta'];kind=source['synthetic'];region=[]
+                if kind=='pairsInit':
+                    if meta['index'] in local or meta['value'] in local or 'pairs' in local or 'pairs' in functions: fail('UNSUPPORTED_FEATURE','Lua pairs masking or shadowing')
+                    table,t=expression(meta['source'],region,local)
+                    if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua pairs table')
+                    zero=ident();index=ident();null=ident();nil=ident();false=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':index,'type':{'kind':'i64'},'value':'0'},{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null},{'op':'const','id':false,'type':{'kind':'bool'},'value':False}])
+                    local[meta['index']]=(index,'i64');local[meta['value']]=(nil,'dynamic');local[meta['counter']]=(zero,'i32');local[meta['table']]=(table,'luatable');local[meta['element']]=(nil,'dynamic');local[meta['user']]=(false,'bool');return region
+                if kind=='pairsSync':
+                    table=local[meta['table']][0];index=local[meta['counter']][0];key=ident();zero=ident();first=ident();marker=ident();internal=ident();user=ident()
+                    region.extend([{'op':'dictKeyAt','id':key,'dict':table,'index':index},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'unicodeAt','id':first,'text':key,'index':zero},{'op':'unicode','id':marker,'points':[109]},{'op':'unicodeEquals','id':internal,'left':first,'right':marker},{'op':'not','id':user,'value':internal}])
+                    element=lua_raw_value(table,key,user,region);local[meta['element']]=(element,'dynamic');local[meta['value']]=(element,'dynamic');local[meta['user']]=(user,'bool');return region
+                if kind=='pairsUpdate':
+                    one=ident();value=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':value,'left':local[meta['counter']][0],'right':one}]);local[meta['counter']]=(value,'i32');return region
+                if kind=='pairsCleanup':
+                    for name in ('index','value','counter','table','element','user'): local.pop(meta[name],None)
+                    return region
                 if kind=='ipairsInit':
                     if meta['index'] in local or meta['value'] in local or 'ipairs' in local or 'ipairs' in functions: fail('UNSUPPORTED_FEATURE','Lua ipairs masking or shadowing')
                     table,t=expression(meta['source'],region,local)
@@ -1441,6 +1472,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','source CFG assignment type')
             local[name]=(value,t);return region
         def condition(node,region,local):
+            if language=='lua' and node.get('synthetic')=='pairsUser': return local[node['meta']['user']]
+            if language=='lua' and node.get('synthetic')=='pairsCondition':
+                meta=node['meta'];length=ident();test=ident();region.extend([{'op':'dictLength','id':length,'dict':local[meta['table']][0]},{'op':'lt','id':test,'left':local[meta['counter']][0],'right':length}]);return test,'bool'
             if language=='lua' and node.get('synthetic')=='ipairsCondition':
                 meta=node['meta'];key=lua_integer_key(local[meta['counter']][0],region);table,present=lua_follow(local[meta['table']][0],key,'index',region);element=lua_raw_value(table,key,present,region);local[meta['element']]=(element,'dynamic')
                 nil=ident();test=ident();region.extend([{'op':'dynamicIs','id':nil,'value':element,'type':{'kind':'text','nullable':True}},{'op':'not','id':test,'value':nil}]);return test,'bool'
