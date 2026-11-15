@@ -151,6 +151,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew()'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
+            elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictGet': t=scope[op['dict']].element;expression=cast(t,'_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+')')
             elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
@@ -195,6 +196,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
            '    fun dictNew():Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence); log("dict_new",d.id); return d }',
            '    fun dictLength(d:Dict?):Int { if(d==null) throw VMThrow("java.lang.NullPointerException"); log("dict_length",d.id); return d.values.size }',
+           '    fun dictKeyAt(d:Dict?,i:Int):IntArray { if(d==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=d.values.size) throw VMThrow("python.IndexError"); log("dict_key_at",d.id,i); return d.values.keys.elementAt(i).toIntArray() }',
            '    fun dictContains(d:Dict?,k:IntArray?):Boolean { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); log("dict_contains",d.id,key); return d.values.containsKey(key) }',
            '    fun dictGet(d:Dict?,k:IntArray?):Any? { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); if(!d.values.containsKey(key)) throw VMThrow("python.KeyError"); log("dict_get",d.id,key); return d.values[key] }',
            '    fun dictSet(d:Dict?,k:IntArray?,v:Any?) { if(d==null) throw VMThrow("java.lang.NullPointerException"); val key=k!!.toList(); val fresh=!d.values.containsKey(key); if(fresh && (elements>=1000000 || keyUnits+key.size>1000000)) error("RESOURCE_LIMIT"); log("dict_set",d.id,key); d.values[key]=v; if(fresh) { elements++; keyUnits+=key.size } }',

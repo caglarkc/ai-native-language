@@ -186,6 +186,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_dict_new(_ctx)';checked=True
             elif kind=='dictLength': t=Type('i32');expression='_dict_length(_ctx, '+v(op['dict'])+')';checked=True
+            elif kind=='dictKeyAt': t=Type('unicode');expression='_dict_key_at(_ctx, '+v(op['dict'])+', '+v(op['index'])+')';checked=True
             elif kind=='dictContains': t=Type('bool');expression='_dict_contains(_ctx, '+v(op['dict'])+', '+v(op['key'])+')';checked=True
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_dict_get(_ctx, '+v(op['dict'])+', '+v(op['key'])+').data.'+variant(t);checked=True
             elif kind=='dictSet':
@@ -289,6 +290,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
       'static Dict *_dict_new(Context *c) { if(c->sequence>=10000) abort(); Dict *d=(Dict*)_alloc(c,sizeof(Dict)); d->id=++c->sequence; d->size=0; d->capacity=0; d->entries=(DictEntry*)_alloc(c,0); _log(c,"dict_new",d->id,NULL,0); return d; }',
       'static size_t _dict_index(Dict *d,const Text *key) { if(!key) abort(); for(size_t i=0;i<d->size;i++) if(_equal(d->entries[i].key,key)) return i; return d->size; }',
       'static int32_t _dict_length(Context *c,Dict *d) { if(!d) { c->error="java.lang.NullPointerException"; return 0; } _log(c,"dict_length",d->id,NULL,0); return (int32_t)d->size; }',
+      'static const Text *_dict_key_at(Context *c,Dict *d,int32_t i) { if(!d) { c->error="java.lang.NullPointerException"; return NULL; } if(i<0 || (size_t)i>=d->size) { c->error="python.IndexError"; return NULL; } _log(c,"dict_key_at",d->id,NULL,i); return _new_text(c,d->entries[i].key->units,d->entries[i].key->size); }',
       'static bool _dict_contains(Context *c,Dict *d,const Text *key) { if(!d) { c->error="java.lang.NullPointerException"; return false; } _log(c,"dict_contains",d->id,NULL,0); return _dict_index(d,key)<d->size; }',
       'static Value _dict_get(Context *c,Dict *d,const Text *key) { if(!d) { c->error="java.lang.NullPointerException"; return _zero(); } size_t i=_dict_index(d,key); if(i==d->size) { c->error="python.KeyError"; return _zero(); } _log(c,"dict_get",d->id,NULL,0); return d->entries[i].value; }',
       'static void _dict_set(Context *c,Dict *d,const Text *key,Value value) { if(!d) { c->error="java.lang.NullPointerException"; return; } size_t i=_dict_index(d,key); bool fresh=i==d->size; if(fresh && (c->elements>=1000000 || key->size>1000000-c->key_units)) abort(); _log(c,"dict_set",d->id,NULL,0); if(fresh) { if(d->size==d->capacity) { size_t n=d->capacity ? d->capacity*2 : 4; if(n>1000000) n=1000000; d->entries=(DictEntry*)_resize(c,d->entries,n*sizeof(DictEntry)); d->capacity=n; } d->entries[i].key=_new_text(c,key->units,key->size); d->size++; c->elements++; c->key_units+=key->size; } d->entries[i].value=value; }',
