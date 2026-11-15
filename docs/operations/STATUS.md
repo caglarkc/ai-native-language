@@ -1933,3 +1933,5 @@ Kotlin and C# source generation includes invocation-scoped callable accessor low
 PHP and Lua source generation now includes invocation-scoped callable accessor lowering with snapshot captures. Only generation was checked; neither runtime is locally available. Their existing source-profile and runtime limits remain, and mutable closures/shared-project callbacks are unsupported.
 
 R source generation includes invocation-scoped callable accessor lowering and snapshot captures. Source generation only was checked; the R runtime is unavailable. Shared-project callback lifetimes and mutable lexical bindings remain unsupported.
+
+C/C++ callable accessors use typed function trampolines and context-owned snapshot capture arrays; the AMD64-via-C path shares this lowering. A const-capture getter with inherited forwarding setter compiled and ran in C and C++; AMD64 source assembly generation succeeded without execution. Replaced C capture arrays are retained until their context is released; this can increase peak memory. Mutable lexical bindings and shared project callbacks remain unsupported.
