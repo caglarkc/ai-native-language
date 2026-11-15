@@ -709,6 +709,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 return {'kind':'loop','condition':item.test,'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.For):
                 targets=item.target.elts if isinstance(item.target,ast.Tuple) and len(item.target.elts)==2 else [item.target]
+                nested_items=len(targets)==2 and isinstance(targets[0],ast.Name) and isinstance(targets[1],ast.Tuple) and len(targets[1].elts)==2
+                if nested_items: targets=[targets[0],*targets[1].elts]
                 if any(not isinstance(target,ast.Name) for target in targets): fail('UNSUPPORTED_FEATURE','Python CFG loop binding')
                 names=[target.id for target in targets]
                 if len(names)!=len(set(names)) or any(name in global_bindings or name in signatures or name in class_specs or name in exception_names or name in ('len','str','int','bool','float','isinstance','super') for name in names): fail('UNSUPPORTED_FEATURE','Python CFG loop binding')
@@ -725,7 +727,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     if isinstance(source_expr,ast.Call) and isinstance(source_expr.func,ast.Attribute) and source_expr.func.attr in ('keys','values','items') and not source_expr.args and not source_expr.keywords:
                         view=True;map_mode=source_expr.func.attr;source_expr=source_expr.func.value
                     mapping=isinstance(source_expr,ast.Name) and source_expr.id in map_names
-                    if view and not mapping or enumerated and map_mode=='items' or not enumerated and source_expr is not item.iter and not mapping or ((map_mode=='items' or enumerated)!=(len(names)==2)): fail('UNSUPPORTED_FEATURE','Python CFG mapping view')
+                    if view and not mapping or not enumerated and source_expr is not item.iter and not mapping or (enumerated and map_mode=='items' and (not nested_items or len(names)!=3)) or (not (enumerated and map_mode=='items') and (nested_items or (map_mode=='items' or enumerated)!=(len(names)==2))): fail('UNSUPPORTED_FEATURE','Python CFG mapping view')
                     if mapping and any(isinstance(n,(ast.Call,ast.Delete)) or isinstance(n,(ast.Assign,ast.AnnAssign,ast.AugAssign)) and any(isinstance(t,(ast.Subscript,ast.Attribute)) and isinstance(t.ctx,(ast.Store,ast.Del)) for t in ast.walk(n)) for statement in item.body for n in ast.walk(statement)): fail('UNSUPPORTED_FEATURE','Python dictionary mutation during CFG iteration')
                     token=ident();counter='__p_list_counter_'+token;source='__p_list_source_'+token;ordinal='__p_list_ordinal_'+token
                     mentioned={n.id for n in ast.walk(fn) if isinstance(n,ast.Name)}
@@ -800,7 +802,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         if item['map_mode'] in ('values','items'):
                             key=value;value=ident();t=kind[4:];region.append({'op':'dictGet','id':value,'dict':obj,'key':key})
                             if item['map_mode']=='items':
-                                target=item['targets'][0]
+                                target=item['targets'][1 if item['enumerated'] else 0]
                                 if target in local and local[target][1]!='unicode': fail('UNSUPPORTED_FEATURE','Python mapping loop binding type')
                                 local[target]=(key,'unicode')
                     else:
