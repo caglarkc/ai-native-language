@@ -450,12 +450,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 end=normalize_bound(region,ident,bounds[1][0],'i32',length) if len(bounds)>1 else length;end=ordered_end(region,ident,start,end)
                 result,_=copy_range(region,ident,array,{'kind':'dynamic' if element=='text' else element},start,end)
                 return result,kind if not bounds else 'array:'+element+':0'
-            if method=='splice' and kind.split(':')[1]=='dynamic': fail('UNSUPPORTED_FEATURE','dynamic JavaScript array splice')
             if method=='splice':
                 safe_array_removal(fn)
                 if len(arguments)>1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript splice arguments')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];element=kind.split(':')[1]
-                if any(t!='i32' for _,t in values[:2]) or any(t!=element for _,t in values[2:]): fail('UNSUPPORTED_FEATURE','JavaScript splice types')
+                if any(t!='i32' for _,t in values[:2]) or element!='dynamic' and any(t!=element for _,t in values[2:]): fail('UNSUPPORTED_FEATURE','JavaScript splice types')
                 length=ident();zero=ident();region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
                 start=normalize_bound(region,ident,values[0][0],'i32',length) if values else zero
                 available=ident();region.append({'op':'sub','id':available,'left':length,'right':start})
@@ -467,8 +466,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':too_many,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':available}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':nonnegative}}];blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':count,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
                 end=ident();region.append({'op':'add','id':end,'left':start,'right':count});storage={'kind':'dynamic' if element=='text' else element};removed,_=copy_range(region,ident,array,storage,start,end)
                 inserted=values[2:];insert_count=ident();snapshot=ident();region.extend([{'op':'const','id':insert_count,'type':{'kind':'i32'},'value':str(len(inserted))},{'op':'arrayNew','id':snapshot,'element':storage,'length':insert_count}])
-                for i,(value,_) in enumerate(inserted):
-                    value=array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':snapshot,'index':index,'value':value}])
+                for i,(value,vt) in enumerate(inserted):
+                    value=dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':snapshot,'index':index,'value':value}])
                 replace_range(region,ident,array,length,start,end,snapshot,insert_count);return removed,'array:'+element+':0'
             if method in ('pop','shift'):
                 if arguments or int(kind.split(':')[2])<1: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments or empty result')
