@@ -17,7 +17,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP array input ABI')
+    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','PHP nullable handle input ABI')
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
@@ -74,7 +76,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dynamicBox': t=Type('dynamic');expr='new Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'->tag() === '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
-            elif k=='dictNew': t=Type('dict',element=op['element']);expr='$_heap->dictNew()'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='$_heap->dictNew('+text(op['element'].kind)+')'
             elif k=='dictLength': t=Type('i32');expr='gmp_init($_heap->dictLength('+v(op['dict'])+'))'
             elif k=='dictKeyAt': t=Type('unicode');expr='$_heap->dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif k=='dictContains': t=Type('bool');expr='$_heap->dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -156,14 +158,14 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'function _f64_compare($a,$b,$k) { $x=$a->value(); $y=$b->value(); switch($k) { case "f64Eq": return $x==$y; case "f64Lt": return $x<$y; case "f64Le": return $x<=$y; case "f64Gt": return $x>$y; case "f64Ge": return $x>=$y; default: throw new RuntimeException("INVALID_PROGRAM"); } }','class PException { private string $type; private array $ancestors; private array $message; function __construct($type,$ancestors,$message) { $this->type=$type; $this->ancestors=$ancestors; $this->message=$message; } function type():string { return $this->type; } function ancestors():array { return $this->ancestors; } function message():array { return $this->message; } }', 'class VMThrow extends Exception { public string $kind; public ?PException $payload; function __construct($value) { $this->payload=$value instanceof PException ? $value : null; $this->kind=$this->payload===null ? $value : $this->payload->type(); parent::__construct($this->kind); } }', 'function _matches_exception($e,$caught) { return $e->type()===$caught || in_array($caught,$e->ancestors(),true); }', 'function _matches_throw($e,$caught) { return $e->payload===null ? _matches($e->kind,$caught) : _matches_exception($e->payload,$caught); }',
            'class Obj { public int $id; public string $kind; public array $fields; function __construct($id,$kind,$fields) { $this->id=$id; $this->kind=$kind; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
-           'class PDict { public int $id; public array $values=[]; function __construct($id) { $this->id=$id; } }',
-           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[];',
+           'class PDict { public int $id; public string $kind; public array $values=[]; function __construct($id,$kind) { $this->id=$id; $this->kind=$kind; } }',
+           'class Heap { public int $sequence=0,$elements=0,$keyUnits=0; public array $events=[]; public array $effects=[]; public array $globals=[]; public array $objects=[]; public array $dictionaries=[];',
            '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
            '  function objectClass($o) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); return $o->kind; }',
-           '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$kind,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
+           '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$kind,$fields); $this->objects[spl_object_id($o)]=$o; $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
            '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
-           '  function dictNew() { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $d=new PDict(++$this->sequence); $this->log(["dict_new",$d->id]); return $d; }',
+           '  function dictNew($kind) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $d=new PDict(++$this->sequence,$kind); $this->dictionaries[spl_object_id($d)]=$d; $this->log(["dict_new",$d->id]); return $d; }',
            '  function dictLength($d) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["dict_length",$d->id]); return count($d->values); }',
            '  function dictKeyAt($d,$i) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($d->values))>=0) throw new VMThrow("python.IndexError"); $i=gmp_intval($i); $this->log(["dict_key_at",$d->id,$i]); $key=array_keys($d->values)[$i]; return $key==="" ? [] : array_values(unpack("N*",$key)); }',
            '  function dictContains($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["dict_contains",$d->id,$k]); return array_key_exists(pack("N*",...$k),$d->values); }',
@@ -198,7 +200,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['class Project { public Heap $heap; public string $contract; }', 'function _global_check($name,$value) {'])
+        lines.extend(['class ObjectHandle { public Heap $owner; public Obj $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class DictionaryHandle { public Heap $owner; public PDict $value; function __construct($owner,$value) { $this->owner=$owner; $this->value=$value; } }', 'class Project { public Heap $heap; public string $contract; }', 'function _global_check($name,$value) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  if($name==='+name+') {')
             if nullable: lines.append('    if($value===null) return null;')
@@ -223,6 +225,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     lines.append('function run('+', '.join(run_args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
+        if t.kind in ('ref','dict'): continue
         if t.kind in ('text','unicode','bytes'):
             upper='65535' if t.kind=='text' else '255' if t.kind=='bytes' else '1114111';condition='!is_array('+a+') || !array_is_list('+a+') || count('+a+')>1000000'
             if t.nullable: condition=a+' !== null && ('+condition+')'
@@ -231,13 +234,22 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             continue
         if t.kind=='bigint':
             lines.append('  _big('+a+');');continue
+        if t.kind=='f64':
+            lines.append('  if (!('+a+' instanceof F64)) throw new InvalidArgumentException("invalid input");');continue
         if t.kind=='bool': condition='!is_bool('+a+')'
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
         lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
     if global_manifest is not None: lines.append('  if(!($project instanceof Project) || $project->contract!=='+text(contract)+') throw new InvalidArgumentException("invalid project"); $_heap=$project->heap; $eventStart=count($_heap->events);')
     else: lines.append('  $_heap=new Heap();')
+    for i,op in enumerate(inputs):
+        t=op['type'];arg=args[i]
+        if t.kind=='ref':
+            allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
+            lines.append('  if(!('+arg+' instanceof ObjectHandle) || '+arg+'->owner!==$_heap || ($_heap->objects[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || !in_array('+arg+'->value->kind,['+', '.join(text(cid) for cid in allowed)+'],true)) throw new InvalidArgumentException("invalid object handle"); '+arg+'='+arg+'->value;')
+        elif t.kind=='dict':
+            lines.append('  if(!('+arg+' instanceof DictionaryHandle) || '+arg+'->owner!==$_heap || ($_heap->dictionaries[spl_object_id('+arg+'->value)] ?? null)!=='+arg+'->value || '+arg+'->value->kind!=='+text(t.element.kind)+') throw new InvalidArgumentException("invalid dictionary handle"); '+arg+'='+arg+'->value;')
     if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
-    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }','}'])
+    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : $value); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }','}'])
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'

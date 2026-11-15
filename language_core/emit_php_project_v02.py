@@ -5,6 +5,8 @@ from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_php_v02 import emit_php
+from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_php_project(collection):
@@ -34,5 +36,27 @@ def emit_php_project(collection):
         elif kind in ('i32','i64','bigint'): expression="gmp_init('"+str(value)+"',10)"
         else: fail('UNSUPPORTED_FEATURE','PHP project global initializer')
         values.append(key+' => '+expression)
+    def php(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    kinds=('bool','i32','i64','bigint','f64','unicode');tags=', '.join(php(repr(Type(k)))+'=>'+php(k) for k in kinds);reversed_tags=', '.join(php(k)+'=>'+php(repr(Type(k))) for k in kinds)
+    api=['function _project_value($kind,$value) { if($kind==="dynamic") { $tags=['+tags+']; if(!($value instanceof Dynamic) || !isset($tags[$value->tag()])) throw new InvalidArgumentException("invalid dynamic"); return new Dynamic($value->tag(),_project_value($tags[$value->tag()],$value->value())); } if($kind==="bool" && is_bool($value)) return $value; if($kind==="f64" && $value instanceof F64) return $value; if(($kind==="i32" || $kind==="i64" || $kind==="bigint") && $value instanceof GMP) { if($kind==="bigint") return _big($value); $bits=$kind==="i32" ? 32 : 64; if(gmp_cmp($value,gmp_neg(gmp_pow(2,$bits-1)))<0 || gmp_cmp($value,gmp_pow(2,$bits-1))>=0) throw new InvalidArgumentException(); return $value; } if($kind==="unicode" && is_array($value) && array_is_list($value) && count($value)<=1000000) { foreach($value as $v) if(!is_int($v) || $v<0 || $v>1114111) throw new InvalidArgumentException(); return $value; } throw new InvalidArgumentException("invalid field"); }',
+      'function dynamicValue($kind,$value) { $tags=['+reversed_tags+']; if(!isset($tags[$kind])) throw new InvalidArgumentException(); return new Dynamic($tags[$kind],_project_value($kind,$value)); }', 'function newObject($project,$kind,$fields) { if(!($project instanceof Project) || !is_array($fields)) throw new InvalidArgumentException();']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
+        checks=' '.join('if(!array_key_exists('+php(name)+',$fields)) throw new InvalidArgumentException(); $values['+php(name)+']=_project_value('+php(t.kind)+',$fields['+php(name)+']);' for name,t in fields.items())
+        api.append('  if($kind==='+php(cid)+') { if(count($fields)!=='+str(len(fields))+') throw new InvalidArgumentException(); $values=[]; '+checks+' return new ObjectHandle($project->heap,$project->heap->allocate($kind,$values)); }')
+    api.extend(['  throw new InvalidArgumentException("unsupported object class");','}', 'function objectFields($project,$handle) { if(!($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || ($project->heap->objects[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); return $handle->value->fields; }', 'function _project_list_kind($kind) {'])
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
+        api.append('  if($kind==='+php(cid)+') return '+php(data.element.kind)+';')
+    api.extend(['  throw new InvalidArgumentException("unsupported list class");','}',
+      'function newList($project,$kind,$items) { if(!($project instanceof Project) || !is_array($items) || !array_is_list($items)) throw new InvalidArgumentException(); $element=_project_list_kind($kind); $values=array_map(fn($x)=>_project_value($element,$x),$items); $h=$project->heap; if($h->sequence+2>10000 || $h->elements+count($values)>1000000 || count($h->events)+count($values)+2>100000) throw new RuntimeException("RESOURCE_LIMIT"); $a=$h->arrayNew($element,gmp_init(count($values))); foreach($values as $i=>$v) $h->arrayStore($a,gmp_init($i),$v); return new ObjectHandle($h,$h->allocate($kind,["data"=>$a,"length"=>gmp_init(count($values))])); }',
+      'function listItems($project,$handle) { if(!($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || ($project->heap->objects[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); _project_list_kind($handle->value->kind); $a=$handle->value->fields["data"]; $n=$handle->value->fields["length"]; if(!($a instanceof Arr) || !($n instanceof GMP) || gmp_cmp($n,count($a->values))!==0) throw new InvalidArgumentException(); return $a->values; }',
+      'function newDictionary($project,$kind,$entries) { if(!($project instanceof Project) || !in_array($kind,["bool","i32","i64","bigint","f64","unicode","dynamic"],true) || !is_array($entries) || !array_is_list($entries)) throw new InvalidArgumentException(); $checked=[]; $units=0; foreach($entries as $pair) { if(!is_array($pair) || count($pair)!==2) throw new InvalidArgumentException(); $key=_project_value("unicode",$pair[0]); $units+=count($key); if($units>1000000) throw new RuntimeException("RESOURCE_LIMIT"); $checked[]=[$key,_project_value($kind,$pair[1])]; } $h=$project->heap; if($h->sequence+1>10000 || $h->elements+count($checked)>1000000 || $h->keyUnits+$units>1000000 || count($h->events)+count($checked)+1>100000) throw new RuntimeException("RESOURCE_LIMIT"); $d=$h->dictNew($kind); foreach($checked as [$key,$value]) $h->dictSet($d,$key,$value); return new DictionaryHandle($h,$d); }',
+      'function dictionaryItems($project,$handle) { if(!($handle instanceof DictionaryHandle) || $handle->owner!==$project->heap || ($project->heap->dictionaries[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); $out=[]; foreach($handle->value->values as $key=>$value) $out[]=[$key==="" ? [] : array_values(unpack("N*",$key)),_project_value($handle->value->kind,$value)]; return $out; }'])
     init='\nfunction newInitializedProject() { return newProject(['+', '.join(values)+']); }\n'
-    return {'source':prefix+'\n'.join(parts)+init,'public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
