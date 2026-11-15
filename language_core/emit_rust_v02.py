@@ -2,6 +2,7 @@
 
 Generated source is unverified and rejects abrupt return in try regions.
 """
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
@@ -37,9 +38,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         if not region: return False
         op=region[-1]
         if op['op']=='stateScope': return terminal(op['body'])
-        if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
-        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or terminal(op['body']) and all(terminal(h) for h in handlers)
+        return op['op'] in ('return','returnUnit','throw','throwValue') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
     def contains_return(region):
         for op in region:
             k=op['op']
@@ -145,6 +148,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                         out.append(level+'if '+v(term['condition'])+' {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'    '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'    '));out.append(level+'}')
                     out.append(indent+'        },')
                 out.extend([indent+'        _ => panic!("invalid CFG program counter"),',indent+'    }',indent+'}'])
+                if kind=='cfgUnit' and terminal([op]): out.append(indent+'panic!("unreachable CFG exit");')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':

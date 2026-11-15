@@ -1133,3 +1133,5 @@ Go, Swift, Java and Dart target terminal analysis now shares reachability-aware 
 C and C++ also use reachability-aware CFG termination for non-jump regions, with a defensive unreachable exit. A Java source with return inside try and mutation in finally compiled and ran through both C and C++, returning the pre-cleanup value 1. Abrupt CFG jumps remain unsupported in C/C++ and AMD64.
 
 P validation and the updated target emitters now use the same CFG normal-exit reachability helper, including nested abrupt-jump discovery; a basic cleanup/break evaluation still returned 42. Backend-specific termination rules remain and broader validation is deferred.
+
+Rust's experimental source generator now uses shared CFG reachability and recognizes terminal exception-valued throws and protected regions. One Python while/throw source generated Rust, but rustc remains unavailable and the result is unverified. Rust still explicitly rejects CFG abrupt jumps and returns through try.
