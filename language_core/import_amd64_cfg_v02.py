@@ -58,8 +58,8 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();fid=ident();params=[{'id':ident(),'type':{'kind':t}} for t in signature['params']]
-    input_nodes=[{'op':'input','id':ident(),'type':{'kind':t}} for t in signature['params']]
+    revision=ident();params=[{'op':'input','id':ident(),'type':{'kind':t}} for t in signature['params']]
+    input_nodes=params
     ids=[ident() for _ in blocks];output=[]
     regs32=['%edi','%esi','%edx','%ecx','%r8d','%r9d'];regs64=['%rdi','%rsi','%rdx','%rcx','%r8','%r9']
     def argument(register,width):
@@ -112,8 +112,7 @@ def import_amd64_cfg(source,*,signature,entry_name=None,program_id=None,clang=No
             terminator={'kind':'branch','condition':condition,'trueTarget':ids[labels[term[1]]],'trueArgs':[],'falseTarget':ids[index+1],'falseArgs':[]}
         output.append({'id':ids[index],'params':[],'body':region,'term':terminator})
     output.sort(key=lambda b:b['id'])
-    function={'op':'function','id':fid,'params':params,'returns':{'kind':signature['returns']},'body':[{'op':'cfgUnit','entry':ids[0],'args':[],'blocks':output}]}
-    result=ident();program={'programId':program_id,'revision':revision,'entryName':entry,'classes':[],'instructions':[function]+input_nodes+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in input_nodes]},{'op':'return','value':result}]}
+    program={'programId':program_id,'revision':revision,'entryName':entry,'classes':[],'instructions':input_nodes+[{'op':'cfgUnit','entry':ids[0],'args':[],'blocks':output}]}
     executable=clang or shutil.which('clang')
     if not executable: fail('UNSUPPORTED_FEATURE','clang unavailable')
     try: assembled=subprocess.run([executable,'--target=x86_64-unknown-linux-gnu','-c','-x','assembler','-o','/dev/null','-'],input=source.encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
