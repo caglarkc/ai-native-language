@@ -149,9 +149,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             function=ident();parameter=ident();upcast_wrappers[key]=function
             wrapper_definitions.append({'op':'function','id':function,'params':[{'id':parameter,'type':descriptor(actual)}],'returns':descriptor(expected),'body':[{'op':'return','value':parameter}]})
         result=ident();region.append({'op':'call','id':result,'callee':upcast_wrappers[key],'args':[value]});return result
-    def index_error(message):
+    def exception_payload(name,ancestors,message):
         text=ident();error=ident()
-        return [{'op':'unicode','id':text,'points':[ord(c) for c in message]},{'op':'exceptionNew','id':error,'name':'python.IndexError','ancestors':['python.LookupError','python.Exception','python.BaseException'],'message':text},{'op':'throwValue','value':error}]
+        return [{'op':'unicode','id':text,'points':[ord(c) for c in message]},{'op':'exceptionNew','id':error,'name':'python.'+name,'ancestors':['python.'+x for x in ancestors],'message':text},{'op':'throwValue','value':error}]
+    def index_error(message): return exception_payload('IndexError',['LookupError','Exception','BaseException'],message)
     def list_index_value(value,kind,region,message='list index out of range'):
         if kind=='bigint':
             for lower,upper,text in [(-(1<<63),1<<63,"cannot fit 'int' into an index-sized integer"), (-(1<<31),1<<31,message)]:
@@ -275,9 +276,24 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and not node.keywords:
             obj,kind=expr(node.func.value,region,scope,depth+1)
             if kind.startswith('list:') and node.func.attr=='pop':
-                if node.args: fail('UNSUPPORTED_FEATURE','Python list pop index')
-                element=kind[5:];length=ident();zero=ident();empty=ident();one=ident();index=ident();array=ident();value=ident()
-                region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':length,'right':zero},{'op':'if','condition':empty,'then':index_error('pop from empty list'),'else':[]},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':index,'left':length,'right':one},{'op':'load','id':array,'object':obj,'field':'data'},{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayPop','array':array},{'op':'store','object':obj,'field':'length','value':index}])
+                if len(node.args)>1: fail('UNSUPPORTED_FEATURE','Python list pop arguments')
+                requested=None;requested_type=None
+                if node.args:
+                    requested,requested_type=expr(node.args[0],region,scope,depth+1)
+                    if requested_type=='bigint':
+                        lo=ident();hi=ident();below=ident();inside=ident();above=ident();overflow=exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'Python int too large to convert to C ssize_t')
+                        region.extend([{'op':'const','id':lo,'type':{'kind':'bigint'},'value':str(-(1<<63))},{'op':'const','id':hi,'type':{'kind':'bigint'},'value':str(1<<63)},{'op':'lt','id':below,'left':requested,'right':lo},{'op':'lt','id':inside,'left':requested,'right':hi},{'op':'not','id':above,'value':inside},{'op':'if','condition':below,'then':overflow,'else':[]},{'op':'if','condition':above,'then':exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'Python int too large to convert to C ssize_t'),'else':[]}])
+                    elif requested_type not in ('bool','i32'): fail('UNSUPPORTED_FEATURE','Python list pop index type')
+                element=kind[5:];length=ident();zero=ident();empty=ident();one=ident();last=ident();value=ident()
+                region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':length,'right':zero},{'op':'if','condition':empty,'then':index_error('pop from empty list'),'else':[]},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'sub','id':last,'left':length,'right':one}])
+                if requested is None:
+                    index=last;array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
+                else:
+                    requested=list_index_value(requested,requested_type,region,'pop index out of range');array,index=list_index(obj,requested,region,'pop index out of range')
+                region.append({'op':'arrayLoad','id':value,'array':array,'index':index})
+                if requested is not None:
+                    cursor=ident();final=ident();test=ident();next_cursor=ident();next_value=ident();region.append({'op':'loop','state':[{'id':cursor,'initial':index,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':last}],'test':test,'body':[{'op':'add','id':next_cursor,'left':cursor,'right':one},{'op':'arrayLoad','id':next_value,'array':array,'index':next_cursor},{'op':'arrayStore','array':array,'index':cursor,'value':next_value}],'next':[next_cursor]})
+                region.extend([{'op':'arrayPop','array':array},{'op':'store','object':obj,'field':'length','value':last}])
                 if element=='unicode':
                     unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('unicode')});value=unboxed
                 return value,element
@@ -550,7 +566,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if not compatible_type(t,returns): fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
-                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='pop' and not item.value.args and not item.value.keywords:
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='pop' and len(item.value.args)<=1 and not item.value.keywords:
                     expr(item.value,region,scope)
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
                     obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
