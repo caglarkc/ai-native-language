@@ -206,15 +206,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
             null_prototype=bool(len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null')
-            proto_value=prototype[0].get('value',{}) if len(prototype)==1 else {}
-            explicit_default=bool(proto_value.get('type')=='MemberExpression' and not proto_value.get('computed') and not proto_value.get('optional') and proto_value.get('object',{}).get('type')=='Identifier' and proto_value['object'].get('name')=='Object' and proto_value.get('property',{}).get('name')=='prototype' and unshadowed_builtin('Object',scope))
-            default_prototype=explicit_default or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties))
+            default_prototype=bool(len(prototype)==1 and not null_prototype) or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties))
             if null_prototype or default_prototype:
                 obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') for prop in properties)
                 if default_prototype:
                     parent=ident();boxed=ident();region.extend([{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':boxed,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':boxed}])
                 for prop in properties:
-                    if prototype and prop is prototype[0]: continue
+                    if prototype and prop is prototype[0]:
+                        if not null_prototype:
+                            value,vt=expression(prop['value'],region,scope,depth+1)
+                            if vt=='jsobject': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)})
+                            elif vt in ('bool','i32','text') or vt=='dynamic' and nullish_literal(prop['value'],scope): pass
+                            else: fail('UNSUPPORTED_FEATURE','JavaScript literal prototype value')
+                        continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
                         if vt=='dynamic' and nullish_literal(source,scope): continue
@@ -482,6 +486,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 name=item['id']['name'];init=item.get('init') or {}
                 if init.get('type')=='ObjectExpression': literal_bindings[name]=id(init)
                 if init.get('type')=='Identifier': aliases[name]=init['name']
+            if item.get('type')=='Property' and item.get('kind')=='init' and not item.get('computed') and not item.get('method') and not item.get('shorthand'):
+                key=item.get('key',{});value=item.get('value',{})
+                if (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__' and value.get('type')=='Identifier': dynamic_names.add(value['name'])
             if item.get('type')=='MemberExpression':
                 base=item.get('object',{});prop=item.get('property',{})
                 if base.get('type')=='Identifier' and (item.get('computed') or prop.get('name') in ('__proto__','hasOwnProperty','propertyIsEnumerable','isPrototypeOf','toString','valueOf','toLocaleString')): dynamic_names.add(base['name'])

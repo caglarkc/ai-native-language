@@ -1991,3 +1991,5 @@ Rust source generation includes selected Object.prototype builtin-function ident
 PHP and Lua source generation includes selected Object.prototype builtin identities and calls. Only source generation was checked; neither runtime is available. Lua's existing JavaScript+bigint restriction remains, as do the primitive receiver and general callable limitations.
 
 R source generation includes selected Object.prototype builtin identities and calls. Only generation was checked; R is unavailable locally. Remaining builtins, primitive receiver boxing, symbols and general callable semantics remain open.
+
+Dynamic object literals now accept `__proto__` values known to be modeled objects and apply the prototype at the property's evaluation position; known primitive values are evaluated and ignored as in JavaScript. Null remains supported. Two P/Python/Node examples covered a custom inherited object and an ignored numeric prototype. Unknown dynamic prototype values and broader object semantics remain unsupported.
