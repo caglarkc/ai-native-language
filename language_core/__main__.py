@@ -3,7 +3,7 @@ import argparse
 import os
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from .codec import CoreError, MAX_PACKAGE, canonical, decode, parse
 from .graph import validate
 from .emit_java import emit_java
@@ -32,7 +32,7 @@ from .emit_javascript_v02 import emit_javascript as emit_javascript_v02
 from .emit_typescript_v02 import emit_typescript as emit_typescript_v02
 from .import_c import import_c
 from .emission import export_map
-from .targets_v02 import capabilities, emit_source
+from .targets_v02 import capabilities, emit_source, emit_collection_entry_source
 from .region_inventory_v02 import inventory
 from .source_project import capabilities as source_capabilities
 
@@ -56,6 +56,8 @@ def main(argv=None):
     ps2=sub.add_parser('import-python-str-v02'); ps2.add_argument('source'); ps2.add_argument('--entry'); ps2.add_argument('--output',required=True)
     p2=sub.add_parser('import-python-v02'); p2.add_argument('source'); p2.add_argument('--output',required=True)
     j2=sub.add_parser('import-java-v02'); j2.add_argument('source'); j2.add_argument('--java'); j2.add_argument('--entry'); j2.add_argument('--output',required=True)
+    jgraph=sub.add_parser('import-java-graph-v02'); jgraph.add_argument('manifest'); jgraph.add_argument('entries'); jgraph.add_argument('--root',required=True); jgraph.add_argument('--jar',action='append',default=[]); jgraph.add_argument('--java'); jgraph.add_argument('--output',required=True)
+    entry_emit=sub.add_parser('emit-entry-v02'); entry_emit.add_argument('collection'); entry_emit.add_argument('--module',required=True); entry_emit.add_argument('--entry',required=True); entry_emit.add_argument('--target',required=True); entry_emit.add_argument('--output',required=True)
     jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--output',required=True)
     tse2=sub.add_parser('emit-typescript-v02'); tse2.add_argument('program'); tse2.add_argument('--output',required=True)
     spe2=sub.add_parser('emit-python-str-v02'); spe2.add_argument('program'); spe2.add_argument('--output',required=True)
@@ -81,6 +83,38 @@ def main(argv=None):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
                 result=canonical(import_python(source) if args.command=='import-python' else import_python_v02(source) if args.command=='import-python-v02' else import_python_str_v02(source,entry_name=args.entry) if args.command=='import-python-str-v02' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_java_v02(source,Path(args.source).name,java=args.java,entry_signature=args.entry) if args.command=='import-java-v02' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
+            elif args.command=='import-java-graph-v02':
+                from .import_java_graph_v02 import import_java_graph_collection
+                manifest=parse(read_bounded(args.manifest));entries=parse(read_bounded(args.entries))
+                if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list): raise CoreError('INVALID_FORMAT','Java graph manifest')
+                root=Path(args.root).resolve(strict=True)
+                if not root.is_dir(): raise CoreError('INVALID_FORMAT','Java graph source root')
+                def rooted(name):
+                    if not isinstance(name,str) or not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')): raise CoreError('INVALID_FORMAT','Java graph relative path')
+                    path=(root/name).resolve(strict=True)
+                    if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','Java graph path escapes root')
+                    return path
+                sources={}
+                for record in manifest['sources']:
+                    if not isinstance(record,dict) or not isinstance(record.get('path'),str) or record['path'] in sources: raise CoreError('INVALID_FORMAT','Java graph source record')
+                    sources[record['path']]=read_bounded(rooted(record['path']))
+                jars={}
+                for argument in args.jar:
+                    if '=' not in argument: raise CoreError('INVALID_FORMAT','Java dependency argument')
+                    coordinate,path=argument.split('=',1)
+                    if not coordinate or not path or coordinate in jars: raise CoreError('INVALID_FORMAT','Java dependency argument')
+                    jars[coordinate]=read_bounded(path)
+                build=manifest.get('build');files=None
+                if build is not None:
+                    if not isinstance(build,dict): raise CoreError('INVALID_FORMAT','Java build context')
+                    descriptor=build.get('descriptor')
+                    if descriptor is not None:
+                        if not isinstance(descriptor,dict) or not isinstance(descriptor.get('path'),str): raise CoreError('INVALID_FORMAT','Java build descriptor')
+                        files={descriptor['path']:read_bounded(rooted(descriptor['path']))}
+                result=canonical(import_java_graph_collection(manifest,sources,entries,java=args.java,dependency_artifacts=jars if build is not None or jars else None,build_files=files))
+            elif args.command=='emit-entry-v02':
+                document=parse(read_bounded(args.collection));collection=document.get('collection',document) if isinstance(document,dict) else document
+                result=canonical(emit_collection_entry_source(collection,args.module,args.entry,args.target))
             elif args.command=='emit-v02':
                 result=emit_source(parse(read_bounded(args.program)),args.target).encode('utf-8')
             elif args.command in ('emit-python-v02','emit-python-str-v02','emit-javascript-v02','emit-typescript-v02'):
