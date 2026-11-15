@@ -116,7 +116,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','address','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -130,7 +130,7 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsfunction') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class ExceptionValue:
@@ -159,6 +159,7 @@ class JSForwardAccessor:
 @dataclass(frozen=True)
 class JSBuiltinPlaceholder:
     name: str
+    heap_id: str
 
 @dataclass(frozen=True)
 class JSProtoAccessor:
@@ -192,7 +193,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_default_prototype=None; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_default_prototype=None; self._js_builtin_functions={}; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -218,6 +219,7 @@ class Heap:
         if value is None:
             if t.kind in ('ref','text','unicode','array','dict','address') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
+        if t.kind=='jsfunction' and isinstance(value,JSBuiltinPlaceholder) and value.heap_id==self._heap_id and self._js_builtin_functions.get(value.name) is value: return
         if t.kind=='exception' and isinstance(value,ExceptionValue): return
         if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
         if t.kind=='bool' and type(value) is bool: return
@@ -306,11 +308,11 @@ class Heap:
         return self._js_objects[ref.object_id]
     def _js_value(self,value):
         self._check(Type('dynamic'),value)
-        if value.type.kind not in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
+        if value.type.kind not in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value type')
         return value.type.kind,value.value
     def js_typeof(self,value):
         kind,_=self._js_value(value)
-        return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
+        return Text.from_string({'jsundefined':'undefined','jsnull':'object','jsobject':'object','jsfunction':'function','bool':'boolean','i32':'number','f64':'number','bigint':'bigint','text':'string'}[kind])
     def js_to_property_key(self,value):
         kind,v=self._js_value(value)
         if kind=='text': return v
@@ -334,6 +336,32 @@ class Heap:
         if a!=b: return False
         if a in ('jsundefined','jsnull'): return True
         return x==y
+    def js_call_builtin(self,function,receiver,args):
+        kind,target=self._js_value(function)
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        receiver_kind,receiver_value=self._js_value(receiver)
+        name=target.name
+        if name=='isPrototypeOf':
+            arg_kind,arg_value=self._js_value(args[0] if args else DynamicValue(Type('jsundefined'),None))
+            if arg_kind!='jsobject': return DynamicValue(Type('bool'),False)
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript primitive receiver boxing')
+            cursor=self._js_object(arg_value)['prototype']
+            while cursor is not None:
+                if cursor==receiver_value: return DynamicValue(Type('bool'),True)
+                cursor=self._js_object(cursor)['prototype']
+            return DynamicValue(Type('bool'),False)
+        if name=='toString':
+            label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String'}[receiver_kind]
+            return DynamicValue(Type('text'),Text.from_string('[object '+label+']'))
+        if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript primitive receiver boxing')
+        if name=='valueOf': return receiver
+        if name in ('hasOwnProperty','propertyIsEnumerable'):
+            key=self.js_to_property_key(args[0] if args else DynamicValue(Type('jsundefined'),None));obj=self._js_object(receiver_value)
+            result=key.units in obj['properties'] and (name=='hasOwnProperty' or key.units not in obj['non_enumerable'])
+            self._log(('js_property_has',receiver_value.object_id,key.units,True));return DynamicValue(Type('bool'),result)
+        fail('UNSUPPORTED_FEATURE','JavaScript builtin function call')
     def js_object_new(self):
         identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'prototype':None,'non_enumerable':set()};return Ref(self._heap_id,identifier)
     def js_object_default_prototype(self):
@@ -342,7 +370,10 @@ class Heap:
             keys=[Text.from_string(name).units for name in names];units=sum(map(len,keys))
             if self._dict_key_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript property limit')
             ref=self.js_object_new();obj=self._js_object(ref)
-            for name,key in zip(names,keys): obj['properties'][key]=JSProtoAccessor() if name=='__proto__' else JSBuiltinPlaceholder(name)
+            for name,key in zip(names,keys):
+                if name=='__proto__': obj['properties'][key]=JSProtoAccessor()
+                else:
+                    builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin;obj['properties'][key]=builtin
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref
         return self._js_default_prototype
     def js_object_set_prototype(self,ref,value):
@@ -364,7 +395,7 @@ class Heap:
             obj=self._js_object(cursor);value=obj['properties'].get(key.units)
             if value is not None:
                 self._log(('js_property_get',ref.object_id,key.units))
-                if isinstance(value,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript Object.prototype builtin value')
+                if isinstance(value,JSBuiltinPlaceholder): return DynamicValue(Type('jsfunction'),value)
                 if isinstance(value,JSProtoAccessor):
                     prototype=self._js_object(ref)['prototype'];return DynamicValue(Type('jsnull'),None) if prototype is None else DynamicValue(Type('jsobject'),prototype)
                 if isinstance(value,JSForwardAccessor):

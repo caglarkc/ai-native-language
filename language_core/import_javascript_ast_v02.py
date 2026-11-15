@@ -404,8 +404,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if method=='setPrototypeOf': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)});return obj,'jsobject'
                 value=property_key_value(value,vt,region)
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
-            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
-            method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
+            if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
+            base,kind=expression(callee['object'],region,scope,depth+1)
+            if kind=='jsobject':
+                key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsObjectGet','id':function,'object':base,'key':key});receiver=dynamic_value(base,kind,region)
+                arguments=node.get('arguments',[])
+                if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript builtin call arguments')
+                values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
+                result=ident();region.append({'op':'jsCallBuiltin','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
+            if callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            method=prop['name'];array=base
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
             if method=='slice':
