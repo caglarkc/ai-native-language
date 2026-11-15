@@ -2001,3 +2001,5 @@ Java and Go generate invocation-scoped user iterators with typed next/optional r
 Ruby and Dart now generate invocation-scoped user iterators with typed next/optional return callbacks; a hand-built two-step example ran in each. Source Symbol.iterator, callback escape/shared project lifetime and full abrupt-completion behavior remain open.
 
 Swift generation now supports invocation-scoped user iterator callbacks. A hand-built two-step example ran. Source Symbol.iterator, shared-project lifetime and full abrupt-completion behavior remain open.
+
+C/C++ now generate invocation-scoped user iterator callbacks using typed C trampolines and context-owned captures; the AMD64 path shares this lowering. A hand-built two-step iterator compiled and ran under C/C++, and AMD64 assembly generation succeeded without execution. Capture memory remains allocated until context release; source Symbol.iterator, shared-project callback lifetime and full abrupt completion remain open.
