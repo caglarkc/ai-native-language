@@ -300,3 +300,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ 0.2 doğrudan clang bağlı scalar importer profilleri eklendi; conditional/helper call temel smoke 1/7 ve signed arithmetic açık ret iki dilde geçti. 0.1 migration etkinleştirilmedi. Tek dosya kapalı dünya varsayımı, preprocessor, signed aritmetik/dönüşümler, genel kaynak/build ve kapsamlı oracle hâlâ açık.
 
 - Python Unicode importer loop içi if/else tek yerel güncellemesini typed CFG yield ile state'e bağlar; iki dalda `axx`/`ayy` adapter temel smoke geçti. Çoklu değişken dal merge, while-else, break/continue, sınırsız int ve genel Python semantiği açık.
+
+- Acorn JS/TS kaynak importer loop içindeki tek yerel if/else atamasını typed CFG yield ile bağlar; iki dal 3/4 temel smoke geçti. Çoklu yerel merge ve genel JS/TS kontrol akışı açık.

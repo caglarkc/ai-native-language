@@ -58,3 +58,5 @@ JavaScript 0.2 manifest kaynak yolu sabit Acorn 8.15.0 parser ile açık i32/boo
 TypeScript 0.2 manifest profili, kilitli TypeScript 5.9.3 derleyicisiyle single-file typecheck ve tip anotasyonu çıkarımı ardından Acorn/JavaScript alt kümesine indirger. number girişi yine -0 dışı i32 sözleşmesidir; modül, sınıf ve genel TS semantics açık. Derleyici/Acorn çalışma anı byte doğrulaması yoktur.
 
 C/C++ 0.2 profilleri clang AST bağlamasından doğrudan typed region/if/fonksiyon/call üretir; signed aritmetik, preprocessor, örtük dönüşümler ve gerçek build graph reddedilir. Yalnız tek dosyalı kapalı dünya scalar alt kümesidir; 0.1→0.2 migration adayını otomatik etkinleştirmez.
+
+Acorn JS/TypeScript import yolu loop içinde tek yerel atayan if/else'yi typed CFG yield ile birleştirir. Çoklu yerel merge ve genel JS/TS kontrol akışı henüz yoktur.

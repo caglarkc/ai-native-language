@@ -154,6 +154,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     condition,t=expression(item['test'],region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
                     yes=body_list(item['consequent']);no=body_list(item['alternate'])
+                    if has_assignment(item) and loop:
+                        changed=set();stack=[item]
+                        while stack:
+                            node=stack.pop()
+                            if isinstance(node,dict):
+                                if node.get('type')=='UpdateExpression': fail('UNSUPPORTED_FEATURE','JavaScript update expression')
+                                if node.get('type')=='AssignmentExpression':
+                                    if node.get('operator')!='=' or node.get('left',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
+                                    changed.add(node['left']['name'])
+                                stack.extend(node.values())
+                            elif isinstance(node,list): stack.extend(node)
+                        if len(changed)!=1: fail('UNSUPPORTED_FEATURE','JavaScript loop branch multi-variable assignment')
+                        var=next(iter(changed))
+                        if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
+                        yes_scope=dict(scope);no_scope=dict(scope)
+                        yes_body=statements(yes,yes_scope,dict(mutable),depth+1,loop=True)
+                        no_body=statements(no,no_scope,dict(mutable),depth+1,loop=True)
+                        entry=ident();yb=ident();nb=ident();result=ident()
+                        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yb,'trueArgs':[],'falseTarget':nb,'falseArgs':[]}},
+                                {'id':yb,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_scope[var][0]}},
+                                {'id':nb,'params':[],'body':no_body,'term':{'kind':'yield','value':no_scope[var][0]}}]
+                        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':scope[var][1]},'entry':entry,'args':[],'blocks':blocks})
+                        scope[var]=(result,scope[var][1]);continue
                     if has_assignment(item) and not loop:
                         tail=items[position+1:]
                         region.append({'op':'if','condition':condition,'then':statements(yes+tail,dict(scope),dict(mutable),depth+1),'else':statements(no+tail,dict(scope),dict(mutable),depth+1)})
