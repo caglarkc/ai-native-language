@@ -565,7 +565,8 @@ class Heap:
         self._check(Type('jsiterator'),ref);return self._js_iterators[ref.object_id]['done']
     def js_iterator_close(self,ref):
         self._check(Type('jsiterator'),ref);self._log(('js_iterator_close',ref.object_id));it=self._js_iterators[ref.object_id]
-        if not it['done'] and ('next_value' in it or it.get('close') is not None):
+        was_done=it['done'];it['done']=True
+        if not was_done and ('next_value' in it or it.get('close') is not None):
             if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired user iterator frame')
             if 'next_value' in it:
                 method=self.js_object_get(it['receiver'],Text.from_string('return'));method_kind,_=self._js_value(method)

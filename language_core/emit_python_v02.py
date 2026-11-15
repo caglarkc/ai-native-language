@@ -249,7 +249,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 lines.append(prefix+'if '+v(op['condition'])+':');emit(op['then'],dict(scope),indent+'    ');lines.append(prefix+'else:');emit(op['else'],dict(scope),indent+'    ')
             elif kind=='jsIteratorGuardThrow':
                 lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
-                lines.append(prefix+'except VMThrow:');lines.append(indent+'    try:');lines.append(indent+'        _heap.js_iterator_close('+v(op['iterator'])+')');lines.append(indent+'    except VMThrow:');lines.append(indent+'        pass');lines.append(indent+'    raise')
+                lines.append(prefix+'except VMThrow:');lines.append(indent+'    try:');lines.append(indent+'        if not _heap.js_iterator_done('+v(op['iterator'])+'): _heap.js_iterator_close('+v(op['iterator'])+')');lines.append(indent+'    except VMThrow:');lines.append(indent+'        pass');lines.append(indent+'    raise')
             elif kind=='try':
                 lines.append(prefix+'try:');emit(op['body'],dict(scope),indent+'    ')
                 if op['handlers']:

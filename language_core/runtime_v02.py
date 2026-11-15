@@ -802,7 +802,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if branch.kind!='normal': return branch
                 elif kind=='jsIteratorGuardThrow':
                     pending=execute(op['body'],dict(scope),depth+1)
-                    if pending.kind=='throw':
+                    if pending.kind=='throw' and not heap.js_iterator_done(scope[op['iterator']]):
                         try: heap.js_iterator_close(scope[op['iterator']])
                         except VMThrow: pass
                     if pending.kind!='normal': return pending
