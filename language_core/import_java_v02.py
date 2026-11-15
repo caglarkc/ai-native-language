@@ -193,7 +193,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='alloc':
             if x['type'] not in class_fields: fail('UNRESOLVED_BINDING','Java class')
             params=class_constructor_params[x['type']]; args=[expression(item,region,scope,depth+1) for item in x.get('args',[])]
-            if len(args)!=len(params) or any(t!=mapping[p['type']] for (_,t),p in zip(args,params)): fail('INVALID_PROGRAM','Java constructor arguments')
+            if len(args)!=len(params) or any(not compatible_java(t,mapping[p['type']]) for (_,t),p in zip(args,params)): fail('INVALID_PROGRAM','Java constructor arguments')
+            args=[(coerce(value,t,mapping[p['type']],region),mapping[p['type']]) for (value,t),p in zip(args,params)]
             constructor_scope=dict(scope);constructor_scope.update({p['name']:value for p,value in zip(params,args)})
             fields={}
             for name,t in class_fields[x['type']].items():
@@ -205,12 +206,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 parent=class_parents.get(name)
                 if parent:
                     values=[expression(arg,region,current_scope,depth+1) for arg in class_super_args[name]];parameters=class_constructor_params[parent]
-                    if len(values)!=len(parameters) or any(t!=mapping[p['type']] for (_,t),p in zip(values,parameters)): fail('INVALID_PROGRAM','Java super constructor arguments')
+                    if len(values)!=len(parameters) or any(not compatible_java(t,mapping[p['type']]) for (_,t),p in zip(values,parameters)): fail('INVALID_PROGRAM','Java super constructor arguments')
+                    values=[(coerce(value,t,mapping[p['type']],region),mapping[p['type']]) for (value,t),p in zip(values,parameters)]
                     parent_scope=dict(scope);parent_scope['@this']=(result,typ);parent_scope.update({p['name']:value for p,value in zip(parameters,values)})
                     initialize_class(parent,parent_scope,level+1)
                 elif class_super_args[name]: fail('UNSUPPORTED_FEATURE','external Java super constructor arguments')
                 for initializer in class_initializers[name]:
-                    value,_=expression(initializer['expression'],region,current_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
+                    value,actual=expression(initializer['expression'],region,current_scope,depth+1);value=coerce(value,actual,class_fields[name][initializer['field']],region);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
             initialize_class(x['type'],constructor_scope)
             return result,typ
         if kind=='load':
@@ -306,13 +308,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             value=coerce(value,t,expected,region)
             scope[name]=(value,expected)
         elif node['kind']=='arrayStore':
-            array,t=expression(node['array'],region,scope);index,index_type=expression(node['index'],region,scope);value,_=expression(node['value'],region,scope)
+            array,t=expression(node['array'],region,scope);index,index_type=expression(node['index'],region,scope);value,actual=expression(node['value'],region,scope)
             if not t.startswith('array:') or index_type!='i32': fail('INVALID_PROGRAM','array store type')
-            region.append({'op':'arrayStore','array':array,'index':index,'value':value})
+            value=coerce(value,actual,t[6:],region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
         elif node['kind']=='store':
             obj,t=expression(node['object'],region,scope)
             if not t.startswith('ref:'): fail('INVALID_PROGRAM','field receiver')
-            value,_=expression(node['value'],region,scope);region.append({'op':'store','object':obj,'field':node['field'],'value':value})
+            value,actual=expression(node['value'],region,scope);expected=class_fields[names_by_id[t[4:]]][node['field']];value=coerce(value,actual,expected,region);region.append({'op':'store','object':obj,'field':node['field'],'value':value})
         elif node['kind']=='returnUnit': region.append({'op':'returnUnit'})
         elif node['kind']=='callUnit':
             call=node['expression']
