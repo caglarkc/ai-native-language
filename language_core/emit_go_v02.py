@@ -8,12 +8,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_go(program, *, effect_manifest=None):
+def emit_go(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -114,7 +120,13 @@ def emit_go(program, *, effect_manifest=None):
                 lines.extend([indent+'\tdefault: panic("invalid CFG program counter")',indent+'\t}',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression='_globalRead(_heap, '+go_string(op['name'])+').('+typename(t)+')'
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                lines.append(indent+'_globalWrite(_heap, '+go_string(op['name'])+', '+v(op['value'])+')');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];expression='_effectValue(_heap.effects['+go_string(op['symbol'])+']([]any{'+', '.join(v(x) for x in op['args'])+'}), '+go_string(t.kind)+').('+typename(t)+')'
             elif kind=='const':
@@ -163,7 +175,7 @@ def emit_go(program, *, effect_manifest=None):
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
            'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }',
-           'type Heap struct { sequence int; elements int; events []any; effects map[string]func([]any)any }',
+           'type Heap struct { sequence int; elements int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
            'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
@@ -196,6 +208,22 @@ def emit_go(program, *, effect_manifest=None):
             symbol=go_string(effect['symbol']);permission=go_string(effect['permission']);digest=go_string(effect['artifactSha256'])
             lines.append('  { if !permissions['+permission+'] { panic("effect permission denied") }; data,ok:=artifacts['+symbol+']; if !ok { panic("missing artifact") }; hash:=sha256.Sum256(data); if hex.EncodeToString(hash[:])!='+digest+' { panic("adapter integrity failure") }; adapter,ok:=adapters['+symbol+']; if !ok || adapter==nil { panic("invalid adapter") }; out['+symbol+']=adapter }')
         lines.extend(['  return out','}'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['type Project struct { heap *Heap; contract string }',
+          'func _globalCheck(name string,value any) any { switch name {'])
+        for declaration in global_manifest['globals']:
+            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bytes':'string'}[kind]
+            bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else ''
+            lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
+        lines.extend(['  default: panic("unknown global") } }',
+          'func NewProject(initial map[string]any) *Project { if len(initial)!='+str(len(global_manifest['globals']))+' { panic("invalid globals") }; h:=&Heap{events:[]any{},globals:map[string]any{}}'])
+        for declaration in global_manifest['globals']:
+            name=go_string(declaration['name']);lines.append('  { value,ok:=initial['+name+']; if !ok { panic("missing global") }; h.globals['+name+']=_globalCheck('+name+',value) }')
+        lines.extend(['  return &Project{heap:h,contract:'+go_string(contract)+'}', '}',
+          'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return value }',
+          'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(name,value); h.log("global_store",name); h.globals[name]=value }'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+' '+typename(param['type']))
@@ -207,6 +235,7 @@ def emit_go(program, *, effect_manifest=None):
         lines.extend(lower(fn['body'],scope,'\t',required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
     args=[v(op['id'])+' '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('func _execute(_heap *Heap'+''.join(', '+a for a in args)+') (_result any) {');lines.append('\tdefer func() { if value:=recover(); value!=nil { if done, ok:=value.(completion); ok { _result=done.value; return }; panic(value) } }()');lines.extend(lower(instructions,{},'\t',top=True,required=True));lines.append('\tpanic("unreachable region end")');lines.append('}')
+    if global_manifest is not None: args+=['project *Project']
     if effect_manifest is not None: args+=['effectArtifacts map[string][]byte','effectAdapters map[string]func([]any)any','effectPermissions map[string]bool']
     lines.append('func Run('+', '.join(args)+') (result Result) {')
     for op in inputs:
@@ -220,7 +249,11 @@ def emit_go(program, *, effect_manifest=None):
             if kind=='unicode': lines.append('\t\tfor _, point := range '+arg+'.Points { if point < 0 || point > 1114111 { panic("invalid input") } }')
             lines.append('\t\t'+arg+' = &'+('Text' if kind=='text' else 'Unicode')+'{'+field+': append([]'+typ+'{}, '+arg+'.'+field+'...)}')
             lines.append('\t}')
-    lines.append('\t_heap := &Heap{events:[]any{}}')
+    if global_manifest is not None:
+        lines.append('\tif project==nil || project.heap==nil || project.contract!='+go_string(contract)+' { panic("invalid project state") }; _heap:=project.heap; eventStart:=len(_heap.events)')
+    else: lines.append('\t_heap := &Heap{events:[]any{}}')
     if effect_manifest is not None: lines.append('\t_heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
     lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { result = Result{Kind:"throw", Value:thrown.kind, Events:_heap.events} } else { panic(value) } } }()', '\treturn Result{Kind:"return", Value:_execute(_heap'+(' , '+values if values else '')+'), Events:_heap.events}', '}'])
+    if global_manifest is not None:
+        lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
