@@ -74,7 +74,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     else: issued.add(program_id)
     revision=ident();functions={};list_shapes={};class_ids={};class_fields={}
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind[5:]],'nullable':False} if kind.startswith('list:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='env' else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind[5:]],'nullable':False} if kind.startswith('list:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='env' else {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     for r in records:
         kinds,returns=main_sig if r['name']==entry_name else sig(helpers[r['name']])
         if len(kinds)!=len(r['params']) or set(r['params'])&names: fail('INVALID_PROGRAM','R function signature')

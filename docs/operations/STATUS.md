@@ -1479,3 +1479,5 @@ Rust `i32`/`i64` suffixed decimal literals and Kotlin/C# long-suffixed decimal l
 The Lua i64 profile now lowers integer addition, subtraction, multiplication and unary negation with fixed-width wrap, enabling counter-based table loops. P smokes built a three-element sequence and checked i64 maximum plus one wraps to minimum. Float promotion, division/modulo, non-i64 Lua builds, general numeric coercion and target execution remain open.
 
 Lua i64 `//` and `%` now lower through a reusable floor division/remainder helper with sign correction and fixed-width wrap. P smokes covered all sign combinations and i64-minimum divided by -1; a Node smoke checked -7 % 3 = 2. Division-by-zero still surfaces P’s error representation rather than Lua’s native error wording; float operations and other target execution remain open.
+
+R named-list fields can now carry the admitted scalar Unicode string values using the correct non-null P type descriptor; a small P smoke checked `is.null` on such a field. General R encodings and list ABI remain restricted.
