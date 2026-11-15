@@ -2,6 +2,7 @@
 
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
+from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
@@ -38,8 +39,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         if not region: return False
         op=region[-1]
         if op['op']=='stateScope': return terminal(op['body'])
-        if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
+        if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
@@ -162,6 +162,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                         out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
                     out.append(indent+'    }')
                 out.extend([indent+'    default: abort();',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
+                if kind=='cfgUnit' and terminal([op]): out.append(indent+'abort();')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             checked=False
