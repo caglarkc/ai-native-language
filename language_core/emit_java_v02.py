@@ -27,7 +27,12 @@ def emit_java(program):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit','throw') or (op['op']=='if' and terminal(op['then']) and terminal(op['else']))
+        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
+        return False
     counter=0
     def lower(region, scope, indent, *, top=False, required=False, allow_return=True):
         nonlocal counter
@@ -48,10 +53,10 @@ def emit_java(program):
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
                 continue
             if kind=='try':
-                if terminal(op['finally']) or (not op['handlers'] and terminal(op['body'])): fail('UNSUPPORTED_FEATURE','Java 0.2 unconditional abrupt try')
+                if terminal([op]) and index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 unreachable continuation')
                 counter+=1; uid=str(counter)
                 emitted.append(indent+'try {')
-                emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=False))
+                emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=allow_return))
                 emitted.append(indent+'}')
                 handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
                 if handlers:
@@ -60,12 +65,12 @@ def emit_java(program):
                     for i,(name,body,polymorphic) in enumerate(handlers):
                         test='_matches(_type'+uid+', '+java_string(name)+')' if polymorphic else 'java.util.Objects.equals(_type'+uid+', '+java_string(name)+')'
                         emitted.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
-                        emitted.extend(lower(body,dict(scope),indent+'    ',top=top,allow_return=False))
+                        emitted.extend(lower(body,dict(scope),indent+'    ',top=top,allow_return=allow_return))
                         emitted.append(indent+'  }')
                     emitted.append(indent+'  else { throw _error'+uid+'; }')
                     emitted.append(indent+'}')
                 emitted.append(indent+'finally {')
-                emitted.extend(lower(op['finally'],dict(scope),indent+'  ',top=top,allow_return=False))
+                emitted.extend(lower(op['finally'],dict(scope),indent+'  ',top=top,allow_return=allow_return))
                 emitted.append(indent+'}')
                 continue
             if kind=='if':
@@ -86,10 +91,10 @@ def emit_java(program):
                 emitted.extend(lower(op['condition'],local,indent+'  ',allow_return=False))
                 emitted.append(indent+'  if (!'+v(op['test'])+') break;')
                 body_scope=dict(local)
-                emitted.extend(lower(op['body'],body_scope,indent+'  ',allow_return=False))
-                for i,(item,value) in enumerate(zip(op['state'],op['next'])):
+                emitted.extend(lower(op['body'],body_scope,indent+'  ',top=top,allow_return=allow_return))
+                for i,(item,value) in enumerate(zip(op['state'],op['next'])) if not terminal(op['body']) else ():
                     emitted.append(indent+'  '+typename(local[item['id']])+' _next'+uid+'_'+str(i)+' = '+v(value)+';')
-                for i,item in enumerate(op['state']): emitted.append(indent+'  '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
+                for i,item in enumerate(op['state']) if not terminal(op['body']) else (): emitted.append(indent+'  '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
                 emitted.append(indent+'}')
                 for item in op['state']:
                     t=local[item['id']];scope[item['result']]=t
@@ -97,6 +102,7 @@ def emit_java(program):
                 continue
             if kind in ('cfg','cfgUnit'):
                 counter+=1; uid=str(counter); blocks={b['id']:b for b in op['blocks']}
+                if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Java 0.2 CFG without normal exit')
                 numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 for block in op['blocks']:
                     for param in block['params']:
@@ -122,9 +128,10 @@ def emit_java(program):
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']})
                     emitted.append(indent+'    case '+str(numbers[block['id']])+': {')
-                    emitted.extend(lower(block['body'],local,indent+'      ',allow_return=False))
+                    emitted.extend(lower(block['body'],local,indent+'      ',top=top,allow_return=allow_return))
                     term=block['term'];level=indent+'      '
-                    if term['kind']=='yield': emitted.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'break _cfg'+uid+';'])
+                    if terminal(block['body']): pass
+                    elif term['kind']=='yield': emitted.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'break _cfg'+uid+';'])
                     elif term['kind']=='yieldUnit': emitted.append(level+'break _cfg'+uid+';')
                     elif term['kind']=='jump': emitted.extend(edge(term['target'],term['args'],level))
                     else:
