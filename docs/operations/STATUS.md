@@ -2071,3 +2071,5 @@ P now has `jsIteratorGuardThrow`, which runs a body region and, only on a pendin
 The throw-preserving iterator guard now also generates Java and Go. A small body-call failure combined with a primitive close result compiled and reported JavaScript TypeError in both; distinct-error precedence was previously checked in P/Node. Other target generators still reject the guard pending implementation.
 
 Ruby and Dart now generate the iterator throw guard. The small source example reported JavaScript TypeError in both; Ruby additionally preserved an injected `javascript.Error` against a TypeError from close. The injected P form was rejected by Dart as a nonterminal throw, so distinct-error precedence there remains unverified.
+
+Swift now emits the iterator throw guard; a small body-call failure and failing close example reported JavaScript TypeError. Distinct-error precedence and broader Swift closure lifetime remain unverified.

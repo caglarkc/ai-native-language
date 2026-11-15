@@ -37,7 +37,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try' and has_cfg_jump:
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -47,7 +47,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k=='stateScope' and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -99,6 +99,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal throw')
                 out.append(indent+'throw VMError.thrown('+text(op['type'])+')');continue
+            if kind=='jsIteratorGuardThrow':
+                out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,in_try=in_try));out.append(indent+'} catch let _iteratorError as VMError {');out.append(indent+'  if case .unsupported = _iteratorError { throw _iteratorError }');out.append(indent+'  do { try _heap.jsIteratorClose('+v(op['iterator'])+') } catch let _closeError as VMError { if case .unsupported = _closeError { throw _closeError } }');out.append(indent+'  throw _iteratorError');out.append(indent+'}');continue
             if kind=='try':
                 if not has_cfg_jump:
                     if contains_return([op]): fail('UNSUPPORTED_FEATURE','Swift return in try region')
