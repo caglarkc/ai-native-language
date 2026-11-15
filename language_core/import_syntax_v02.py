@@ -1631,8 +1631,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return {'kind':'loop','condition':{'synthetic':'rustTrue'},'body':convert(body,depth+1,True)}
             if kind=='for_expression':
                 pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');bounds=children(source)
-                if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2 or raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()!='..': fail('UNSUPPORTED_FEATURE','Rust exclusive range loop')
-                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'start':bounds[0],'end':bounds[1]}
+                if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
+                operator=raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()
+                if operator not in ('..','..='): fail('UNSUPPORTED_FEATURE','Rust range loop')
+                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..='}
                 init={'kind':'local','source':{'synthetic':'rustForInit','meta':meta}}
                 sync={'kind':'local','source':{'synthetic':'rustForSync','meta':meta}}
                 update={'kind':'local','source':{'synthetic':'rustForUpdate','meta':meta}}
@@ -1671,11 +1673,17 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
                     if st!=et or st not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
                     local[meta['name']]=(start,st);local[meta['counter']]=(start,st);local[meta['limit']]=(end,st);mutable[meta['name']]=False
+                    if meta['inclusive']:
+                        done=ident();region.append({'op':'const','id':done,'type':{'kind':'bool'},'value':False});local[meta['done']]=(done,'bool')
                 elif kind=='rustForSync': local[meta['name']]=local[meta['counter']]
                 elif kind=='rustForUpdate':
                     cursor,t=local[meta['counter']];one=ident();value=ident();region.extend([{'op':'const','id':one,'type':descriptor(t),'value':'1'},{'op':'add','id':value,'left':cursor,'right':one}]);local[meta['counter']]=(value,t)
+                    if meta['inclusive']:
+                        maximum=ident();overflow=ident();entry=ident();yes=ident();no=ident();selected=ident();region.extend([{'op':'const','id':maximum,'type':descriptor(t),'value':str((1<<(32 if t=='i32' else 64)-1)-1)},{'op':'eq','id':overflow,'left':cursor,'right':maximum}])
+                        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':overflow,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':cursor}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':selected,'type':descriptor(t),'entry':entry,'args':[],'blocks':blocks});local[meta['counter']]=(selected,t);local[meta['done']]=(overflow,'bool')
                 elif kind=='rustForCleanup':
                     for name in ('name','counter','limit'): local.pop(meta[name],None)
+                    if meta['inclusive']: local.pop(meta['done'],None)
                     mutable.pop(meta['name'],None)
                 else: fail('UNSUPPORTED_FEATURE','Rust range lowering')
                 return region
@@ -1685,7 +1693,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if node.get('synthetic')=='rustTrue':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
             if node.get('synthetic')=='rustForCondition':
-                meta=node['meta'];value=ident();region.append({'op':'lt','id':value,'left':local[meta['counter']][0],'right':local[meta['limit']][0]});return value,'bool'
+                meta=node['meta'];value=ident()
+                if not meta['inclusive']: region.append({'op':'lt','id':value,'left':local[meta['counter']][0],'right':local[meta['limit']][0]});return value,'bool'
+                past=ident();within=ident();active=ident();entry=ident();yes=ident();no=ident();false=ident();region.extend([{'op':'lt','id':past,'left':local[meta['limit']][0],'right':local[meta['counter']][0]},{'op':'not','id':within,'value':past},{'op':'not','id':active,'value':local[meta['done']][0]}])
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':active,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':within}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':value,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return value,'bool'
             refresh_mutable(local);return expression(node,region,local)
         return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
     def kotlin_cfg(node,scope,mutable,returns):
