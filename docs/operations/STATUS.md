@@ -1489,3 +1489,5 @@ The explicit P linker now admits validated collection/dynamic, loop, exception, 
 A focused P linker smoke rebound a virtual-call candidate to another module and observed its new result (2). This does not establish cleanup, effects or target equivalence.
 
 R modeled `assign` now rejects an empty computed binding name before changing the environment; a small P smoke observed a throw. Exact R error payload/wording is still not represented.
+
+The bounded PHP string profile now lowers the unshadowed built-in `strlen` on byte-string operands via P byte length and integer widening; a P smoke counted four bytes including NUL and UTF-8 bytes. Scalar coercions and arbitrary library binding remain restricted; other target execution was not checked.

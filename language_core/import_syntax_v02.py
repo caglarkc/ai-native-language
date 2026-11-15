@@ -685,6 +685,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
+            if language=='php':
+                target=field(node,'function');name=text(target)
+                if target['type']=='name' and name.lower()=='strlen' and name.lower() not in functions:
+                    args=children(field(node,'arguments'))
+                    if len(args)!=1 or args[0]['type']!='argument' or len(children(args[0]))!=1: fail('UNSUPPORTED_FEATURE','PHP strlen arguments')
+                    arg=children(args[0])[0]
+                    if text(args[0]).strip()!=text(arg).strip(): fail('UNSUPPORTED_FEATURE','PHP strlen argument form')
+                    value,t=expression(arg,region,scope,depth+1)
+                    if t!='bytes': fail('UNSUPPORTED_FEATURE','PHP strlen conversion')
+                    length=ident();out=ident();region.extend([{'op':'bytesLength','id':length,'text':value},{'op':'i32ToI64','id':out,'value':length}]);return out,'i64'
             if language=='csharp' and field(node,'function')['type']=='member_access_expression':
                 target=field(node,'function');receiver,member=csharp_receiver(target,region,scope,depth+1);name=text(member)
                 if not receiver[1].startswith('class:'): fail('UNSUPPORTED_FEATURE','C# method receiver')
