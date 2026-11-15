@@ -421,7 +421,7 @@ class Extract {
               if(method.getParameters().size()>64 || !method.getThrows().isEmpty() || !method.getModifiers().getAnnotations().isEmpty() || method.getBody()==null || constructors.containsKey(top)) throw new IllegalArgumentException("instance constructor");
               constructors.put(top,method);constructorStatements.put(top,new ArrayList<>(method.getBody().getStatements()));
             } else if(!method.getModifiers().getFlags().contains(Modifier.STATIC) && (method.getModifiers().getFlags().contains(Modifier.SYNCHRONIZED) || method.getModifiers().getFlags().contains(Modifier.ABSTRACT) || !method.getThrows().isEmpty() || !method.getModifiers().getAnnotations().isEmpty() || !method.getTypeParameters().isEmpty() || method.getBody()==null)) throw new IllegalArgumentException("instance method form");
-          } else throw new IllegalArgumentException("instance class member");
+          } else if(!(sharedFields && member instanceof BlockTree block && block.isStatic())) throw new IllegalArgumentException("instance class member");
         }
       }
       task.analyze();
@@ -433,18 +433,29 @@ class Extract {
         TypeElement element=(TypeElement)trees.getElement(TreePath.getPath(other,helper)); owners.add(element); helperUnits.add(other);
       }
       StringJoiner globals=new StringJoiner(",","[","]");
+      List<Element> orderedGlobals=new ArrayList<>();
       if(sharedFields) for(CompilationUnitTree sourceUnit:units) {
-        ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); TreePath classPath=TreePath.getPath(sourceUnit,sourceClass);
-        for(Tree member:sourceClass.getMembers()) if(member instanceof VariableTree field) {
-          Set<Modifier> mods=field.getModifiers().getFlags(); if(!mods.contains(Modifier.STATIC) && objectTopClasses.contains(sourceClass)) continue; if(!mods.contains(Modifier.STATIC) || mods.contains(Modifier.FINAL) || mods.contains(Modifier.VOLATILE) || !field.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("static field form");
-          TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean").contains(ft)) throw new IllegalArgumentException("static field type");
-          Object value=ft.equals("boolean")?Boolean.FALSE:Long.valueOf(0);
-          if(field.getInitializer()!=null) value=initializer(new TreePath(fp,field.getInitializer()),element.getEnclosingElement(),0);
-          if(ft.equals("boolean") && !(value instanceof Boolean) || !ft.equals("boolean") && !(value instanceof Number)) throw new IllegalArgumentException("static field initializer type");
-          String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);initializerValues.put(element,value);
-          globals.add("{\"name\":"+q(name)+",\"type\":"+q(ft)+",\"initial\":"+q(value.toString())+"}");
+        ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); TreePath classPath=TreePath.getPath(sourceUnit,sourceClass);Element current=trees.getElement(classPath);
+        for(Tree member:sourceClass.getMembers()) {
+          if(member instanceof VariableTree field) {
+            Set<Modifier> mods=field.getModifiers().getFlags(); if(!mods.contains(Modifier.STATIC) && objectTopClasses.contains(sourceClass)) continue; if(!mods.contains(Modifier.STATIC) || mods.contains(Modifier.FINAL) || mods.contains(Modifier.VOLATILE) || !field.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("static field form");
+            TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean").contains(ft)) throw new IllegalArgumentException("static field type");
+            Object value=ft.equals("boolean")?Boolean.FALSE:Long.valueOf(0);
+            if(field.getInitializer()!=null) value=initializer(new TreePath(fp,field.getInitializer()),element.getEnclosingElement(),0);
+            if(ft.equals("boolean") && !(value instanceof Boolean) || !ft.equals("boolean") && !(value instanceof Number)) throw new IllegalArgumentException("static field initializer type");
+            String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);initializerValues.put(element,value);orderedGlobals.add(element);
+          } else if(member instanceof BlockTree block && block.isStatic()) {
+            TreePath bp=new TreePath(classPath,block);
+            for(StatementTree statement:block.getStatements()) {
+              if(!(statement instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree assignment) || !(assignment.getVariable() instanceof IdentifierTree)) throw new IllegalArgumentException("static initializer statement");
+              TreePath ep=new TreePath(bp,es);TreePath ap=new TreePath(ep,assignment);TreePath target=new TreePath(ap,assignment.getVariable());TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(target);
+              if(element==null || !element.getEnclosingElement().equals(current) || !initializerValues.containsKey(element) || !type(target).equals(type(value))) throw new IllegalArgumentException("static initializer binding");
+              initializerValues.put(element,initializer(value,current,0));
+            }
+          }
         }
       }
+      for(Element element:orderedGlobals) globals.add("{\"name\":"+q(staticFields.get(element))+",\"type\":"+q(element.asType().toString())+",\"initial\":"+q(initializerValues.get(element).toString())+"}");
       StringJoiner classes=new StringJoiner(",","[","]");
       if(extended) for(CompilationUnitTree sourceUnit:units) {
         ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0);TreePath sourcePath=TreePath.getPath(sourceUnit,sourceClass);
@@ -494,7 +505,7 @@ class Extract {
       instanceOwner=null; owner=entryOwner;
       StringJoiner methods=new StringJoiner(",","[","]");
       for(Tree member:cls.getMembers()) {
-        if(extended && member instanceof ClassTree || sharedFields && member instanceof VariableTree || objectTopClasses.contains(cls) && member instanceof MethodTree method && !method.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
+        if(extended && member instanceof ClassTree || sharedFields && (member instanceof VariableTree || member instanceof BlockTree block && block.isStatic()) || objectTopClasses.contains(cls) && member instanceof MethodTree method && !method.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
         if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("class member");
         if(m.getName().contentEquals("<init>")) continue;
         TreePath mp=new TreePath(cp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
@@ -509,7 +520,7 @@ class Extract {
       for(CompilationUnitTree other:helperUnits) {
         ClassTree helper=(ClassTree)other.getTypeDecls().get(0); TreePath hp=TreePath.getPath(other,helper); owner=(TypeElement)trees.getElement(hp);
         for(Tree member:helper.getMembers()) {
-          if(sharedFields && member instanceof VariableTree || extended && member instanceof ClassTree || objectTopClasses.contains(helper) && member instanceof MethodTree method && !method.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
+          if(sharedFields && (member instanceof VariableTree || member instanceof BlockTree block && block.isStatic()) || extended && member instanceof ClassTree || objectTopClasses.contains(helper) && member instanceof MethodTree method && !method.getModifiers().getFlags().contains(Modifier.STATIC)) continue;
           if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("helper class member");
           if(m.getName().contentEquals("<init>")) continue;
           TreePath mp=new TreePath(hp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
