@@ -12,11 +12,11 @@ def flatten_sequence(items, depth=0):
     return result
 
 
-def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:{'kind':kind},_continuation=None,_loops=(),_nesting=0):
+def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:{'kind':kind},_continuation=None,_loops=(),_nesting=0,_slots=None):
     if _nesting>32: fail('RESOURCE_LIMIT','nested CFG depth')
     # Each edge carries all live scalar bindings. Unique source binding IDs
     # keep lexical block locals distinct; joins retain only incoming names.
-    blocks=[]
+    blocks=[];_slots={} if _slots is None else _slots
     def block_for(scope):
         if len(blocks)>=1024: fail('RESOURCE_LIMIT','Scalar CFG blocks')
         block={'id':ident(),'params':[],'body':[],'term':None};local={}
@@ -28,7 +28,10 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
         args=[scope[name][0] for name in names]
         if any(target is existing for existing in blocks): block['term']={'kind':'jump','target':target['id'],'args':args}
         else:
-            block['body'].append({'op':'cfgJump','target':target['id'],'args':args});block['term']={'kind':'yieldUnit'}
+            jump={'op':'cfgJump','target':target['id'],'args':args}
+            slots=[{'index':index,'slot':_slots[name]} for index,name in enumerate(names) if name in _slots]
+            if slots: jump['slotArgs']=slots
+            block['body'].append(jump);block['term']={'kind':'yieldUnit'}
     def compile_items(items,block,scope,continuation,loop_stack,depth=0):
         if depth>128: fail('RESOURCE_LIMIT','Scalar CFG depth')
         items=flatten_sequence(items)
@@ -52,15 +55,31 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items([item['else']],no,ns,(join,names),loop_stack,depth+1)
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='try':
-                names=list(scope);join,joined=block_for(scope)
-                inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expression,leaf=leaf,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1)
+                names=list(scope);join,joined=block_for(scope);slots=_slots;expr_fn=expression;leaf_fn=leaf;state=[]
+                if item.get('stateful',False):
+                    if _slots: fail('UNSUPPORTED_FEATURE','nested stateful CFG try')
+                    slots={name:ident() for name in names}
+                    state=[{'id':slots[name],'type':descriptor(scope[name][1]),'initial':scope[name][0]} for name in names]
+                    def refresh(region,local):
+                        for name in names:
+                            if name in local:
+                                value=ident();region.append({'op':'stateGet','id':value,'slot':slots[name]});local[name]=(value,local[name][1])
+                    def expr_fn(node,region,local):
+                        refresh(region,local);return expression(node,region,local)
+                    def leaf_fn(node,local,level):
+                        region=[];refresh(region,local);prior=dict(local);region.extend(leaf(node,local,level))
+                        for name in names:
+                            if name in local and local[name]!=prior[name]: region.append({'op':'stateSet','slot':slots[name],'value':local[name][0]})
+                        return region
+                inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expr_fn,leaf=leaf_fn,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1,_slots=slots)
                 protected=inner(item['body'],(join,names))
                 cleanup=inner(item.get('finally',{'kind':'sequence','items':[]}),None)
                 source_handlers=item.get('handlers',{})
                 if isinstance(source_handlers,dict): handlers={name:inner(body,(join,names)) for name,body in source_handlers.items()}
                 elif isinstance(source_handlers,list): handlers=[{'type':entry['type'],'body':inner(entry['body'],(join,names))} for entry in source_handlers]
                 else: fail('INVALID_PROGRAM','CFG handlers')
-                block['body'].append({'op':'try','body':protected,'handlers':handlers,'finally':cleanup})
+                operation={'op':'try','body':protected,'handlers':handlers,'finally':cleanup}
+                block['body'].append({'op':'stateScope','slots':state,'body':[operation]} if item.get('stateful',False) else operation)
                 block['term']={'kind':'yieldUnit'}
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='loop':

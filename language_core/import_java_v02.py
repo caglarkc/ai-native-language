@@ -324,7 +324,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if kind=='sequence': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in node['items']]}
                 if kind=='if': return {'kind':'if','condition':node['condition'],'then':cfg_record(node['then'],depth+1),'else':cfg_record(node['else'],depth+1)}
                 if kind=='loop': return {'kind':'loop','condition':node['condition'],'body':cfg_record(node['body'],depth+1),'post':cfg_record(node.get('post',{'kind':'sequence','items':[]}),depth+1)}
-                if kind=='try': return {'kind':'try','body':cfg_record(node['body'],depth+1),'handlers':[{'type':entry['type'],'body':cfg_record(entry['body'],depth+1)} for entry in node['handlers']],'finally':cfg_record(node['finally'],depth+1)}
+                if kind=='try': return {'kind':'try','stateful':node.get('stateful',False),'body':cfg_record(node['body'],depth+1),'handlers':[{'type':entry['type'],'body':cfg_record(entry['body'],depth+1)} for entry in node['handlers']],'finally':cfg_record(node['finally'],depth+1)}
                 if kind in ('break','continue'): return {'kind':kind}
                 if kind=='assign': return {'kind':'local','source':node}
                 if kind=='leaf': return {'kind':'return' if node['value']['kind'] in ('return','returnUnit') else 'local','source':node['value']}

@@ -333,12 +333,10 @@ class Extract {
     }
     if(t instanceof TryTree attempt && attempt.getResources().isEmpty()) {
       Set<Element> changed=localWrites(new TreePath(path,attempt.getBlock()));
-      if(!changed.isEmpty() && !attempt.getCatches().isEmpty()) throw new IllegalArgumentException("CFG caught local mutation");
       for(CatchTree clause:attempt.getCatches()) { TreePath cp=new TreePath(path,clause);changed.addAll(localWrites(new TreePath(cp,clause.getBlock()))); }
       if(attempt.getFinallyBlock()!=null) {
         TreePath cleanup=new TreePath(path,attempt.getFinallyBlock());
-        if(!localWrites(cleanup).isEmpty()) throw new IllegalArgumentException("CFG finally local mutation");
-        noLocalReferences(cleanup,changed);
+        changed.addAll(localWrites(cleanup));
       }
       StringJoiner handlers=new StringJoiner(",","[","]");
       for(CatchTree clause:attempt.getCatches()) {
@@ -347,7 +345,7 @@ class Extract {
         handlers.add("{\"type\":"+q(ty)+",\"body\":"+cfgStatement(new TreePath(cp,clause.getBlock()),returns,depth+1)+"}");
       }
       String cleanup=attempt.getFinallyBlock()==null ? "{\"kind\":\"sequence\",\"items\":[]}" : cfgStatement(new TreePath(path,attempt.getFinallyBlock()),returns,depth+1);
-      return "{\"kind\":\"try\",\"body\":"+cfgStatement(new TreePath(path,attempt.getBlock()),returns,depth+1)+",\"handlers\":"+handlers+",\"finally\":"+cleanup+"}";
+      return "{\"kind\":\"try\",\"stateful\":"+(!changed.isEmpty())+",\"body\":"+cfgStatement(new TreePath(path,attempt.getBlock()),returns,depth+1)+",\"handlers\":"+handlers+",\"finally\":"+cleanup+"}";
     }
     if(t instanceof WhileLoopTree loop) {
       TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");

@@ -280,17 +280,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                pending=[item['block'],item['finalizer']]
+                pending=[item['block'],item['finalizer']];stateful=False
                 while pending:
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
                         if candidate.get('type') in ('VariableDeclaration','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
                         if candidate.get('type')=='AssignmentExpression':
                             target=candidate.get('left',{})
-                            if target.get('type')!='Identifier' or target['name'] not in global_bindings or target['name'] in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                            if target.get('type')!='Identifier' or (target['name'] not in global_bindings and target['name'] not in locals_declared): fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
+                            if target['name'] in locals_declared: stateful=True
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                return {'kind':'try','body':cfg_record(item['block'],depth+1),'finally':cfg_record(item['finalizer'],depth+1)}
+                return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1),'finally':cfg_record(item['finalizer'],depth+1)}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1),'else':cfg_record(item['alternate'],depth+1) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind in ('WhileStatement','ForStatement'):
