@@ -1247,3 +1247,5 @@ Python `enumerate` CFG loops additionally accept a positional bigint start in th
 Python bigint-profile `enumerate` also accepts `start=` as a single keyword, evaluated after the iterable; duplicate or unsupported keywords are rejected. A basic string-loop smoke with start -2 returned -3. General index-protocol coercion and cross-target validation remain open.
 
 Java extraction accepts `java.lang.Integer.*` and `java.lang.Long.*` static imports; each referenced member must still resolve to an explicitly supported binding. JDK 17/P smoke for wildcard-imported `max` returned 5; broad validation remains deferred.
+
+Python `in`/`not in` now supports bounded homogeneous internal lists of bool, the selected integer type, or Unicode strings using a short-circuit common-P loop. Bool/int equality is preserved for these types. Dynamic elements, object equality, float identity/NaN behavior and arbitrary iterable membership are rejected. Basic P boolean/integer smokes and a generated Node Unicode-string smoke passed; comprehensive and other-target validation remains deferred.

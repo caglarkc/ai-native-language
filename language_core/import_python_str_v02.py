@@ -396,8 +396,27 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':operation,'id':result,'left':left,'right':right});return result,result_type
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.In,ast.NotIn)):
             key,kt=expr(node.left,region,scope,depth+1);obj,kind=expr(node.comparators[0],region,scope,depth+1)
-            if kt!='unicode' or not kind.startswith('map:'): fail('UNSUPPORTED_FEATURE','Python dictionary membership')
-            result=ident();region.append({'op':'dictContains','id':result,'dict':obj,'key':key})
+            if kind.startswith('map:'):
+                if kt!='unicode': fail('UNSUPPORTED_FEATURE','Python dictionary membership')
+                result=ident();region.append({'op':'dictContains','id':result,'dict':obj,'key':key})
+            elif kind.startswith('list:'):
+                element=kind[5:]
+                numeric=('bool',integer_profile)
+                if element not in ('unicode','bool',integer_profile) or not (kt==element or kt in numeric and element in numeric): fail('UNSUPPORTED_FEATURE','Python list membership types')
+                if kt=='bool' and element==integer_profile: key=bool_as_integer(key,integer_profile,region);kt=integer_profile
+                zero=ident();one=ident();initial=ident();index=ident();final_index=ident();found=ident();result=ident()
+                region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':initial,'type':{'kind':'bool'},'value':False}])
+                length=ident();within=ident();not_found=ident();test=ident();entry=ident();inside=ident();outside=ident();false=ident()
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':within,'trueTarget':inside,'trueArgs':[],'falseTarget':outside,'falseArgs':[]}},{'id':inside,'params':[],'body':[],'term':{'kind':'yield','value':not_found}},{'id':outside,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda x:x['id'])
+                condition=[{'op':'load','id':length,'object':obj,'field':'length'},{'op':'lt','id':within,'left':index,'right':length},{'op':'not','id':not_found,'value':found},{'op':'cfg','id':test,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks}]
+                array=ident();value=ident();body=[{'op':'load','id':array,'object':obj,'field':'data'},{'op':'arrayLoad','id':value,'array':array,'index':index}]
+                if element=='unicode':
+                    unboxed=ident();body.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('unicode')});value=unboxed
+                if element=='bool' and kt==integer_profile: value=bool_as_integer(value,integer_profile,body)
+                elif kt=='bool' and element==integer_profile: fail('INVALID_PROGRAM','Python membership numeric coercion')
+                equal=ident();next_index=ident();body.extend([{'op':'unicodeEquals' if element=='unicode' else 'eq','id':equal,'left':key,'right':value},{'op':'add','id':next_index,'left':index,'right':one}])
+                region.append({'op':'loop','state':[{'id':index,'initial':zero,'result':final_index},{'id':found,'initial':initial,'result':result}],'condition':condition,'test':test,'body':body,'next':[next_index,equal]})
+            else: fail('UNSUPPORTED_FEATURE','Python membership operand')
             if isinstance(node.ops[0],ast.NotIn):
                 inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
             return result,'bool'
