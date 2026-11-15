@@ -1843,7 +1843,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if kind=='rustForInit':
                     if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust range loop shadowing')
                     start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
-                    if st!=et or st not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
+                    def usize_literal(node,value,kind):
+                        if kind!='i32' or node['type']!='integer_literal' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(node)) or rust_usize_bits is None and int(text(node))>65535: fail('UNSUPPORTED_FEATURE','Rust usize range literal')
+                        out=ident();region.append({'op':'i32ToI64','id':out,'value':value});return out,'rustusize'
+                    if st=='rustusize' and et=='i32': end,et=usize_literal(meta['end'],end,et)
+                    if et=='rustusize' and st=='i32': start,st=usize_literal(meta['start'],start,st)
+                    if st!=et or st not in ('i32','i64','rustusize'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
                     local[meta['name']]=(start,st);local[meta['counter']]=(end if meta['reverse'] else start,st);local[meta['limit']]=(start if meta['reverse'] else end,st);mutable[meta['name']]=meta['mutable']
                     if meta['inclusive']:
                         done=ident();region.append({'op':'const','id':done,'type':{'kind':'bool'},'value':False});local[meta['done']]=(done,'bool')
