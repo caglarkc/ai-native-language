@@ -64,7 +64,7 @@ def capabilities():
 
 
 def validate_manifest(manifest, sources):
-    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
+    if not isinstance(manifest,dict) or not {'format','language','semantic','profile','entry','sources'} <= set(manifest) or set(manifest)-{'format','language','semantic','profile','entry','entrySource','librarySource','rootSource','rustSourceMode','signature','bundleSignatures','sources'}: fail('INVALID_FORMAT','source manifest fields')
     if manifest['format']!='0.1': fail('UNSUPPORTED_VERSION','source manifest')
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];entry=manifest['entry']
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
@@ -105,6 +105,7 @@ def validate_manifest(manifest, sources):
     if language=='dart' and len(records)>1 and 'librarySource' not in manifest: fail('INVALID_FORMAT','Dart library source required')
     if 'rootSource' in manifest and (language!='rust' or len(records)<2 or manifest['rootSource'] not in names): fail('INVALID_FORMAT','Rust root source')
     if language=='rust' and len(records)>1 and 'rootSource' not in manifest: fail('INVALID_FORMAT','Rust root source required')
+    if 'rustSourceMode' in manifest and (language!='rust' or len(records)<2 or manifest['rustSourceMode'] not in ('include','modules')): fail('INVALID_FORMAT','Rust source mode')
     if 'bundleSignatures' in manifest and (language!='amd64-sysv' or len(records)<2 or not isinstance(manifest['bundleSignatures'],dict) or set(manifest['bundleSignatures'])!=set(names)): fail('INVALID_FORMAT','assembly bundle signatures')
     if language=='amd64-sysv' and len(records)>1 and ('bundleSignatures' not in manifest or manifest['bundleSignatures'].get(entry_source)!=manifest['signature']): fail('INVALID_FORMAT','assembly bundle signatures required')
     return hashlib.sha256(canonical(manifest)).hexdigest()
@@ -139,10 +140,11 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
         except UnicodeError: fail('INVALID_FORMAT','source bundle is not UTF-8')
         program=import_syntax_bundle(context,language=language,entry_source=record['path'],entry_name=manifest['entry'],signature=manifest.get('signature'),program_id=program_id)
     elif (language,semantic,profile)==('rust','0.2','rust-scalar-syntax') and len(manifest['sources'])>1:
-        from .import_rust_project_v02 import import_rust_include
+        from .import_rust_project_v02 import import_rust_include,import_rust_modules
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
         except UnicodeError: fail('INVALID_FORMAT','Rust context is not UTF-8')
-        program=import_rust_include(context,root_source=manifest['rootSource'],entry_source=record['path'],entry_name=manifest['entry'],program_id=program_id)
+        importer=import_rust_modules if manifest.get('rustSourceMode')=='modules' else import_rust_include
+        program=importer(context,root_source=manifest['rootSource'],entry_source=record['path'],entry_name=manifest['entry'],program_id=program_id)
     elif semantic=='0.2' and profile==language+'-scalar-syntax' and language in ('csharp','kotlin','rust','php','lua'): program=import_syntax(source,language=language,program_id=program_id,entry_name=manifest['entry'],signature=manifest.get('signature'))
     elif (language,semantic,profile)==('dart','0.2','dart-vm-scalar') and len(manifest['sources'])>1:
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
@@ -184,7 +186,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
     if language=='go' and symbol_metadata is not None and len(manifest['sources'])==1:
         for symbol in symbol_metadata.values(): symbol['source']=record['path']
-    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'multi-file-partial-class-syntax-subset' if language=='csharp' and len(manifest['sources'])>1 else 'multi-file-function-bundle-subset' if language in ('ruby','swift','kotlin','php','lua','r') and len(manifest['sources'])>1 else 'multi-file-part-library-subset' if language=='dart' and len(manifest['sources'])>1 else 'multi-file-include-syntax-subset' if language=='rust' and len(manifest['sources'])>1 else 'multi-file-independent-register-bundle' if language=='amd64-sysv' and len(manifest['sources'])>1 else 'multi-file-external-function-subset' if language in ('c','cpp') and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
+    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'multi-file-partial-class-syntax-subset' if language=='csharp' and len(manifest['sources'])>1 else 'multi-file-function-bundle-subset' if language in ('ruby','swift','kotlin','php','lua','r') and len(manifest['sources'])>1 else 'multi-file-part-library-subset' if language=='dart' and len(manifest['sources'])>1 else ('multi-file-module-syntax-subset' if manifest.get('rustSourceMode')=='modules' else 'multi-file-include-syntax-subset') if language=='rust' and len(manifest['sources'])>1 else 'multi-file-independent-register-bundle' if language=='amd64-sysv' and len(manifest['sources'])>1 else 'multi-file-external-function-subset' if language in ('c','cpp') and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
 
 
 def import_package(source_manifest,sources,package_manifest,core,artifacts,*,program_id=None,java=None,clang=None):
