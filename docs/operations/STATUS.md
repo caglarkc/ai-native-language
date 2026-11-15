@@ -2109,3 +2109,5 @@ C/C++ now generate callable Symbol.iterator accessor descriptors and own-data de
 Kotlin and C# source generators now include callable Symbol.iterator accessors and own-data definition. A setter example generated source in each; unavailable compilers mean compilation, execution and descriptor conformance remain unverified.
 
 PHP and Lua source generators now include callable Symbol.iterator accessors and own-data definition. A setter example generated source in both; their unavailable runtimes leave compilation and execution unverified.
+
+R source generation now includes callable Symbol.iterator accessors and own-data definition. A setter example generated source; R is unavailable locally, so execution and descriptor conformance remain unverified.
