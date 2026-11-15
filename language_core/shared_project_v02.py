@@ -76,6 +76,7 @@ class SharedProject:
                         if node.get('op') in ('globalLoad','globalStore') and self._types.get(node['name'])!=node['type']: fail('INCOMPATIBLE_BUNDLE','global contract')
                         stack.extend(node.values())
                     elif isinstance(node,list): stack.extend(node)
+        self._initialization='open';self._used=False
         self.heap=Heap(max_objects=max_objects,max_events=max_events)
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
@@ -160,24 +161,65 @@ class SharedProject:
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
         self._check_value(t,value)
         self.heap._log(('global_store',name));self._values[name]=value
-    def run(self,module,name,*,arguments=None,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
-        key=(module,name)
-        if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
-        classes,instructions=self._entries[key];before=len(self.heap.events());handlers=None
-        bindings=(effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
-        if any(item is not None for item in bindings):
-            if any(item is None for item in bindings): fail('INVALID_FORMAT','complete effect binding required')
-            from .effects_v02 import validate_effect_manifest,bind_effects
-            validate_effect_manifest(self._programs[key],effect_manifest)
-            adapters=bind_effects(effect_manifest,effect_artifacts,effect_adapters,effect_permissions);handlers={};stack=[instructions]
+    def _effect_handlers(self,key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions):
+        classes,instructions=self._entries[key];bindings=(effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
+        if not any(item is not None for item in bindings):
+            stack=[instructions]
             while stack:
                 node=stack.pop()
                 if isinstance(node,dict):
-                    if node.get('op')=='effectCall': handlers[node['id']]=adapters[node['symbol']]
+                    if node.get('op')=='effectCall': fail('UNSUPPORTED_FEATURE','effect not authorized')
                     stack.extend(node.values())
                 elif isinstance(node,list): stack.extend(node)
+            return None
+        if any(item is None for item in bindings): fail('INVALID_FORMAT','complete effect binding required')
+        from .effects_v02 import validate_effect_manifest,bind_effects
+        validate_effect_manifest(self._programs[key],effect_manifest)
+        adapters=bind_effects(effect_manifest,effect_artifacts,effect_adapters,effect_permissions);handlers={};stack=[instructions]
+        while stack:
+            node=stack.pop()
+            if isinstance(node,dict):
+                if node.get('op')=='effectCall': handlers[node['id']]=adapters[node['symbol']]
+                stack.extend(node.values())
+            elif isinstance(node,list): stack.extend(node)
+        return handlers
+    def _run_entry(self,key,arguments,max_steps,handlers):
+        classes,instructions=self._entries[key];before=len(self.heap.events())
         result,events=evaluate(classes,instructions,arguments=arguments,max_steps=max_steps,_shared_state=self,effect_handlers=handlers,max_bigint_digits=self._max_bigint_digits)
         return result,events[before:]
+    def initialize(self,steps,*,max_steps=100000):
+        """Run explicitly selected zero-input entries once, in the given order.
+
+        A failed initialization leaves prior state/effects intact and blocks runs.
+        No source initializer or external adapter is discovered automatically.
+        """
+        if self._initialization!='open' or self._used: fail('CONFLICT','project initialization already started')
+        if not isinstance(steps,list) or len(steps)>1000: fail('INVALID_FORMAT','project initializer steps')
+        prepared=[];seen=set();optional={'effect_manifest','effect_artifacts','effect_adapters','effect_permissions'}
+        for step in steps:
+            if not isinstance(step,dict) or not {'module','name'}<=set(step) or set(step)-{'module','name'}-optional: fail('INVALID_FORMAT','project initializer step')
+            key=(step['module'],step['name'])
+            if not all(isinstance(x,str) for x in key) or key not in self._entries: fail('UNRESOLVED_BINDING','project initializer entry')
+            if key in seen: fail('CONFLICT','duplicate project initializer')
+            seen.add(key)
+            if any(op['op']=='input' for op in self._entries[key][1]): fail('INVALID_PROGRAM','initializer requires arguments')
+            handlers=self._effect_handlers(key,*(step.get(name) for name in ('effect_manifest','effect_artifacts','effect_adapters','effect_permissions')))
+            prepared.append((key,handlers))
+        self._initialization='running';out=[]
+        try:
+            for key,handlers in prepared:
+                result,events=self._run_entry(key,[],max_steps,handlers);out.append((result,events))
+                if result.kind=='throw': self._initialization='failed';return out
+        except BaseException:
+            self._initialization='failed';raise
+        self._initialization='ready';return out
+    def run(self,module,name,*,arguments=None,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
+        key=(module,name)
+        if self._initialization in ('running','failed'): fail('CONFLICT','project initialization unavailable')
+        if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
+        handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
+        self._used=True
+        return self._run_entry(key,arguments,max_steps,handlers)
     def globals(self): return copy.deepcopy(self._values)
 
 
