@@ -38,7 +38,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={}
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set()
     # Only complete scalar C records and compiler-proven trivial C++ aggregates.
     for node in tree.get('inner',[]):
         if node.get('isImplicit') or node.get('kind') not in ('RecordDecl','CXXRecordDecl'): continue
@@ -51,7 +51,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64') or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             fields.append((field_name,mapping[typ],member['id']))
         kind='struct:'+name;structs[name]=(ident(),fields);mapping['struct '+name]=kind
-        if language=='cpp': mapping[name]=kind
+        if language=='cpp':
+            mapping[name]=kind
+            for member in node.get('inner',[]):
+                if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
+                    copy_assignments.add(member.get('id'))
     def descriptor(kind):
         return {'kind':'ref','nominal':structs[kind[7:]][0],'nullable':False} if kind.startswith('struct:') else {'kind':kind}
     for node in tree.get('inner',[]):
@@ -234,6 +238,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 loop={'kind':'loop','condition':test or None,'body':cfg_record(body_node,depth+1),'post':cfg_record(post,depth+1) if post else {'kind':'sequence','items':[]}}
                 return {'kind':'sequence','items':prefix+[loop]}
             if kind=='BinaryOperator' and n.get('opcode')=='=': return {'kind':'local','source':n}
+            if kind=='CXXOperatorCallExpr': return {'kind':'local','source':n}
             if kind=='NullStmt': return {'kind':'sequence','items':[]}
             fail('UNSUPPORTED_FEATURE','C CFG statement')
         def cfg_expression(n,region,local):
@@ -254,6 +259,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value,t=expr(children[0],region)
                 if t!=typ: fail('UNSUPPORTED_FEATURE','C local conversion')
                 local[name]=(copy_struct(value,t,region),t);return region
+            if kind=='CXXOperatorCallExpr' and len(children)==3:
+                callee,target,rhs=children
+                callee_children=callee.get('inner',[]);rhs_children=rhs.get('inner',[])
+                if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee_children)!=1 or callee_children[0].get('referencedDecl',{}).get('id') not in copy_assignments or target.get('kind')!='DeclRefExpr' or rhs.get('kind')!='ImplicitCastExpr' or rhs.get('castKind')!='NoOp' or len(rhs_children)!=1: fail('UNSUPPORTED_FEATURE','C++ struct copy assignment')
+                ref=target.get('referencedDecl',{}).get('id')
+                if ref not in local or not local[ref][1].startswith('struct:'): fail('UNSUPPORTED_FEATURE','C++ struct assignment target')
+                value,t=expr(rhs_children[0],region)
+                if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C++ struct assignment type')
+                local[ref]=(copy_struct(value,t,region),t);return region
             if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
                 target=children[0];ref=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')=='MemberExpr' and not target.get('isArrow') and len(target.get('inner',[]))==1 and target['inner'][0].get('kind')=='DeclRefExpr':
