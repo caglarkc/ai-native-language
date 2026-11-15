@@ -685,3 +685,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Swift ortak ProjectState/heap scalar alanlı `ObjectHandle`, `newObject`, `objectFields` ve sahipliği doğrulayan `objectHandle` eklendi; iki public giriş değiştirilen alanı Swift smoke'ta 42/42 okudu. Boş başlangıç state'inde Swift boş sözlük literal hatası giderildi. Nullable/karmaşık alan, public list/dict, dynamic referanslar ve kapsamlı doğrulama açık.
 
 - Swift shared ProjectState `newList`/`listItems` ve `dynamicValue`, bool/i32/i64/f64 ve scalar etiketli dynamic listeleri kabul eder; Unicode/bool heterojen liste iki public girişte Swift smoke true/true verdi (CFG derleyici uyarıları mevcut). bigint/nested liste, dynamic referans, dictionary public ABI ve kapsamlı doğrulama eksik.
+
+- Swift ortak ProjectState scalar/dynamic `DictionaryHandle`, `newDictionary`, `dictionaryItems` ve heap sahipliği doğrulayan `dictionaryHandle` sağlar; Unicode/bool dynamic sözlük iki public girişte Swift smoke true/true verdi. bigint/nested dictionary, dynamic referans, hostile-host ve kapsamlı doğrulama açık.

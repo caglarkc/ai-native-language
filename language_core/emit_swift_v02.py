@@ -19,7 +19,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Swift nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -175,7 +176,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', .'+variant(scope[op['value']])+'('+v(op['value'])+'))'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(try _dynamicUnbox('+v(op['value'])+', '+text(repr(t))+'))'
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew()'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='try _heap.dictNew('+text(op['element'].kind)+')'
             elif kind=='dictLength': t=Type('i32');expression='try _heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='try _heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='try _heap.dictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -223,16 +224,16 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
            'public final class Obj { let id:Int; let kind:String; var fields:[String:Value]; init(_ id:Int,_ kind:String,_ fields:[String:Value]) { self.id=id; self.kind=kind; self.fields=fields } }',
            'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
-           'public final class Dict { let id:Int; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int) { self.id=id } }',
+           'public final class Dict { let id:Int; let kind:String; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int,_ kind:String) { self.id=id; self.kind=kind } }',
            'fileprivate final class Heap {',
-           '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]; var objects:[ObjectIdentifier:Obj]=[:]',
+           '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]; var objects:[ObjectIdentifier:Obj]=[:]; var dictionaries:[ObjectIdentifier:Dict]=[:]',
            '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
            '    func objectClass(_ o:Obj?) throws -> String { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; return o.kind }',
            '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,kind,fields); objects[ObjectIdentifier(o)]=o; log("allocate",o.id,kind); return o }',
            '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
            '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
-           '    func dictNew() throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence); log("dict_new",d.id); return d }',
+           '    func dictNew(_ kind:String) throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence,kind); dictionaries[ObjectIdentifier(d)]=d; log("dict_new",d.id); return d }',
            '    func dictLength(_ d:Dict?) throws -> Int32 { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; log("dict_length",d.id); return Int32(d.values.count) }',
            '    func dictKeyAt(_ d:Dict?,_ i:Int32) throws -> [Int32]? { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; if i<0 || Int(i)>=d.order.count { throw VMError.thrown("python.IndexError") }; log("dict_key_at",d.id,"",Int(i)); return d.order[Int(i)] }',
            '    func dictContains(_ d:Dict?,_ k:[Int32]?) throws -> Bool { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; log("dict_contains",d.id); return d.values[k!] != nil }',
@@ -289,6 +290,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
             else: lines.append('    if case let .unicode(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 && a.allSatisfy({ $0>=0 && $0<=1114111 }) { return value } }; throw VMError.thrown("INVALID_GLOBAL")')
         lines.extend(['  default: throw VMError.thrown("INVALID_GLOBAL")','} }',
+          'public final class DictionaryHandle { fileprivate let owner:Heap; fileprivate let value:Dict; fileprivate init(_ owner:Heap,_ value:Dict) { self.owner=owner; self.value=value } }',
           'public final class ObjectHandle { fileprivate let owner:Heap; fileprivate let value:Obj; fileprivate init(_ owner:Heap,_ value:Obj) { self.owner=owner; self.value=value } }',
           'public final class ProjectState { fileprivate let heap=Heap(); fileprivate var globals:[String:Value]=[:]; fileprivate let contract='+text(contract),
           '  public init(_ initial:[String:Value]) throws { if initial.count != '+str(len(global_manifest['globals']))+' { throw VMError.thrown("INVALID_GLOBAL") }'])
@@ -303,8 +305,8 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
     execute_args=list(args)
     if global_manifest is not None: execute_args+=['_ _state:ProjectState']
     lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in execute_args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    values=', '.join(v(op['id'])+('.value' if op['type'].kind=='ref' else '') for op in inputs)
-    args=['_ '+v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else typename(op['type'])) for op in inputs]
+    values=', '.join(v(op['id'])+('.value' if op['type'].kind in ('ref','dict') else '') for op in inputs)
+    args=['_ '+v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
@@ -321,6 +323,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
             lines.append('    if '+arg+'.owner !== heap || !['+', '.join(text(cid) for cid in allowed)+'].contains('+arg+'.value.kind) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+    for op in inputs:
+        if op['type'].kind=='dict':
+            arg=v(op['id']);lines.append('    if '+arg+'.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
     lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
