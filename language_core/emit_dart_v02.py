@@ -17,7 +17,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'void'}
@@ -259,6 +261,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 upper='255' if kind=='bytes' else '65535' if kind=='text' else '1114111';lines.append('    if(value is! List<int> || value.length>1000000 || value.any((x)=>x<0 || x>'+upper+')) throw ArgumentError("invalid global"); return List<int>.unmodifiable(value);')
             lines.append('  }')
         lines.extend(['  throw ArgumentError("unknown global");', '}',
+          'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
           'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> globals={}; final String contract='+text(contract)+';',
           '  ProjectState(Map<String,Object?> initial) { if(initial.length!='+str(len(global_manifest['globals']))+') throw ArgumentError("invalid globals");'])
         for declaration in global_manifest['globals']:
@@ -271,6 +274,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
+    args=[('ObjectHandle ' if op['type'].kind=='ref' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['ProjectState projectState']; values+=(', ' if values else '')+'projectState'
     if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
@@ -284,8 +288,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             lines.append('  if ('+arg+'!=null) '+arg+'=List<int>.unmodifiable('+arg+');')
     if global_manifest is not None: lines.append('  if(projectState.contract!='+text(contract)+') throw ArgumentError("invalid project state"); _state=projectState; _heap=projectState.heap; final eventStart=_heap.events.length;')
     else: lines.append('  _heap=Heap();')
+    for op in inputs:
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+            lines.append('  if(!identical('+arg+'._owner,_heap) || !<String>{'+', '.join(text(cid) for cid in allowed)+'}.contains('+arg+'._value.kind)) throw ArgumentError("invalid object handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ '  try { final value=_execute('+', '.join(v(op['id']) for op in inputs)+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+('._value' if op['type'].kind=='ref' else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
