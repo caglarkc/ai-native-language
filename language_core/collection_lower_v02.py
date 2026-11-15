@@ -153,3 +153,17 @@ def stride_copy(region, ident, array, element, start, end, step):
                             {'op':'add','id':next_cursor,'left':cursor,'right':delta},{'op':'add','id':next_count,'left':count,'right':one}],
                     'next':[next_cursor,next_count]}])
     return result,count_final
+
+
+def stride_unicode(region, ident, text, start, end, step):
+    """Copy Unicode code points along a proved i32-indexed progression."""
+    empty,delta,cursor,result_cursor,value,result_value,test,point,next_cursor,next_value=(ident() for _ in range(10))
+    region.extend([{'op':'unicode','id':empty,'points':[]},
+                   {'op':'const','id':delta,'type':{'kind':'i32'},'value':str(step)},
+                   {'op':'loop','state':[{'id':cursor,'initial':start,'result':result_cursor},{'id':value,'initial':empty,'result':result_value}],
+                    'condition':[{'op':'lt','id':test,'left':cursor if step>0 else end,'right':end if step>0 else cursor}],'test':test,
+                    'body':[{'op':'unicodeAt','id':point,'text':text,'index':cursor},
+                            {'op':'unicodeConcat','id':next_value,'left':value,'right':point},
+                            {'op':'add','id':next_cursor,'left':cursor,'right':delta}],
+                    'next':[next_cursor,next_value]}])
+    return result_value

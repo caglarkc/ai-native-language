@@ -7,7 +7,7 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy
+from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Python nominal namespace')
@@ -438,13 +438,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             value,kind=expr(node.value,region,scope,depth+1)
             if isinstance(node.slice,ast.Slice):
                 if kind=='unicode' and node.slice.lower is None and node.slice.upper is None and node.slice.step is None: return value,kind
-                if not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python slice operand')
+                if kind!='unicode' and not kind.startswith('list:'): fail('UNSUPPORTED_FEATURE','Python slice operand')
                 step=node.slice.step;stride=1
                 if step is not None and not (isinstance(step,ast.Constant) and step.value is None):
                     try: stride=ast.literal_eval(step)
                     except (ValueError,TypeError,SyntaxError,MemoryError,RecursionError): fail('UNSUPPORTED_FEATURE','Python slice step')
                     if type(stride) is not int or stride==0: fail('UNSUPPORTED_FEATURE','Python slice step')
-                if stride!=1:
+                if stride!=1 or kind=='unicode':
                     operands=[]
                     for part in (node.slice.lower,node.slice.upper):
                         if part is None or isinstance(part,ast.Constant) and part.value is None: operands.append(None);continue
@@ -452,7 +452,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         if bt=='bool': bound=bool_as_integer(bound,'i32',region);bt='i32'
                         if bt not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','Python slice bound type')
                         operands.append((bound,bt))
-                    length=ident();array=ident();zero=ident();region.extend([{'op':'load','id':length,'object':value,'field':'length'},{'op':'load','id':array,'object':value,'field':'data'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
+                    length=ident();zero=ident()
+                    if kind=='unicode': array=value;region.append({'op':'unicodeLength','id':length,'text':value})
+                    else: array=ident();region.extend([{'op':'load','id':length,'object':value,'field':'length'},{'op':'load','id':array,'object':value,'field':'data'}])
+                    region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
                     if stride>0:
                         start=zero if operands[0] is None else normalize_bound(region,ident,*operands[0],length)
                         end=length if operands[1] is None else normalize_bound(region,ident,*operands[1],length)
@@ -460,9 +463,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         minus_one=ident();last=ident();region.extend([{'op':'const','id':minus_one,'type':{'kind':'i32'},'value':'-1'},{'op':'add','id':last,'left':length,'right':minus_one}])
                         start=last if operands[0] is None else normalize_reverse_bound(region,ident,*operands[0],length)
                         end=minus_one if operands[1] is None else normalize_reverse_bound(region,ident,*operands[1],length)
+                    stride=max(-1000001,min(1000001,stride))
+                    if kind=='unicode': return stride_unicode(region,ident,value,start,end,stride),'unicode'
                     element=kind[5:];stored='dynamic' if element=='unicode' else element
                     if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python slice element type')
-                    stride=max(-1000001,min(1000001,stride));result_array,size=stride_copy(region,ident,array,descriptor(stored),start,end,stride);result=ident();region.append({'op':'alloc','id':result,'class':list_specs[element],'fields':{'data':result_array,'length':size}});return result,kind
+                    result_array,size=stride_copy(region,ident,array,descriptor(stored),start,end,stride);result=ident();region.append({'op':'alloc','id':result,'class':list_specs[element],'fields':{'data':result_array,'length':size}});return result,kind
                 array,length,start,end=slice_range(node.slice,value,region,scope,depth);element=kind[5:];stored='dynamic' if element=='unicode' else element
                 if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python slice element type')
                 result_array,size=copy_range(region,ident,array,descriptor(stored),start,end);result=ident();region.append({'op':'alloc','id':result,'class':list_specs[element],'fields':{'data':result_array,'length':size}});return result,kind
