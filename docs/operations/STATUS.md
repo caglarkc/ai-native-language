@@ -1789,3 +1789,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - Kotlin single/multi-entry project output now generates owned typed address handles, a shared class union, scalar array/known-field factories and host read/write/advance/invalidation. Minimal project source generation was checked; no Kotlin compiler was available, so syntax, host execution and conformance remain unverified.
 
 - C# single/multi-entry project source now generates owned typed address handles, shared class contracts, scalar array/known-field factories and host read/write/advance/invalidation. Minimal project source generation was checked; no C# compiler was available, so generated syntax, host execution and conformance remain unverified.
+
+- Go native-address arrays now initialize nullable elements as typed nil address pointers, avoiding an untyped-nil assertion when such an element is loaded. P smoke and Go source generation passed; execution of this case remains deferred.
