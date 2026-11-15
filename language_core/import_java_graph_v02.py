@@ -51,8 +51,10 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None):
         symbols={}
         for name,item in metadata['symbols'].items():
             owner=name.split('(',1)[0].rsplit('.',1)[0]
-            if owner not in current: fail('UNRESOLVED_BINDING','Java method owner')
-            symbols[name]={'id':item['id'],'public':item['public'],'source':current[owner]}
+            sources_for_owner=[candidate for candidate in current if owner==candidate or owner.startswith(candidate+'.')]
+            if not sources_for_owner: fail('UNRESOLVED_BINDING','Java method owner')
+            source_owner=max(sources_for_owner,key=len)
+            symbols[name]={'id':item['id'],'public':item['public'],'source':current[source_owner]}
         record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':imports})
         record['exports'].append({'name':entry['signature'],'sourceManifestHash':hashlib.sha256(canonical(selected)).hexdigest(),'sourceManifest':selected,'symbols':symbols,'program':program})
     for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
