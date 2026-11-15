@@ -150,6 +150,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 obj,name,t=object_member(node,scope);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
             array,element,index=array_member(node,scope,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,element
         if k=='UnaryExpression':
+            if node['operator']=='typeof':
+                _,kind=expression(node['argument'],region,scope,depth+1)
+                name={'i32':'number','bool':'boolean','text':'string'}.get(kind)
+                if kind.startswith(('array:','object:')): name='object'
+                if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
+                out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
             if node['operator']=='-' and node['argument'].get('type')=='Literal':
                 x=node['argument'].get('value')
                 if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')

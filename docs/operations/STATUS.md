@@ -1201,3 +1201,5 @@ Python collection and primitive annotations now reject known project-global or s
 The Python source adapter rejects an entry name that would shadow its `ExceptionValue` payload type. A bare `raise IndexError()` also produced an empty native message in the basic adapter check; other builtin exception message mappings remain incomplete.
 
 Python CFG iteration now also accepts supported `str` values and iterates their stored Unicode code points, with the same bounded control-flow rules as list iteration. A continue example over `a😀b` returned 2 in P, native Python adapter and Node output. Custom string subclasses, arbitrary iterator protocols and general loop-variable lifetime semantics remain unsupported.
+
+The closed JavaScript/TypeScript subset now lowers `typeof` for its supported number, boolean, string, array and plain-object values after evaluating the operand. A number/array example returned true in P and Node. Undeclared identifiers, functions, undefined, bigint, symbol and other JavaScript types remain outside this path.
