@@ -257,7 +257,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','ForStatement'): return True
+                    if item.get('type') in ('WhileStatement','ForStatement','TryStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False

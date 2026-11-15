@@ -1107,3 +1107,5 @@ The bounded Ruby, PHP, C# and Kotlin CFG source paths now use lexical cleanup st
 Python functions without loops can now use the CFG path when a try region assigns a local or returns from finally, cases previously rejected by the straight-line path. Minimal examples returned 42 for mutation in finally (P and Python output) and for a finally return overriding a pending return (P). Existing CFG profile restrictions still apply.
 
 Java methods with local assignments inside try now select the shared CFG path even without a loop, avoiding isolated-region local state. One no-loop int assignment/finally example returned 42 in P and compiled Java output. Unsupported try-local declarations and other CFG restrictions remain explicit.
+
+JavaScript/TypeScript functions containing try/finally now use the CFG path even without a loop. A bounded JavaScript int example with local cleanup mutation returned 42 in P and Node. Catch and the other source profile restrictions remain unsupported.
