@@ -130,12 +130,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         noncopy=set(class_specs)-rust_copy_classes
         if noncopy:
             for function in units:
-                pending=[function];owned_names=set();ambiguous=False
+                pending=[function];owned_names=set();ambiguous=False;inferred_local=False
                 while pending:
                     item=pending.pop();pending.extend(children(item))
                     if item['type'] in ('parameter','let_declaration'):
                         types=[part['node'] for part in item['children'] if part['field']=='type']
                         names=[part['node'] for part in item['children'] if part['field']=='pattern']
+                        if item['type']=='let_declaration' and not types: inferred_local=True
                         if len(types)==1 and types[0]['type']=='type_identifier' and text(types[0]) in noncopy:
                             if len(names)!=1 or names[0]['type']!='identifier' or text(names[0]) in owned_names: ambiguous=True
                             else: owned_names.add(text(names[0]))
@@ -151,7 +152,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 for references in uses.values():
                     for offset,move,in_loop in references:
                         if move and (in_loop or any(other>offset for other,_,_ in references)): unsafe_owned=True
-                if has_control and unsafe_owned: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with ownership moves')
+                if has_control and (unsafe_owned or inferred_local): fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with ownership moves or inferred locals')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
         statics=[];instance_members=[];class_names=set()
@@ -1253,11 +1254,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             kind=statement['type'];parts=children(statement)
             if kind=='let_declaration':
                 if loop: fail('UNSUPPORTED_FEATURE','Rust loop local scope')
-                target=field(statement,'pattern');type_node=field(statement,'type');value_node=field(statement,'value');name=text(target)
+                target=field(statement,'pattern');type_nodes=[part['node'] for part in statement['children'] if part['field']=='type'];value_node=field(statement,'value');name=text(target)
                 modifiers=[x for x in parts if x['type']=='mutable_specifier']
-                if target['type']!='identifier' or len(modifiers)>1 or len(parts)!=3+len(modifiers) or name in scope or name in functions: fail('UNSUPPORTED_FEATURE','Rust local declaration')
+                if len(type_nodes)>1 or target['type']!='identifier' or len(modifiers)>1 or len(parts)!=2+len(type_nodes)+len(modifiers) or name in scope or name in functions: fail('UNSUPPORTED_FEATURE','Rust local declaration')
                 value,t=expression(value_node,region,scope,depth+1)
-                if t!=check_type(type_node): fail('UNSUPPORTED_FEATURE','Rust local conversion')
+                if type_nodes and t!=check_type(type_nodes[0]): fail('UNSUPPORTED_FEATURE','Rust local conversion')
                 value=rust_copy(value,t,region);scope[name]=(value,t);mutable[name]=bool(modifiers)
                 if mutable[name] and t.startswith('class:'): mutable_refs.add(value)
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
