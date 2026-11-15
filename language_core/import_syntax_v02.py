@@ -343,7 +343,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     class_ids={name:class_id(name) for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
     def descriptor(kind):
         if kind=='luakey': return {'kind':'dynamic'}
-        if kind=='rustunit': return {'kind':'bool'}
+        if kind=='rustunit': return {'kind':'unit'}
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
@@ -519,7 +519,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
         if language=='rust' and kind=='unit_expression':
-            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':True});return out,'rustunit'
+            return None,'rustunit'
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if language=='csharp' and kind=='interpolated_string_expression':
@@ -886,6 +886,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return out,'bool'
             if language=='csharp' and {lt,rt}=={'i32','i64'}:
                 left=source_convert(left,lt,'i64',region);right=source_convert(right,rt,'i64',region);lt=rt='i64'
+            if language=='rust' and equality and lt==rt=='rustunit':
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':operator=='=='});return out,'bool'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
             if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
@@ -920,6 +922,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     values.append((value,kind))
                 fid,expected,returns=functions[key]
                 if [t for _,t in values]!=expected: fail('INVALID_PROGRAM','Rust method signature')
+                if returns=='rustunit': region.append({'op':'callUnit','callee':fid,'args':[value for value,_ in values]});return None,returns
                 out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[value for value,_ in values]});return out,returns
             arguments=children(field(node,'arguments'))
             if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Rust intrinsic arguments')
@@ -1081,6 +1084,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if len(parts)!=len(expected): fail('INVALID_PROGRAM','source call signature')
             if language=='csharp': parts=[(source_convert(value,t,want,region),want) for (value,t),want in zip(parts,expected)]
             if [t for _,t in parts]!=expected: fail('INVALID_PROGRAM','source call signature')
+            if language=='rust' and returns=='rustunit': region.append({'op':'callUnit','callee':fid,'args':[x for x,_ in parts]});return None,returns
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in parts]});return out,returns
         fail('UNSUPPORTED_FEATURE','source expression')
     def return_region(node,scope,returns,depth=0,*,explicit=False,implicit=False):
@@ -1093,7 +1097,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             return return_region(parts[0],scope,returns,depth+1,explicit=explicit,implicit=implicit)
         if k in ('return_statement','return_expression'):
             if language=='rust' and returns=='rustunit' and not parts:
-                out=ident();return [{'op':'const','id':out,'type':{'kind':'bool'},'value':True},{'op':'return','value':out}]
+                return [{'op':'returnUnit'}]
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source return form')
             return return_region(parts[0],scope,returns,depth+1,explicit=True,implicit=implicit)
         if k in ('if_statement','if_expression'):
@@ -1112,6 +1116,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(returns)});value=result;t=returns
         if language=='csharp': value=source_convert(value,t,returns,region);t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
+        if language=='rust' and t=='rustunit': region.append({'op':'returnUnit'});return region
         if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
         region.append({'op':'return','value':value});return region
     def csharp_block(node,scope,mutable,returns,depth=0,*,loop=False):
@@ -1267,6 +1272,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if len(type_nodes)>1 or target['type']!='identifier' or len(modifiers)>1 or len(parts)!=2+len(type_nodes)+len(modifiers) or name in scope or name in functions: fail('UNSUPPORTED_FEATURE','Rust local declaration')
                 value,t=expression(value_node,region,scope,depth+1)
                 if type_nodes and t!=check_type(type_nodes[0]): fail('UNSUPPORTED_FEATURE','Rust local conversion')
+                if t=='rustunit': fail('UNSUPPORTED_FEATURE','Rust unit local')
                 value=rust_copy(value,t,region);scope[name]=(value,t);mutable[name]=bool(modifiers)
                 if mutable[name] and t.startswith('class:'): mutable_refs.add(value)
             elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
@@ -1799,9 +1805,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         else: lowered=return_region(body,scope,returns)
         if record['constructor']: lowered.append({'op':'returnUnit'})
         if language=='rust' and returns=='rustunit':
-            result=ident();lowered.extend([{'op':'const','id':result,'type':{'kind':'bool'},'value':True},{'op':'return','value':result}])
+            lowered.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
     args=[rust_copy(item['id'],kind,entry_setup) if language=='rust' and kind.startswith('class:') else item['id'] for item,kind in zip(inputs,kinds)]
+    call={'op':'callUnit','callee':fid,'args':args} if language=='rust' and returns=='rustunit' else {'op':'call','id':out,'callee':fid,'args':args}
     finish={'op':'returnUnit'} if language=='rust' and returns=='rustunit' else {'op':'return','value':out}
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+move_definitions+inputs+entry_setup+[{'op':'call','id':out,'callee':fid,'args':args},finish]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+move_definitions+inputs+entry_setup+[call,finish]})
