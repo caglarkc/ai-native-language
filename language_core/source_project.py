@@ -14,11 +14,11 @@ from .import_python import import_python as python01
 from .import_python_v02 import import_python as python_heap02
 from .import_python_str_v02 import import_python as python_unicode02
 from .import_c import import_c
-from .import_javascript_v02 import import_javascript
+from .import_javascript_ast_v02 import import_javascript
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
-    ('javascript','0.2','javascript-i32'): 'JavaScript closed i32/boolean function subset',
+    ('javascript','0.2','javascript-i32'): 'JavaScript Acorn-bound i32/boolean function subset',
     ('java','0.1','java-scalar'): 'Java single-file bound scalar subset',
     ('java','0.2','java-region'): 'Java single-file bound region subset',
     ('python','0.1','python-portable'): 'Python portable numeric bridge subset',

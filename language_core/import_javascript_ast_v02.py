@@ -1,0 +1,178 @@
+"""Acorn-bound JavaScript subset importer for explicit i32/boolean profiles.
+
+Inputs are signed i32 Numbers excluding -0 or booleans. JS arithmetic is only
+accepted when ToInt32 is explicit; all unhandled syntax and bindings are rejected.
+"""
+import json
+import re
+import secrets
+import shutil
+import subprocess
+from pathlib import Path
+from .codec import fail
+from .schema_v02 import validate
+
+
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None):
+    if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
+    executable=node or shutil.which('node')
+    if not executable: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
+    parser=Path(__file__).parent/'javascript'/'parse.cjs'
+    if not (parser.parent/'node_modules'/'acorn'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','Acorn parser dependency unavailable')
+    try: result=subprocess.run([executable,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','JavaScript parser deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
+    if result.returncode: fail('INVALID_FORMAT','JavaScript parse failed or parser unavailable')
+    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','JavaScript AST size')
+    try: tree=json.loads(result.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
+    if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
+    def sig(value):
+        if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','JavaScript signature')
+        return value['params'],value['returns']
+    entry_sig=sig({'params':signature['params'],'returns':signature['returns']})
+    helpers=signature.get('helpers',{})
+    if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','JavaScript helper signatures')
+    nodes=tree.get('body')
+    if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
+    fn_names=[n['id']['name'] for n in nodes]
+    if len(fn_names)!=len(set(fn_names)): fail('INVALID_PROGRAM','duplicate JavaScript function')
+    if entry_name is None:
+        if len(nodes)!=1: fail('UNSUPPORTED_FEATURE','JavaScript entry selection')
+        entry_name=fn_names[0]
+    if entry_name not in fn_names or set(helpers)!=set(fn_names)-{entry_name}: fail('UNRESOLVED_BINDING','JavaScript function signatures')
+    issued=set()
+    def ident():
+        while True:
+            x=secrets.token_hex(16)
+            if x!='0'*32 and x not in issued: issued.add(x);return x
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();signatures={}
+    for n in nodes:
+        name=n['id']['name'];args,returns=entry_sig if name==entry_name else sig(helpers[name])
+        if len(n['params'])!=len(args) or any(x.get('type')!='Identifier' for x in n['params']): fail('UNSUPPORTED_FEATURE','JavaScript parameters')
+        names=[p['name'] for p in n['params']]
+        if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
+        signatures[name]=(ident(),args,returns)
+    def expression(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
+        k=node.get('type')
+        if k=='Identifier':
+            if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
+            return scope[node['name']]
+        if k=='Literal':
+            x=node.get('value')
+            if type(x) is bool: kind='bool'
+            elif type(x) is int and 0<=x<(1<<31): kind='i32'
+            else: fail('UNSUPPORTED_FEATURE','JavaScript literal')
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':kind},'value':x if kind=='bool' else str(x)});return out,kind
+        if k=='UnaryExpression':
+            if node['operator']=='-' and node['argument'].get('type')=='Literal':
+                x=node['argument'].get('value')
+                if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
+            if node['operator']=='!':
+                value,t=expression(node['argument'],region,scope,depth+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+                out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
+        if k=='BinaryExpression':
+            operator=node['operator']
+            if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
+                inner=node['left']
+                if inner.get('type')!='BinaryExpression' or inner['operator'] not in ('+','-'): fail('UNSUPPORTED_FEATURE','JavaScript ToInt32 operation')
+                left,lt=expression(inner['left'],region,scope,depth+1);right,rt=expression(inner['right'],region,scope,depth+1)
+                if lt!='i32' or rt!='i32': fail('INVALID_PROGRAM','JavaScript arithmetic types')
+                out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
+            if operator in ('===','!==','<','>','<=','>='):
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt!=rt or operator not in ('===','!==') and lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
+                if operator in ('>','<='): left,right=right,left
+                out=ident();region.append({'op':'eq' if operator in ('===','!==') else 'lt','id':out,'left':left,'right':right})
+                if operator in ('!==','<=','>='):
+                    inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                return out,'bool'
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
+            name=node['callee']['name']
+            if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
+            fid,expected,returns=signatures[name];args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
+            if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','JavaScript call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        fail('UNSUPPORTED_FEATURE','JavaScript expression')
+    definitions=[]
+    for fn in nodes:
+        name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
+        for param,t in zip(fn['params'],kinds):
+            pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
+        top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
+        def body_list(node):
+            if node is None: return []
+            return node['body'] if node.get('type')=='BlockStatement' else [node]
+        def has_assignment(node):
+            stack=[node]
+            while stack:
+                item=stack.pop()
+                if isinstance(item,dict):
+                    if item.get('type') in ('AssignmentExpression','UpdateExpression'): return True
+                    stack.extend(item.values())
+                elif isinstance(item,list): stack.extend(item)
+            return False
+        def statements(items,scope,mutable,depth=0,*,branch=False,loop=False):
+            if depth>64: fail('RESOURCE_LIMIT','JavaScript control depth')
+            expansion[0]+=len(items)
+            if expansion[0]>20000: fail('RESOURCE_LIMIT','JavaScript control expansion')
+            region=[]
+            for position,item in enumerate(items):
+                k=item.get('type')
+                if k=='ReturnStatement':
+                    if item.get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript undefined return')
+                    value,t=expression(item['argument'],region,scope)
+                    if t!=returns: fail('INVALID_PROGRAM','JavaScript return type')
+                    region.append({'op':'return','value':value});break
+                if k=='VariableDeclaration':
+                    if id(item) not in allowed_decls or loop or item['kind'] not in ('let','const'): fail('UNSUPPORTED_FEATURE','JavaScript declaration scope')
+                    for declaration in item['declarations']:
+                        target=declaration['id']
+                        if target.get('type')!='Identifier' or declaration.get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript declaration')
+                        var=target['name']
+                        if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
+                        value,t=expression(declaration['init'],region,scope);scope[var]=(value,t);mutable[var]=item['kind']=='let'
+                elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
+                    assignment=item['expression'];target=assignment['left']
+                    if assignment['operator']!='=' or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
+                    var=target['name']
+                    if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
+                    if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
+                    value,t=expression(assignment['right'],region,scope)
+                    if t!=scope[var][1]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
+                    scope[var]=(value,t)
+                elif k=='IfStatement':
+                    condition,t=expression(item['test'],region,scope)
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+                    yes=body_list(item['consequent']);no=body_list(item['alternate'])
+                    if has_assignment(item) and not loop:
+                        tail=items[position+1:]
+                        region.append({'op':'if','condition':condition,'then':statements(yes+tail,dict(scope),dict(mutable),depth+1),'else':statements(no+tail,dict(scope),dict(mutable),depth+1)})
+                        return region
+                    region.append({'op':'if','condition':condition,'then':statements(yes,dict(scope),dict(mutable),depth+1,branch=True,loop=loop),'else':statements(no,dict(scope),dict(mutable),depth+1,branch=True,loop=loop)})
+                elif k=='WhileStatement':
+                    if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop in branch')
+                    names=list(scope);state=[];inner={}
+                    for variable in names:
+                        initial,t=scope[variable];slot=ident();done=ident();state.append({'id':slot,'initial':initial,'result':done});inner[variable]=(slot,t)
+                    condition=[];test,t=expression(item['test'],condition,inner)
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+                    body_scope=dict(inner);body=statements(body_list(item['body']),body_scope,dict(mutable),depth+1,loop=True)
+                    region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[x][0] for x in names]})
+                    for variable,state_item in zip(names,state): scope[variable]=(state_item['result'],scope[variable][1])
+                else: fail('UNSUPPORTED_FEATURE','JavaScript statement')
+            return region
+        body=statements(top,scope,mutable)
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
+    entry_id,entry_kinds,entry_return=signatures[entry_name]
+    input_nodes=[{'op':'input','id':ident(),'type':{'kind':t}} for t in entry_kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':definitions+input_nodes+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
