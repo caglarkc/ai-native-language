@@ -65,10 +65,33 @@ def _target(target):
     return _TARGETS[target]
 
 
-def emit_source(program, target):
-    """Generate unbound source from P alone; dependency validation is separate."""
+def emit_source(program, target, *, effect_manifest=None, global_manifest=None):
+    """Generate P source with explicit optional effect and global contracts."""
     emitter, _, _, _, _ = _target(target)
-    return emitter(program)
+    return emitter(program,effect_manifest=effect_manifest,global_manifest=global_manifest)
+
+
+def emit_collection_entry_source(collection,module,name,target):
+    """Emit one source-bound entry with its declared state/effect contracts.
+
+    This does not execute initializers or bind adapters. The caller must provide
+    the returned initial state and the explicitly authorized adapter artifacts.
+    """
+    from .multi_project_v02 import validate_collection
+    from .shared_project_v02 import decode_initial_state
+    from .java_build_v02 import effect_manifest_from_build
+    validate_collection(collection,allow_initializers=True)
+    if collection.get('initializers'): fail('UNSUPPORTED_FEATURE','entry emission requires project initialization')
+    matches=[entry for item in collection['modules'] if item['name']==module for entry in item['exports'] if entry['name']==name]
+    if len(matches)!=1: fail('UNRESOLVED_BINDING','public entry')
+    entry=matches[0];source_manifest=entry.get('sourceManifest',{});effect_manifest=None
+    if isinstance(source_manifest,dict) and source_manifest.get('sourceLevel') in (17,21) and 'build' in source_manifest:
+        declared=effect_manifest_from_build(source_manifest['build'],entry['program'])
+        if declared['effects']: effect_manifest=declared
+    global_manifest=None
+    if 'state' in collection: global_manifest,_=decode_initial_state(collection['state'])
+    source=emit_source(entry['program'],target,effect_manifest=effect_manifest,global_manifest=global_manifest)
+    return {'source':source,'target':target,'effectManifest':effect_manifest,'globalManifest':global_manifest,'initialState':collection.get('state'),'status':'unverified'}
 
 
 def emit_bound(program, target, manifest, core, artifacts, *, runtime_artifact=None):
