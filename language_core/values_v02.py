@@ -415,20 +415,57 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor);value=obj['iterator_symbol']
-            if value is not None: self._log(('js_iterator_symbol_get',ref.object_id));return value
+            if value is not None:
+                self._log(('js_iterator_symbol_get',ref.object_id))
+                if isinstance(value,JSForwardAccessor):
+                    if value.getter is None: return DynamicValue(Type('jsundefined'),None)
+                    if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
+                    return value.getter.invoke(ref)
+                return value
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_get',ref.object_id));return DynamicValue(Type('jsundefined'),None)
     def js_object_has_own_iterator_symbol(self,ref):
         obj=self._js_object(ref);self._log(('js_iterator_symbol_has',ref.object_id));return obj['iterator_symbol'] is not None
     def js_object_set_iterator_symbol(self,ref,value):
-        obj=self._js_object(ref);self._check(Type('dynamic'),value)
+        obj=self._js_object(ref);self._check(Type('dynamic'),value);cursor=ref
+        while cursor is not None:
+            candidate=self._js_object(cursor);descriptor=candidate['iterator_symbol']
+            if isinstance(descriptor,JSForwardAccessor):
+                self._log(('js_iterator_symbol_set',ref.object_id))
+                if descriptor.setter is not None:
+                    if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
+                    descriptor.setter.invoke(ref,value)
+                return
+            if descriptor is not None: break
+            cursor=candidate['prototype']
         if obj['iterator_symbol'] is None and (len(obj['properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_set',ref.object_id))
         if obj['iterator_symbol'] is None: self._dict_key_units+=1
         obj['iterator_symbol']=value
+    def js_object_define_iterator_symbol(self,ref,value):
+        obj=self._js_object(ref);self._check(Type('dynamic'),value);old=obj['iterator_symbol']
+        if old is None and (len(obj['properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+        self._log(('js_iterator_symbol_define',ref.object_id))
+        if old is None: self._dict_key_units+=1
+        elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
+        obj['iterator_symbol']=value
+    def js_object_define_callable_iterator_accessor(self,ref,mode,callback,captures):
+        if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
+        obj=self._js_object(ref);old=obj['iterator_symbol'];fresh=old is None
+        if fresh and (len(obj['properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+        getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
+        previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
+        descriptor=JSForwardAccessor(target if mode=='get' else getter,target if mode=='set' else setter)
+        size=_js_accessor_size(descriptor.getter)+_js_accessor_size(descriptor.setter)
+        if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
+        self._log(('js_iterator_symbol_accessor',ref.object_id,mode));obj['iterator_symbol']=descriptor;self._js_accessor_units+=size-previous
+        if fresh: self._dict_key_units+=1
     def js_object_delete_iterator_symbol(self,ref):
         obj=self._js_object(ref);self._log(('js_iterator_symbol_delete',ref.object_id))
-        if obj['iterator_symbol'] is not None: obj['iterator_symbol']=None;self._dict_key_units-=1
+        old=obj['iterator_symbol']
+        if old is not None:
+            obj['iterator_symbol']=None;self._dict_key_units-=1
+            if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
     def js_require_object(self,value):
         kind,ref=self._js_value(value)
