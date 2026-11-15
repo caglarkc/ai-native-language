@@ -88,7 +88,8 @@ def emit_java(program):
                     t=scope[item['initial']]; local[item['id']]=t
                     emitted.append(indent+typename(t)+' '+v(item['id'])+' = '+v(item['initial'])+';')
                 emitted.append(indent+'while (true) {')
-                emitted.extend(lower(op['condition'],local,indent+'  ',allow_return=False))
+                if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','Java 0.2 unconditional loop condition completion')
+                emitted.extend(lower(op['condition'],local,indent+'  ',top=top,allow_return=allow_return))
                 emitted.append(indent+'  if (!'+v(op['test'])+') break;')
                 body_scope=dict(local)
                 emitted.extend(lower(op['body'],body_scope,indent+'  ',top=top,allow_return=allow_return))
