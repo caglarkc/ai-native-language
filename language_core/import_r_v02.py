@@ -215,7 +215,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             out=ident();region.append({'op':'dynamicUnbox','id':out,'value':value,'type':descriptor(returns)});value=out;t=returns
         if t!=returns: fail('INVALID_PROGRAM','R return type')
         region.append({'op':'return','value':value});return region
-    def list_block(node,scope,returns):
+    def list_block(node,scope,returns,*,implicit=True):
         parts=children(node);region=[]
         for index,item in enumerate(parts):
             if item['type']=='binary_operator' and item.get('operator')=='<-':
@@ -231,7 +231,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                     if target['type']!='identifier' or member['type']!='identifier' or text(target) not in scope: fail('UNSUPPORTED_FEATURE','R list replacement target')
                     obj,t=scope[text(target)];name=text(member)
                     if t=='env':
-                        if index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
+                        if implicit and index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
                         value,kind=expression(right,region,scope);key=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]})
                         if kind!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
                         region.append({'op':'dictSet','dict':obj,'key':key,'value':value});continue
@@ -246,8 +246,8 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                             loaded=ident();region.append({'op':'load','id':loaded,'object':obj,'field':field_name});copied[field_name]=loaded
                     replacement=ident();region.append({'op':'alloc','id':replacement,'class':class_ids[t.split(':',1)[1]],'fields':copied});scope[text(target)]=(replacement,t)
                 else: fail('UNSUPPORTED_FEATURE','R assignment target')
-                if index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
-            elif index==len(parts)-1: region.extend(statement(item,scope,returns))
+                if implicit and index==len(parts)-1: fail('UNSUPPORTED_FEATURE','R assignment implicit return')
+            elif implicit and index==len(parts)-1: region.extend(statement(item,scope,returns))
             else: fail('UNSUPPORTED_FEATURE','R list block statement')
         return region
     definitions=[]
@@ -274,17 +274,14 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         def cfg_leaf(item,local,depth):
             source=item['source']
             if item['kind']=='return': return statement(source,local,returns,depth)
-            left=field(source,'lhs');right=field(source,'rhs');name=text(left)
-            if left['type']!='identifier' or name not in local: fail('UNSUPPORTED_FEATURE','R CFG unbound assignment')
-            region=[];value,t=expression(right,region,local,depth+1)
-            if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','R CFG assignment type')
-            local[name]=(value,t);return region
+            wrapper={'type':'braced_expression','children':[{'field':'body','node':source}]}
+            return list_block(wrapper,local,returns,implicit=False)
         pending=[record['body']];has_loop=False
         while pending:
             current=pending.pop()
             if current['type']=='while_statement': has_loop=True;break
             pending.extend(children(current))
-        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
+        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=functions[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind in fields]} for name,fields in class_fields.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
