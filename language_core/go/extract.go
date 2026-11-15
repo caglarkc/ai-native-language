@@ -50,7 +50,7 @@ func (e *extractor) sliceLimits(x ast.Expr) (int,int) {
     if slice,ok:=x.(*ast.SliceExpr);ok { length,capacity:=e.sliceLimits(slice.X);low,high,max:=0,length,capacity;if slice.Low!=nil { low=e.constantIndex(slice.Low) };if slice.High!=nil { high=e.constantIndex(slice.High) };if slice.Slice3 { if slice.Max==nil { reject() };max=e.constantIndex(slice.Max) };limit:=capacity;if limit<0 { limit=length };if low>high || high>limit || max>=0 && (high>max || max>limit) { reject() };if max<0 { return high-low,-1 };return high-low,max-low }
     if call,ok:=x.(*ast.CallExpr);ok { name,ok:=call.Fun.(*ast.Ident);if !ok { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok { reject() }
         if builtin.Name()=="make" && (len(call.Args)==2 || len(call.Args)==3) { length:=e.constantIndex(call.Args[1]);capacity:=length;if len(call.Args)==3 { capacity=e.constantIndex(call.Args[2]) };if length>capacity { reject() };return length,capacity }
-        if builtin.Name()=="append" && len(call.Args)>=2 { length,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 { reject() };count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() };count,_=e.sliceLimits(call.Args[1]);if count>256 { reject() } };length+=count;if length>1000000 { reject() };if length>capacity { return length,-1 };return length,capacity }
+        if builtin.Name()=="append" && len(call.Args)>=2 { length,capacity:=e.sliceLimits(call.Args[0]);if capacity<0 { reject() };count:=len(call.Args)-1;if call.Ellipsis.IsValid() { if len(call.Args)!=2 { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() };count,_=e.sliceLimits(call.Args[1]);if count>1000000 { reject() } };length+=count;if length>1000000 { reject() };if length>capacity { return length,-1 };return length,capacity }
     }
     reject();return 0,0
 }
@@ -64,7 +64,7 @@ func (e *extractor) sliceCopy(call *ast.CallExpr,depth int) map[string]any {
     name,ok:=call.Fun.(*ast.Ident);if !ok || call.Ellipsis.IsValid() || len(call.Args)!=2 { reject() };builtin,ok:=e.info.Uses[name].(*types.Builtin);if !ok || builtin.Name()!="copy" { reject() }
     if _,ok:=call.Args[0].(*ast.Ident);!ok { reject() };if _,ok:=call.Args[1].(*ast.Ident);!ok { reject() }
     left,right:=e.expr(call.Args[0],depth+1),e.expr(call.Args[1],depth+1);if left["type"]!=right["type"] || !strings.HasPrefix(left["type"].(string),"slice:") { reject() }
-    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n>256 { reject() }
+    n,_:=e.sliceLimits(call.Args[0]);other,_:=e.sliceLimits(call.Args[1]);if other<n { n=other };if n>1000000 { reject() }
     return map[string]any{"kind":"sliceCopy","type":"i32","destination":left,"source":right,"count":n}
 }
 func zeroValue(t types.Type) map[string]any {
@@ -145,7 +145,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         if !isIdent { reject() }
         if builtin,ok:=e.info.Uses[name].(*types.Builtin);ok && strings.HasPrefix(t,"slice:") {
             if builtin.Name()=="make" { length,capacity:=e.sliceLimits(n);return map[string]any{"kind":"sliceMake","type":t,"length":length,"capacity":capacity} }
-            if builtin.Name()=="append" { _,newCapacity:=e.sliceLimits(n);if len(n.Args)<2 { reject() };array:=e.expr(n.Args[0],depth+1);if array["type"]!=t { reject() };values:=[]map[string]any{};element:=strings.TrimPrefix(t,"slice:");if n.Ellipsis.IsValid() { source:=e.expr(n.Args[1],depth+1);if source["type"]!=t { reject() };count,_:=e.sliceLimits(n.Args[1]);for i:=0;i<count;i++ { values=append(values,map[string]any{"kind":"sliceIndex","type":element,"array":source,"index":i}) } } else { for _,arg:=range n.Args[1:] { value:=e.expr(arg,depth+1);if value["type"]!=element { reject() };values=append(values,value) } };return map[string]any{"kind":"sliceAppend","type":t,"array":array,"values":values,"grow":newCapacity<0} }
+            if builtin.Name()=="append" { _,newCapacity:=e.sliceLimits(n);if len(n.Args)<2 { reject() };array:=e.expr(n.Args[0],depth+1);if array["type"]!=t { reject() };values:=[]map[string]any{};element:=strings.TrimPrefix(t,"slice:");if n.Ellipsis.IsValid() { source:=e.expr(n.Args[1],depth+1);if source["type"]!=t { reject() };count,_:=e.sliceLimits(n.Args[1]);if count>256 { return map[string]any{"kind":"sliceAppend","type":t,"array":array,"values":values,"grow":newCapacity<0,"sourceRange":source,"count":count} };for i:=0;i<count;i++ { values=append(values,map[string]any{"kind":"sliceIndex","type":element,"array":source,"index":i}) } } else { for _,arg:=range n.Args[1:] { value:=e.expr(arg,depth+1);if value["type"]!=element { reject() };values=append(values,value) } };return map[string]any{"kind":"sliceAppend","type":t,"array":array,"values":values,"grow":newCapacity<0} }
         }
         if n.Ellipsis.IsValid() { reject() }
         if _,ok:=e.info.Uses[name].(*types.TypeName); ok && t=="i32" && len(n.Args)==1 {
