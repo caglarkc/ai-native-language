@@ -138,12 +138,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
     def unsupported_entry(kind,*,result=False):
-        if kind.startswith(('struct:','array:','refalias:','scalarref:')): return True
+        if kind.startswith(('array:','refalias:','scalarref:')): return True
+        if kind.startswith('struct:'): return not project_handles
         if kind.startswith('ptr:'): return result or not project_handles
         return kind.startswith('scalarptr:') and not project_handles
     if unsupported_entry(entry_signature[2],result=True) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
     public_pointer_structs={t[4:] for t in entry_signature[1] if t.startswith('ptr:')}
-    for name in public_pointer_structs:
+    public_value_structs={t[7:] for t in [*entry_signature[1],entry_signature[2]] if t.startswith('struct:')}
+    for name in public_pointer_structs | public_value_structs:
         if any(kind not in ('bool','i32','i64') or boxed for _,kind,_,boxed in structs[name][1]): fail('UNSUPPORTED_FEATURE','C public struct pointer layout')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
@@ -541,7 +543,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return value,'struct:'+t[4:]
             if language=='cpp' and kind=='CXXConstructExpr' and typename in mapping and mapping[typename].startswith('struct:') and len(children)==1:
                 ctor=n.get('ctorType',{}).get('qualType','');child=children[0]
-                constructor=r'void \((?:const '+re.escape(typename)+r' &|'+re.escape(typename)+r' &&)\)(?: noexcept)?'
+                nominal=mapping[typename][7:];constructor=r'void \((?:const '+re.escape(nominal)+r' &|'+re.escape(nominal)+r' &&)\)(?: noexcept)?'
                 if not re.fullmatch(constructor,ctor) or child.get('kind')!='ImplicitCastExpr' or child.get('castKind')!='NoOp' or len(child.get('inner',[]))!=1 or child['inner'][0].get('type',{}).get('qualType')!=typename: fail('UNSUPPORTED_FEATURE','C++ struct constructor')
                 return expr(child['inner'][0],region,depth+1)
             if kind=='InitListExpr' and typename in mapping and mapping[typename].startswith('struct:'):
@@ -883,6 +885,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         while name in structs: name='_'+name
         classes.append({'id':nominal,'name':name,'fields':[{'name':'value','type':descriptor(kind)}]})
     classes.extend(frame_classes)
-    entry_call={'op':'callUnit','callee':fid,'args':[x['id'] for x in inputs]} if returns=='unit' else {'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]}
+    entry_setup=[];entry_args=[]
+    for item,kind in zip(inputs,kinds):
+        value=item['id']
+        if kind.startswith('struct:'):
+            first=structs[kind[7:]][1][0][0];probe=ident();entry_setup.append({'op':'addressFromField','id':probe,'object':value,'field':first})
+            value=copy_struct(value,kind,entry_setup)
+        entry_args.append(value)
+    entry_call={'op':'callUnit','callee':fid,'args':entry_args} if returns=='unit' else {'op':'call','id':result,'callee':fid,'args':entry_args}
     finish={'op':'returnUnit'} if returns=='unit' else {'op':'return','value':result}
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[entry_call,finish]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+entry_setup+[entry_call,finish]})
