@@ -1631,10 +1631,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return {'kind':'loop','condition':{'synthetic':'rustTrue'},'body':convert(body,depth+1,True)}
             if kind=='for_expression':
                 pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');bounds=children(source)
+                pattern_mutable=False
+                if pattern['type']=='mut_pattern':
+                    pieces=children(pattern)
+                    if len(pieces)!=2 or pieces[0]['type']!='mutable_specifier' or pieces[1]['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust range pattern')
+                    pattern=pieces[1];pattern_mutable=True
                 if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
                 operator=raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()
                 if operator not in ('..','..='): fail('UNSUPPORTED_FEATURE','Rust range loop')
-                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..='}
+                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..=','mutable':pattern_mutable}
                 init={'kind':'local','source':{'synthetic':'rustForInit','meta':meta}}
                 sync={'kind':'local','source':{'synthetic':'rustForSync','meta':meta}}
                 update={'kind':'local','source':{'synthetic':'rustForUpdate','meta':meta}}
@@ -1672,7 +1677,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust range loop shadowing')
                     start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
                     if st!=et or st not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
-                    local[meta['name']]=(start,st);local[meta['counter']]=(start,st);local[meta['limit']]=(end,st);mutable[meta['name']]=False
+                    local[meta['name']]=(start,st);local[meta['counter']]=(start,st);local[meta['limit']]=(end,st);mutable[meta['name']]=meta['mutable']
                     if meta['inclusive']:
                         done=ident();region.append({'op':'const','id':done,'type':{'kind':'bool'},'value':False});local[meta['done']]=(done,'bool')
                 elif kind=='rustForSync': local[meta['name']]=local[meta['counter']]
