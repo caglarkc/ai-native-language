@@ -1,6 +1,6 @@
 """Experimental Java 21 lowering for a primitive P/0.2 region subset.
 
-Objects, text and effects are explicitly rejected. The
+Objects, Unicode scalar strings and effects are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
@@ -13,7 +13,7 @@ def emit_java(program):
     if classes: fail('UNSUPPORTED_FEATURE', 'Java 0.2 class definitions')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
-    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'unit':'void'}
+    names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unit':'void'}
 
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE', 'Java 0.2 value type')
@@ -70,10 +70,10 @@ def emit_java(program):
                 numbers={b['id']:i for i,b in enumerate(op['blocks'])}
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']); default='false' if typ=='boolean' else '0'
+                        typ=typename(param['type']); default='false' if typ=='boolean' else 'null' if typ=='String' else '0'
                         emitted.append(indent+typ+' '+v(param['id'])+' = '+default+';')
                 if kind=='cfg':
-                    typ=typename(op['type']);default='false' if typ=='boolean' else '0'
+                    typ=typename(op['type']);default='false' if typ=='boolean' else 'null' if typ=='String' else '0'
                     emitted.append(indent+typ+' '+v(op['id'])+' = '+default+';')
                 def edge(target,args,level):
                     params=blocks[target]['params']; lines=[]
@@ -111,13 +111,22 @@ def emit_java(program):
                 t=op['type']; typ=typename(t)
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE', 'Java 0.2 constant')
                 value=op['value']
-                expression=('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
+                expression='null' if t.kind=='text' else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Integer.MIN_VALUE' if value==-(1<<31) else str(value))
+            elif kind=='text':
+                t=Type('text');typ='String'
+                expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='concat': t=Type('text');typ='String';expression='_concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');typ='int';expression=v(op['text'])+'.length()'
+            elif kind=='charAt': t=Type('i32');typ='int';expression='(int) '+v(op['text'])+'.charAt('+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');typ='int';expression='_codePointLength('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');typ='String';expression='_codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');typ='boolean';expression='_textEquals('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='not': t=Type('bool');typ='boolean';expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand)
                 if operand.kind=='unit': fail('UNSUPPORTED_FEATURE','Java 0.2 binary operand')
                 t=Type('bool') if kind in ('eq','lt') else operand;typ=typename(t)
-                expression=v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=('java.util.Objects.equals('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind=='text' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','div':'/','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 fn=functions[op['callee']];t=fn['returns'];typename(t)
                 expression='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
@@ -130,7 +139,11 @@ def emit_java(program):
         return emitted
 
     lines=['public final class Program {', '  private Program() {}',
-           '  public record Result(String kind, Object value, java.util.List<Object> events) {}']
+           '  public record Result(String kind, Object value, java.util.List<Object> events) {}',
+           '  private static String _concat(String a, String b) { if ((long)a.length()+b.length()>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); return a+b; }',
+           '  private static boolean _textEquals(String a, String b) { return a.equals(b); }',
+           '  private static int _codePointLength(String s) { return s.codePointCount(0,s.length()); }',
+           '  private static String _codePointAt(String s, int i) { if (i < 0 || i >= s.codePointCount(0,s.length())) throw new StringIndexOutOfBoundsException(); int offset=s.offsetByCodePoints(0,i); return s.substring(offset,offset+Character.charCount(s.codePointAt(offset))); }']
     for fn in functions.values():
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
@@ -141,8 +154,13 @@ def emit_java(program):
     values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static Object _execute('+', '.join(args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    lines.extend(['  public static Result run('+', '.join(args)+') {',
-                  '    try { return new Result("return", _execute('+values+'), java.util.List.of()); }',
-                  '    catch (ArithmeticException error) { return new Result("throw", "java.lang.ArithmeticException", java.util.List.of()); }',
+    lines.append('  public static Result run('+', '.join(args)+') {')
+    for op in inputs:
+        if op['type'].kind=='text':
+            arg=v(op['id']); condition=(arg+' != null && ' if op['type'].nullable else '')+arg+'.length() > 1000000'
+            if not op['type'].nullable: condition=arg+' == null || '+condition
+            lines.append('    if ('+condition+') throw new IllegalArgumentException("invalid text input");')
+    lines.extend(['    try { return new Result("return", _execute('+values+'), java.util.List.of()); }',
+                  '    catch (ArithmeticException | NullPointerException | StringIndexOutOfBoundsException error) { return new Result("throw", error.getClass().getName(), java.util.List.of()); }',
                   '  }', '}'])
     return '\n'.join(lines)+'\n'

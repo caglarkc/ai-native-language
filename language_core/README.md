@@ -10,4 +10,4 @@ Deneysel genişletilmiş P/0.2 taslağı, codec/işlem bağı ve Java→Python/J
 
 P/0.2 için deneysel TypeScript kaynak üretimi JavaScript lowering üzerine kuruludur; `emit-typescript-v02` ES2020+ transpilation ister ve tür denetimini kapatır. Compiler/transpilation bağlama ve hedefte çalıştırma doğrulaması henüz yoktur. Bu, TypeScript dilinin tam desteği değildir.
 
-P/0.2 Java üreticisi primitive değerler ve sınırlı kontrol akışı alt kümesidir; diğer işlemleri açıkça reddeder. Java 21 temel smoke sonuçları yeterlilik veya dil desteği kanıtı değildir.
+P/0.2 Java üreticisi primitive değerler, Java UTF-16 metni ve sınırlı kontrol akışı alt kümesidir; diğer işlemleri açıkça reddeder. Java 21 temel smoke sonuçları yeterlilik veya dil desteği kanıtı değildir.
