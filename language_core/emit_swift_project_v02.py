@@ -6,6 +6,7 @@ from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_swift_v02 import emit_swift
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_swift_project(collection):
@@ -52,5 +53,17 @@ def emit_swift_project(collection):
             else: api.append('    guard case .'+t.kind+'? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }')
         api.append('    guard let object=try state.heap.allocate(kind,fields) else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }')
     api.extend(['  throw VMError.thrown("UNSUPPORTED_OBJECT_CLASS")','}', 'public func objectFields(_ state:ProjectState,_ handle:ObjectHandle) throws -> [String:Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; return handle.value.fields }'])
+    tag_map=', '.join(swift(repr(Type(k)))+': '+swift(k) for k in ('bool','i32','i64','f64','unicode'))
+    kind_map=', '.join(swift(k)+': '+swift(repr(Type(k))) for k in ('bool','i32','i64','f64','unicode'))
+    api.extend(['private func _projectValue(_ kind:String,_ value:Value) throws -> Value { switch (kind,value) { case ("bool",.bool), ("i32",.i32), ("i64",.i64), ("f64",.f64): return value; case let ("unicode",.unicode(v?)) where v.count<=1000000 && v.allSatisfy({ $0>=0 && $0<=1114111 }): return value; case let ("dynamic",.dynamic(d)): let tags:[String:String]=['+tag_map+']; guard let kind=tags[d.tag] else { throw VMError.thrown("INVALID_INPUT") }; return .dynamic(Dynamic(d.tag,try _projectValue(kind,d.value))); default: throw VMError.thrown("INVALID_INPUT") } }',
+      'public func dynamicValue(_ kind:String,_ value:Value) throws -> Value { let tags:[String:String]=['+kind_map+']; guard let tag=tags[kind] else { throw VMError.thrown("INVALID_INPUT") }; return .dynamic(Dynamic(tag,try _projectValue(kind,value))) }',
+      'private func _listKind(_ kind:String) throws -> String {'])
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','f64','dynamic') or length!=Type('i32'): continue
+        api.append('  if kind == '+swift(cid)+' { return '+swift(data.element.kind)+' }')
+    api.extend(['  throw VMError.thrown("UNSUPPORTED_LIST_CLASS")','}',
+      'public func newList(_ state:ProjectState,_ kind:String,_ items:[Value]) throws -> ObjectHandle { let element=try _listKind(kind); let checked=try items.map { try _projectValue(element,$0) }; let h=state.heap; guard h.sequence+2<=10000 && h.elements+checked.count<=1000000 && h.events.count+checked.count+2<=100000 else { throw VMError.thrown("RESOURCE_LIMIT") }; guard let a=try h.arrayNew(element,Int32(checked.count)) else { throw VMError.thrown("INVALID_INPUT") }; for (i,v) in checked.enumerated() { try h.arrayStore(a,Int32(i),v) }; guard let o=try h.allocate(kind,["data":.array(a),"length":.i32(Int32(checked.count))]) else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(h,o) }',
+      'public func listItems(_ state:ProjectState,_ handle:ObjectHandle) throws -> [Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; _ = try _listKind(handle.value.kind); guard case let .array(a?)?=handle.value.fields["data"], case let .i32(n)?=handle.value.fields["length"], Int(n)==a.values.count else { throw VMError.thrown("INVALID_INPUT") }; return a.values }'])
     init='\npublic func newInitializedProject() throws -> ProjectState { return try ProjectState(['+(', '.join(values) if values else ':')+']) }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
