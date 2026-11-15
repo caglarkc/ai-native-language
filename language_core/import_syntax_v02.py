@@ -351,6 +351,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def descriptor(kind):
         if kind=='luakey': return {'kind':'dynamic'}
         if kind=='rustunit': return {'kind':'unit'}
+        if kind=='rustusize': return {'kind':'i64'}
         if kind.startswith('rustborrowval:'): return {'kind':kind.split(':',1)[1]}
         if kind.startswith('rustmutborrow:'): return {'kind':'i32'}
         if kind.startswith('rustarray:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
@@ -542,6 +543,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             value,t=expression(field(index_node,'value'),region,scope,depth+1)
             if t!='i32': fail('UNSUPPORTED_FEATURE','Rust array index cast width')
             zero=ident();limit=ident();negative=ident();inside=ident();outside=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'lt','id':negative,'left':value,'right':zero},{'op':'lt','id':inside,'left':value,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':negative,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]},{'op':'if','condition':outside,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]}]);return array,value,element
+        if index_node['type'] in ('identifier','call_expression'):
+            value,t=expression(index_node,region,scope,depth+1)
+            if t!='rustusize': fail('UNSUPPORTED_FEATURE','Rust array index type')
+            limit=ident();inside=ident();outside=ident();narrowed=ident();region.extend([{'op':'const','id':limit,'type':{'kind':'i64'},'value':length},{'op':'lt','id':inside,'left':value,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'rust.Panic'}],'else':[]},{'op':'i64ToI32','id':narrowed,'value':value}]);return array,narrowed,element
         fail('UNSUPPORTED_FEATURE','Rust array index type')
     def rust_empty_array(kind,region):
         _,element,length=kind.split(':')
@@ -800,6 +805,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
         if language in ('rust','csharp') and kind in ('type_cast_expression','cast_expression'):
             target=check_type(field(node,'type'));value,t=expression(field(node,'value'),region,scope,depth+1)
+            if language=='rust' and t=='rustusize' and target=='i64': return value,'i64'
+            if language=='rust' and t=='rustusize' and target=='i32': out=ident();region.append({'op':'i64ToI32','id':out,'value':value});return out,'i32'
             if target=='i64' and t in ('i32','i64'):
                 if t=='i32': out=ident();region.append({'op':'i32ToI64','id':out,'value':value});value=out
                 return value,'i64'
@@ -960,7 +967,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if operator=='!=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
                 return out,'bool'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
-            if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
+            if lt!=rt or not equality and lt not in ('i32','i64') and not (language=='rust' and lt=='rustusize'): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
             out=ident();region.append({'op':'eq' if equality else 'lt','id':out,'left':left,'right':right})
             if operator in ('!=','!==','<=','>='):
@@ -972,6 +979,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if name not in operations:
                 if receiver['type'] not in ('identifier','self'): fail('UNSUPPORTED_FEATURE','Rust borrowed method receiver')
                 obj,obj_type=expression(receiver,region,scope,depth+1)
+                if obj_type.startswith('rustarray:') and name=='len':
+                    if children(field(node,'arguments')): fail('UNSUPPORTED_FEATURE','Rust array len arguments')
+                    length=ident();out=ident();region.extend([{'op':'arrayLength','id':length,'array':obj},{'op':'i32ToI64','id':out,'value':length}]);return out,'rustusize'
                 if rust_nominal(obj_type) is None: fail('UNRESOLVED_BINDING','Rust method receiver')
                 key=rust_nominal(obj_type)+'.'+name
                 if name=='clone' and key not in functions and rust_nominal(obj_type) in rust_clone_classes:
