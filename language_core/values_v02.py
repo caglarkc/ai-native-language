@@ -487,6 +487,7 @@ class Heap:
             if units and all(48<=c<=57 for c in units) and (len(units)==1 or units[0]!=48) and len(units)<=7:
                 index=int(''.join(chr(c) for c in units))
                 if index<len(raw.units): return DynamicValue(Type('text'),Text((raw.units[index],)))
+                if self._js_default_prototype is None or key.units not in self._js_object(self._js_default_prototype)['properties']: return DynamicValue(Type('jsundefined'),None)
         fail('UNSUPPORTED_FEATURE','JavaScript primitive property requires prototype boxing')
     def js_require_object(self,value):
         kind,ref=self._js_value(value)
