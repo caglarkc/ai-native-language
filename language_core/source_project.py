@@ -78,11 +78,12 @@ def validate_manifest(manifest, sources):
     entry_source=manifest.get('entrySource')
     if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
     if len(records)>1:
-        if (language,semantic,profile)!=('java','0.2','java-region'): fail('UNSUPPORTED_FEATURE','multi-file source project')
-        if len(records)>100: fail('RESOURCE_LIMIT','Java source count')
+        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string')): fail('UNSUPPORTED_FEATURE','multi-file source project')
+        if len(records)>100: fail('RESOURCE_LIMIT','source count')
         if entry_source is None: fail('INVALID_FORMAT','entry source required')
-        basenames=[PurePosixPath(name).name for name in names]
-        if len(set(basenames))!=len(basenames): fail('INVALID_FORMAT','duplicate Java filename')
+        if language=='java':
+            basenames=[PurePosixPath(name).name for name in names]
+            if len(set(basenames))!=len(basenames): fail('INVALID_FORMAT','duplicate Java filename')
     elif entry_source is not None and entry_source!=names[0]: fail('INVALID_FORMAT','entry source')
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
@@ -93,7 +94,10 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
-    if language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'): program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string')
+    if language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):
+        try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
+        except UnicodeError: fail('INVALID_FORMAT','Go context is not UTF-8')
+        program=import_go(source,program_id=program_id,entry_name=manifest['entry'],byte_strings=profile=='go-byte-string',source_context=context if len(context)>1 else None,entry_source=record['path'] if len(context)>1 else None)
     elif (language,semantic,profile)==('typescript','0.2','typescript-i32'): program=import_typescript(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('javascript','0.2','javascript-i32'): program=import_javascript(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
@@ -106,7 +110,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])
     elif semantic=='0.2' and language in ('c','cpp'): program=import_c02(source,clang=clang,program_id=program_id,language=language,entry_name=manifest['entry'])
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
-    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'single-file-subset','status':'unverified'}
+    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
 
 
 def import_package(source_manifest,sources,package_manifest,core,artifacts,*,program_id=None,java=None,clang=None):

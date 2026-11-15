@@ -308,3 +308,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go P/0.2 importer başlatılmış var/short local ve condition-only for state ile genişletildi; local loop smoke 3. Açık `go-byte-string` profilinde Go string byte'ları P unicode 0..255 code point olarak taşınır; concat ve explicit `int32(len(s))` smoke geçti. Byte input aralığı P şemasında zorlanmaz, çağıranın profile uyması gerekir; byte index/order, branch assignment, Go panic, pointer/interface, kaynak package/build açık.
 
 - Go byte-string düzeltmesi: P 0..255 input aralığını doğrulayamadığı için string entry parametreleri artık açık ret; byte literal ve iç değerler kabul edilir. `"é"`→[195,169] ve dış string input ret temel smoke geçti. Önceki caller-sözleşmesi yeterli güvence sayılmaz.
+
+- Go çok kaynak importer: manifestte SHA-256 bağlı, aynı package içinde en fazla 100 dosya ve seçilen entry ile go/types statik helper bağlama; iki dosya `Main(7)=8` smoke geçti. Build directive ret smoke geçti. Harici import/modül/build graph, pointer/interface/goroutine, Go panic ve toolchain byte bağı açık.

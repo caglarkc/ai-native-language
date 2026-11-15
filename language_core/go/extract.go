@@ -11,6 +11,7 @@ import (
     "go/types"
     "io"
     "os"
+    "strings"
 )
 
 type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; nextVar int }
@@ -98,17 +99,20 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
 }
 func main() {
     defer func(){ if recover()!=nil { fmt.Fprintln(os.Stderr,"unsupported Go source");os.Exit(2) } }()
-    source,err:=io.ReadAll(io.LimitReader(os.Stdin,1048577));if err!=nil || len(source)>1048576 { reject() }
-    fset:=token.NewFileSet();file,err:=parser.ParseFile(fset,"source.go",source,parser.AllErrors);if err!=nil || len(file.Imports)>0 { reject() }
+    source,err:=io.ReadAll(io.LimitReader(os.Stdin,33554433));if err!=nil || len(source)>33554432 { reject() }
+    type inputFile struct { Path string `json:"path"`; Source string `json:"source"` }; inputs:=[]inputFile{}
+    if len(os.Args)==2 && os.Args[1]=="multi" { if json.Unmarshal(source,&inputs)!=nil || len(inputs)<1 || len(inputs)>100 { reject() } } else { if len(os.Args)!=1 || len(source)>1048576 { reject() }; inputs=[]inputFile{{"source.go",string(source)}} }
+    fset:=token.NewFileSet(); files:=[]*ast.File{};paths:=map[*ast.File]string{};names:=map[string]bool{}
+    for _,input:=range inputs { if input.Path=="" || names[input.Path] || len(input.Source)>1048576 { reject() }; names[input.Path]=true; file,err:=parser.ParseFile(fset,input.Path,input.Source,parser.AllErrors|parser.ParseComments);if err!=nil || len(file.Imports)>0 { reject() }; for _,group:=range file.Comments { for _,comment:=range group.List { text:=strings.TrimSpace(comment.Text); if strings.HasPrefix(text,"//go:") || strings.HasPrefix(text,"// +build") || strings.HasPrefix(text,"//export") || strings.HasPrefix(text,"/*go:") { reject() } } };files=append(files,file);paths[file]=input.Path }
     info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{}}
-    conf:=types.Config{};pkg,err:=conf.Check("source",fset,[]*ast.File{file},info);if err!=nil { reject() }
+    conf:=types.Config{};pkg,err:=conf.Check("source",fset,files,info);if err!=nil { reject() }
     e:=extractor{info:info,functions:map[types.Object]string{}}
-    for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl); if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name]; if obj==nil || obj.Pkg()!=pkg { reject() }; e.functions[obj]=fn.Name.Name }
+    for _,file:=range files { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl); if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name]; if obj==nil || obj.Pkg()!=pkg { reject() }; e.functions[obj]=fn.Name.Name } }
     result:=[]map[string]any{}
-    for _,decl:=range file.Decls { fn:=decl.(*ast.FuncDecl); obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() }
+    for _,file:=range files { for _,decl:=range file.Decls { fn:=decl.(*ast.FuncDecl); obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() }
         params:=[]map[string]any{};e.vars=map[types.Object]string{}
         for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" { reject() }; name:=fmt.Sprintf("p%d",i); e.vars[p]=name; params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
-        result=append(result,map[string]any{"name":fn.Name.Name,"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
-    }
+        result=append(result,map[string]any{"name":fn.Name.Name,"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
+    } }
     out,err:=json.Marshal(map[string]any{"functions":result});if err!=nil || len(out)>8388608 { reject() };os.Stdout.Write(out)
 }

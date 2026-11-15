@@ -14,17 +14,33 @@ from .codec import fail
 from .schema_v02 import validate
 
 
-def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_strings=False):
+def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_strings=False,source_context=None,entry_source=None):
     if type(byte_strings) is not bool: fail('INVALID_FORMAT','Go byte string profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','Go source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','Go source Unicode')
     if len(raw)>1024*1024: fail('RESOURCE_LIMIT','Go source size')
+    payload=raw;mode=[]
+    if source_context is not None:
+        if not isinstance(source_context,dict) or not 1<=len(source_context)<=100 or not all(isinstance(k,str) and k and isinstance(v,str) for k,v in source_context.items()): fail('INVALID_FORMAT','Go source context')
+        if entry_source is None:
+            if len(source_context)!=1: fail('INVALID_FORMAT','Go entry source required')
+            entry_source=next(iter(source_context))
+        if entry_source not in source_context or source_context[entry_source]!=source: fail('INVALID_FORMAT','Go entry source')
+        entries=[];total=0
+        for path,content in sorted(source_context.items()):
+            try: encoded=content.encode('utf-8')
+            except UnicodeError: fail('INVALID_FORMAT','Go source Unicode')
+            total+=len(encoded)
+            if len(encoded)>1024*1024 or total>32*1024*1024: fail('RESOURCE_LIMIT','Go source context')
+            entries.append({'path':path,'source':content})
+        payload=json.dumps(entries,ensure_ascii=False,separators=(',',':')).encode('utf-8');mode=['multi']
+    elif entry_source is not None: fail('INVALID_FORMAT','Go entry source')
     executable=go or shutil.which('go')
     if not executable: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
     root=Path(__file__).resolve().parent.parent;cache=root/'.agent-local'/'go-import-cache';cache.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy();env.update({'GOCACHE':str(cache),'GOTOOLCHAIN':'local','GOWORK':'off','GO111MODULE':'off','GOPROXY':'off'})
-    try: result=subprocess.run([executable,'run',str(Path(__file__).parent/'go'/'extract.go')],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,env=env)
+    try: result=subprocess.run([executable,'run',str(Path(__file__).parent/'go'/'extract.go')]+mode,input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,env=env)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','Go parser deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
     if result.returncode: fail('UNSUPPORTED_FEATURE','Go syntax, types or subset unsupported')
@@ -40,7 +56,7 @@ def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_s
                 if item.get('type')=='bytes' or item.get('returns')=='bytes': fail('UNSUPPORTED_FEATURE','Go byte string profile required')
                 stack.extend(item.values())
             elif isinstance(item,list): stack.extend(item)
-    entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name)]
+    entries=[n for n in nodes if n['public'] and (entry_name is None or n['name']==entry_name) and (entry_source is None or n['source']==entry_source)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one exported Go entry')
     if any(param['type']=='bytes' for param in entries[0]['params']): fail('UNSUPPORTED_FEATURE','Go byte-string entry input lacks P boundary validation')
     issued=set()
