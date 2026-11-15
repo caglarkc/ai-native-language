@@ -21,6 +21,7 @@ typedef long double max_align_t;
 #define false 0
 #define NULL ((void *)0)
 #define INT32_MIN (-2147483647-1)
+#define INT32_MAX 2147483647
 #define INT64_MIN (-9223372036854775807L-1)
 extern void *malloc(size_t);
 extern void *calloc(size_t,size_t);
@@ -28,8 +29,41 @@ extern void free(void *);
 extern void *memcpy(void *,const void *,size_t);
 extern void *memset(void *,int,size_t);
 extern int strcmp(const char *,const char *);
+extern size_t strlen(const char *);
 extern void abort(void);
 '''
+_GMP_PRELUDE = """
+typedef struct { int _mp_alloc; int _mp_size; unsigned long *_mp_d; } __mpz_struct;
+typedef __mpz_struct mpz_t[1];
+extern void __gmpz_init(__mpz_struct *);
+extern void __gmpz_clear(__mpz_struct *);
+extern void __gmpz_set(__mpz_struct *,const __mpz_struct *);
+extern int __gmpz_set_str(__mpz_struct *,const char *,int);
+extern void __gmpz_set_si(__mpz_struct *,long);
+extern long __gmpz_get_si(const __mpz_struct *);
+extern int __gmpz_cmp(const __mpz_struct *,const __mpz_struct *);
+extern int __gmpz_cmp_si(const __mpz_struct *,long);
+extern void __gmpz_add(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
+extern void __gmpz_sub(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
+extern void __gmpz_mul(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
+extern void __gmpz_fdiv_qr(__mpz_struct *,__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
+extern size_t __gmpz_sizeinbase(const __mpz_struct *,int);
+extern char *__gmpz_get_str(char *,int,const __mpz_struct *);
+#define mpz_init __gmpz_init
+#define mpz_clear __gmpz_clear
+#define mpz_set __gmpz_set
+#define mpz_set_str __gmpz_set_str
+#define mpz_set_si __gmpz_set_si
+#define mpz_get_si __gmpz_get_si
+#define mpz_cmp __gmpz_cmp
+#define mpz_cmp_si __gmpz_cmp_si
+#define mpz_add __gmpz_add
+#define mpz_sub __gmpz_sub
+#define mpz_mul __gmpz_mul
+#define mpz_fdiv_qr __gmpz_fdiv_qr
+#define mpz_sizeinbase __gmpz_sizeinbase
+#define mpz_get_str __gmpz_get_str
+"""
 _INCLUDES = ('#include <stdbool.h>','#include <stdint.h>','#include <limits.h>',
              '#include <stdlib.h>','#include <string.h>','#include <stddef.h>')
 
@@ -43,11 +77,14 @@ def compile_amd64(source,*,compiler=None):
     for line in _INCLUDES:
         if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
         source=source.replace(line,'',1)
+    gmp=''
+    if '#include <gmp.h>' in source:
+        source=source.replace('#include <gmp.h>','',1);gmp=_GMP_PRELUDE
     compiler=compiler or shutil.which('clang')
     if not compiler: fail('UNSUPPORTED_FEATURE','clang unavailable')
     try:
         result=subprocess.run([compiler,'--target=x86_64-unknown-linux-gnu','-ffreestanding','-std=c11','-S','-O0','-x','c','-o','-','-'],
-                              input=(_PRELUDE+source).encode('utf-8'),stdout=subprocess.PIPE,
+                              input=(_PRELUDE+gmp+source).encode('utf-8'),stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE,timeout=30,check=False)
     except (OSError,subprocess.TimeoutExpired): fail('UNSUPPORTED_FEATURE','clang invocation failed')
     if result.returncode: fail('UNSUPPORTED_FEATURE','clang assembly lowering failed')

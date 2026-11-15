@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -18,19 +18,20 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
-    reject_bigints(program)
+    import json
+    has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','ref':'Obj *','array':'Arr *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','ref':'Obj *','array':'Arr *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','ref':'o','array':'a'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','ref':'o','array':'a'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -160,11 +161,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 if items: out.append(indent+'Value '+name+'[] = {'+', '.join(items)+'};')
                 expression='_effect(_ctx, '+c_string(op['symbol'])+', '+(name if items else 'NULL')+', '+str(len(items))+', '+str({'bool':1,'i32':2,'i64':3,'bytes':5}[t.kind])+').data.'+variant(t);checked=True
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='NULL' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='_bigParse(_ctx, '+c_string(str(value))+')' if t.kind=='bigint' else 'NULL' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('INT64_MIN' if value==-(1<<63) else str(value)+'LL') if t.kind=='i64' else ('INT32_MIN' if value==-(1<<31) else str(value))
             elif kind in ('text','unicode','bytes'):
                 t=Type(kind);points=op['points'] if kind=='unicode' else op['units'];name='_data'+op['id']
                 out.append(indent+'static const uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in points) if points else '0u')+'};')
                 expression='_new_text(_ctx, '+name+', '+str(len(points))+')'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='_bigFromI32(_ctx, '+v(op['value'])+')'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='concat': t=Type('text');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='length': t=Type('i32');expression='_length(_ctx, '+v(op['text'])+')';checked=True
             elif kind=='charAt': t=Type('i32');expression='_char_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
@@ -177,7 +180,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
-            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
             elif kind=='arrayLength': t=Type('i32');expression='_array_length(_ctx, '+v(op['array'])+')';checked=True
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
             elif kind=='arrayStore':
@@ -194,9 +197,11 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 owner=scope[op['object']];t=scope[op['value']];index=list(classes[owner.nominal]).index(op['field'])
                 out.extend([indent+'_store(_ctx, '+v(op['object'])+', '+str(index)+', '+c_string(op['field'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('_'+kind+operand.kind[1:]+'('+('_ctx, ' if kind=='div' else '')+v(op['left'])+', '+v(op['right'])+')') if kind in ('add','sub','mul','div') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right']);checked=kind=='div'
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right']);expression='(mpz_cmp('+a+'->value, '+b+'->value) '+('== 0' if kind=='eq' else '< 0')+')' if kind in ('eq','lt') else '_bigDiv(_ctx, '+a+', '+b+', '+('true' if kind=='floorDiv' else 'false')+')' if kind in ('floorDiv','mod') else '_bigOp(_ctx, '+a+', '+b+', '+str({'add':0,'sub':1,'mul':2}[kind])+')';checked=kind in ('floorDiv','mod')
+                else: expression=('_equal('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('text','unicode','bytes') else ('_'+kind+operand.kind[1:]+'('+('_ctx, ' if kind=='div' else '')+v(op['left'])+', '+v(op['right'])+')') if kind in ('add','sub','mul','div') else v(op['left'])+' '+{'eq':'==','lt':'<'}[kind]+' '+v(op['right']);checked=kind=='div'
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_ctx'+''.join(', '+v(x) for x in op['args'])+')';checked=True
                 if kind=='callUnit': out.extend([indent+expression+';',guard(indent)]);continue
@@ -237,6 +242,25 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
+    if has_bigint:
+        lines.insert(0,'#include <gmp.h>')
+        lines=[line.replace('union Allocation *next; max_align_t align;', 'struct { union Allocation *next; void (*cleanup)(void *); } info; max_align_t align;').replace('a->next','a->info.next').replace('free(a); a=next;', 'if(a->info.cleanup) a->info.cleanup(a+1); free(a); a=next;').replace('c->allocations=a; return a+1;', 'a->info.cleanup=NULL; c->allocations=a; return a+1;').replace('const Text *u; Obj *o;', 'const Text *u; const BigInt *z; Obj *o;') for line in lines]
+        at=next(i for i,x in enumerate(lines) if x.startswith('typedef struct Obj Obj;'))
+        lines.insert(at,'typedef struct { mpz_t value; } BigInt;')
+        at=next(i for i,x in enumerate(lines) if x.startswith('static void *_alloc('))
+        lines[at:at]=['static Value _value_z(const BigInt *x) { Value v=_zero(); v.tag=8; v.data.z=x; return v; }', 'static const BigInt *_bigFromI32(Context *,int32_t);']
+        lines=[line.replace('else if(tag==7) a->values[i].data.a=NULL;', 'else if(tag==7) a->values[i].data.a=NULL; else if(tag==8) a->values[i].data.z=_bigFromI32(c,0);') for line in lines]
+        at=next(i for i,x in enumerate(lines) if x.startswith('static const Text *_unicode_at('))+1
+        lines[at:at]=[
+          'static void _bigCleanup(void *p) { mpz_clear(((BigInt*)p)->value); }',
+          'static BigInt *_bigNew(Context *c) { BigInt *x=(BigInt*)_alloc(c,sizeof(BigInt)); ((Allocation*)x-1)->info.cleanup=_bigCleanup; mpz_init(x->value); return x; }',
+          'static const BigInt *_bigChecked(BigInt *x) { size_t n=mpz_sizeinbase(x->value,10); if(n>4097) abort(); char text[4100]; mpz_get_str(text,10,x->value); if(strlen(text)-(text[0]==45)>4096) abort(); return x; }',
+          'static const BigInt *_bigCopy(Context *c,const BigInt *x) { if(!x) abort(); BigInt *v=_bigNew(c); mpz_set(v->value,x->value); return _bigChecked(v); }',
+          'static const BigInt *_bigParse(Context *c,const char *text) { BigInt *x=_bigNew(c); if(mpz_set_str(x->value,text,10)!=0) abort(); return _bigChecked(x); }',
+          'static const BigInt *_bigFromI32(Context *c,int32_t value) { BigInt *x=_bigNew(c); mpz_set_si(x->value,(long)value); return x; }',
+          'static const BigInt *_bigOp(Context *c,const BigInt *a,const BigInt *b,int op) { BigInt *x=_bigNew(c); if(op==0) mpz_add(x->value,a->value,b->value); else if(op==1) mpz_sub(x->value,a->value,b->value); else mpz_mul(x->value,a->value,b->value); return _bigChecked(x); }',
+          'static const BigInt *_bigDiv(Context *c,const BigInt *a,const BigInt *b,bool quotient) { if(mpz_cmp_si(b->value,0)==0) { c->error="python.ZeroDivisionError"; return NULL; } BigInt *q=_bigNew(c),*r=_bigNew(c); mpz_fdiv_qr(q->value,r->value,a->value,b->value); return _bigChecked(quotient?q:r); }',
+          'static const Text *_unicodeAtBig(Context *c,const Text *s,const BigInt *i) { if(mpz_cmp_si(i->value,INT32_MIN)<0 || mpz_cmp_si(i->value,INT32_MAX)>0) { c->error="python.IndexError"; return NULL; } return _unicode_at(c,s,(int32_t)mpz_get_si(i->value)); }']
     if global_manifest is not None:
         lines=[line.replace('size_t event_count; const Event *events; } Result;', 'size_t event_count; const Event *events; bool borrowed; } Result;').replace('Allocation *a=r->allocations; while (a)', 'Allocation *a=r->borrowed ? NULL : r->allocations; while (a)') for line in lines]
         count=len(global_manifest['globals']);lines.append('typedef struct { Context ctx; Value slots['+str(max(1,count))+']; } Project;')
@@ -244,8 +268,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         for index,declaration in enumerate(global_manifest['globals']): lines.append('  if(strcmp(name,'+c_string(declaration['name'])+')==0) return '+str(index)+';')
         lines.extend(['  return -1;','}', 'static bool _globalValid(int index,Value value) { switch(index) {'])
         for index,declaration in enumerate(global_manifest['globals']):
-            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bytes':5}[kind]
-            if kind in ('text','unicode','bytes'):
+            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'text':4,'unicode':5,'bytes':5}[kind]
+            if kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
+            elif kind in ('text','unicode','bytes'):
                 field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)
                 lines.append('  case '+str(index)+': { if(value.tag!='+str(tag)+') return false; const Text *v=value.data.'+field+'; if(!v) return '+('true' if nullable else 'false')+'; if(v->size>1000000 || (v->size && !v->units)) return false; for(size_t i=0;i<v->size;i++) if(v->units[i]>'+str(maximum)+'u) return false; return true; }')
             else: lines.append('  case '+str(index)+': return value.tag=='+str(tag)+';')
@@ -253,8 +278,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
           'static Value _globalCopy(Context *c,int index,Value value) { (void)index; if((value.tag==4 && value.data.t) || (value.tag==5 && value.data.u)) { const Text *v=value.tag==4 ? value.data.t : value.data.u; const Text *copy=_new_text(c,v->units,v->size); if(value.tag==4) value.data.t=copy; else value.data.u=copy; } return value; }',
           'static Value _globalRead(Context *c,const char *name) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0) { c->error="INVALID_GLOBAL"; return _zero(); } _log(c,"global_load",0,name,0); return p->slots[i]; }',
           'static void _globalWrite(Context *c,const char *name,Value value) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0 || !_globalValid(i,value)) { c->error="INVALID_GLOBAL"; return; } value=_globalCopy(c,i,value); _log(c,"global_store",0,name,0); p->slots[i]=value; }',
-          ('extern "C" ' if cpp else '')+'void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->next; free(a); a=next; } free(p); }',
+          ('extern "C" ' if cpp else '')+('void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->info.next; if(a->info.cleanup) a->info.cleanup(a+1); free(a); a=next; } free(p); }' if has_bigint else 'void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->next; free(a); a=next; } free(p); }'),
           ('extern "C" ' if cpp else '')+'Project *newProject(const Value *initial,size_t n) { if(n!='+str(count)+' || (n && !initial)) return NULL; Project *p=(Project*)calloc(1,sizeof(Project)); if(!p) abort(); p->ctx.project=p; for(size_t i=0;i<n;i++) { if(!_globalValid((int)i,initial[i])) { project_release(p); return NULL; } p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); } return p; }'])
+    if global_manifest is not None and has_bigint: lines=[line.replace('(void)index; if((value.tag==4', '(void)index; if(value.tag==8) { value.data.z=_bigCopy(c,value.data.z); return value; } if((value.tag==4') for line in lines]
     if effect_manifest is not None:
         lines.append(('extern "C" ' if cpp else 'extern ')+'unsigned char *SHA256(const unsigned char *,size_t,unsigned char *);')
         lines.append('static const EffectBinding *_effect_find(Context *c,const char *symbol) { for(size_t i=0;i<c->effect_count;i++) if(strcmp(c->effects[i].symbol,symbol)==0) return &c->effects[i]; return NULL; }')
@@ -286,6 +312,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
         lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
     for op in inputs:
+        if op['type'].kind=='bigint':
+            arg=v(op['id']); context='ctxp' if global_manifest is not None else '&ctx'
+            lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
+            lines.append('  '+arg+' = _bigCopy('+context+', '+arg+');')
         if op['type'].kind in ('text','unicode','bytes'):
             arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '255u' if op['type'].kind=='bytes' else '1114111u'
             if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')

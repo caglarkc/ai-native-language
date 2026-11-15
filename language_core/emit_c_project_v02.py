@@ -25,12 +25,14 @@ def emit_c_project(collection,*,cpp=False):
             if ids & function_ids: fail('CONFLICT','function identity collision')
             function_ids.update(ids);tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('Result run(', 'Result '+public+'(')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
-    declarations=[];values=[]
+    declarations=[];values=[];cleanup=[]
     for index,declaration in enumerate(manifest['globals']):
         value=initial[declaration['name']];kind=declaration['type']['kind']
         if kind=='bool': expression='_value_b('+('true' if value else 'false')+')'
         elif kind=='i32': expression='_value_i('+('INT32_MIN' if value==-(1<<31) else str(value))+')'
         elif kind=='i64': expression='_value_l('+('INT64_MIN' if value==-(1<<63) else str(value)+'LL')+')'
+        elif kind=='bigint':
+            name='_initial'+str(index);declarations.append('  BigInt '+name+'; mpz_init('+name+'.value); if(mpz_set_str('+name+'.value, "'+str(value)+'",10)!=0) abort();');cleanup.append('  mpz_clear('+name+'.value);');expression='_value_z(&'+name+')'
         elif kind in ('bytes','unicode'):
             units=value.units if kind=='bytes' else value.points;name='_initial'+str(index)
             declarations.append('  static uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in units) if units else '0u')+'};')
@@ -38,6 +40,6 @@ def emit_c_project(collection,*,cpp=False):
         else: fail('UNSUPPORTED_FEATURE','C project global initializer')
         values.append(expression)
     link='extern "C" ' if cpp else ''
-    body=('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; return newProject(values,'+str(len(values))+');' if values else '  return newProject(NULL,0);')
+    body=('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  return p;'
     init='\n'+link+'Project *newInitializedProject(void) {\n'+body+'\n}\n'
     return {'source':prefix+'\n'.join(parts)+init,'public':names,'status':'unverified'}
