@@ -29,6 +29,7 @@ process.stdin.on('end',()=>{
         if(ts.isImportDeclaration(item)) { if(item.importClause?.isTypeOnly) throw Error('type import'); resolve(item.moduleSpecifier.text,filename); continue; }
         if(ts.isExportDeclaration(item)) { if(item.isTypeOnly || item.moduleSpecifier) throw Error('reexport'); continue; }
         if(ts.isVariableStatement(item)) { for(const d of item.declarationList.declarations) { if(!ts.isIdentifier(d.name) || !d.type || !d.initializer) throw Error('global'); typ(d.type); } continue; }
+        if(ts.isExpressionStatement(item) && ts.isCallExpression(item.expression) && ts.isIdentifier(item.expression.expression) && !item.expression.arguments.length && !item.expression.typeArguments?.length) continue;
         if(!ts.isFunctionDeclaration(item)||!item.name||!item.body||item.asteriskToken||item.typeParameters?.length||item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword)) throw Error('function');
         const name=item.name.text;if(Object.hasOwn(signatures,name)||item.parameters.length>64) throw Error('signature');
         const params=item.parameters.map(p=>{ if(!ts.isIdentifier(p.name)||p.questionToken||p.dotDotDotToken||p.initializer||p.modifiers?.length) throw Error('parameter'); return typ(p.type); });
