@@ -70,7 +70,24 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
 func (e *extractor) sequence(items []ast.Stmt,depth int) map[string]any {
     if depth>64 { reject() }
     out:=[]map[string]any{}
-    for _,item:=range items { out=append(out,e.stmt(item,depth+1)) }
+    for i,item:=range items {
+        if deferred,ok:=item.(*ast.DeferStmt); ok {
+            if depth!=1 || deferred.Call.Ellipsis.IsValid() || len(deferred.Call.Args)!=0 { reject() }
+            fn,ok:=deferred.Call.Fun.(*ast.FuncLit); if !ok || fn.Type.Params.NumFields()!=0 || (fn.Type.Results!=nil && fn.Type.Results.NumFields()!=0) { reject() }
+            for _,cleanup:=range fn.Body.List {
+                switch x:=cleanup.(type) {
+                case *ast.AssignStmt: if x.Tok==token.DEFINE { reject() }
+                case *ast.IncDecStmt:
+                default: reject()
+                }
+            }
+            cleanup:=e.sequence(fn.Body.List,depth+1)
+            rest:=e.sequence(items[i+1:],depth)
+            out=append(out,map[string]any{"kind":"try","stateful":true,"body":rest,"finally":cleanup})
+            break
+        }
+        out=append(out,e.stmt(item,depth+1))
+    }
     return map[string]any{"kind":"sequence","items":out}
 }
 func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
