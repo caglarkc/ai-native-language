@@ -1630,7 +1630,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
                 return {'kind':'loop','condition':{'synthetic':'rustTrue'},'body':convert(body,depth+1,True)}
             if kind=='for_expression':
-                pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');bounds=children(source)
+                pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');reverse=False
+                if source['type']=='call_expression':
+                    target=field(source,'function');arguments=children(field(source,'arguments'))
+                    if target['type']!='field_expression' or text(field(target,'field'))!='rev' or arguments: fail('UNSUPPORTED_FEATURE','Rust range iterator')
+                    source=field(target,'value');reverse=True
+                    if source['type']=='parenthesized_expression' and len(children(source))==1: source=children(source)[0]
+                bounds=children(source)
                 pattern_mutable=False
                 if pattern['type']=='mut_pattern':
                     pieces=children(pattern)
@@ -1639,7 +1645,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
                 operator=raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()
                 if operator not in ('..','..='): fail('UNSUPPORTED_FEATURE','Rust range loop')
-                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..=','mutable':pattern_mutable}
+                uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..=','mutable':pattern_mutable,'reverse':reverse}
                 init={'kind':'local','source':{'synthetic':'rustForInit','meta':meta}}
                 sync={'kind':'local','source':{'synthetic':'rustForSync','meta':meta}}
                 update={'kind':'local','source':{'synthetic':'rustForUpdate','meta':meta}}
@@ -1677,14 +1683,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust range loop shadowing')
                     start,st=expression(meta['start'],region,local);end,et=expression(meta['end'],region,local)
                     if st!=et or st not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust range loop type')
-                    local[meta['name']]=(start,st);local[meta['counter']]=(start,st);local[meta['limit']]=(end,st);mutable[meta['name']]=meta['mutable']
+                    local[meta['name']]=(start,st);local[meta['counter']]=(end if meta['reverse'] else start,st);local[meta['limit']]=(start if meta['reverse'] else end,st);mutable[meta['name']]=meta['mutable']
                     if meta['inclusive']:
                         done=ident();region.append({'op':'const','id':done,'type':{'kind':'bool'},'value':False});local[meta['done']]=(done,'bool')
-                elif kind=='rustForSync': local[meta['name']]=local[meta['counter']]
+                elif kind=='rustForSync':
+                    cursor,t=local[meta['counter']]
+                    if meta['reverse'] and not meta['inclusive']:
+                        one=ident();value=ident();region.extend([{'op':'const','id':one,'type':descriptor(t),'value':'1'},{'op':'sub','id':value,'left':cursor,'right':one}]);cursor=value
+                    local[meta['name']]=(cursor,t)
                 elif kind=='rustForUpdate':
-                    cursor,t=local[meta['counter']];one=ident();value=ident();region.extend([{'op':'const','id':one,'type':descriptor(t),'value':'1'},{'op':'add','id':value,'left':cursor,'right':one}]);local[meta['counter']]=(value,t)
+                    cursor,t=local[meta['counter']];one=ident();value=ident();region.extend([{'op':'const','id':one,'type':descriptor(t),'value':'1'},{'op':'sub' if meta['reverse'] else 'add','id':value,'left':cursor,'right':one}]);local[meta['counter']]=(value,t)
                     if meta['inclusive']:
-                        maximum=ident();overflow=ident();entry=ident();yes=ident();no=ident();selected=ident();region.extend([{'op':'const','id':maximum,'type':descriptor(t),'value':str((1<<(32 if t=='i32' else 64)-1)-1)},{'op':'eq','id':overflow,'left':cursor,'right':maximum}])
+                        maximum=ident();overflow=ident();entry=ident();yes=ident();no=ident();selected=ident();boundary=-(1<<((32 if t=='i32' else 64)-1)) if meta['reverse'] else (1<<((32 if t=='i32' else 64)-1))-1;region.extend([{'op':'const','id':maximum,'type':descriptor(t),'value':str(boundary)},{'op':'eq','id':overflow,'left':cursor,'right':maximum}])
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':overflow,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':cursor}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':selected,'type':descriptor(t),'entry':entry,'args':[],'blocks':blocks});local[meta['counter']]=(selected,t);local[meta['done']]=(overflow,'bool')
                 elif kind=='rustForCleanup':
                     for name in ('name','counter','limit'): local.pop(meta[name],None)
@@ -1699,8 +1709,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
             if node.get('synthetic')=='rustForCondition':
                 meta=node['meta'];value=ident()
-                if not meta['inclusive']: region.append({'op':'lt','id':value,'left':local[meta['counter']][0],'right':local[meta['limit']][0]});return value,'bool'
-                past=ident();within=ident();active=ident();entry=ident();yes=ident();no=ident();false=ident();region.extend([{'op':'lt','id':past,'left':local[meta['limit']][0],'right':local[meta['counter']][0]},{'op':'not','id':within,'value':past},{'op':'not','id':active,'value':local[meta['done']][0]}])
+                if not meta['inclusive']:
+                    left=local[meta['limit']][0] if meta['reverse'] else local[meta['counter']][0];right=local[meta['counter']][0] if meta['reverse'] else local[meta['limit']][0]
+                    region.append({'op':'lt','id':value,'left':left,'right':right});return value,'bool'
+                left=local[meta['counter']][0] if meta['reverse'] else local[meta['limit']][0];right=local[meta['limit']][0] if meta['reverse'] else local[meta['counter']][0]
+                past=ident();within=ident();active=ident();entry=ident();yes=ident();no=ident();false=ident();region.extend([{'op':'lt','id':past,'left':left,'right':right},{'op':'not','id':within,'value':past},{'op':'not','id':active,'value':local[meta['done']][0]}])
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':active,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':within}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':value,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return value,'bool'
             refresh_mutable(local);return expression(node,region,local)
         return lower_cfg(record,scope,ident=ident,expression=condition,leaf=leaf,descriptor=descriptor)
