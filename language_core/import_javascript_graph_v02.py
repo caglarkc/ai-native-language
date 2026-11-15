@@ -146,13 +146,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     visit(root);reachable=set(done)
     if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer requires reachable graph')
     for path in names: visit(path)
-    runtime_steps=[]
+    runtime_steps=[];synthetic_exports=set()
     for path in order:
         for name in module_steps[path]:
-            if exports[path].get(name)!=('function',(path,name)): fail('UNSUPPORTED_FEATURE','JavaScript initializer must be exported')
+            if (path,name) not in functions: fail('UNRESOLVED_BINDING','JavaScript initializer function')
             sig=signatures[path].get(name) if isinstance(signatures[path],dict) else None
             if not isinstance(sig,dict) or sig.get('params')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
-            runtime_steps.append({'module':path,'name':name})
+            public=name
+            if exports[path].get(name)!=('function',(path,name)):
+                public='__p_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
+                if public in exports[path] and (path,public) not in synthetic_exports: fail('CONFLICT','JavaScript initializer name')
+                exports[path][public]=('function',(path,name));synthetic_exports.add((path,public))
+            runtime_steps.append({'module':path,'name':public})
     entry=exports.get(manifest['entryModule'],{}).get(manifest['entry'])
     if entry is None or entry[0]!='function': fail('UNRESOLVED_BINDING','JavaScript public entry')
     encoded={key:'p_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in functions};all_signatures={}
@@ -191,7 +196,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     sig={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in all_signatures.items() if name!=selected}};metadata={}
     program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined},symbol_metadata=metadata,global_bindings=global_bindings)
     program['entryName']=manifest['entryModule']+'::'+manifest['entry'];validate(program)
-    symbols={path+'::'+name:{'id':metadata[encoded[(path,name)]],'public':any(value==('function',(path,name)) for value in exports[path].values()),'source':path} for path,name in sorted(functions)}
+    symbols={path+'::'+name:{'id':metadata[encoded[(path,name)]],'public':any(value==('function',(path,name)) and (path,exported) not in synthetic_exports for exported,value in exports[path].items()),'source':path} for path,name in sorted(functions)}
     return {'program':program,'imports':{p:sorted(v) for p,v in sorted(imports.items())},'symbols':symbols,'state':{'format':'0.1','globals':sorted(state,key=lambda x:x['name'])},'initializers':runtime_steps,'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
 
 
