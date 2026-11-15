@@ -417,6 +417,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         body=[{'op':'eq','id':over,'left':count,'right':limit},{'op':'if','condition':over,'then':[{'op':'throw','type':'lua.Error'}],'else':[]},{'op':'dictGet','id':boxed,'dict':cursor,'key':meta},{'op':'dynamicUnbox','id':next_table,'value':boxed,'type':descriptor('luatable')},{'op':'add','id':next_count,'left':count,'right':one}]
         region.append({'op':'loop','state':[{'id':cursor,'initial':receiver,'result':final},{'id':count,'initial':zero,'result':final_count}],'condition':condition,'test':test,'body':body,'next':[next_table,next_count]})
         present=ident();region.append({'op':'dictContains','id':present,'dict':final,'key':key});return final,present
+    def lua_raw_value(receiver,key,present,region):
+        value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
+        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
     def csharp_receiver(node,region,scope,depth=0):
         member=field(node,'name');receivers=[part['node'] for part in node['children'] if part['field']=='expression']
         if len(receivers)==1:
@@ -548,9 +552,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
             target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)
             receiver,exists=lua_lookup(receiver,key,region)
-            value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
-            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
-            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
+            return lua_raw_value(receiver,key,exists,region),'dynamic'
         if language=='kotlin' and kind=='this_expression':
             if text(node)!='this' or '@this' not in scope: fail('UNSUPPORTED_FEATURE','Kotlin this receiver')
             return scope['@this']
@@ -849,6 +851,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind==call_types[language]:
             if language=='lua':
                 target=field(node,'name');name=text(target)
+                if target['type']=='identifier' and name in ('rawget','rawset') and name not in functions and name not in scope:
+                    arguments=children(field(node,'arguments'));expected=2 if name=='rawget' else 3
+                    if len(arguments)!=expected: fail('UNSUPPORTED_FEATURE','Lua raw table arguments')
+                    obj,t=expression(arguments[0],region,scope,depth+1)
+                    if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua raw table receiver')
+                    key=lua_key(arguments[1],region,scope,depth+1)
+                    if name=='rawset':
+                        value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,value,t,region);return obj,'luatable'
+                    exists=ident();region.append({'op':'dictContains','id':exists,'dict':obj,'key':key});return lua_raw_value(obj,key,exists,region),'dynamic'
                 if target['type']=='identifier' and name=='setmetatable' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
                     if len(arguments)!=2: fail('UNSUPPORTED_FEATURE','Lua setmetatable arguments')
