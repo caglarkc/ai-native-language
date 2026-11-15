@@ -1,6 +1,6 @@
 """Experimental Dart VM lowering for P/0.2 functions and regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,11 +17,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -32,7 +31,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (x['body'] for x in op['handlers'])
+            return terminal(op['finally']) or terminal(op['body']) and all(terminal(x) for x in handlers)
+        return False
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -46,17 +50,23 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart nonterminal throw')
+                out.append(indent+'throw VMThrow.object('+v(op['value'])+');');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+');');continue
             if kind=='try':
                 out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
                     sequence+=1;uid=str(sequence);out.append(indent+'on VMThrow catch (_error'+uid+') {')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(_error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
-                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    ',top=top));out.append(indent+'  }')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matchesThrow(_error'+uid+', '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    if (_error'+uid+'.payload==null) throw StateError("exception payload unavailable");');out.append(indent+'    final '+v(bind)+' = _error'+uid+'.payload!;');local[bind]=Type('exception')
+                        out.extend(lower(body,local,indent+'    ',top=top));out.append(indent+'  }')
                     out.append(indent+'  else { rethrow; }');out.append(indent+'}')
                 out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
             if kind=='if':
@@ -137,6 +147,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'!.length'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew': t=Type('exception');expression='PException('+text(op['name'])+', ['+', '.join(text(x) for x in op['ancestors'])+'], '+v(op['message'])+'!)'
+            elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+') as '+typename(t)
@@ -175,7 +188,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'bool _f64Compare(F64 a,F64 b,String k) { final x=a.value,y=b.value; switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw StateError("INVALID_PROGRAM"); } }',
            'class Dynamic { final String tag; final Object? value; const Dynamic(this.tag,this.value); }',
            'Object? _dynamicUnbox(Dynamic x,String tag) { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value; }',
-           'class VMThrow implements Exception { final String type; VMThrow(this.type); }',
+           'class PException { final String type; final List<String> ancestors; final List<int> message; PException(this.type,List<String> a,List<int> m):ancestors=List.unmodifiable(a),message=List.unmodifiable(m); }',
+           'class VMThrow implements Exception { final String type; final PException? payload; VMThrow(this.type):payload=null; VMThrow.object(PException x):type=x.type,payload=x; }',
+           'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
+           'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
            'class Obj { final int id; final Map<String,Object?> fields; Obj(this.id,this.fields); }',
            'class Arr { final int id; final List<Object?> values; Arr(this.id,this.values); }',
            'class Dict { final int id; final Map<String,Object?> values={}; Dict(this.id); }',
@@ -262,7 +278,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None: lines.append('  if(projectState.contract!='+text(contract)+') throw ArgumentError("invalid project state"); _state=projectState; _heap=projectState.heap; final eventStart=_heap.events.length;')
     else: lines.append('  _heap=Heap();')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ '  try { final value=_execute('+', '.join(v(op['id']) for op in inputs)+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.extend([ '  try { final value=_execute('+', '.join(v(op['id']) for op in inputs)+'); return {"kind":"return", "value":value, "events":List.of(_heap.events)}; }', '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
