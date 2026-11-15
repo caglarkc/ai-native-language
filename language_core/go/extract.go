@@ -246,7 +246,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         }
         id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
         var obj types.Object
-        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { if depth!=2 { reject() };name,ok:=e.vars[obj];if !ok { reject() };value:=e.expr(n.Rhs[0],0);length,capacity:=e.sliceLimits(n.Rhs[0]);e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
+        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.expr(n.Rhs[0],0);length,capacity:=e.sliceLimits(n.Rhs[0]);if depth!=2 && (e.bounds[obj]!=length || e.capacities[obj]!=capacity) { reject() };e.bounds[obj]=length;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.IncDecStmt:
@@ -279,7 +279,8 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         e.nextVar++;counter:=fmt.Sprintf("l%d",e.nextVar);zero:=map[string]any{"kind":"literal","type":"i32","value":"0"};one:=map[string]any{"kind":"literal","type":"i32","value":"1"};counterValue:=map[string]any{"kind":"variable","type":"i32","name":counter}
         items=append(items,map[string]any{"kind":"local","name":counter,"type":"i32","new":true,"value":zero})
         condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":map[string]any{"kind":"literal","type":"i32","value":fmt.Sprint(bound)}}
-        array:=e.expr(source,depth+1);load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue}
+        e.nextVar++;captured:=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":captured,"type":sliceType,"new":true,"value":e.expr(source,depth+1)})
+        array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue}
         body:=map[string]any{"kind":"sequence","items":[]map[string]any{{"kind":"local","name":valueName,"type":element,"new":false,"value":load},e.stmt(n.Body,depth+1)}}
         post:=map[string]any{"kind":"local","name":counter,"type":"i32","new":false,"value":map[string]any{"kind":"binary","type":"i32","op":"add","left":counterValue,"right":one}}
         items=append(items,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post});return map[string]any{"kind":"sequence","items":items}
