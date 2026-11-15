@@ -298,3 +298,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - TypeScript 0.2 kaynak profili: kilitli TypeScript 5.9.3 ile single-file parse/typecheck, number/boolean function signature ve ardından Acorn JS subset lowering. Helper/dal 8/7 smoke, yanlış dönüş tipi ve ToInt32'siz aritmetik ret smoke geçti. number yalnız -0 dışı i32 giriş sözleşmesi; modül/sınıf/proje, genel TS/JS semantics ve derleyici byte bağı açık.
 
 - C/C++ 0.2 doğrudan clang bağlı scalar importer profilleri eklendi; conditional/helper call temel smoke 1/7 ve signed arithmetic açık ret iki dilde geçti. 0.1 migration etkinleştirilmedi. Tek dosya kapalı dünya varsayımı, preprocessor, signed aritmetik/dönüşümler, genel kaynak/build ve kapsamlı oracle hâlâ açık.
+
+- Python Unicode importer loop içi if/else tek yerel güncellemesini typed CFG yield ile state'e bağlar; iki dalda `axx`/`ayy` adapter temel smoke geçti. Çoklu değişken dal merge, while-else, break/continue, sınırsız int ve genel Python semantiği açık.

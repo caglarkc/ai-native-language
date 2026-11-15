@@ -156,6 +156,21 @@ def import_python(source,*,program_id=None,entry_name=None):
                     condition,t=expr(item.test,region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
                     assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) for node in ast.walk(item))
+                    if assigned and loop:
+                        changed={node.id for node in ast.walk(item) if isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del))}
+                        if len(changed)!=1: fail('UNSUPPORTED_FEATURE','loop branch multi-variable assignment')
+                        name=next(iter(changed))
+                        if name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
+                        yes_scope=dict(scope);no_scope=dict(scope)
+                        yes=statements(item.body,yes_scope,depth+1,loop=True)
+                        no=statements(item.orelse,no_scope,depth+1,loop=True)
+                        entry=ident();yes_id=ident();no_id=ident();result=ident()
+                        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes_id,'trueArgs':[],'falseTarget':no_id,'falseArgs':[]}},
+                                {'id':yes_id,'params':[],'body':yes,'term':{'kind':'yield','value':yes_scope[name][0]}},
+                                {'id':no_id,'params':[],'body':no,'term':{'kind':'yield','value':no_scope[name][0]}}]
+                        blocks.sort(key=lambda block:block['id'])
+                        region.append({'op':'cfg','id':result,'type':descriptor(scope[name][1]),'entry':entry,'args':[],'blocks':blocks})
+                        scope[name]=(result,scope[name][1]);continue
                     if assigned and not loop:
                         # Duplicate the continuation into each arm, so each local
                         # binding stays in its validated branch scope without a
