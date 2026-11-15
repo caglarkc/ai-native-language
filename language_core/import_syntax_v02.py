@@ -416,25 +416,27 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         number=signed_i64_decimal(region,ident,value);prefix=ident();out=ident();region.extend([{'op':'unicode','id':prefix,'points':[105,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':number}]);return out
     def lua_key(key,region,scope,depth=0):
         if isinstance(key,str):
-            out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]});return out
+            out=ident();original=ident();boxed=ident();region.extend([{'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]},{'op':'bytes','id':original,'units':[ord(ch) for ch in key]},{'op':'dynamicBox','id':boxed,'value':original}]);return out,boxed
         if key.get('type')=='nil':
-            out=ident();region.append({'op':'unicode','id':out,'points':[110,58,110,105,108]});return out
+            out=ident();null=ident();boxed=ident();region.extend([{'op':'unicode','id':out,'points':[110,58,110,105,108]},{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':boxed,'value':null}]);return out,boxed
         value,kind=expression(key,region,scope,depth+1)
-        if kind=='i64': return lua_integer_key(value,region)
+        if kind not in ('i64','bytes','bool'): fail('UNSUPPORTED_FEATURE','Lua dynamic table key type')
+        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value})
+        if kind=='i64': return lua_integer_key(value,region),boxed
         if kind=='bytes':
-            converted=ident();prefix=ident();out=ident();region.extend([{'op':'bytesToUnicode','id':converted,'text':value},{'op':'unicode','id':prefix,'points':[115,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':converted}]);return out
+            converted=ident();prefix=ident();out=ident();region.extend([{'op':'bytesToUnicode','id':converted,'text':value},{'op':'unicode','id':prefix,'points':[115,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':converted}]);return out,boxed
         if kind=='bool':
             yes=ident();no=ident();entry=ident();true_value=ident();false_value=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':true_value,'points':[98,58,49]}],'term':{'kind':'yield','value':true_value}},{'id':no,'params':[],'body':[{'op':'unicode','id':false_value,'points':[98,58,48]}],'term':{'kind':'yield','value':false_value}}];blocks.sort(key=lambda block:block['id'])
-            region.append({'op':'cfg','id':out,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out
+            region.append({'op':'cfg','id':out,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out,boxed
         fail('UNSUPPORTED_FEATURE','Lua dynamic table key type')
-    def lua_table_store(obj,key,value,kind,region,*,raw=False):
+    def lua_table_store(obj,key,key_value,value,kind,region,*,raw=False):
         if not raw: obj,_=lua_follow(obj,key,'newindex',region)
         nil_key=ident();invalid=ident();region.extend([{'op':'unicode','id':nil_key,'points':[110,58,110,105,108]},{'op':'eq','id':invalid,'left':key,'right':nil_key},{'op':'if','condition':invalid,'then':[{'op':'throw','type':'lua.Error'}],'else':[]}])
         if kind!='dynamic':
             boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
-        is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
-        region.append({'op':'if','condition':is_nil,'then':[{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'if','condition':exists,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[]}],'else':[{'op':'dictSet','dict':obj,'key':key,'value':value}]})
+        prefix=ident();key_meta=ident();is_nil=ident();exists=ident();region.extend([{'op':'unicode','id':prefix,'points':[107,58]},{'op':'unicodeConcat','id':key_meta,'left':prefix,'right':key},{'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}}])
+        region.append({'op':'if','condition':is_nil,'then':[{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'if','condition':exists,'then':[{'op':'dictDelete','dict':obj,'key':key},{'op':'dictDelete','dict':obj,'key':key_meta}],'else':[]}],'else':[{'op':'dictSet','dict':obj,'key':key_meta,'value':key_value},{'op':'dictSet','dict':obj,'key':key,'value':value}]})
     def lua_follow(receiver,key,operation,region):
         # Ordinary keys are encoded with s:/i:/b: prefixes; this private key
         # represents an admitted table-valued metatable operation.
@@ -582,17 +584,17 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type']!='field': fail('UNSUPPORTED_FEATURE','Lua table constructor field')
                 parts=children(item);value_node=field(item,'value')
                 if len(parts)==1:
-                    position+=1;index=ident();region.append({'op':'const','id':index,'type':{'kind':'i64'},'value':str(position)});encoded=lua_integer_key(index,region)
+                    position+=1;index=ident();key_value=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i64'},'value':str(position)},{'op':'dynamicBox','id':key_value,'value':index}]);encoded=lua_integer_key(index,region)
                 elif len(parts)==2:
                     key=field(item,'name');prefix=raw[item['start']:key['start']].decode('utf-8').strip();between=raw[key['end']:value_node['start']].decode('utf-8').strip()
-                    if not prefix and between=='=' and key['type']=='identifier' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)): encoded=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1)
-                    elif prefix=='[' and re.fullmatch(r'\]\s*=',between): encoded=lua_key(key,region,scope,depth+1)
+                    if not prefix and between=='=' and key['type']=='identifier' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',text(key)): encoded,key_value=lua_key(text(key).encode('utf-8').decode('latin-1'),region,scope,depth+1)
+                    elif prefix=='[' and re.fullmatch(r'\]\s*=',between): encoded,key_value=lua_key(key,region,scope,depth+1)
                     else: fail('UNSUPPORTED_FEATURE','Lua table key')
                 else: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
-                value,t=expression(value_node,region,scope,depth+1);lua_table_store(out,encoded,value,t,region,raw=True)
+                value,t=expression(value_node,region,scope,depth+1);lua_table_store(out,encoded,key_value,value,t,region,raw=True)
             return out,'luatable'
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
-            target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)
+            target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key,_=lua_key(name,region,scope,depth+1)
             receiver,exists=lua_follow(receiver,key,'index',region)
             return lua_raw_value(receiver,key,exists,region),'dynamic'
         if language=='kotlin' and kind=='this_expression':
@@ -906,9 +908,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if len(arguments)!=expected: fail('UNSUPPORTED_FEATURE','Lua raw table arguments')
                     obj,t=expression(arguments[0],region,scope,depth+1)
                     if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua raw table receiver')
-                    key=lua_key(arguments[1],region,scope,depth+1)
+                    key,key_value=lua_key(arguments[1],region,scope,depth+1)
                     if name=='rawset':
-                        value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,value,t,region,raw=True);return obj,'luatable'
+                        value,t=expression(arguments[2],region,scope,depth+1);lua_table_store(obj,key,key_value,value,t,region,raw=True);return obj,'luatable'
                     exists=ident();region.append({'op':'dictContains','id':exists,'dict':obj,'key':key});return lua_raw_value(obj,key,exists,region),'dynamic'
                 if target['type']=='identifier' and name=='setmetatable' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
@@ -1295,8 +1297,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','Lua local type change')
                 scope[name]=(value,kind)
             elif left['type'] in ('dot_index_expression','bracket_index_expression') and not local:
-                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region);key=lua_key(name,region,scope)
-                value,t=expression(right,region,scope);lua_table_store(receiver,key,value,t,region)
+                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region);key,key_value=lua_key(name,region,scope)
+                value,t=expression(right,region,scope);lua_table_store(receiver,key,key_value,value,t,region)
             else: fail('UNSUPPORTED_FEATURE','Lua table assignment target')
         return region
     def php_object_block(node,scope,returns):
@@ -1361,7 +1363,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         unused=text(names[0]);pending=[body]
                         while pending:
                             item=pending.pop();pending.extend(children(item))
-                            if item['type']=='identifier' and text(item)==unused or item['type']=='function_call': fail('UNSUPPORTED_FEATURE','Lua pairs key use or call')
+                            if item['type']=='function_call': fail('UNSUPPORTED_FEATURE','Lua pairs body call')
                             if item['type']=='assignment_statement':
                                 parts=children(item)
                                 if len(parts)!=2 or parts[0]['type']!='variable_list' or any(x['type']!='identifier' for x in children(parts[0])): fail('UNSUPPORTED_FEATURE','Lua pairs table mutation')
@@ -1413,12 +1415,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if meta['index'] in local or meta['value'] in local or 'pairs' in local or 'pairs' in functions: fail('UNSUPPORTED_FEATURE','Lua pairs masking or shadowing')
                     table,t=expression(meta['source'],region,local)
                     if t!='luatable': fail('UNSUPPORTED_FEATURE','Lua pairs table')
-                    zero=ident();index=ident();null=ident();nil=ident();false=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':index,'type':{'kind':'i64'},'value':'0'},{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null},{'op':'const','id':false,'type':{'kind':'bool'},'value':False}])
-                    local[meta['index']]=(index,'i64');local[meta['value']]=(nil,'dynamic');local[meta['counter']]=(zero,'i32');local[meta['table']]=(table,'luatable');local[meta['element']]=(nil,'dynamic');local[meta['user']]=(false,'bool');return region
+                    zero=ident();null=ident();nil=ident();false=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null},{'op':'const','id':false,'type':{'kind':'bool'},'value':False}])
+                    local[meta['index']]=(nil,'dynamic');local[meta['value']]=(nil,'dynamic');local[meta['counter']]=(zero,'i32');local[meta['table']]=(table,'luatable');local[meta['element']]=(nil,'dynamic');local[meta['user']]=(false,'bool');return region
                 if kind=='pairsSync':
-                    table=local[meta['table']][0];index=local[meta['counter']][0];key=ident();zero=ident();first=ident();marker=ident();internal=ident();user=ident()
-                    region.extend([{'op':'dictKeyAt','id':key,'dict':table,'index':index},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'unicodeAt','id':first,'text':key,'index':zero},{'op':'unicode','id':marker,'points':[109]},{'op':'unicodeEquals','id':internal,'left':first,'right':marker},{'op':'not','id':user,'value':internal}])
-                    element=lua_raw_value(table,key,user,region);local[meta['element']]=(element,'dynamic');local[meta['value']]=(element,'dynamic');local[meta['user']]=(user,'bool');return region
+                    table=local[meta['table']][0];index=local[meta['counter']][0];key=ident();zero=ident();first=ident();marker=ident();key_marker=ident();is_meta=ident();is_key=ident();user=ident();prefix=ident();key_meta=ident()
+                    region.extend([{'op':'dictKeyAt','id':key,'dict':table,'index':index},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'unicodeAt','id':first,'text':key,'index':zero},{'op':'unicode','id':marker,'points':[109]},{'op':'unicode','id':key_marker,'points':[107]},{'op':'unicodeEquals','id':is_meta,'left':first,'right':marker},{'op':'unicodeEquals','id':is_key,'left':first,'right':key_marker},{'op':'eq','id':user,'left':is_meta,'right':is_key},{'op':'unicode','id':prefix,'points':[107,58]},{'op':'unicodeConcat','id':key_meta,'left':prefix,'right':key}])
+                    element=lua_raw_value(table,key,user,region);original=lua_raw_value(table,key_meta,user,region);local[meta['index']]=(original,'dynamic');local[meta['element']]=(element,'dynamic');local[meta['value']]=(element,'dynamic');local[meta['user']]=(user,'bool');return region
                 if kind=='pairsUpdate':
                     one=ident();value=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':value,'left':local[meta['counter']][0],'right':one}]);local[meta['counter']]=(value,'i32');return region
                 if kind=='pairsCleanup':
