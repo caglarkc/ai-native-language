@@ -2249,3 +2249,5 @@ Swift and Kotlin now generate the modeled primitive prototype toString/valueOf f
 C/C++ and C# emit the modeled primitive prototype toString/valueOf functions; C supports String, Boolean and Number wrapper kinds and still rejects BigInt. A Boolean wrapper example compiled and returned true in C and C++. C# only generated source, and AMD64 inherits C lowering but was not executed. Other intrinsic descriptors, numeric radix/f64 formatting and Symbol remain open.
 
 PHP, Lua and R emit the modeled primitive prototype toString/valueOf functions. Only source generation was checked because their runtimes were unavailable; Lua does not support BigInt wrappers. Compilation, runtime behavior, other intrinsic descriptors, numeric radix/f64 formatting and Symbol remain open.
+
+Rust source generation now includes the modeled primitive prototype toString/valueOf functions. A Boolean example generated source; rustc was unavailable, so compilation, borrow checking and runtime behavior remain unverified. Other intrinsic descriptors, numeric radix/f64 formatting, Symbol and broad equivalence remain open.
