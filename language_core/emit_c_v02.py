@@ -24,9 +24,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C nullable object input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','dynamic':'Dynamic *','exception':'PException *','unit':'void'}
@@ -383,15 +381,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join('strcmp(owned->kind,'+c_string(cid)+')!=0' for cid in allowed)
-            lines.append('  { Obj *owned=ctxp->objects; while(owned && owned!='+arg+') owned=owned->next; if(!owned || ('+condition+')) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
+            lines.append('  '+('if ('+arg+') ' if op['type'].nullable else '')+'{ Obj *owned=ctxp->objects; while(owned && owned!='+arg+') owned=owned->next; if(!owned || ('+condition+')) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);tag={'bool':1,'i32':2,'i64':3,'unicode':5,'ref':6,'bigint':8,'f64':9,'dynamic':11}[op['type'].element.kind]; nominal_check=(' || !owned->nominal || strcmp(owned->nominal,'+c_string(op['type'].element.nominal)+')!=0' if tag==6 else '')
-            lines.append('  { Dict *owned=ctxp->dictionaries; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+nominal_check+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
+            lines.append('  '+('if ('+arg+') ' if op['type'].nullable else '')+'{ Dict *owned=ctxp->dictionaries; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+nominal_check+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);tag={'bool':1,'i32':2,'i64':3,'f64':9,'dynamic':11}[op['type'].element.kind]
-            lines.append('  { Arr *owned=ctxp->arrays; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
+            lines.append('  '+('if ('+arg+') ' if op['type'].nullable else '')+'{ Arr *owned=ctxp->arrays; while(owned && owned!='+arg+') owned=owned->next; if(!owned || owned->tag!='+str(tag)+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL, false}; return bad; } }')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
         lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
