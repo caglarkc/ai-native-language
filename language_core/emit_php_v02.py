@@ -4,12 +4,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_php(program, *, effect_manifest=None):
+def emit_php(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
@@ -25,7 +31,13 @@ def emit_php(program, *, effect_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];check(op['type']);out.append(indent+v(op['id'])+' = $_in'+str(inputs.index(op))+';');continue
-            if k=='effectCall':
+            if k=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expr='_global_read($_heap, '+text(op['name'])+')'
+            elif k=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'_global_write($_heap, '+text(op['name'])+', '+v(op['value'])+');');continue
+            elif k=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];expr='_effect_value(($_heap->effects['+text(op['symbol'])+'])('+', '.join(v(x) for x in op['args'])+'), '+text(t.kind)+')'
             elif k=='const':
@@ -106,7 +118,7 @@ def emit_php(program, *, effect_manifest=None):
     lines=['<?php','declare(strict_types=1);','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
            'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
-           'class Heap { public int $sequence=0,$elements=0; public array $events=[]; public array $effects=[];',
+           'class Heap { public int $sequence=0,$elements=0; public array $events=[]; public array $effects=[]; public array $globals=[];',
            '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
            '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
@@ -133,12 +145,29 @@ def emit_php(program, *, effect_manifest=None):
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('  if(!in_array('+permission+', $permissions,true)) throw new InvalidArgumentException("effect permission denied"); if(!isset($artifacts['+symbol+']) || !is_string($artifacts['+symbol+']) || hash("sha256",$artifacts['+symbol+'])!=='+digest+') throw new InvalidArgumentException("adapter integrity failure"); if(!isset($adapters['+symbol+']) || !is_callable($adapters['+symbol+'])) throw new InvalidArgumentException("invalid adapter"); $out['+symbol+']=$adapters['+symbol+'];')
         lines.extend(['  return $out;', '}'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['class Project { public Heap $heap; public string $contract; }', 'function _global_check($name,$value) {'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  if($name==='+name+') {')
+            if nullable: lines.append('    if($value===null) return null;')
+            if kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
+            elif kind in ('i32','i64'):
+                bits=32 if kind=='i32' else 64;lines.append('    if(!($value instanceof GMP) || gmp_cmp($value,gmp_neg(gmp_pow(2,'+str(bits-1)+')))<0 || gmp_cmp($value,gmp_pow(2,'+str(bits-1)+'))>=0) throw new InvalidArgumentException("invalid global"); return $value;')
+            else:
+                upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;lines.append('    if(!is_array($value) || !array_is_list($value) || count($value)>1000000) throw new InvalidArgumentException("invalid global"); foreach($value as $x) if(!is_int($x) || $x<0 || $x>'+str(upper)+') throw new InvalidArgumentException("invalid global"); return $value;')
+            lines.append('  }')
+        lines.extend(['  throw new InvalidArgumentException("unknown global");','}', 'function newProject($initial) { if(!is_array($initial) || count($initial)!='+str(len(global_manifest['globals']))+') throw new InvalidArgumentException("invalid globals"); $h=new Heap();'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check('+name+',$initial['+name+']);')
+        lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
     for fn in functions.values():
         for p in fn['params']: check(p['type'])
         check(fn['returns']);lines.append('function _f'+fn['id']+'($_heap'+''.join(', '+v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
     args=['$_in'+str(i) for i in range(len(inputs))]
     lines.append('function _execute($_heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'  '));lines.extend(['  return null;', '}'])
-    run_args=args+(['$effectArtifacts','$effectAdapters','$effectPermissions'] if effect_manifest is not None else [])
+    run_args=args+(['$project'] if global_manifest is not None else [])+(['$effectArtifacts','$effectAdapters','$effectPermissions'] if effect_manifest is not None else [])
     lines.append('function run('+', '.join(run_args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
@@ -152,7 +181,9 @@ def emit_php(program, *, effect_manifest=None):
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
         lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
-    lines.append('  $_heap=new Heap();')
+    if global_manifest is not None: lines.append('  if(!($project instanceof Project) || $project->contract!=='+text(contract)+') throw new InvalidArgumentException("invalid project"); $_heap=$project->heap; $eventStart=count($_heap->events);')
+    else: lines.append('  $_heap=new Heap();')
     if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
     lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>$_heap->events]; }','}'])
+    if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'
