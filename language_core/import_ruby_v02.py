@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 
 def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,timeout=20):
@@ -148,6 +149,43 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
         name=node[1][1];fid,kinds,returns=signatures[name];p=node[2][1] if node[2][0]=='paren' else node[2];parameters=p[1] or [];scope={};params=[]
         for param,t in zip(parameters,kinds):
             value=ident();scope[param[1]]=(value,t);params.append({'id':value,'type':{'kind':t}})
-        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':result_statement(node[3][1],scope,returns)})
+        def cfg_items(items,depth=0,implicit=False):
+            if depth>64 or not isinstance(items,list): fail('UNSUPPORTED_FEATURE','Ruby CFG body')
+            output=[]
+            for index,item in enumerate(items):
+                if not isinstance(item,list) or not item: fail('UNSUPPORTED_FEATURE','Ruby CFG statement')
+                kind=item[0]
+                if kind=='while':
+                    output.append({'kind':'loop','condition':item[1],'body':cfg_items(item[2],depth+1)});continue
+                if kind=='if':
+                    other=item[3]
+                    if other is not None and (not isinstance(other,list) or other[0]!='else'): fail('UNSUPPORTED_FEATURE','Ruby CFG else')
+                    if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit conditional return')
+                    output.append({'kind':'if','condition':item[1],'then':cfg_items(item[2],depth+1),'else':cfg_items(other[1],depth+1) if other else {'kind':'sequence','items':[]}});continue
+                if kind in ('break','next'):
+                    if len(item)!=2 or item[1]!=[]: fail('UNSUPPORTED_FEATURE','Ruby loop control value')
+                    output.append({'kind':'break' if kind=='break' else 'continue'});continue
+                if kind=='assign': output.append({'kind':'local','source':item});continue
+                if kind=='return' or implicit and index==len(items)-1: output.append({'kind':'return','source':item});continue
+                fail('UNSUPPORTED_FEATURE','Ruby CFG statement')
+            return {'kind':'sequence','items':output}
+        def cfg_leaf(item,local,depth):
+            source=item['source']
+            if item['kind']=='return': return result_statement([source],local,returns,depth)
+            target=source[1]
+            if not isinstance(target,list) or len(target)!=2 or target[0]!='var_field' or target[1][0]!='@ident': fail('UNSUPPORTED_FEATURE','Ruby CFG assignment')
+            name=target[1][1]
+            if name not in local: fail('UNSUPPORTED_FEATURE','Ruby CFG unbound assignment')
+            region=[];value,t=expression(source[2],region,local,depth+1)
+            if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','Ruby CFG assignment type')
+            local[name]=(value,t);return region
+        pending=[node[3][1]];has_loop=False
+        while pending:
+            item=pending.pop()
+            if isinstance(item,list):
+                if item and item[0]=='while': has_loop=True;break
+                pending.extend(item)
+        body=lower_cfg(cfg_items(node[3][1],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf) if has_loop else result_statement(node[3][1],scope,returns)
+        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=signatures[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
