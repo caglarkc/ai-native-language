@@ -4,7 +4,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
+def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -203,12 +204,14 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end','class StateRefInternal; def initialize(cell); @cell=cell; end; def self.resolve(value); value.is_a?(StateRefInternal) ? value.instance_variable_get(:@cell)[0] : value; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Addr = Struct.new(:base, :field, :offset, :epoch, :kind)', '  Dict = Struct.new(:id, :values)',
-           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; @addresses={}; @address_epoch=Hash.new(0); @address_dead={}; end',
+           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; @addresses={}; @address_epoch=Hash.new(0); @address_dead={}; @owned_roots={}; @owned_graphs={}; @owned_edges={}; end',
+           '    def check_owned_alive(o); raise VMThrow.new("c.UndefinedBehavior") if @owned_roots.key?(o.object_id) && @address_dead[o.object_id]; end',
+           '    def claim_owned(roots); layouts={'+', '.join(text(cid)+'=>['+', '.join(text(name) for name,t in fields.items() if t.kind=='ref')+']' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'}; plans={}; owners={}; edges={}; roots.compact.each do |root|; next if plans.key?(root.object_id); pending=[root]; nodes={}; until pending.empty?; o=pending.pop; raise ArgumentError unless owns_object?(o); raise VMThrow.new("c.UndefinedBehavior") if @address_dead[o.object_id]; raise ArgumentError, "aliased subobject" if nodes.key?(o.object_id); owner=@owned_roots[o.object_id] || owners[o.object_id]; raise ArgumentError, "subobject already owned" if owner && !owner.equal?(root); nodes[o.object_id]=o; owners[o.object_id]=root; fields=layouts.fetch(o.kind); fields.each do |f|; child=o.fields.fetch(f); raise ArgumentError unless owns_object?(child); (edges[o.object_id]||={})[f]=true; pending << child; end; end; old=@owned_graphs[root.object_id]; raise ArgumentError, "owned graph changed" if old && old.keys.sort!=nodes.keys.sort; plans[root.object_id]=nodes; end; @owned_roots.merge!(owners); @owned_graphs.merge!(plans); edges.each { |id,fields| (@owned_edges[id]||={}).merge!(fields) }; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
            '    def owns_object?(o); o && @objects[o.object_id].equal?(o); end', '    def object_class(o); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; o.kind; end',
            '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,kind,fields.dup); @objects[o.object_id]=o; log("allocate",o.id,kind); o; end',
-           '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("load",o.id,f); o.fields.fetch(f); end',
-           '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; log("store",o.id,f); o.fields[f]=v; end',
+           '    def load(o,f); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; check_owned_alive(o); log("load",o.id,f); o.fields.fetch(f); end',
+           '    def store(o,f,v); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; check_owned_alive(o); raise ArgumentError, "owned subobject cannot be rebound" if @owned_edges.dig(o.object_id,f) && !o.fields[f].equal?(v); log("store",o.id,f); o.fields[f]=v; end',
            '    def dict_new; raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; d=Dict.new(@sequence,{}); @dicts[d.object_id]=d; log("dict_new",d.id); d; end',
            '    def owns_array?(a); a && @arrays[a.object_id].equal?(a); end', '    def owns_dict?(d); d && @dicts[d.object_id].equal?(d); end', '    def dict_length(d); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; log("dict_length",d.id); d.values.length; end',
            '    def dict_key_at(d,i); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.IndexError") if i<0 || i>=d.values.length; log("dict_key_at",d.id,i); d.values.keys[i].dup; end',
@@ -230,7 +233,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def address_load(p); n=address_check(p); raise VMThrow.new("c.UndefinedBehavior") if p.offset==n; address_value(p.field.nil? ? array_load(p.base,p.offset) : load(p.base,p.field),p.kind); end',
            '    def address_store(p,v); n=address_check(p); raise VMThrow.new("c.UndefinedBehavior") if p.offset==n; v=address_value(v,p.kind); p.field.nil? ? array_store(p.base,p.offset,v) : store(p.base,p.field,v); end',
            '    def address_compare(a,b,op); return a.nil? && b.nil? if op=="eq" && (a.nil? || b.nil?); address_check(a); address_check(b); raise VMThrow.new("c.UnsupportedPointerComparison") unless a.base.equal?(b.base) && a.field==b.field; op=="eq" ? a.offset==b.offset : op=="lt" ? a.offset<b.offset : a.offset-b.offset; end',
-           '    def address_invalidate(base); raise "invalid address base" unless owns_array?(base) || owns_object?(base); @address_dead[base.object_id]=true; end',
+           '    def address_invalidate(base); raise "invalid address base" unless owns_array?(base) || owns_object?(base); owner=@owned_roots[base.object_id]; raise ArgumentError, "cannot invalidate owned subobject" if owner && !owner.equal?(base); if owner; @owned_graphs.fetch(base.object_id).each_key { |id| @address_dead[id]=true }; else; @address_dead[base.object_id]=true; end; end',
            '    private :address_mint',
            '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; @address_epoch[a.object_id]+=1; end',
            '    def array_pop(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if a.values.empty?; log("array_pop",a.id,a.values.length-1); a.values.pop; @elements-=1; @address_epoch[a.object_id]+=1; end',
@@ -320,5 +323,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif op['type'].kind=='address':
                 lines.append('    '+args[i]+'=project_state.resolve_address('+args[i]+', '+text(op['type'].element.kind)+')'+(' unless '+args[i]+'.nil?' if op['type'].nullable else ''))
     else: lines.append('    @heap=Heap.new')
+    if _owned_aggregate:
+        roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
+        lines.append('    @heap.claim_owned(['+', '.join(roots)+'])')
     lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value); value=project_state.wrap_array(value) if @heap.owns_array?(value); value=project_state.wrap_address(value) if @heap.owns_address?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'

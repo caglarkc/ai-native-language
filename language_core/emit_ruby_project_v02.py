@@ -20,7 +20,9 @@ def emit_ruby_project(collection):
             key=module['name']+'\0'+entry['name'];public='Program_'+hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_ruby(program,global_manifest=manifest)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_ruby(program,global_manifest=manifest,_owned_aggregate=owned)
             if source.count('class Program\n')!=1: fail('INVALID_PROGRAM','Ruby emitter layout')
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
@@ -44,12 +46,17 @@ def emit_ruby_project(collection):
     api=['  def self.new_object(state,kind,fields)', '    raise ArgumentError unless fields.instance_of?(Hash)']
     allowed=[]
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
         allowed.append(cid);keys=', '.join(rb(name) for name in fields)
         api.append('    if kind=='+rb(cid)+'; raise ArgumentError unless fields.keys.sort==['+keys+'].sort; values={};')
-        for name,t in fields.items(): api.append('      values['+rb(name)+']=state.check(fields.fetch('+rb(name)+'),['+rb(t.kind)+',false])')
+        for name,t in fields.items():
+            if t.kind=='ref':
+                allowed_types=[child for child in classes if t.nominal in class_mro[child]];value='fields.fetch('+rb(name)+')'
+                expression='('+value+'.nil? ? nil : state.resolve_object('+value+',['+', '.join(rb(child) for child in allowed_types)+']))' if t.nullable else 'state.resolve_object('+value+',['+', '.join(rb(child) for child in allowed_types)+'])'
+            else: expression='state.check(fields.fetch('+rb(name)+'),['+rb(t.kind)+',false])'
+            api.append('      values['+rb(name)+']='+expression)
         api.append('      return state.wrap_object(state.heap.allocate(kind,values)); end')
-    api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); obj.fields.transform_values { |value| value.instance_of?(Array) ? value.dup : value }', '  end'])
+    api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); state.heap.check_owned_alive(obj); obj.fields.transform_values { |value| state.heap.owns_object?(value) ? state.wrap_object(value) : value.instance_of?(Array) ? value.dup : value }', '  end'])
     reference_cases=', '.join(rb(cid)+'=>['+', '.join(rb(child) for child in classes if cid in class_mro[child])+']' for cid in classes)
     nominal_tags=', '.join(rb(cid)+'=>'+rb(repr(Type('ref',cid))) for cid in classes)
     api.extend(['  def self.dynamic_object(state,handle,nominal)', '    refs={'+reference_cases+'}; tags={'+nominal_tags+'}; raise ArgumentError unless refs.key?(nominal); object=state.resolve_object(handle,refs[nominal]); state.check(Dynamic.new(tags[nominal],object),["dynamic",false])', '  end'])
