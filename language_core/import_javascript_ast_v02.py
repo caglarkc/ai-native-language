@@ -651,6 +651,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if element!='dynamic' and any(t!=element for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array push type')
             for value,vt in values: region.append({'op':'arrayAppend','array':array,'value':dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region)})
             result=ident();region.append({'op':'arrayLength','id':result,'array':array});return result,'i32'
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
+            arguments=node.get('arguments',[])
+            if len(arguments)!=1 or arguments[0].get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript Object constructor arguments')
+            value,t=expression(arguments[0],region,scope,depth+1)
+            if t=='jsobject': return value,t
+            if t not in ('bool','i32','text'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
+            value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
             if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
