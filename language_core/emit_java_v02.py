@@ -41,7 +41,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
@@ -49,6 +49,13 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
         return False
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     counter=0
     def lower(region, scope, indent, *, top=False, required=False, allow_return=True):
         nonlocal counter
@@ -67,6 +74,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
             if kind=='throwValue':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+v(op['value'])+');');continue
+            if kind=='cfgJump':
+                if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal CFG jump')
+                emitted.append(indent+'throw new _CfgJump('+java_string(op['target'])+', new Object[]{'+', '.join(v(x) for x in op['args'])+'});');continue
             if kind=='throw':
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
                 emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
@@ -147,12 +157,14 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                     emitted.append(indent+v(param['id'])+' = '+v(arg)+';')
                 emitted.append(indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';')
                 emitted.append(indent+'_cfg'+uid+': while (true) {')
-                emitted.append(indent+'  switch (_pc'+uid+') {')
+                if has_cfg_jump: emitted.append(indent+'  try {')
+                switch_indent=indent+('    ' if has_cfg_jump else '  ')
+                emitted.append(switch_indent+'switch (_pc'+uid+') {')
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']})
-                    emitted.append(indent+'    case '+str(numbers[block['id']])+': {')
-                    emitted.extend(lower(block['body'],local,indent+'      ',top=top,allow_return=allow_return))
-                    term=block['term'];level=indent+'      '
+                    emitted.append(switch_indent+'  case '+str(numbers[block['id']])+': {')
+                    emitted.extend(lower(block['body'],local,switch_indent+'    ',top=top,allow_return=allow_return))
+                    term=block['term'];level=switch_indent+'    '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': emitted.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'break _cfg'+uid+';'])
                     elif term['kind']=='yieldUnit': emitted.append(level+'break _cfg'+uid+';')
@@ -163,8 +175,16 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
                         emitted.append(level+'} else {')
                         emitted.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '))
                         emitted.append(level+'}')
-                    emitted.append(indent+'    }')
-                emitted.extend([indent+'    default: throw new IllegalStateException("invalid CFG program counter");',indent+'  }',indent+'}'])
+                    emitted.append(switch_indent+'  }')
+                emitted.extend([switch_indent+'  default: throw new IllegalStateException("invalid CFG program counter");',switch_indent+'}'])
+                if has_cfg_jump:
+                    emitted.append(indent+'  } catch (_CfgJump _jump'+uid+') {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';emitted.append(level+('if' if index==0 else 'else if')+' (_jump'+uid+'.target.equals('+java_string(block['id'])+')) {')
+                        for i,param in enumerate(block['params']): emitted.append(level+'  '+v(param['id'])+' = '+cast(param['type'],'_jump'+uid+'.args['+str(i)+']')+';')
+                        emitted.append(level+'  _pc'+uid+' = '+str(index)+';');emitted.append(level+'  continue _cfg'+uid+';');emitted.append(level+'}')
+                    emitted.append(indent+'    else { throw _jump'+uid+'; }');emitted.append(indent+'  }')
+                emitted.append(indent+'}')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='virtualCall':
@@ -372,6 +392,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['    return new Project(h,'+java_string(contract)+');','  }',
           '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(name,h.globals.get(name)); }',
           '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(name,value); h.log("global_store",name); h.globals.put(name,value); }'])
+    if has_cfg_jump: lines.insert(1,'  private static final class _CfgJump extends RuntimeException { final String target; final Object[] args; _CfgJump(String target,Object[] args) { this.target=target; this.args=args; } }')
     for fn in functions.values():
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
