@@ -75,6 +75,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
                 scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');lines.append(prefix+v(op['id'])+' = _fop('+v(op['left'])+', '+v(op['right'])+', '+repr(kind)+')')
             elif kind=='bigintToIndex':
                 scope[op['id']]=Type('i32');lines.append(prefix+'if '+v(op['value'])+' < -(1 << 31) or '+v(op['value'])+' >= (1 << 31): raise VMThrow("python.IndexError")');lines.append(prefix+v(op['id'])+' = '+v(op['value']))
+            elif kind=='i32ToI64': scope[op['id']]=Type('i64');lines.append(prefix+v(op['id'])+' = '+v(op['value']))
             elif kind=='i32ToBigint': scope[op['id']]=Type('bigint');lines.append(prefix+v(op['id'])+' = '+v(op['value']))
             elif kind=='unicodeAtBig': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.at('+v(op['index'])+')')
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = ByteString('+repr(tuple(op['units']))+')')

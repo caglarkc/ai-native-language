@@ -226,6 +226,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+rust_string(kind)+')?'
             elif kind=='bigintToIndex': t=Type('i32');expression='_big_index(&'+v(op['value'])+')?'
+            elif kind=='i32ToI64': t=Type('i64');expression='i64::from('+v(op['value'])+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='num_bigint::BigInt::from('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicode_at_big(&'+v(op['text'])+', &'+v(op['index'])+')?'
             elif kind=='bytes': t=Type('bytes');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['units'])+']))'

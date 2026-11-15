@@ -88,6 +88,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
             elif k=='bigintToIndex': t=Type('i32');expr='_big_index('+v(op['value'])+')'
+            elif k=='i32ToI64': t=Type('i64');expr=v(op['value'])
             elif k=='i32ToBigint': t=Type('bigint');expr='_bint.frominteger('+v(op['value'])+')'
             elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at_big('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'

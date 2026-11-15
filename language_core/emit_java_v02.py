@@ -240,6 +240,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');typ=typename(t);expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+java_string(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');typ=typename(t);expression='_bigIndex('+v(op['value'])+')'
+            elif kind=='i32ToI64': t=Type('i64');typ='long';expression='(long)'+v(op['value'])
             elif kind=='i32ToBigint': t=Type('bigint');typ=typename(t);expression='java.math.BigInteger.valueOf('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');typ='int[]';expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');typ='byte[]';expression='new byte[]{'+', '.join('(byte)'+str(x) for x in op['units'])+'}'

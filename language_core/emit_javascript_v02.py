@@ -92,6 +92,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
                 scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');lines.append(prefix+'let '+v(op['id'])+' = _f64Op('+v(op['left'])+', '+v(op['right'])+', '+q(kind)+');')
             elif kind=='bigintToIndex':
                 scope[op['id']]=Type('i32');lines.append(prefix+'if ('+v(op['value'])+' < -2147483648n || '+v(op['value'])+' >= 2147483648n) throw new VMThrow("python.IndexError");');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['value'])+';')
+            elif kind=='i32ToI64': scope[op['id']]=Type('i64');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['value'])+';')
             elif kind=='i32ToBigint': scope[op['id']]=Type('bigint');lines.append(prefix+'let '+v(op['id'])+' = '+v(op['value'])+';')
             elif kind=='unicodeAtBig': scope[op['id']]=Type('unicode');lines.append(prefix+'let '+v(op['id'])+' = _unicodeAt('+v(op['text'])+', '+v(op['index'])+');')
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+'let '+v(op['id'])+' = Object.freeze('+q(op['units'])+');')

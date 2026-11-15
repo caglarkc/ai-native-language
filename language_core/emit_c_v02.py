@@ -257,6 +257,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'(_ctx, '+v(op['left'])+', '+v(op['right'])+', '+c_string(kind)+')';checked=t.kind=='f64'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex(_ctx, '+v(op['value'])+')';checked=True
+            elif kind=='i32ToI64': t=Type('i64');expression='(int64_t)'+v(op['value'])
             elif kind=='i32ToBigint': t=Type('bigint');expression='_bigFromI32(_ctx, '+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='concat': t=Type('text');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'

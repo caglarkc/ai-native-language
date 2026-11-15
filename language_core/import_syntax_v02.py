@@ -499,7 +499,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source unary expression')
             prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
             if language=='lua' and prefix=='#':
-                value,t=expression(parts[0],region,scope,depth+1);table=lua_table_receiver(value,t,region)
+                value,t=expression(parts[0],region,scope,depth+1)
+                if t=='bytes':
+                    length=ident();out=ident();region.extend([{'op':'bytesLength','id':length,'text':value},{'op':'i32ToI64','id':out,'value':length}]);return out,'i64'
+                table=lua_table_receiver(value,t,region)
                 one=ident();cursor=ident();final=ident();test=ident();next_value=ident();out=ident();condition=[]
                 region.append({'op':'const','id':one,'type':{'kind':'i64'},'value':'1'})
                 key=lua_integer_key(cursor,condition);condition.append({'op':'dictContains','id':test,'dict':table,'key':key})
@@ -568,6 +571,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
+            if language=='lua' and operator=='..':
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','Lua concatenation conversion')
+                out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='kotlin' and operator in ('+','-','*'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin arithmetic type')

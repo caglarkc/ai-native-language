@@ -151,6 +151,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','left','right'))
                 if resolve(scope,op['left'])!=Type('f64') or resolve(scope,op['right'])!=Type('f64'): fail('INVALID_PROGRAM','binary64 operands')
                 new_id(op['id']);scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64')
+            elif kind=='i32ToI64':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','integer widening input')
+                new_id(op['id']);scope[op['id']]=Type('i64')
             elif kind=='i32ToBigint':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','bigint conversion')
@@ -496,6 +500,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if kind=='f64Div' and b==0.0: raise VMThrow('python.ZeroDivisionError')
                     result=a+b if kind=='f64Add' else a-b if kind=='f64Sub' else a*b if kind=='f64Mul' else a/b if kind=='f64Div' else a==b if kind=='f64Eq' else a<b if kind=='f64Lt' else a<=b if kind=='f64Le' else a>b if kind=='f64Gt' else a>=b
                     scope[op['id']]=Float64.from_float(result) if kind in ('f64Add','f64Sub','f64Mul','f64Div') else result
+                elif kind=='i32ToI64': scope[op['id']]=scope[op['value']]
                 elif kind=='i32ToBigint': scope[op['id']]=scope[op['value']]
                 elif kind=='bigintToIndex':
                     value=scope[op['value']]
