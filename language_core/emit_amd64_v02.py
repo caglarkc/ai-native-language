@@ -29,6 +29,7 @@ typedef long double max_align_t;
 #define DBL_MAX_EXP __DBL_MAX_EXP__
 extern void *malloc(size_t);
 extern void *calloc(size_t,size_t);
+extern void *realloc(void *,size_t);
 extern void free(void *);
 extern void *memcpy(void *,const void *,size_t);
 extern void *memset(void *,int,size_t);

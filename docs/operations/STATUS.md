@@ -528,3 +528,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ortak `arrayAppend` PHP, Lua, R ve Rust kaynak üreticilerine de eklendi; Python liste örneğinden dört kaynak üretimi kontrol edildi. Bu ortamda bu hedeflerin çalışma zamanları/derleyicileri bulunmadığından derleme veya çalıştırma doğrulanmadı; kapsamlı testler bekliyor.
 
 - C# ve Kotlin kaynak üreticileri ortak `arrayAppend` işlemini büyüyebilen koleksiyonlarıyla üretir. Python liste örneğinden her iki kaynak üretildi; yerel derleyici bulunmadığı için derleme/çalıştırma ve kapsamlı testler yapılmadı.
+
+- C/C++ ortak `arrayAppend` için arena zinciri güncellenerek dizi tamponu geometrik olarak yeniden boyutlandırılır; eski tamponlar tutulmaz. C11/C++17 alias örneği 7 döndürdü, GMP bigint birleşimi derlenip çalıştı; AMD64 Linux assembly normal ve bigint örneklerinde üretildi. AMD64 bağlama/çalıştırma ve kapsamlı testler yapılmadı. Böylece `arrayAppend` tüm 17 üreticide en az kaynak üretim aşamasına ulaşmıştır; bu tam dil desteği veya platform eşdeğerliği kanıtı değildir.
