@@ -129,12 +129,19 @@ class MultiProject:
         validate_collection(staged,allow_initializers=True)
         updated=self._projects[(module,name)].apply(txid,expected_program,edits)
         entry['program']=updated;self._state['revision']=_revision();return self.snapshot()
-    def verify_sources(self,module,name,sources):
+    def verify_sources(self,module,name,sources,*,dependency_artifacts=None):
         from .source_project import validate_manifest
         entry=self._entry(module,name)
         if 'sourceManifest' not in entry: fail('UNRESOLVED_BINDING','source manifest unavailable')
         manifest=entry['sourceManifest']
-        if set(manifest) in ({'format','sourceLevel','sources','entryModule','entrySource','entry'},{'format','sourceLevel','sources','entryModule','entrySource','entry','projectHandles'}):
+        java_required={'format','sourceLevel','sources','entryModule','entrySource','entry'}
+        is_java=java_required<=set(manifest) and not set(manifest)-java_required-{'projectHandles','build'}
+        if dependency_artifacts is not None and not is_java: fail('INVALID_FORMAT','unexpected dependency artifacts')
+        if is_java:
+            if 'build' in manifest:
+                from .java_build_v02 import validate_java_build
+                validate_java_build(manifest['build'],dependency_artifacts)
+            elif dependency_artifacts is not None: fail('INVALID_FORMAT','unexpected Java dependency artifacts')
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','Java graph source set')
             names=[]

@@ -6,14 +6,18 @@ import secrets
 import struct
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False,project_handles=False,nominal_namespace=None):
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None,stateful=False,project_handles=False,nominal_namespace=None,_classpath=None,_external_bindings=None):
     if type(stateful) is not bool or type(project_handles) is not bool: fail('INVALID_FORMAT','Java stateful option')
+    if _external_bindings is None: _external_bindings={}
+    if not isinstance(_external_bindings,dict) or _classpath is not None and (not isinstance(_classpath,str) or source_context is None): fail('INVALID_FORMAT','Java resolved build context')
+    if _external_bindings and _classpath is None: fail('INVALID_FORMAT','Java external bindings without classpath')
     if nominal_namespace is not None and (not isinstance(nominal_namespace,str) or not re.fullmatch(r'[0-9a-f]{64}',nominal_namespace)): fail('INVALID_FORMAT','Java nominal namespace')
     if source_level not in (17,21): fail('UNSUPPORTED_FEATURE','Java source level')
     if graph_metadata is not None and (not isinstance(graph_metadata,dict) or graph_metadata): fail('INVALID_FORMAT','Java graph metadata output')
@@ -40,8 +44,13 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if source_level==17: mode+='-17'
     exe=java or shutil.which('java')
     if not exe: fail('UNSUPPORTED_FEATURE','JDK 21 unavailable')
-    helper=Path(__file__).parent/'java'/'Extract.java'
-    try: done=subprocess.run([exe,'--source',str(source_level),str(helper),filename,mode],input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    helper=(Path(__file__).parent/'java'/'Extract.java').resolve()
+    command=[exe,'--source',str(source_level),str(helper),filename,mode]
+    if _classpath is not None: command.extend([_classpath,*sorted(_external_bindings)])
+    root=Path(__file__).resolve().parent.parent/'.agent-local';root.mkdir(parents=True,exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix='java-source-',dir=root) as directory:
+            done=subprocess.run(command,input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,cwd=directory)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','javac deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','JDK unavailable')
     if done.returncode:
@@ -245,6 +254,12 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 region.append({'op':'lt','id':test,'left':left,'right':right});yes_value=left if name=='min' else right;no_value=right if name=='min' else left
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':no_value}}]
             blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':{'kind':typ},'entry':entry,'args':[],'blocks':blocks});return result,typ
+        if kind=='externalCall':
+            binding=_external_bindings.get(x['signature'])
+            if not isinstance(binding,dict): fail('UNRESOLVED_BINDING','Java external binding')
+            args=[expression(arg,region,scope,depth+1) for arg in x['args']]
+            if [descriptor(t) for _,t in args]!=binding['params'] or descriptor(typ)!=binding['returns']: fail('INCOMPATIBLE_BUNDLE','Java external method signature')
+            result=ident();region.append({'op':'effectCall','id':result,'symbol':binding['symbol'],'args':[value for value,_ in args],'params':binding['params'],'type':binding['returns']});return result,typ
         if kind=='call':
             if x['callee'] not in signatures: fail('UNRESOLVED_BINDING','Java call target')
             callee,expected,returns=signatures[x['callee']];operands=[expression(arg,region,scope,depth+1) for arg in x['args']]

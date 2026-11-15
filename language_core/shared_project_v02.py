@@ -49,7 +49,7 @@ class SharedProject:
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
-        self._types={};self._values={};self._entries={};self._programs={};classes={};parents={}
+        self._types={};self._values={};self._entries={};self._programs={};self._source_effects={};classes={};parents={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
             name=declaration['name']
@@ -69,6 +69,10 @@ class SharedProject:
                     if child in parents and parents[child]!=parent: fail('INCOMPATIBLE_BUNDLE','shared parent conflict')
                     parents[child]=parent
                 self._entries[(module['name'],entry['name'])]=(own,instructions);self._programs[(module['name'],entry['name'])]=entry['program']
+                source_manifest=entry.get('sourceManifest',{})
+                if isinstance(source_manifest,dict) and source_manifest.get('sourceLevel') in (17,21) and 'build' in source_manifest:
+                    from .java_build_v02 import effect_manifest_from_build
+                    self._source_effects[(module['name'],entry['name'])]=effect_manifest_from_build(source_manifest['build'],entry['program'])
                 stack=[instructions]
                 while stack:
                     node=stack.pop()
@@ -178,6 +182,10 @@ class SharedProject:
         if any(item is None for item in bindings): fail('INVALID_FORMAT','complete effect binding required')
         from .effects_v02 import validate_effect_manifest,bind_effects
         validate_effect_manifest(self._programs[key],effect_manifest)
+        if key in self._source_effects:
+            from .codec import canonical
+            actual=copy.deepcopy(effect_manifest);actual['effects'].sort(key=lambda item:item['symbol'])
+            if canonical(actual)!=canonical(self._source_effects[key]): fail('INCOMPATIBLE_BUNDLE','effect differs from source build contract')
         adapters=bind_effects(effect_manifest,effect_artifacts,effect_adapters,effect_permissions);handlers={};stack=[instructions]
         while stack:
             node=stack.pop()

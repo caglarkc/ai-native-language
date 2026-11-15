@@ -18,6 +18,7 @@ class Extract {
   static Map<Element,String> staticFields=new HashMap<>();
   static Map<Element,Object> initializerValues=new HashMap<>();
   static Set<Element> owners=new HashSet<>();
+  static Set<String> externalMethods=new HashSet<>();
   static Map<String,Set<String>> dependencies=new TreeMap<>();
   static TypeElement owner;
   static TypeElement instanceOwner;
@@ -96,7 +97,11 @@ class Extract {
     }
   }
   static boolean supportedImports(CompilationUnitTree unit) {
-    for(ImportTree imp:unit.getImports()) if(imp.isStatic() && !Set.of("java.lang.Math.*","java.lang.Integer.*","java.lang.Long.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum","java.lang.Integer.sum","java.lang.Long.sum","java.lang.Integer.min","java.lang.Long.min","java.lang.Integer.max","java.lang.Long.max").contains(imp.getQualifiedIdentifier().toString())) return false;
+    for(ImportTree imp:unit.getImports()) if(imp.isStatic()) {
+      String name=imp.getQualifiedIdentifier().toString();
+      if(Set.of("java.lang.Math.*","java.lang.Integer.*","java.lang.Long.*","java.lang.Math.abs","java.lang.Math.min","java.lang.Math.max","java.lang.Integer.compare","java.lang.Long.compare","java.lang.Integer.signum","java.lang.Long.signum","java.lang.Integer.sum","java.lang.Long.sum","java.lang.Integer.min","java.lang.Long.min","java.lang.Integer.max","java.lang.Long.max").contains(name)) continue;
+      boolean allowed=externalMethods.stream().anyMatch(method -> name.endsWith(".*") ? method.startsWith(name.substring(0,name.length()-1)) : method.startsWith(name+"("));if(!allowed) return false;
+    }
     return true;
   }
   static boolean staticReceiverBound(TreePath path,MethodInvocationTree call,ExecutableElement method) {
@@ -254,6 +259,14 @@ class Extract {
         nestedDependency(method.getEnclosingElement());StringJoiner args=new StringJoiner(",","[","]");args.add(expression(receiver,depth+1));
         for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i)); if(!sameOrSubclass(argument,method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("instance argument conversion"); args.add(expression(argument,depth+1)); }
         return "{\"kind\":\"call\",\"instance\":true,\"type\":"+q(ty)+",\"callee\":"+q(signature(method))+",\"args\":"+args+"}";
+      }
+    }
+    if(extended && t instanceof MethodInvocationTree call && call.getTypeArguments().isEmpty()) {
+      Element selected=trees.getElement(path);
+      if(selected instanceof ExecutableElement method && !owners.contains(method.getEnclosingElement()) && externalMethods.contains(signature(method))) {
+        if(!method.getModifiers().contains(Modifier.STATIC) || !staticReceiverBound(path,call,method) || !method.getTypeParameters().isEmpty() || !method.getThrownTypes().isEmpty() || method.isVarArgs() || !Set.of("int","long","boolean").contains(ty) || !method.getReturnType().toString().equals(ty) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("external effect binding");
+        StringJoiner args=new StringJoiner(",","[","]");for(int i=0;i<call.getArguments().size();i++) { TreePath argument=new TreePath(path,call.getArguments().get(i));String parameter=method.getParameters().get(i).asType().toString();if(!Set.of("int","long","boolean").contains(parameter) || !type(argument).equals(parameter)) throw new IllegalArgumentException("external effect conversion");args.add(expression(argument,depth+1)); }
+        return "{\"kind\":\"externalCall\",\"type\":"+q(ty)+",\"signature\":"+q(signature(method))+",\"args\":"+args+"}";
       }
     }
     if(extended && t instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select && call.getArguments().size()==1 && select.getIdentifier().contentEquals("charAt")) {
@@ -600,8 +613,9 @@ class Extract {
   }
   public static void main(String[] args) throws Exception {
     try {
-      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17","v02-graph","v02-graph-17").contains(args[1])) || !sourcePath(args[0])) throw new IllegalArgumentException("file name");
-      extended=args.length==2; multi=args.length==2 && (args[1].startsWith("v02-multi") || args[1].startsWith("v02-graph")); sharedFields=args.length==2 && args[1].startsWith("v02-graph"); boolean java17=args.length==2 && args[1].endsWith("-17");
+      if((args.length<1) || (args.length>=2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17","v02-graph","v02-graph-17").contains(args[1])) || !sourcePath(args[0])) throw new IllegalArgumentException("file name");
+      extended=args.length>=2; multi=args.length>=2 && (args[1].startsWith("v02-multi") || args[1].startsWith("v02-graph")); sharedFields=args.length>=2 && args[1].startsWith("v02-graph"); boolean java17=args.length>=2 && args[1].endsWith("-17");
+      String classpath=args.length>=3?args[2]:"";if(args.length>103 || (args.length>=3 && !multi)) throw new IllegalArgumentException("classpath context");for(int i=3;i<args.length;i++) if(!externalMethods.add(args[i])) throw new IllegalArgumentException("duplicate external method");
       Map<String,String> sources=new LinkedHashMap<>();
       if(multi) {
         DataInputStream in=new DataInputStream(System.in); int count=in.readInt();
@@ -624,7 +638,7 @@ class Extract {
         String name=item.getKey(),source=item.getValue();
         inputs.add(new SimpleJavaFileObject(URI.create("string:///"+name),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}});
       }
-      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release",java17?"17":"21","-classpath",""),null,inputs);
+      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release",java17?"17":"21","-classpath",classpath),null,inputs);
       CompilationUnitTree unit=null; List<CompilationUnitTree> units=new ArrayList<>();
       for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
