@@ -26,6 +26,13 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
         if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump': has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -110,6 +117,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
                 if k=='callUnit': out.append(indent+expr+';');continue
             elif k=='return': out.append(indent+'return '+v(op['value'])+';');continue
             elif k=='returnUnit': out.append(indent+'return null;');continue
+            elif k=='cfgJump': out.append(indent+'throw new _CfgJump('+text(op['target'])+', ['+', '.join(v(x) for x in op['args'])+']);');continue
             elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
             elif k=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'}')
@@ -141,14 +149,25 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
                     lines.extend([level+'$_pc'+uid+' = '+str(numbers[target])+';',level+'continue 2;']);return lines
                 entry=blocks[op['entry']]
                 if entry['params']: out.append(indent+'['+', '.join(v(p['id']) for p in entry['params'])+'] = ['+', '.join(v(x) for x in op['args'])+'];')
-                out.extend([indent+'$_pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {',indent+'  switch ($_pc'+uid+') {'])
+                out.extend([indent+'$_pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {'])
+                if has_cfg_jump: out.append(indent+'  try {')
+                switch_indent=indent+('    ' if has_cfg_jump else '  ')
+                out.append(switch_indent+'switch ($_pc'+uid+') {')
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+':');out.extend(lower(block['body'],local,indent+'      '));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(switch_indent+'  case '+str(numbers[block['id']])+':');out.extend(lower(block['body'],local,switch_indent+'    '));term=block['term'];level=switch_indent+'    '
                     if term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'break 2;'])
                     elif term['kind']=='yieldUnit': out.append(level+'break 2;')
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else: out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
-                out.extend([indent+'    default: throw new LogicException("invalid CFG program counter");',indent+'  }',indent+'}'])
+                out.extend([switch_indent+'  default: throw new LogicException("invalid CFG program counter");',switch_indent+'}'])
+                if has_cfg_jump:
+                    out.append(indent+'  } catch (_CfgJump $_jump'+uid+') {')
+                    for index,block in enumerate(op['blocks']):
+                        level=indent+'    ';out.append(level+('if' if index==0 else 'elseif')+' ($_jump'+uid+'->target === '+text(block['id'])+') {')
+                        if block['params']: out.append(level+'  ['+', '.join(v(x['id']) for x in block['params'])+'] = $_jump'+uid+'->args;')
+                        out.append(level+'  $_pc'+uid+' = '+str(index)+';');out.append(level+'  continue;');out.append(level+'}')
+                    out.append(indent+'    else { throw $_jump'+uid+'; }');out.append(indent+'  }')
+                out.append(indent+'}')
                 if k=='cfg': scope[op['id']]=op['type'];check(op['type'])
                 continue
             else: fail('UNSUPPORTED_FEATURE','PHP 0.2 operation '+k)
@@ -223,6 +242,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('  if(!array_key_exists('+name+',$initial)) throw new InvalidArgumentException("missing global"); $h->globals['+name+']=_global_check('+name+',$initial['+name+']);')
         lines.extend(['  $p=new Project(); $p->heap=$h; $p->contract='+text(contract)+'; return $p;','}', 'function _global_read($h,$name) { if(!array_key_exists($name,$h->globals)) throw new InvalidArgumentException("unknown global"); $h->log(["global_load",$name]); return $h->globals[$name]; }', 'function _global_write($h,$name,$value) { $value=_global_check($name,$value); $h->log(["global_store",$name]); $h->globals[$name]=$value; }'])
+    if has_cfg_jump: lines.insert(2,'class _CfgJump extends Exception { public string $target; public array $args; function __construct($target,$args) { $this->target=$target; $this->args=$args; } }')
     for fn in functions.values():
         for p in fn['params']: check(p['type'])
         check(fn['returns']);lines.append('function _f'+fn['id']+'($_heap'+''.join(', '+v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
