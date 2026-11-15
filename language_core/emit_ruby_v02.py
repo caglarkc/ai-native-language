@@ -4,12 +4,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_ruby(program, *, effect_manifest=None):
+def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -23,7 +29,13 @@ def emit_ruby(program, *, effect_manifest=None):
             kind=op['op']
             if kind=='function': continue
             if kind=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' = _in'+str(inputs.index(op)));continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expr='@project_state.read('+text(op['name'])+')'
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'@project_state.write('+text(op['name'])+', '+v(op['value'])+')');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];expr='_effect_value(@effects.fetch('+text(op['symbol'])+').call('+', '.join(v(x) for x in op['args'])+'), '+text(t.kind)+')'
             elif kind=='const':
@@ -140,12 +152,23 @@ def emit_ruby(program, *, effect_manifest=None):
             lines.append('    raise ArgumentError unless artifacts['+symbol+'].instance_of?(String) && Digest::SHA256.hexdigest(artifacts['+symbol+'])=='+digest)
             lines.append('    raise ArgumentError unless adapters['+symbol+'].respond_to?(:call); result['+symbol+']=adapters['+symbol+']')
         lines.extend(['    result.freeze','  end'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['  class ProjectState', '    attr_reader :heap, :contract', '    def initialize(heap,contract,types,slots); @heap=heap; @contract=contract; @types=types; @slots=slots; end',
+          '    def check(value,t); kind=t[0]; nullable=t[1]; return nil if value.nil? && nullable; if kind=="bool"; raise ArgumentError unless value.equal?(true) || value.equal?(false); elsif kind=="i32" || kind=="i64"; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless value.instance_of?(Integer) && value>=-(1 << (bits-1)) && value<(1 << (bits-1)); else; upper=kind=="bytes" ? 255 : kind=="text" ? 65535 : 1114111; raise ArgumentError unless value.instance_of?(Array) && value.length<=1000000 && value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=upper }; value=value.dup.freeze; end; value; end',
+          '    def read(name); raise ArgumentError unless @types.key?(name); @heap.log("global_load",name); @slots.fetch(name); end',
+          '    def write(name,value); raise ArgumentError unless @types.key?(name); value=check(value,@types.fetch(name)); @heap.log("global_store",name); @slots[name]=value; end', '  end',
+          '  def create_project_state(initial)', '    raise ArgumentError unless initial.instance_of?(Hash) && initial.length=='+str(len(global_manifest['globals'])), '    types={}'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);kind=text(declaration['type']['kind']);nullable='true' if declaration['type'].get('nullable',False) else 'false';lines.append('    types['+name+']=['+kind+', '+nullable+']')
+        lines.extend(['    state=ProjectState.new(Heap.new,'+text(contract)+',types,{})', '    types.each { |name,t| raise ArgumentError unless initial.key?(name); state.instance_variable_get(:@slots)[name]=state.check(initial[name],t) }', '    state','  end'])
     for fn in functions.values():
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('  def _f'+fn['id']+'('+', '.join(params)+')');lines.extend(lower(fn['body'],scope,'    '));lines.append('  end')
     args=['_in'+str(i) for i in range(len(inputs))]
     lines.append('  def _execute('+', '.join(args)+')');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    nil');lines.append('  end')
-    run_args=args+(['effect_artifacts:', 'effect_adapters:', 'effect_permissions:'] if effect_manifest is not None else [])
+    run_args=args+(['effect_artifacts:', 'effect_adapters:', 'effect_permissions:'] if effect_manifest is not None else [])+(['project_state:'] if global_manifest is not None else [])
     lines.append('  def run('+', '.join(run_args)+')')
     if effect_manifest is not None: lines.append('    @effects=_bind_effects(effect_artifacts,effect_adapters,effect_permissions)')
     for i,op in enumerate(inputs):
@@ -157,5 +180,9 @@ def emit_ruby(program, *, effect_manifest=None):
             if t.nullable: condition=name+' != nil && ('+condition+')'
         lines.append('    raise ArgumentError, "invalid input" if '+condition)
         if kind in ('text','unicode','bytes'): lines.append('    '+name+' = '+name+'.dup.freeze unless '+name+'.nil?')
-    lines.extend(['    @heap=Heap.new', '    begin', '      value=_execute('+', '.join(args)+')', '      {kind:"return", value:value, events:@heap.events}', '    rescue VMThrow => e', '      {kind:"throw", value:e.type, events:@heap.events}', '    end', '  end', 'end'])
+    if global_manifest is not None:
+        lines.append('    raise ArgumentError unless project_state.respond_to?(:contract) && project_state.contract=='+text(contract)+' && project_state.respond_to?(:heap) && project_state.respond_to?(:read) && project_state.respond_to?(:write)')
+        lines.append('    @project_state=project_state; @heap=project_state.heap; _event_start=@heap.events.length')
+    else: lines.append('    @heap=Heap.new')
+    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:e.type, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:e.type, events:@heap.events}'), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'
