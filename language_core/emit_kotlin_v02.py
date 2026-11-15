@@ -17,7 +17,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Unit'}
@@ -257,7 +259,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
+        lines.extend(['  class ObjectHandle internal constructor(internal val owner:Heap, internal val value:Obj)', '  class Project internal constructor(internal val heap:Heap, internal val contract:String)', '  private fun _globalCheck(name:String,value:Any?):Any? { when(name) {'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
             if nullable: lines.append('      if(value==null) return null')
@@ -278,6 +280,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private fun _f'+fn['id']+'(_heap: Heap'+''.join(', '+p for p in params)+'): '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private fun _execute(_heap: Heap'+''.join(', '+a for a in args)+'): Any? {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    args=[v(op['id'])+': '+('ObjectHandle' if op['type'].kind=='ref' else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['project:Project']
     if effect_manifest is not None: args+=['effectArtifacts:Map<String,ByteArray>','effectAdapters:Map<String,(List<Any>)->Any>','effectPermissions:Set<String>']
     lines.append('  fun run('+', '.join(args)+'): Result {')
@@ -289,10 +292,14 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    require('+arg+' == null || '+arg+'.'+('length' if kind=='text' else 'size')+' <= 1000000)')
             if kind=='bytes': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 255 })')
             if kind=='unicode': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 1114111 })')
-    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
+    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind=='ref' else v(op['id']) for op in inputs)
     if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; val eventStart=heap.events.size')
     else: lines.append('    val heap=Heap()')
+    for op in inputs:
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+            lines.append('    require('+arg+'.owner === heap && setOf('+', '.join(text(cid) for cid in allowed)+').contains('+arg+'.value.kind))')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
+    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'

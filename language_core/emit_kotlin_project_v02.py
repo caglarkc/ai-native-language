@@ -5,6 +5,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_kotlin_v02 import emit_kotlin
+from .schema_v02 import materialize
 
 
 def emit_kotlin_project(collection):
@@ -36,5 +37,17 @@ def emit_kotlin_project(collection):
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','Kotlin project global initializer')
         values.append(key+' to '+expression)
+    def kt(value):
+        raw=value.encode('utf-16-le','surrogatepass');return 'String(charArrayOf('+', '.join(str(raw[i] | raw[i+1]<<8)+'.toChar()' for i in range(0,len(raw),2))+'))'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=['  private fun _objectValue(kind:String,value:Any?):Any? { when(kind) { "bool" -> require(value is Boolean); "i32" -> require(value is Int); "i64" -> require(value is Long); "bigint" -> { require(value is java.math.BigInteger); _big(value) }; "f64" -> require(value is F64); "unicode" -> { require(value is IntArray && value.size<=1000000 && value.all { it>=0 && it<=1114111 }); return value.clone() }; else -> error("invalid object field") }; return value }', '  fun newObject(project:Project,kind:String,fields:Map<String,Any?>):ObjectHandle {']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
+        keys=', '.join(kt(name) for name in fields);checks=', '.join('_objectValue('+kt(t.kind)+',fields['+kt(name)+'])' for name,t in fields.items())
+        api.append('    if(kind=='+kt(cid)+') { require(fields.keys==setOf('+keys+')); return ObjectHandle(project.heap,project.heap.allocate(kind,listOf('+keys+'),listOf('+checks+'))) }')
+    api.extend(['    error("unsupported object class")','  }','  fun objectFields(project:Project,handle:ObjectHandle):Map<String,Any?> { require(handle.owner === project.heap); return handle.value.fields.mapValues { (_,v) -> if(v is IntArray) v.clone() else v } }'])
     init='  fun newInitializedProject():Project = newProject(mapOf('+', '.join(values)+'))\n'
-    return {'source':prefix+'\n'.join(parts)+init+'}\n','public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}

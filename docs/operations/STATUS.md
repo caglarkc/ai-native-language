@@ -697,3 +697,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C/C++ shared Project scalar/dynamic typed `newDictionary`/`dictionaryItems` ve heap/tag doğrulanan dictionary girdisi sunar. Unicode/bool dynamic sözlük iki public girişte C11/C++17 smoke true/true verdi. Dictionary item anahtar/değer referansları project arena ömrüne bağlıdır; bigint/nested değerler, hostile-host ve kapsamlı doğrulama açık.
 
 - AMD64 SysV çoklu proje, C ortak heap nesne/list/dict ABI'sini assembly olarak üretir; gerekli freestanding `strcpy` bildirimi eklendi ve iki girişli list örneği assembly üretimi geçti. Assembly bağlanıp çalıştırılmadı; C çalışma sonuçları AMD64 eşdeğerliğinin kanıtı değildir.
+
+- Kotlin multi-entry Project için scalar alanlı ObjectHandle, `newObject`/`objectFields` ve heap/nominal girdi kontrolü kaynak üretimine eklendi; iki girişli örnekten kaynak üretildi. Bu ortamda Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; nullable/karmaşık alan, list/dict ABI ve kapsamlı doğrulama açık.
