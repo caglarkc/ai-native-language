@@ -32,7 +32,8 @@ def link_collection(collection,bindings):
     """Return a linked snapshot and its explicit bindings, preserving source origins.
 
     Bindings are `{fromModule,fromEntry,stub,toModule,toEntry,symbol}`. Each
-    ID names a function in the corresponding entry. Every stub call is replaced;
+    ID names a function, or `@entry` selects the target public wrapper. Every
+    stub call is replaced;
     signatures must agree. Input snapshots remain unchanged.
     """
     validate_collection(collection)
@@ -53,12 +54,18 @@ def link_collection(collection,bindings):
     for b in bindings:
         if not isinstance(b,dict) or set(b)!={'fromModule','fromEntry','stub','toModule','toEntry','symbol'}: fail('INVALID_FORMAT','link binding fields')
         src=(b['fromModule'],b['fromEntry']);dst=(b['toModule'],b['toEntry'])
-        try: stub=funcs[src][b['stub']];target=funcs[dst][b['symbol']]
+        try:
+            symbol=b['symbol']
+            if symbol=='@entry':
+                roots=[op['callee'] for op in entries[dst]['program']['instructions'] if op.get('op')=='call']
+                if len(roots)!=1: fail('UNRESOLVED_BINDING','ambiguous public entry wrapper')
+                symbol=roots[0]
+            stub=funcs[src][b['stub']];target=funcs[dst][symbol]
         except (KeyError,TypeError): fail('UNRESOLVED_BINDING','link function')
         if src==dst or _signature(stub)!=_signature(target): fail('INCOMPATIBLE_BUNDLE','link function signature')
         if not any(op['op'] in ('call','callUnit') and op['callee']==b['stub'] for op in _walk(entries[src]['program']['instructions'])): fail('UNRESOLVED_BINDING','stub has no calls')
         if b['stub'] in replacements: fail('CONFLICT','duplicate link stub')
-        replacements[b['stub']]=b['symbol'];records.append(copy.deepcopy(b))
+        replacements[b['stub']]=symbol;records.append(copy.deepcopy(b))
     if any(v in replacements for v in replacements.values()): fail('UNSUPPORTED_FEATURE','link to another stub')
     all_functions=[]
     for key in sorted(funcs):
