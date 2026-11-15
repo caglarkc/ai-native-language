@@ -131,6 +131,16 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             null=ident();result=ident();region.extend([{'op':'const','id':null,'type':descriptor(kind),'value':None},{'op':'eq','id':result,'left':value,'right':null}]);return result
         def guard_pointer(value,kind,region):
             is_null=pointer_is_null(value,kind,region);region.append({'op':'if','condition':is_null,'then':[{'op':'throw','type':'c.UndefinedBehavior'}],'else':[]})
+        def frame_addressable(node):
+            kind=node.get('kind');parts=node.get('inner',[])
+            if kind in ('MemberExpr','ParenExpr','ImplicitCastExpr') and len(parts)==1: return frame_addressable(parts[0])
+            if kind=='UnaryOperator' and node.get('opcode')=='*' and len(parts)==1: return frame_addressable(parts[0])
+            if kind=='DeclRefExpr':
+                ref=node.get('referencedDecl',{}).get('id')
+                if ref not in current[0]: return False
+                t=current[0][ref][1]
+                return t.startswith('ptr:') or t.startswith('struct:') and ref in frame_locals
+            return False
         def array_location(node,region,depth=0):
             parts=node.get('inner',[])
             if len(parts)!=2: fail('UNSUPPORTED_FEATURE','C array subscript')
@@ -158,8 +168,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def assign_struct(target,value,kind,region):
             fields=structs[kind[7:]][1];values=[]
             for name,field_type,_ in fields:
-                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,copy_struct(loaded,field_type,region)))
-            for name,loaded in values: region.append({'op':'store','object':target,'field':name,'value':loaded})
+                loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});values.append((name,field_type,loaded))
+            for name,field_type,loaded in values:
+                if field_type.startswith('struct:'):
+                    nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
+                else: region.append({'op':'store','object':target,'field':name,'value':loaded})
         def checked_signed(left,right,kind,operator,region):
             zero=ident();value=ident();left_neg=ident();right_neg=ident();value_neg=ident();same_inputs=ident();same_result=ident();different_result=ident()
             region.extend([{'op':'const','id':zero,'type':{'kind':kind},'value':'0'},{'op':'add' if operator=='+' else 'sub','id':value,'left':left,'right':right},{'op':'lt','id':left_neg,'left':left,'right':zero},{'op':'lt','id':right_neg,'left':right,'right':zero},{'op':'lt','id':value_neg,'left':value,'right':zero},{'op':'eq','id':same_inputs,'left':left_neg,'right':right_neg},{'op':'eq','id':same_result,'left':left_neg,'right':value_neg},{'op':'not','id':different_result,'value':same_result}])
@@ -225,6 +238,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 ref=children[0].get('referencedDecl',{}).get('id')
                 if ref not in frame_locals or ref not in current[0] or not current[0][ref][1].startswith(('struct:','cell:')): fail('UNSUPPORTED_FEATURE','C pointer lifetime')
                 value,t=current[0][ref];ptr='ptr:'+t[7:] if t.startswith('struct:') else 'scalarptr:'+t[5:];return pointer_value(value,ptr,region),ptr
+            if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='MemberExpr':
+                if not frame_addressable(children[0]): fail('UNSUPPORTED_FEATURE','C subobject pointer lifetime')
+                value,t=expr(children[0],region,depth+1)
+                if not t.startswith('struct:') or mapping.get(typename)!='ptr:'+t[7:]: fail('UNSUPPORTED_FEATURE','C subobject pointer')
+                ptr='ptr:'+t[7:];return pointer_value(value,ptr,region),ptr
             if language=='c' and kind=='UnaryOperator' and n.get('opcode')=='*' and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
@@ -455,7 +473,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct assignment target')
                     value,value_type=expr(children[1],region)
                     if value_type!=matches[0][1]: fail('UNSUPPORTED_FEATURE','C struct assignment conversion')
-                    region.append({'op':'store','object':obj,'field':matches[0][0],'value':copy_struct(value,value_type,region)});return region
+                    if value_type.startswith('struct:'):
+                        nested=ident();region.append({'op':'load','id':nested,'object':obj,'field':matches[0][0]});assign_struct(nested,value,value_type,region)
+                    else: region.append({'op':'store','object':obj,'field':matches[0][0],'value':value})
+                    return region
                 if target.get('kind')=='UnaryOperator' and target.get('opcode')=='*':
                     target_children=target.get('inner',[])
                     if len(target_children)!=1: fail('UNSUPPORTED_FEATURE','C pointer assignment')
