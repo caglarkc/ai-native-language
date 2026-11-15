@@ -151,15 +151,17 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     runtime_steps=[];synthetic_exports=set()
     for path in order:
         for name in module_steps[path]:
-            if (path,name) not in functions: fail('UNRESOLVED_BINDING','JavaScript initializer function')
-            sig=signatures[path].get(name) if isinstance(signatures[path],dict) else None
+            binding=aliases[path].get(name,('function',(path,name)))
+            if binding[0]!='function' or binding[1] not in functions: fail('UNRESOLVED_BINDING','JavaScript initializer function')
+            target_path,target_name=binding[1]
+            sig=signatures[target_path].get(target_name) if isinstance(signatures[target_path],dict) else None
             if not isinstance(sig,dict) or sig.get('params')!=[]: fail('UNSUPPORTED_FEATURE','JavaScript initializer signature')
-            public=name
-            if exports[path].get(name)!=('function',(path,name)):
-                public='__p_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
-                if public in exports[path] and (path,public) not in synthetic_exports: fail('CONFLICT','JavaScript initializer name')
-                exports[path][public]=('function',(path,name));synthetic_exports.add((path,public))
-            runtime_steps.append({'module':path,'name':public})
+            public=target_name
+            if exports[target_path].get(target_name)!=('function',binding[1]):
+                public='__p_init_'+hashlib.sha256((target_path+'\0'+target_name).encode('utf-8')).hexdigest()
+                if public in exports[target_path] and (target_path,public) not in synthetic_exports: fail('CONFLICT','JavaScript initializer name')
+                exports[target_path][public]=('function',binding[1]);synthetic_exports.add((target_path,public))
+            runtime_steps.append({'module':target_path,'name':public})
     entry=exports.get(manifest['entryModule'],{}).get(manifest['entry'])
     if entry is None or entry[0]!='function': fail('UNRESOLVED_BINDING','JavaScript public entry')
     encoded={key:'p_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in functions};all_signatures={}
