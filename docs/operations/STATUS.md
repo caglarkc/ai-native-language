@@ -705,3 +705,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin shared Project için scalar/dynamic `DynamicHandle`, `DictionaryHandle`, `dynamicValue`, `newDictionary`/`dictionaryItems` ve heterojen liste kaynak üretimi eklendi; iki girişli dynamic dictionary örneği için kaynak üretildi. Kotlin derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; dynamic referans, nested koleksiyon ve kapsamlı doğrulama açık.
 
 - C# multi-entry shared Project scalar ObjectHandle/NewObject/ObjectFields ve typed NewList/ListItems kaynak üretimi eklendi; iki girişli liste örneğinden kaynak üretildi. C# derleyicisi bu ortamda bulunmadığından derleme/çalıştırma yapılmadı; dynamic/nested/dictionary ABI ve kapsamlı doğrulama açık.
+
+- C# shared Project için DynamicHandle/DictionaryHandle, DynamicValue, NewDictionary/DictionaryItems ve heterojen liste kaynak üretimi eklendi; iki girişli dynamic sözlükten kaynak üretildi. Derleyici bulunmadığından derleme/çalıştırma yapılmadı; dynamic referans, nested koleksiyon ve kapsamlı doğrulama açık.

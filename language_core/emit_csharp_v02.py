@@ -21,7 +21,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','C# nullable object input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -182,7 +183,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dynamicBox': t=Type('dynamic');expression='new Dynamic('+string_literal(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.Tag == '+string_literal(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+string_literal(repr(t))+')')
-            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew()'
+            elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.DictNew('+string_literal(op['element'].kind)+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.DictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.DictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
             elif kind=='dictContains': t=Type('bool');expression='_heap.DictContains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -226,11 +227,12 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  internal sealed class Arr { public int Id; public System.Collections.Generic.List<object> Values; }',
            '  internal sealed class Dynamic { public readonly string Tag; public readonly object Value; public Dynamic(string tag,object value) { Tag=tag; Value=value; } }',
            '  private static object _dynamicUnbox(Dynamic x,string tag) { if(x.Tag!=tag) throw new PThrow("python.TypeError"); return x.Value; }',
-           '  internal sealed class Dict { public int Id; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); }',
+           '  internal sealed class Dict { public int Id; public string Kind; public System.Collections.Generic.Dictionary<string,object> Values=new System.Collections.Generic.Dictionary<string,object>(); public System.Collections.Generic.List<string> Order=new System.Collections.Generic.List<string>(); }',
            '  internal sealed class Heap {',
            '    private int sequence=0, elements=0, keyUnits=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
            '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
            '    public System.Collections.Generic.Dictionary<string,object> Globals = new System.Collections.Generic.Dictionary<string,object>();',
+           '    public bool CanAllocateDict(int n,int units) { return n>=0 && units>=0 && (long)sequence+1<=10000 && (long)elements+n<=1000000 && (long)keyUnits+units<=1000000 && (long)Events.Count+n+1<=100000; }',
            '    public bool CanAllocateList(int n) { return n>=0 && (long)sequence+2<=10000 && (long)elements+n<=1000000 && (long)Events.Count+n+2<=100000; }',
            '    public void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
            '    public string ObjectClass(Obj o) { if(o==null) throw new PThrow("java.lang.NullPointerException"); return o.Kind; }',
@@ -238,7 +240,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
            '    private string DictKey(int[] k) { if(k==null) throw new System.InvalidOperationException("INVALID_PROGRAM"); char[] chars=new char[k.Length*2]; for(int i=0;i<k.Length;i++) { chars[2*i]=(char)(k[i]>>16); chars[2*i+1]=(char)k[i]; } return new string(chars); }',
-           '    public Dict DictNew() { if(sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var d=new Dict { Id=++sequence }; Log("dict_new",d.Id); return d; }',
+           '    public Dict DictNew(string kind) { if(sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var d=new Dict { Id=++sequence, Kind=kind }; Log("dict_new",d.Id); return d; }',
            '    public int DictLength(Dict d) { if(d==null) throw new PThrow("java.lang.NullPointerException"); Log("dict_length",d.Id); return d.Values.Count; }',
            '    public int[] DictKeyAt(Dict d,int i) { if(d==null) throw new PThrow("java.lang.NullPointerException"); if(i<0 || i>=d.Order.Count) throw new PThrow("python.IndexError"); Log("dict_key_at",d.Id,i); string key=d.Order[i]; int[] result=new int[key.Length/2]; for(int j=0;j<result.Length;j++) result[j]=(key[2*j]<<16)|key[2*j+1]; return result; }',
            '    public bool DictContains(Dict d,int[] k) { if(d==null) throw new PThrow("java.lang.NullPointerException"); string key=DictKey(k); Log("dict_contains",d.Id,k.Clone()); return d.Values.ContainsKey(key); }',
@@ -277,7 +279,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
-        lines.extend(['  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
+        lines.extend(['  public sealed class DictionaryHandle { internal Heap owner; internal Dict value; }', '  public sealed class DynamicHandle { internal Dynamic value; }', '  public sealed class ObjectHandle { internal Heap owner; internal Obj value; }', '  public sealed class Project { internal Heap heap; internal string contract; }', '  private static object _globalCheck(string name,object value) {'])
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
@@ -298,8 +300,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[('ObjectHandle' if op['type'].kind=='ref' else typename(op['type']))+' '+v(op['id']) for op in inputs]
-    values=', '.join(v(op['id'])+('.value' if op['type'].kind=='ref' else '') for op in inputs)
+    args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else typename(op['type']))+' '+v(op['id']) for op in inputs]
+    values=', '.join(v(op['id'])+('.value' if op['type'].kind in ('ref','dict') else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
@@ -319,8 +321,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join(arg+'.value.Kind != '+string_literal(cid) for cid in allowed)
             lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || ('+condition+')) throw new System.ArgumentException("invalid object handle");')
+    for op in inputs:
+        if op['type'].kind=='dict':
+            arg=v(op['id']);lines.append('    if('+arg+'==null || '+arg+'.owner!=_heap || '+arg+'.value==null || '+arg+'.value.Kind!='+string_literal(op['type'].element.kind)+') throw new System.ArgumentException("invalid dictionary handle");')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
-    if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; ', '') for line in lines]
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; ', '') for line in lines]
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'
