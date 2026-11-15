@@ -135,7 +135,9 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 aliases[path][local]=exports[target][public]
     visiting=set();done=set();order=[]
     def visit(path):
-        if path in visiting: fail('UNSUPPORTED_FEATURE','JavaScript cyclic module initialization')
+        if path in visiting:
+            if manifest.get('runtimeInitialization',False): fail('UNSUPPORTED_FEATURE','JavaScript cyclic module initialization')
+            return
         if path in done: return
         visiting.add(path)
         for dep in import_order[path]: visit(dep)

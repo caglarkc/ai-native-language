@@ -53,9 +53,11 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
             elif isinstance(node,ast.ImportFrom) and node.module!='__future__':
                 if node.level or node.module not in trees: fail('UNSUPPORTED_FEATURE','Python import')
                 if node.module not in dependencies[module]: dependencies[module].append(node.module)
-    order=[];active=set();visited=set()
+    order=[];active=set();visited=set();cyclic=[False]
     def initialize_order(module):
-        if module in active: fail('UNSUPPORTED_FEATURE','Python cyclic import')
+        if module in active:
+            if manifest.get('runtimeInitialization',False): fail('UNSUPPORTED_FEATURE','Python cyclic runtime initialization')
+            cyclic[0]=True;return
         if module in visited: return
         active.add(module)
         for dependency in dependencies[module]: initialize_order(dependency)
@@ -63,6 +65,11 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
     if manifest['entryModule'] not in trees or runtime_root not in trees: fail('UNRESOLVED_BINDING','Python entry module')
     initialize_order(runtime_root);reachable=set(visited)
     for module in trees: initialize_order(module)
+    if cyclic[0]:
+        for tree in trees.values():
+            for node in tree.body:
+                if isinstance(node,ast.ImportFrom) and node.module!='__future__': fail('UNSUPPORTED_FEATURE','Python cyclic from import')
+                if isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python cyclic initializer module access')
     def cross_write(node):
         return isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) or isinstance(node,ast.If) and any(cross_write(child) for child in node.body+node.orelse)
     cross_effects=any(cross_write(node) for tree in trees.values() for node in tree.body)
@@ -226,7 +233,9 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
             functions[key]=functions[(module,name)];synthetic_initializers.add(key);step['name']=internal
     visiting=set();done=set()
     def visit(module):
-        if module in visiting: fail('UNSUPPORTED_FEATURE','Python cyclic import')
+        if module in visiting:
+            if not cyclic[0]: fail('UNSUPPORTED_FEATURE','Python cyclic import')
+            return
         if module in done: return
         visiting.add(module)
         for dep in imports[module]: visit(dep)
