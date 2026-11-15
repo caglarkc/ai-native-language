@@ -1439,3 +1439,5 @@ Lua `#` on supported tables computes the first nonnegative border by checking co
 R `identical` now supports two modeled environments using P dictionary identity. A small P smoke distinguished an alias from a separately created environment. Structural list identity, optional `identical` arguments, other R object types and target execution remain unsupported or unverified.
 
 For the Lua and R dynamic dictionary paths, a failed dynamic unbox currently follows P’s type-error behavior. Lua/R source-native error class, wording and warning behavior are not preserved for invalid operations or signature mismatches; those cases require further lowering and must not be treated as verified equivalence.
+
+Rust `rustProjectHandles` is now also available for the closed same-module `include!` project profile. A source-manifest/SharedProject smoke kept a caller object field at 7 and returned a copied value with field 2 when the struct was defined in an included file. It remains a P handle contract, restricted to Copy values and the include profile; Cargo modules, native ABI and target execution remain open.
