@@ -466,9 +466,10 @@ class Extract {
         }
         StringJoiner initializers=new StringJoiner(",","[","]");
         StringJoiner constructorParams=new StringJoiner(",","[","]");
+        visibleVariables=new HashSet<>();
         for(Tree member:nested.getMembers()) if(member instanceof VariableTree field && !field.getModifiers().getFlags().contains(Modifier.STATIC) && field.getInitializer()!=null) {
           TreePath fp=new TreePath(np,field);TreePath value=new TreePath(fp,field.getInitializer());Element element=trees.getElement(fp);
-          if(!(field.getInitializer() instanceof LiteralTree) || !type(fp).equals(type(value))) throw new IllegalArgumentException("instance field initializer");
+          if(!constructorExpression(value,0) || !type(fp).equals(type(value))) throw new IllegalArgumentException("instance field initializer");
           initializers.add("{\"field\":"+q(element.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
         }
         if(constructors.containsKey(nested)) {
