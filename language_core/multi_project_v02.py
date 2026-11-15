@@ -109,7 +109,7 @@ def decode_collection(data):
 class MultiProject:
     """Process-local collection edits; no crash/concurrency or ledger persistence."""
     def __init__(self,collection):
-        self._state=copy.deepcopy(validate_collection(collection));self._projects={(m['name'],e['name']):MemoryProject(e['program']) for m in self._state['modules'] for e in m['exports']}
+        self._state=copy.deepcopy(validate_collection(collection,allow_initializers=True));self._projects={(m['name'],e['name']):MemoryProject(e['program']) for m in self._state['modules'] for e in m['exports']}
     def snapshot(self): return copy.deepcopy(self._state)
     def _entry(self,module,name):
         for m in self._state['modules']:
@@ -126,7 +126,7 @@ class MultiProject:
             if staged_module['name']==module:
                 for staged_entry in staged_module['exports']:
                     if staged_entry['name']==name: staged_entry['program']=candidate
-        validate_collection(staged)
+        validate_collection(staged,allow_initializers=True)
         updated=self._projects[(module,name)].apply(txid,expected_program,edits)
         entry['program']=updated;self._state['revision']=_revision();return self.snapshot()
     def verify_sources(self,module,name,sources):
@@ -167,7 +167,7 @@ class MultiProject:
                 if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=record['sha256']: fail('INTEGRITY_FAILURE','TypeScript source artifact')
                 names.append(name)
             if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','TypeScript graph source set')
-        elif {'format','entryModule','entry','sources'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','integerSemantics','floatSemantics','projectHandles'}:
+        elif {'format','entryModule','entry','sources'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','integerSemantics','floatSemantics','projectHandles','runtimeInitialization'}:
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','Python graph source set')
             names=[]
@@ -181,7 +181,12 @@ class MultiProject:
         return True
     def emit(self,module,name,target,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        if 'initializers' in self._state: fail('UNSUPPORTED_FEATURE','single entry emission omits project initializers')
         return emit_source(self._entry(module,name)['program'],target)
+    def emit_project(self,target,*,expected_collection):
+        if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
+        from .project_targets_v02 import emit_project_source
+        return emit_project_source(self._state,target)
     def emit_java_project(self,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         from .emit_java_project_v02 import emit_java_project
