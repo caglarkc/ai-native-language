@@ -13,22 +13,28 @@ from .codec import fail
 from .schema_v02 import validate
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
     if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
-    executable=node or shutil.which('node')
-    if not executable: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
-    parser=Path(__file__).parent/'javascript'/'parse.cjs'
-    if not (parser.parent/'node_modules'/'acorn'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','Acorn parser dependency unavailable')
-    try: result=subprocess.run([executable,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
-    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','JavaScript parser deadline')
-    except OSError: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
-    if result.returncode: fail('INVALID_FORMAT','JavaScript parse failed or parser unavailable')
-    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','JavaScript AST size')
-    try: tree=json.loads(result.stdout)
-    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
+    if _tree is None:
+        executable=node or shutil.which('node')
+        if not executable: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
+        parser=Path(__file__).parent/'javascript'/'parse.cjs'
+        if not (parser.parent/'node_modules'/'acorn'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','Acorn parser dependency unavailable')
+        try: result=subprocess.run([executable,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
+        except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','JavaScript parser deadline')
+        except OSError: fail('UNSUPPORTED_FEATURE','Node runtime unavailable')
+        if result.returncode: fail('INVALID_FORMAT','JavaScript parse failed or parser unavailable')
+        if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','JavaScript AST size')
+        try: tree=json.loads(result.stdout)
+        except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
+    else:
+        if not isinstance(_tree,dict): fail('INVALID_FORMAT','JavaScript AST')
+        tree=_tree
+    if global_bindings is None: global_bindings={}
+    if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
     if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
     def sig(value):
         if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','JavaScript signature')
@@ -63,6 +69,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
         if k=='Identifier':
+            if node['name'] not in scope and node['name'] in global_bindings:
+                binding=global_bindings[node['name']];out=ident();region.append({'op':'globalLoad','id':out,'name':binding['name'],'type':{'kind':binding['kind']}});return out,binding['kind']
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
             return scope[node['name']]
         if k=='Literal':
@@ -145,6 +153,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     assignment=item['expression'];target=assignment['left']
                     if assignment['operator']!='=' or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     var=target['name']
+                    if var in global_bindings and var not in scope:
+                        binding=global_bindings[var]
+                        if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
+                        value,t=expression(assignment['right'],region,scope)
+                        if t!=binding['kind']: fail('INVALID_PROGRAM','JavaScript global type')
+                        region.append({'op':'globalStore','name':binding['name'],'type':{'kind':t},'value':value});continue
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)
@@ -196,6 +210,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return region
         body=statements(top,scope,mutable)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
+    if symbol_metadata is not None:
+        if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
+        symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry_id,entry_kinds,entry_return=signatures[entry_name]
     input_nodes=[{'op':'input','id':ident(),'type':{'kind':t}} for t in entry_kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[],'instructions':definitions+input_nodes+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})

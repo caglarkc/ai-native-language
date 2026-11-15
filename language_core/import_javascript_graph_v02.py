@@ -1,0 +1,160 @@
+"""Closed ES-module graph importer for explicit i32/boolean signatures.
+
+Imports are statically bound to supplied artifacts. Module-level state permits
+only literal bool/i32 let/const initializers; dynamic import and module effects
+are rejected. Node/Acorn remain unbound external tooling.
+"""
+import copy
+import hashlib
+import json
+import posixpath
+import shutil
+import subprocess
+from pathlib import Path
+from .codec import canonical,fail
+from .import_javascript_ast_v02 import import_javascript
+from .schema_v02 import validate
+
+
+def import_javascript_graph(manifest,sources,*,program_id=None,node=None):
+    fields={'format','entryModule','entry','sources','signatures'}
+    if not isinstance(manifest,dict) or set(manifest)!=fields or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
+    records=manifest['sources'];signatures=manifest['signatures']
+    if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(signatures,dict): fail('INVALID_FORMAT','JavaScript graph sources')
+    executable=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_module.cjs'
+    if not executable or not (parser.parent/'node_modules'/'acorn'/'package.json').is_file(): fail('UNSUPPORTED_FEATURE','Node or Acorn unavailable')
+    trees={};names=[];total=0
+    for record in records:
+        if not isinstance(record,dict) or set(record)!={'path','sha256'}: fail('INVALID_FORMAT','JavaScript source record')
+        path=record['path'];digest=record['sha256']
+        if not isinstance(path,str) or not path or path.startswith('/') or '\\' in path or any(x in ('','.','..') for x in path.split('/')): fail('INVALID_FORMAT','JavaScript source path')
+        raw=sources.get(path)
+        if not isinstance(raw,bytes) or not isinstance(digest,str) or hashlib.sha256(raw).hexdigest()!=digest: fail('INTEGRITY_FAILURE','JavaScript source artifact')
+        total+=len(raw)
+        if len(raw)>1024*1024 or total>32*1024*1024: fail('RESOURCE_LIMIT','JavaScript graph size')
+        try: raw.decode('utf-8');result=subprocess.run([executable,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
+        except UnicodeError: fail('INVALID_FORMAT','JavaScript source Unicode')
+        except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','JavaScript parser deadline')
+        except OSError: fail('UNSUPPORTED_FEATURE','Node unavailable')
+        if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','JavaScript module syntax')
+        try: trees[path]=json.loads(result.stdout)
+        except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
+        names.append(path)
+    if names!=sorted(set(names)) or set(sources)!=set(names) or set(signatures)!=set(names): fail('INVALID_FORMAT','JavaScript source set')
+    functions={};global_vars={};exports={};imports={};aliases={};module_globals={};state=[]
+    def add_decl(path,decl,exported):
+        kind=decl.get('type')
+        if kind=='FunctionDeclaration':
+            if decl.get('async') or decl.get('generator') or not isinstance(decl.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript function form')
+            name=decl['id']['name'];key=(path,name)
+            if key in functions or name in module_globals[path]: fail('CONFLICT','JavaScript binding')
+            functions[key]=decl
+            if exported: exports[path][name]=('function',key)
+        elif kind=='VariableDeclaration':
+            if decl.get('kind') not in ('let','const'): fail('UNSUPPORTED_FEATURE','JavaScript global declaration')
+            for var in decl['declarations']:
+                ident=var.get('id',{});init=var.get('init')
+                if ident.get('type')!='Identifier' or not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
+                name=ident['name'];key=(path,name)
+                if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
+                if init.get('type')=='Literal' and type(init.get('value')) is bool: kind='bool';value=init['value']
+                elif init.get('type')=='Literal' and type(init.get('value')) is int and 0<=init['value']<(1<<31): kind='i32';value=str(init['value'])
+                elif init.get('type')=='UnaryExpression' and init.get('operator')=='-' and init.get('argument',{}).get('type')=='Literal' and type(init['argument'].get('value')) is int and 0<init['argument']['value']<=1<<31: kind='i32';value=str(-init['argument']['value'])
+                else: fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
+                binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'};module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':value})
+                if exported: exports[path][name]=('global',key)
+        else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
+    for path in names:
+        exports[path]={};imports[path]=set();aliases[path]={};module_globals[path]={}
+        for decl in trees[path].get('body',[]):
+            k=decl.get('type')
+            if k=='ImportDeclaration': continue
+            if k=='ExportNamedDeclaration':
+                if decl.get('source') is not None: fail('UNSUPPORTED_FEATURE','JavaScript re-export')
+                if decl.get('declaration') is not None: add_decl(path,decl['declaration'],True)
+            else: add_decl(path,decl,False)
+        for decl in trees[path]['body']:
+            if decl.get('type')=='ExportNamedDeclaration' and decl.get('declaration') is None:
+                for spec in decl.get('specifiers',[]):
+                    local=spec['local']['name'];public=spec['exported']['name'];key=(path,local)
+                    value=('function',key) if key in functions else ('global',key) if key in global_vars else None
+                    if value is None or public in exports[path]: fail('UNRESOLVED_BINDING','JavaScript export')
+                    exports[path][public]=value
+    for path in names:
+        for decl in trees[path]['body']:
+            if decl.get('type')!='ImportDeclaration': continue
+            specifier=decl.get('source',{}).get('value')
+            if not isinstance(specifier,str) or not specifier.startswith('./') and not specifier.startswith('../'): fail('UNSUPPORTED_FEATURE','JavaScript external import')
+            target=posixpath.normpath(posixpath.join(posixpath.dirname(path),specifier))
+            if target not in trees: fail('UNRESOLVED_BINDING','JavaScript import source')
+            imports[path].add(target)
+            for spec in decl.get('specifiers',[]):
+                if spec.get('type')!='ImportSpecifier': fail('UNSUPPORTED_FEATURE','JavaScript import form')
+                public=spec['imported']['name'];local=spec['local']['name']
+                if local in aliases[path] or (path,local) in functions or local in module_globals[path]: fail('CONFLICT','JavaScript import binding')
+                if public not in exports[target]: fail('UNRESOLVED_BINDING','JavaScript imported symbol')
+                aliases[path][local]=exports[target][public]
+    visiting=set();done=set()
+    def visit(path):
+        if path in visiting: fail('UNSUPPORTED_FEATURE','JavaScript cyclic module initialization')
+        if path in done: return
+        visiting.add(path)
+        for dep in imports[path]: visit(dep)
+        visiting.remove(path);done.add(path)
+    for path in names: visit(path)
+    if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','JavaScript graph entry')
+    entry=exports.get(manifest['entryModule'],{}).get(manifest['entry'])
+    if entry is None or entry[0]!='function': fail('UNRESOLVED_BINDING','JavaScript public entry')
+    encoded={key:'p_'+hashlib.sha256((key[0]+'\0'+key[1]).encode('utf-8')).hexdigest() for key in functions};all_signatures={}
+    for path in names:
+        table=signatures[path];expected={name for mod,name in functions if mod==path}
+        if not isinstance(table,dict) or set(table)!=expected: fail('INVALID_FORMAT','JavaScript function signatures')
+        for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
+    global_bindings={};combined=[]
+    for key,fn in sorted(functions.items()):
+        path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path]);locals_={p.get('name') for p in fn.get('params',[]) if isinstance(p,dict)};stack=[fn['body']]
+        while stack:
+            obj=stack.pop()
+            if isinstance(obj,dict):
+                if obj.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
+                if obj.get('type')=='VariableDeclarator' and obj.get('id',{}).get('type')=='Identifier': locals_.add(obj['id']['name'])
+                stack.extend(obj.values())
+            elif isinstance(obj,list): stack.extend(obj)
+        if locals_ & reserved: fail('UNSUPPORTED_FEATURE','JavaScript binding shadow')
+        bindings={n:('function',(path,n)) for mod,n in functions if mod==path};bindings.update({n:('global',(path,n)) for n in module_globals[path]});bindings.update(aliases[path])
+        replacements={}
+        for local,(kind,target) in bindings.items():
+            if kind=='function': replacements[local]=encoded[target]
+            else:
+                encoded_global='g_'+hashlib.sha256((path+'\0'+local).encode('utf-8')).hexdigest();binding=copy.copy(global_vars[target]);binding['mutable']=binding['mutable'] and target[0]==path
+                global_bindings[encoded_global]=binding;replacements[local]=encoded_global
+        def rewrite(obj):
+            if isinstance(obj,dict):
+                if obj.get('type')=='Identifier' and obj.get('name') in replacements: obj['name']=replacements[obj['name']]
+                else:
+                    for v in obj.values(): rewrite(v)
+            elif isinstance(obj,list):
+                for v in obj: rewrite(v)
+        fn['id']['name']=encoded[key];rewrite(fn['body']);combined.append(fn)
+    selected=encoded[entry[1]];main=all_signatures[selected]
+    if not isinstance(main,dict) or set(main)!={'params','returns'}: fail('INVALID_FORMAT','JavaScript entry signature')
+    sig={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in all_signatures.items() if name!=selected}};metadata={}
+    program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined},symbol_metadata=metadata,global_bindings=global_bindings)
+    program['entryName']=manifest['entryModule']+'::'+manifest['entry'];validate(program)
+    symbols={path+'::'+name:{'id':metadata[encoded[(path,name)]],'public':any(value==('function',(path,name)) for value in exports[path].values()),'source':path} for path,name in sorted(functions)}
+    return {'program':program,'imports':{p:sorted(v) for p,v in sorted(imports.items())},'symbols':symbols,'state':{'format':'0.1','globals':sorted(state,key=lambda x:x['name'])},'sourceManifestHash':hashlib.sha256(canonical(manifest)).hexdigest(),'status':'unverified'}
+
+
+def import_javascript_graph_collection(manifest,sources,entries):
+    from .multi_project_v02 import validate_collection, _revision
+    if not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','JavaScript public entries')
+    modules={};graph=None;state=None
+    for entry in entries:
+        if not isinstance(entry,dict) or set(entry)!={'module','name'} or not isinstance(entry['module'],str) or not isinstance(entry['name'],str): fail('INVALID_FORMAT','JavaScript public entry')
+        selected=copy.deepcopy(manifest);selected['entryModule']=entry['module'];selected['entry']=entry['name'];result=import_javascript_graph(selected,sources)
+        if graph is not None and (graph!=result['imports'] or state!=result['state']): fail('CONFLICT','JavaScript source graph changed')
+        graph=result['imports'];state=result['state'];module=entry['module']
+        record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':graph[module]})
+        record['exports'].append({'name':entry['name'],'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':selected,'symbols':result['symbols'],'program':result['program']})
+    for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
+    return {'collection':validate_collection({'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':state}),'imports':graph,'status':'unverified'}
