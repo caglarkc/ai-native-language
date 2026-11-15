@@ -461,7 +461,20 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 array,index,element,boxed,_=array_location(n,region,depth);out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index})
                 if boxed: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
                 return out,element
-            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr': return array_pointer(children[0],region,depth)
+            if array_pointer_mode and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
+                sub=children[0].get('inner',[])
+                if len(sub)==2 and sub[0].get('castKind')!='ArrayToPointerDecay':
+                    pointer,pt=expr(sub[0],region,depth+1);index,it=expr(sub[1],region,depth+1);value,t=pointer_step(pointer,pt,index,it,region)
+                    if mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C pointer subscript address type')
+                    return value,t
+                return array_pointer(children[0],region,depth)
+            if array_pointer_mode and language=='c' and kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='UnaryOperator' and children[0].get('opcode')=='*':
+                operands=children[0].get('inner',[])
+                if len(operands)!=1: fail('UNSUPPORTED_FEATURE','C address dereference')
+                value,t=expr(operands[0],region,depth+1)
+                if not t.startswith('scalarptr:') or mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C address dereference type')
+                return value,t
+
             if kind=='UnaryOperator' and n.get('opcode')=='&' and len(children)==1 and children[0].get('kind')=='ArraySubscriptExpr':
                 sub=children[0].get('inner',[]);base=sub[0] if sub else {};base_parts=base.get('inner',[]);index_node=sub[1] if len(sub)==2 else {}
                 while index_node.get('kind')=='ParenExpr' and len(index_node.get('inner',[]))==1: index_node=index_node['inner'][0]
