@@ -314,3 +314,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Ruby kaynak 0.2 Ripper profili: açık i32/boolean imza, kapalı dünya statik method adları, tek expression/if/else, literal/karşılaştırma ve helper çağrısı; manifest dal smoke ve sınırsız aritmetik ret geçti. Ruby method monkey-patching/ambient receiver override dışı sözleşme, genel Ruby/Integer/nesne/loop ve runtime byte bağı açık.
 
 - Swift kaynak 0.2 compiler-typed JSON AST profili: Swift 6.3, Int32/Int64/Bool, labelsiz fonksiyon/helper/call, if/else, standart overload bağlı wrap aritmetik ve karşılaştırmalar. Helper/overflow smoke ve trap eden normal toplama/directive ret smoke geçti; compiler/SDK byte bağı, genel Swift ve kapsamlı oracle açık.
+
+- Dart VM kaynak importer analyzer 14.5.0 resolved AST ve ortak scalar lowering ile int64/bool, aynı dosya statik helper, if/else ve aritmetik alır. Helper/dal i64 overflow smoke geçti, division ret geçti. İlk extractor derlemesi analyzer Argument API uyuşmazlığıyla başarısız oldu, düzeltilip tekrarlandı. Dart Web, genel Dart, SDK/analyzer byte bağı ve kapsamlı oracle açık; paketler repo içi .agent-local cache'tedir.
