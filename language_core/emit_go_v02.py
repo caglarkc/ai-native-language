@@ -42,7 +42,23 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='cfgUnit':
-            return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
+            blocks={block['id']:block for block in op['blocks']};pending=[op['entry']];seen=set()
+            while pending:
+                key=pending.pop()
+                if key in seen: continue
+                seen.add(key);block=blocks[key];scan=[block['body']]
+                while scan:
+                    item=scan.pop()
+                    if isinstance(item,dict):
+                        if item.get('op')=='cfgJump' and item.get('target') in blocks: pending.append(item['target'])
+                        scan.extend(item.values())
+                    elif isinstance(item,list): scan.extend(item)
+                if terminal(block['body']): continue
+                term=block['term']
+                if term['kind']=='yieldUnit': return False
+                if term['kind']=='jump': pending.append(term['target'])
+                elif term['kind']=='branch': pending.extend((term['trueTarget'],term['falseTarget']))
+            return True
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
             return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
@@ -166,7 +182,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                     if terminal([op]): lines.append(indent+'panic("unreachable CFG exit")')
                     if kind=='cfg': scope[op['id']]=op['type']
                     continue
-                lines.extend([indent+'_pc'+uid+' := '+str(numbers[op['entry']]),indent+'_cfg'+uid+':',indent+'for {',indent+'\tswitch _pc'+uid+' {'])
+                lines.append(indent+'_pc'+uid+' := '+str(numbers[op['entry']]))
+                if any(not terminal(block['body']) for block in op['blocks']): lines.append(indent+'_cfg'+uid+':')
+                lines.extend([indent+'for {',indent+'\tswitch _pc'+uid+' {'])
                 for block in op['blocks']:
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});lines.append(indent+'\tcase '+str(numbers[block['id']])+':')
                     lines.extend(lower(block['body'],local,indent+'\t\t',top=top,in_try=in_try));term=block['term'];level=indent+'\t\t'
