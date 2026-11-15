@@ -137,16 +137,21 @@ def import_python_graph(manifest,sources,*,program_id=None):
         if key in class_visiting: fail('UNSUPPORTED_FEATURE','Python class inheritance cycle')
         class_visiting.add(key);module,name=key;original=classes[key];cls=copy.deepcopy(original);cls.name=class_encoded[key]
         if cls.bases:
-            if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python base class binding')
-            alias=cls.bases[0].id;base=bindings[module].get(alias,(module,alias))
+            if any(not isinstance(item,ast.Name) for item in cls.bases): fail('UNSUPPORTED_FEATURE','Python base class binding')
             builtin_exceptions={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError','LookupError','ArithmeticError','Exception','BaseException'}
-            if alias not in builtin_exceptions:
+            resolved=[]
+            for item in cls.bases:
+                alias=item.id;base=bindings[module].get(alias,(module,alias))
+                if alias in builtin_exceptions:
+                    if len(cls.bases)!=1: fail('UNSUPPORTED_FEATURE','Python exception multiple inheritance')
+                    resolved.append(item);continue
                 if base not in classes: fail('UNRESOLVED_BINDING','Python base class')
                 prior=trees[module].body[:trees[module].body.index(original)]
                 if base[0]==module:
                     if classes[base] not in prior: fail('UNRESOLVED_BINDING','Python base initialized later')
                 elif not any(isinstance(item,ast.ImportFrom) and item.module==base[0] and any((a.asname or a.name)==alias and a.name==base[1] for a in item.names) for item in prior): fail('UNRESOLVED_BINDING','Python base imported later')
-                add_class(base);cls.bases=[ast.Name(id=class_encoded[base],ctx=ast.Load())]
+                add_class(base);resolved.append(ast.Name(id=class_encoded[base],ctx=ast.Load()))
+            cls.bases=resolved
         rewritten.append(cls);class_visiting.remove(key);class_done.add(key)
     for key in sorted(classes): add_class(key)
     for (module,name),original in sorted(functions.items()):

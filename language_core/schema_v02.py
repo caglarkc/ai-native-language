@@ -27,7 +27,7 @@ def _type(value,depth=0):
     fail('UNSUPPORTED_FEATURE','0.2 type shape')
 
 class ClassTable(dict):
-    def __init__(self): super().__init__();self.parents={}
+    def __init__(self): super().__init__();self.parents={};self.mro={}
 
 
 def materialize(program):
@@ -38,7 +38,7 @@ def materialize(program):
     if len(program['classes'])>10000: fail('RESOURCE_LIMIT','0.2 class count')
     classes=ClassTable(); class_ids=[]; class_names=set(); field_count=0
     for cls in program['classes']:
-        if not isinstance(cls,dict) or set(cls) not in ({'id','fields'},{'id','name','fields'},{'id','fields','parent'},{'id','name','fields','parent'}) or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
+        if not isinstance(cls,dict) or set(cls) not in ({'id','fields'},{'id','name','fields'},{'id','fields','parent'},{'id','name','fields','parent'},{'id','fields','parents'},{'id','name','fields','parents'}) or not isinstance(cls['fields'],list): fail('INVALID_PROGRAM','0.2 class')
         if 'name' in cls and (not isinstance(cls['name'],str) or not cls['name'] or len(cls['name'].encode('utf-8'))>4096): fail('INVALID_PROGRAM','0.2 class name')
         if 'name' in cls:
             if cls['name'] in class_names: fail('INVALID_PROGRAM','duplicate 0.2 class name')
@@ -53,15 +53,31 @@ def materialize(program):
             names.append(name);fields[name]=_type(field['type'])
         if names!=sorted(set(names)): fail('INVALID_PROGRAM','0.2 field ordering')
         classes[cid]=fields
-        if 'parent' in cls: classes.parents[cid]=_id(cls['parent'])
-    for child,parent in classes.parents.items():
-        if parent not in classes or child==parent: fail('UNRESOLVED_BINDING','parent class')
-        for field,t in classes[parent].items():
-            if classes[child].get(field)!=t: fail('INVALID_PROGRAM','inherited field layout')
-        seen={child};current=parent
-        while current in classes.parents:
-            if current in seen: fail('INVALID_PROGRAM','class inheritance cycle')
-            seen.add(current);current=classes.parents[current]
+        if 'parent' in cls: classes.parents[cid]=(_id(cls['parent']),)
+        if 'parents' in cls:
+            if not isinstance(cls['parents'],list) or not 1<=len(cls['parents'])<=32: fail('INVALID_PROGRAM','parent classes')
+            parents=tuple(_id(x) for x in cls['parents'])
+            if len(set(parents))!=len(parents): fail('INVALID_PROGRAM','duplicate parent class')
+            classes.parents[cid]=parents
+    for child,parents in classes.parents.items():
+        for parent in parents:
+            if parent not in classes or child==parent: fail('UNRESOLVED_BINDING','parent class')
+            for field,t in classes[parent].items():
+                if classes[child].get(field)!=t: fail('INVALID_PROGRAM','inherited field layout')
+    visiting=set()
+    def linearize(child,depth=0):
+        if child in classes.mro: return classes.mro[child]
+        if child in visiting: fail('INVALID_PROGRAM','class inheritance cycle')
+        if depth>128: fail('RESOURCE_LIMIT','class inheritance depth')
+        visiting.add(child);parents=classes.parents.get(child,());sequences=[list(linearize(parent,depth+1)) for parent in parents]+[list(parents)];order=[child]
+        while any(sequences):
+            sequences=[x for x in sequences if x];candidate=next((x[0] for x in sequences if all(x[0] not in y[1:] for y in sequences)),None)
+            if candidate is None: fail('INVALID_PROGRAM','inconsistent class method resolution order')
+            order.append(candidate)
+            for sequence in sequences:
+                if sequence and sequence[0]==candidate: sequence.pop(0)
+        visiting.remove(child);classes.mro[child]=tuple(order);return classes.mro[child]
+    for name in classes: linearize(name)
     if class_ids!=sorted(set(class_ids)): fail('INVALID_PROGRAM','0.2 class ordering')
     def region(items,depth=0):
         if not isinstance(items,list) or depth>128: fail('RESOURCE_LIMIT','0.2 region depth')

@@ -162,16 +162,18 @@ class Heap:
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
         if len(fields)>4096 or any(not isinstance(name,str) or not name or len(name)>4096 or not isinstance(t,Type) or t.kind=='unit' for name,t in fields.items()): fail('INVALID_PROGRAM','field definition')
-        if parent is not None and (not isinstance(parent,str) or not parent or parent==nominal): fail('INVALID_PROGRAM','parent class')
+        parents=() if parent is None else (parent,) if isinstance(parent,str) else parent
+        if not isinstance(parents,tuple) or len(set(parents))!=len(parents) or any(not isinstance(x,str) or not x or x==nominal for x in parents): fail('INVALID_PROGRAM','parent class')
         self._classes[nominal]=dict(fields)
-        if parent is not None: self._parents[nominal]=parent
+        if parents: self._parents[nominal]=parents
     def is_subclass(self,child,parent):
-        seen=set()
-        while child not in seen:
+        seen=set();pending=[child]
+        while pending:
+            child=pending.pop()
             if child==parent: return True
-            seen.add(child);child=self._parents.get(child)
-            if child is None: return False
-        fail('INVALID_PROGRAM','class inheritance cycle')
+            if child in seen: continue
+            seen.add(child);pending.extend(self._parents.get(child,()))
+        return False
     def object_class(self,ref): return self._object(ref)[0]
     def _log(self,event):
         if len(self._events)>=self._max_events: fail('RESOURCE_LIMIT','effect trace limit')

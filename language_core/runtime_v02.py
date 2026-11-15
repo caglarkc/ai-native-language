@@ -32,12 +32,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         return scope[key]
     parents=getattr(classes,'parents',{})
     def is_subclass(child,parent):
-        seen=set()
-        while child not in seen:
+        seen=set();pending=[child]
+        while pending:
+            child=pending.pop()
             if child==parent: return True
-            seen.add(child);child=parents.get(child)
-            if child is None: return False
-        fail('INVALID_PROGRAM','class inheritance cycle')
+            if child in seen: continue
+            seen.add(child);pending.extend(parents.get(child,()))
+        return False
     def compatible(actual,expected):
         if actual==expected: return True
         if actual.kind=='ref' and expected.kind=='ref': return (not actual.nullable or expected.nullable) and is_subclass(actual.nominal,expected.nominal)
