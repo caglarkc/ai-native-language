@@ -604,3 +604,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Payload taşıyan P exception nesnesi C# ve Kotlin kaynak üretimine eklendi; handler bağlama ve kalıtımlı yakalama örneklerinden kaynak üretildi. Yerel derleyiciler bulunmadığından derleme/çalıştırma doğrulanmadı. Kotlin try içi return kısıtı, örtük hata payload'u, traceback/cause ve kapsamlı testler sürüyor.
 
 - Payload taşıyan P exception nesnesi PHP, Lua ve R kaynak üretimine eklendi; kalıtımlı handler örneklerinin kaynakları üretildi. Çalışma ortamları bulunmadığından derleme/çalıştırma doğrulanmadı; Lua/R try içi return kısıtları, örtük payload, traceback/cause ve kapsamlı testler sürüyor.
+
+- Payload taşıyan P exception nesnesi C/C++/AMD64 üretimine eklendi; hata payload'u try/finally boyunca korunur, sonuçtaki `Value` ile arena ömrü içinde erişilebilir. Kalıtımlı iç içe rethrow C11/C++17'de `message`, finally içindeki yeni hatanın eskisini bastırması P ve C'de `new` verdi; AMD64 assembly üretildi, çalıştırılmadı. Payload belleği result/project ömrüne bağlıdır; traceback/cause, örtük hata nesneleri ve kapsamlı testler yok.

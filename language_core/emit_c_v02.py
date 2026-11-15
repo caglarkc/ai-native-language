@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -23,21 +23,20 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','dynamic':'Dynamic *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','dynamic':'Dynamic *','exception':'PException *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m','dynamic':'y'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a','dict':'m','dynamic':'y','exception':'e'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -72,7 +71,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if return_label:
                     value='_value_'+variant(scope[op['value']])+'('+v(op['value'])+')' if kind=='return' else '_zero()'
-                    out.append(indent+'_completion_value = '+value+'; _completion = true; _ctx->error = NULL; goto '+return_label+';')
+                    out.append(indent+'_completion_value = '+value+'; _completion = true; _ctx->error = NULL; _ctx->exception = NULL; goto '+return_label+';')
                     continue
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal return')
                 if top:
@@ -81,24 +80,29 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                     else: out.append(indent+'return _zero();')
                 else: out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return;'))
                 continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C nonterminal throw')
+                out.append(indent+'_ctx->exception = '+v(op['value'])+'; _ctx->error = '+v(op['value'])+'->type;');out.append(guard(indent));continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal throw')
-                out.append(indent+'_ctx->error = '+c_string(op['type'])+';');out.append(guard(indent));continue
+                out.append(indent+'_ctx->error = '+c_string(op['type'])+'; _ctx->exception = NULL;');out.append(guard(indent));continue
             if kind=='try':
                 sequence+=1;uid=str(sequence);catch='_catch'+uid;final='_final'+uid;end='_done'+uid
-                out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL;',indent+'  {'])
+                out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL; PException *_payload'+uid+' = NULL;',indent+'  {'])
                 out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch,return_label=final))
-                out.extend([indent+'  }',indent+'  goto '+final+';',indent+catch+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;'])
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
-                for i,(name,body,poly) in enumerate(handlers):
-                    test='_matches(_pending'+uid+', '+c_string(name)+')' if poly else 'strcmp(_pending'+uid+', '+c_string(name)+') == 0'
-                    out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
-                    out.extend(lower(body,dict(scope),indent+'    ',top=top,returns=returns,error_label=final,return_label=final));out.append(indent+'  }')
-                if handlers: out.append(indent+'  else { _ctx->error = _pending'+uid+'; }')
-                else: out.append(indent+'  _ctx->error = _pending'+uid+';')
-                out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;',indent+'  {'])
+                out.extend([indent+'  }',indent+'  goto '+final+';',indent+catch+':;',indent+'  _pending'+uid+' = _ctx->error; _payload'+uid+' = _ctx->exception; _ctx->error = NULL; _ctx->exception = NULL;'])
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
+                for i,(name,body,poly,bind) in enumerate(handlers):
+                    test='(_payload'+uid+' ? _matches_exception(_payload'+uid+', '+c_string(name)+') : _matches(_pending'+uid+', '+c_string(name)+'))' if poly else 'strcmp(_pending'+uid+', '+c_string(name)+') == 0'
+                    out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                    if bind is not None:
+                        out.append(indent+'    if (!_payload'+uid+') abort();');out.append(indent+'    PException *'+v(bind)+' = _payload'+uid+';');local[bind]=Type('exception')
+                    out.extend(lower(body,local,indent+'    ',top=top,returns=returns,error_label=final,return_label=final));out.append(indent+'  }')
+                if handlers: out.append(indent+'  else { _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+'; }')
+                else: out.append(indent+'  _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+';')
+                out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _payload'+uid+' = _ctx->exception; _ctx->error = NULL; _ctx->exception = NULL;',indent+'  {'])
                 out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,returns=returns,error_label=end,return_label=end))
-                out.extend([indent+'  }',indent+'  if (!_ctx->error && !_completion) _ctx->error = _pending'+uid+';',indent+end+':;',guard(indent+'  ')])
+                out.extend([indent+'  }',indent+'  if (!_ctx->error && !_completion) { _ctx->error = _pending'+uid+'; _ctx->exception = _payload'+uid+'; }',indent+end+':;',guard(indent+'  ')])
                 if return_label: out.append(indent+'  if (_completion) goto '+return_label+';')
                 elif top: out.append(indent+'  if (_completion) return _completion_value;')
                 elif returns.kind=='unit': out.append(indent+'  if (_completion) return;')
@@ -186,6 +190,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew':
+                t=Type('exception');name='_ancestors'+op['id'];items=', '.join(c_string(x) for x in op['ancestors']);out.append(indent+'static const char * const '+name+'[] = {'+(items if items else 'NULL')+'};');expression='_exception_new(_ctx, '+c_string(op['name'])+', '+name+', '+str(len(op['ancestors']))+', '+v(op['message'])+')'
+            elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'->message'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matches_exception('+v(op['value'])+', '+c_string(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
             elif kind=='dynamicIs': t=Type('bool');expression='('+v(op['value'])+' && strcmp('+v(op['value'])+'->tag, '+c_string(repr(op['type']))+')==0)'
             elif kind=='dynamicUnbox': t=op['type'];expression='_dynamic_unbox(_ctx, '+v(op['value'])+', '+c_string(repr(t))+').data.'+variant(t);checked=True
@@ -231,15 +239,17 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Dict Dict; typedef struct Dynamic Dynamic;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; Dynamic *y; } data; } Value;',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr; typedef struct Dict Dict; typedef struct Dynamic Dynamic; typedef struct PException PException;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; Dict *m; Dynamic *y; PException *e; } data; } Value;',
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
+           'struct PException { const char *type; size_t count; const char **ancestors; const Text *message; };',
            'struct Dynamic { const char *tag; Value value; };',
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; DictEntry *entries; };',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; size_t capacity; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
+           'typedef struct { const char *error; PException *exception; Allocation *allocations; size_t sequence, elements, key_units, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
+           'static Value _value_e(PException *x) { Value v=_zero(); v.tag=12; v.data.e=x; return v; }',
            'static Value _value_y(Dynamic *x) { Value v=_zero(); v.tag=11; v.data.y=x; return v; }',
            'static Value _value_m(Dict *x) { Value v=_zero(); v.tag=10; v.data.m=x; return v; }',
            'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
@@ -293,6 +303,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     link='info.next' if has_bigint else 'next'
     lines.append('static void *_resize(Context *c,void *p,size_t n) { Allocation *old=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=old) link=&(*link)->'+link+'; if(!*link) abort(); Allocation *next=old->'+link+'; Allocation *a=(Allocation*)realloc(old,sizeof(Allocation)+n); if(!a) abort(); a->'+link+'=next; *link=a; return a+1; }')
     lines.append('static void _array_append(Context *c,Arr *a,Value v) { if(!a) { c->error="java.lang.NullPointerException"; return; } if(a->size>=1000000 || c->elements>=1000000) abort(); _log(c,"array_append",a->id,NULL,(int64_t)a->size); if(a->size==a->capacity) { size_t n=a->capacity ? a->capacity*2 : 4; if(n>1000000) n=1000000; a->values=(Value*)_resize(c,a->values,n*sizeof(Value)); a->capacity=n; } a->values[a->size++]=v; c->elements++; }')
+    lines.extend(['static PException *_exception_new(Context *c,const char *type,const char *const *ancestors,size_t n,const Text *message) { PException *e=(PException*)_alloc(c,sizeof(PException)); e->type=type; e->count=n; e->ancestors=(const char**)_alloc(c,n*sizeof(char*)); if(n) memcpy(e->ancestors,ancestors,n*sizeof(char*)); e->message=_new_text(c,message->units,message->size); return e; }', 'static bool _matches_exception(PException *e,const char *name) { if(!e) return false; if(strcmp(e->type,name)==0) return true; for(size_t i=0;i<e->count;i++) if(strcmp(e->ancestors[i],name)==0) return true; return false; }'])
     cleanup='if(a->info.cleanup) a->info.cleanup(a+1); ' if has_bigint else ''
     lines.append('static void _dealloc(Context *c,void *p) { Allocation *a=((Allocation*)p)-1; Allocation **link=&c->allocations; while(*link && *link!=a) link=&(*link)->'+link+'; if(!*link) abort(); *link=a->'+link+'; '+cleanup+'free(a); }')
     lines.extend([
@@ -349,7 +360,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
     if cpp: lines.append('extern "C" {')
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
-    if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; size_t eventStart=ctxp->event_count;')
+    if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
     else: lines.append('  Context ctx = {0};')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
@@ -365,8 +376,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
     if global_manifest is not None:
-        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
-    else: lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
+        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
+    else: lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
