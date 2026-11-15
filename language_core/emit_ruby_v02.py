@@ -17,7 +17,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby address input ABI')
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -107,6 +108,13 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictGet': t=scope[op['dict']].element;expr='@heap.dict_get('+v(op['dict'])+', '+v(op['key'])+')'
             elif kind=='dictSet': out.append(indent+'@heap.dict_set('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='dictDelete': out.append(indent+'@heap.dict_delete('+v(op['dict'])+', '+v(op['key'])+')');continue
+            elif kind=='addressFromArray': t=Type('address',element=scope[op['array']].element);expr='@heap.address_array('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expr='@heap.address_field('+v(op['object'])+', '+text(op['field'])+')'
+            elif kind=='addressAdd': t=Type('address',element=scope[op['address']].element);expr='@heap.address_add('+v(op['address'])+', '+v(op['delta'])+')'
+            elif kind=='addressLoad': t=scope[op['address']].element;expr='@heap.address_load('+v(op['address'])+')'
+            elif kind=='addressStore': out.append(indent+'@heap.address_store('+v(op['address'])+', '+v(op['value'])+')');continue
+            elif kind in ('addressEq','addressLt','addressDiff'): t=Type('i64' if kind=='addressDiff' else 'bool');expr='@heap.address_compare('+v(op['left'])+', '+v(op['right'])+', '+text({'addressEq':'eq','addressLt':'lt','addressDiff':'diff'}[kind])+')'
+            elif kind=='addressInvalidate': out.append(indent+'@heap.address_invalidate('+v(op['base'])+')');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);expr='@heap.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expr='@heap.array_length('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expr='@heap.array_load('+v(op['array'])+', '+v(op['index'])+')'
@@ -194,8 +202,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end','class StateRefInternal; def initialize(cell); @cell=cell; end; def self.resolve(value); value.is_a?(StateRefInternal) ? value.instance_variable_get(:@cell)[0] : value; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
-           '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Dict = Struct.new(:id, :values)',
-           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; end',
+           '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Addr = Struct.new(:base, :field, :offset, :epoch)', '  Dict = Struct.new(:id, :values)',
+           '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; @addresses={}; @address_epoch=Hash.new(0); @address_dead={}; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
            '    def owns_object?(o); o && @objects[o.object_id].equal?(o); end', '    def object_class(o); raise VMThrow.new("java.lang.NullPointerException") if o.nil?; o.kind; end',
            '    def allocate(kind,fields); raise "RESOURCE_LIMIT" if @sequence>=10000; @sequence+=1; o=Obj.new(@sequence,kind,fields.dup); @objects[o.object_id]=o; log("allocate",o.id,kind); o; end',
@@ -212,8 +220,17 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
-           '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; end',
-           '    def array_pop(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if a.values.empty?; log("array_pop",a.id,a.values.length-1); a.values.pop; @elements-=1; end',
+           '    def address_mint(base,field,offset); raise VMThrow.new("c.UndefinedBehavior") if @address_dead[base.object_id]; raise "RESOURCE_LIMIT" if @addresses.length>=10000; p=Addr.new(base,field,offset,@address_epoch[base.object_id]).freeze; @addresses[p.object_id]=p; p; end',
+           '    def address_check(p); raise VMThrow.new("c.UndefinedBehavior") if p.nil?; raise "invalid address" unless @addresses[p.object_id].equal?(p); raise VMThrow.new("c.UndefinedBehavior") if @address_dead[p.base.object_id] || @address_epoch[p.base.object_id]!=p.epoch; n=p.field.nil? ? p.base.values.length : 1; raise VMThrow.new("c.UndefinedBehavior") unless p.offset.between?(0,n); n; end',
+           '    def address_array(a,i); raise VMThrow.new("c.UndefinedBehavior") if a.nil?; raise "foreign array" unless owns_array?(a); raise VMThrow.new("c.UndefinedBehavior") unless i.between?(0,a.values.length); address_mint(a,nil,i); end',
+           '    def address_field(o,f); raise VMThrow.new("c.UndefinedBehavior") if o.nil?; raise "invalid field" unless owns_object?(o) && o.fields.key?(f); address_mint(o,f,0); end',
+           '    def address_add(p,d); n=address_check(p); offset=p.offset+d; raise VMThrow.new("c.UndefinedBehavior") unless offset.between?(0,n); address_mint(p.base,p.field,offset); end',
+           '    def address_load(p); n=address_check(p); raise VMThrow.new("c.UndefinedBehavior") if p.offset==n; p.field.nil? ? array_load(p.base,p.offset) : load(p.base,p.field); end',
+           '    def address_store(p,v); n=address_check(p); raise VMThrow.new("c.UndefinedBehavior") if p.offset==n; p.field.nil? ? array_store(p.base,p.offset,v) : store(p.base,p.field,v); end',
+           '    def address_compare(a,b,op); return a.nil? && b.nil? if op=="eq" && (a.nil? || b.nil?); address_check(a); address_check(b); raise VMThrow.new("c.UnsupportedPointerComparison") unless a.base.equal?(b.base) && a.field==b.field; op=="eq" ? a.offset==b.offset : op=="lt" ? a.offset<b.offset : a.offset-b.offset; end',
+           '    def address_invalidate(base); raise "invalid address base" unless owns_array?(base) || owns_object?(base); @address_dead[base.object_id]=true; end',
+           '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; @address_epoch[a.object_id]+=1; end',
+           '    def array_pop(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if a.values.empty?; log("array_pop",a.id,a.values.length-1); a.values.pop; @elements-=1; @address_epoch[a.object_id]+=1; end',
            '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
            '  def _dynamic_ref_is(x,tags,allowed); x.instance_of?(Dynamic) && tags.include?(x.tag) && @heap.owns_object?(x.value) && allowed.include?(x.value.kind); end',
            '  def _dynamic_ref_unbox(x,tags,allowed); raise VMThrow.new("python.TypeError") unless _dynamic_ref_is(x,tags,allowed); x.value; end',
