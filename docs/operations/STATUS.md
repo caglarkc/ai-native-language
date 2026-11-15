@@ -612,3 +612,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Runtime nesne türüne göre P `virtualCall`, JavaScript/TypeScript kaynak yoluna bağlandı; temel tür parametresindeki alt sınıf override örneği Node'da 7 verdi. TypeScript derlemesi ve kapsamlı doğrulama yapılmadı; public nesne ABI'si ve genel Python polimorfizmi eksik.
 
 - Java üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer. Temel parametreye sırasıyla alt sınıf ve temel sınıf nesnesi geçiren JDK 17 örnekleri 7 ve 42 döndürdü. Public nesne ABI'si, çoklu kalıtım ve kapsamlı doğrulama yok.
+
+- Go üreticisi heap nesnesinin somut sınıf kimliğine göre P virtualCall hedefini seçer; temel tür parametresine alt sınıf geçirildiğinde override örneği 7 döndürdü. Public nesne ABI'si ve kapsamlı doğrulama yok.

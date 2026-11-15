@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_virtual_calls
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -24,7 +24,6 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_virtual_calls(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -130,6 +129,12 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 lines.extend([indent+'\tdefault: panic("invalid CFG program counter")',indent+'\t}',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            if kind=='virtualCall':
+                first=next(iter(op['candidates'].values()));t=functions[first]['returns'];typename(t);scope[op['id']]=t
+                lines.append(indent+'var '+v(op['id'])+' '+typename(t));lines.append(indent+'switch _heap.objectClass('+v(op['receiver'])+') {')
+                for nominal,callee in sorted(op['candidates'].items()):
+                    args=', '.join([v(op['receiver'])]+[v(x) for x in op['args']]);lines.append(indent+'case '+go_string(nominal)+': '+v(op['id'])+' = _f'+callee+'(_heap, '+args+')')
+                lines.append(indent+'default: panic("invalid virtual target")');lines.append(indent+'}');lines.append(indent+'_ = '+v(op['id']));continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
                 t=op['type'];expression='_globalRead(_heap, '+go_string(op['name'])+').('+typename(t)+')'
@@ -212,10 +217,11 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _matchesException(e *PException,caught string) bool { if e.kind==caught { return true }; for _,x:=range e.ancestors { if x==caught { return true } }; return false }; func _matchesThrow(e vmThrow,caught string) bool { if e.payload!=nil { return _matchesException(e.payload,caught) }; return _matches(e.kind,caught) }',
            'type Dynamic struct { tag string; value any }',
            'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{kind:"python.TypeError"}) }; return x.value }',
-           'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
+           'type Obj struct { id int; kind string; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
            'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
-           'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
+           'func (h *Heap) objectClass(o *Obj) string { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; return o.kind }',
+           'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence,kind:kind, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
            'func (h *Heap) load(o *Obj, field string) any { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("load",o.id,field); return o.fields[field] }',
            'func (h *Heap) store(o *Obj, field string, value any) { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("store",o.id,field); o.fields[field]=value }',
            'func _dictKey(k *Unicode) string { if k==nil { panic("INVALID_PROGRAM") }; b:=make([]byte,0,4*len(k.Points)); for _,x:=range k.Points { u:=uint32(x); b=append(b,byte(u>>24),byte(u>>16),byte(u>>8),byte(u)) }; return string(b) }',
