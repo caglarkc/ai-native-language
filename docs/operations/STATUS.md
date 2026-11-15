@@ -2039,3 +2039,5 @@ PHP and Lua source generation includes invocation-scoped user function values an
 R source generation includes invocation-scoped user function values and calls. Only generation was checked; R is unavailable. General function bodies, Symbol.iterator and shared project lifetime remain open.
 
 Rust source generation includes invocation-scoped user function values and calls, with callback dispatch after releasing the heap RefCell borrow. Only generation was checked; rustc is unavailable. Borrow-check validation, general function bodies, Symbol.iterator and shared lifetime remain open.
+
+Supported JS/TS object methods now use the existing statement lowering for straight-line assignments, local declarations, conditionals, supported loops and explicit or implicit undefined returns. A mutable-capture/branch example passed in P/Python/Node/Java/Go; an implicit-undefined example passed in P. Nested function definitions, method throw/try forms, general lexical scope, recursion resource parity and full function semantics remain unsupported or unverified.

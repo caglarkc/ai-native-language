@@ -184,6 +184,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
     def expression(node,region,scope,depth=0):
+        nonlocal returns, allowed_decls
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
         if k=='ThisExpression':
@@ -253,7 +254,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                     if prop.get('method'):
                         method=prop.get('value',{});parameters=method.get('params',[]);items=method.get('body',{}).get('body',[])
-                        if prop['kind']!='init' or method.get('type')!='FunctionExpression' or method.get('async') or method.get('generator') or len(parameters)>64 or any(p.get('type')!='Identifier' for p in parameters) or len({p['name'] for p in parameters})!=len(parameters) or len(items)!=1 or items[0].get('type')!='ReturnStatement' or items[0].get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript object method body')
+                        if prop['kind']!='init' or method.get('type')!='FunctionExpression' or method.get('async') or method.get('generator') or len(parameters)>64 or any(p.get('type')!='Identifier' for p in parameters) or len({p['name'] for p in parameters})!=len(parameters): fail('UNSUPPORTED_FEATURE','JavaScript object method body')
+                        pending=[items]
+                        while pending:
+                            candidate=pending.pop()
+                            if isinstance(candidate,list): pending.extend(candidate);continue
+                            if not isinstance(candidate,dict): continue
+                            if candidate.get('type') in ('ThrowStatement','FunctionDeclaration','ArrowFunctionExpression') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript method construct')
+                            pending.extend(candidate.values())
                         receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];shadowed={p['name'] for p in parameters}
                         for param in parameters:
                             pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
@@ -261,7 +269,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript method capture limit')
                         for name,value,kind in captured:
                             pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
-                        body=[];value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value})
+                        method_mutable={name:True for name in shadowed};method_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured});method_mutable['@this']=False
+                        previous_returns,previous_decls=returns,allowed_decls
+                        try:
+                            returns='dynamic';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,method_mutable,depth+1)
+                        finally: returns,allowed_decls=previous_returns,previous_decls
+                        def method_terminates(region):
+                            if not region: return False
+                            last=region[-1]
+                            if last.get('op') in ('return','returnUnit','throw','throwValue'): return True
+                            return last.get('op')=='if' and method_terminates(last['then']) and method_terminates(last['else'])
+                        if not method_terminates(body):
+                            undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                         definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
                         function=ident();region.extend([{'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]},{'op':'jsObjectDefineData','object':obj,'key':key,'value':function}])
                     elif prop['kind'] in ('get','set'):
@@ -279,7 +298,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 captured_id=ident();local[name]=(captured_id,kind);captured_params.append({'id':captured_id,'type':descriptor(kind)})
                             if mode=='get':
                                 if params or items[0].get('type')!='ReturnStatement' or items[0].get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript callable getter')
-                                value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value});returns='dynamic'
+                                value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value});accessor_returns='dynamic'
                             else:
                                 if len(params)!=1 or params[0].get('type')!='Identifier' or items[0].get('type')!='ExpressionStatement': fail('UNSUPPORTED_FEATURE','JavaScript callable setter')
                                 parameter=ident();local[params[0]['name']]=(parameter,'dynamic');arguments.append({'id':parameter,'type':descriptor('dynamic')});assignment=items[0].get('expression',{});target=assignment.get('left',{})
@@ -294,8 +313,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if bt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript callable setter receiver')
                                     field_key=js_property_key(target,body,local,depth+1);value,vt=expression(assignment['right'],body,local,depth+1);value=dynamic_value(value,vt,body)
                                     body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}])
-                                returns='unit'
-                            definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(returns),'body':body})
+                                accessor_returns='unit'
+                            definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(accessor_returns),'body':body})
                             region.append({'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
                         else:
                             raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
@@ -502,9 +521,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
             if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
-            fid,expected,returns=signatures[name];args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
+            fid,expected,callee_returns=signatures[name];args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
             if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','JavaScript call signature')
-            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,callee_returns
         fail('UNSUPPORTED_FEATURE','JavaScript expression')
     definitions=[]
     for fn in nodes:
@@ -594,8 +613,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if k=='ThrowStatement':
                     region.append({'op':'throw','type':'javascript.Error'});break
                 if k=='ReturnStatement':
-                    if item.get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript undefined return')
-                    value,t=expression(item['argument'],region,scope)
+                    if item.get('argument') is None:
+                        if returns!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript undefined return')
+                        value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
+                    else: value,t=expression(item['argument'],region,scope)
+                    if returns=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
                     if t!=returns: fail('INVALID_PROGRAM','JavaScript return type')
                     region.append({'op':'return','value':value});break
                 if k=='VariableDeclaration':
@@ -639,6 +661,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)
+                    if scope[var][1]=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
                     if scope[var][1].startswith('cell:'):
                         if t!=scope[var][1][5:]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                         zero=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
