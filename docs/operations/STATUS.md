@@ -1907,3 +1907,5 @@ Dart generation now includes the same restricted forwarding accessors and data d
 Swift generation supports the restricted forwarding descriptors and data definitions; one inherited getter/setter program ran successfully. General JavaScript descriptors, default prototype and broader testing remain pending.
 
 Kotlin and C# generation now includes restricted forwarding accessors and data definitions. Source generation was checked; Kotlin and C# compilers were unavailable, so emitted programs have not been compiled or run. Full descriptors, default prototypes and remaining targets are open.
+
+PHP and Lua source generators include the restricted forwarding descriptors and own data definitions, with resource accounting and receiver preservation. Source generation succeeded; neither runtime is installed here, so execution is unverified. Lua's prior bigint restriction remains.
