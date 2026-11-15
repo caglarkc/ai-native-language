@@ -65,6 +65,17 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 return left%right
             except (ArithmeticError,ValueError,OverflowError): fail('UNSUPPORTED_FEATURE','Python initializer exception')
         fail('UNSUPPORTED_FEATURE','Python global initializer')
+    def store_initializer(module,name,kind,node):
+        value=initializer(node,module)
+        if kind=='f64' and type(value) is float: value=Float64.from_float(value)
+        elif kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
+        elif kind=='bigint' and type(value) is int:
+            from .values_v02 import bounded_bigint
+            bounded_bigint(value)
+        elif kind=='i32' and type(value) is int and -(1<<31)<=value<(1<<31): pass
+        elif kind=='bool' and type(value) is bool: pass
+        else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
+        key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
     for module,tree in trees.items():
         imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
         for node in tree.body:
@@ -78,16 +89,11 @@ def import_python_graph(manifest,sources,*,program_id=None):
             elif isinstance(node,ast.AnnAssign) and isinstance(node.target,ast.Name) and isinstance(node.annotation,ast.Name) and node.value is not None:
                 name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.annotation.id)
                 if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
-                value=initializer(node.value,module)
-                if kind=='f64' and type(value) is float: value=Float64.from_float(value)
-                elif kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
-                elif kind=='bigint' and type(value) is int:
-                    from .values_v02 import bounded_bigint
-                    bounded_bigint(value)
-                elif kind=='i32' and type(value) is int and -(1<<31)<=value<(1<<31): pass
-                elif kind=='bool' and type(value) is bool: pass
-                else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
-                key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
+                store_initializer(module,name,kind,node.value)
+            elif isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name):
+                name=node.targets[0].id
+                if name not in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python untyped module assignment')
+                store_initializer(module,name,globals_by_module[module][name]['kind'],node.value)
             elif isinstance(node,ast.ImportFrom) and node.module=='__future__' and node.level==0 and [(a.name,a.asname) for a in node.names]==[('annotations',None)]: continue
             elif isinstance(node,ast.ImportFrom):
                 if node.level or node.module not in trees or any(a.name=='*' for a in node.names): fail('UNSUPPORTED_FEATURE','Python import')
