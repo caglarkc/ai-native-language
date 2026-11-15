@@ -999,3 +999,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C, C++, C#, Dart, Kotlin, Rust and Swift emitters now admit terminal `cfgUnit` graphs with no normal exit when the graph is the final region operation. The shared Go-loop CFG example compiled and returned 34 in generated C, C++, Dart and Swift. C#, Kotlin and Rust received source changes only: their compiler/runtime behavior remains unverified. This does not establish general exception, ABI or 17-target correctness.
 
 - Kotlin's bounded scalar function while/if path now uses shared CFG lowering for multiple local updates, nested conditions/loops and unlabeled break/continue beyond the first statement. Tree-sitter-to-P smoke returned 34. Nested declarations, labels, general Kotlin semantics and compiler/target validation remain open.
+
+- Rust's bounded scalar while/if source path now uses the shared CFG for multiple mutable locals and nested unlabeled break/continue. A wrapping-arithmetic Tree-sitter-to-P example returned 34. Rust compiler/type checking, nested declarations, labels, ownership and broad target execution remain open.

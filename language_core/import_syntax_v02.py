@@ -435,6 +435,42 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
             else: fail('UNSUPPORTED_FEATURE','Rust statement')
         return region
+    def rust_cfg(node,scope,mutable,returns):
+        def convert(item,depth=0,nested=False,implicit=False):
+            if depth>64: fail('RESOURCE_LIMIT','Rust CFG depth')
+            kind=item['type'];parts=children(item)
+            if kind=='block':
+                return {'kind':'sequence','items':[convert(x,depth+1,nested,not nested and i==len(parts)-1) for i,x in enumerate(parts)]}
+            if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','if_expression','break_expression','continue_expression'):
+                return convert(parts[0],depth+1,nested,False)
+            if kind=='while_expression':
+                body=field(item,'body')
+                if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
+                return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True)}
+            if kind=='if_expression':
+                condition=field(item,'condition');consequence=field(item,'consequence')
+                alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
+                if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','Rust CFG branch')
+                other=alternatives[0] if alternatives else None
+                if other is not None and other['type']=='else_clause':
+                    items=children(other)
+                    if len(items)!=1: fail('UNSUPPORTED_FEATURE','Rust CFG else')
+                    other=items[0]
+                return {'kind':'if','condition':condition,'then':convert(consequence,depth+1,True),'else':convert(other,depth+1,True) if other is not None else {'kind':'sequence','items':[]}}
+            if kind in ('break_expression','continue_expression'):
+                keyword='break' if kind=='break_expression' else 'continue'
+                if text(item)!=keyword: fail('UNSUPPORTED_FEATURE','Rust labeled loop control')
+                return {'kind':keyword}
+            if kind=='let_declaration' and nested: fail('UNSUPPORTED_FEATURE','Rust CFG nested declaration')
+            if kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='return_expression': return {'kind':'return','source':item}
+            if kind in ('let_declaration','expression_statement'): return {'kind':'local','source':item}
+            if implicit: return {'kind':'return','source':item}
+            fail('UNSUPPORTED_FEATURE','Rust CFG statement')
+        record=convert(node)
+        def leaf(item,local,depth):
+            wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
+            return rust_block(wrapper,local,mutable,returns,depth)
+        return lower_cfg(record,scope,ident=ident,expression=expression,leaf=leaf)
     def kotlin_cfg(node,scope,mutable,returns):
         def convert(item,depth=0,nested=False):
             if depth>64: fail('RESOURCE_LIMIT','Kotlin CFG depth')
@@ -465,7 +501,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':{'kind':kind}})
         body=record['body'];parts=children(body)
         if language=='rust' and body['type']=='block' and len(parts)>1:
-            lowered=rust_block(body,scope,{name:False for name in scope},returns)
+            pending=[body];has_loop=False
+            while pending:
+                item=pending.pop()
+                if item['type']=='while_expression': has_loop=True;break
+                pending.extend(children(item))
+            lowered=rust_cfg(body,scope,{name:False for name in scope},returns) if has_loop else rust_block(body,scope,{name:False for name in scope},returns)
         elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
             pending=[parts[0]];has_loop=False
             while pending:
