@@ -296,3 +296,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - BoundDurableProject deneysel WAL ile core/manifest bağını kalıcı kaydeder; dependency byte kontrolü sonrası açılış, revision kontrollü paket/emit ve ledger tekrar oynatma sağlar. Tek reopen + aynı transaction tekrar + Python bound emit smoke geçti. Binding/WAL crash, disk-full, dış değişiklik, platform concurrency ve bağımsız güvenlik incelemesi yapılmadı; R kaynak bağlantısı hâlâ yok.
 
 - TypeScript 0.2 kaynak profili: kilitli TypeScript 5.9.3 ile single-file parse/typecheck, number/boolean function signature ve ardından Acorn JS subset lowering. Helper/dal 8/7 smoke, yanlış dönüş tipi ve ToInt32'siz aritmetik ret smoke geçti. number yalnız -0 dışı i32 giriş sözleşmesi; modül/sınıf/proje, genel TS/JS semantics ve derleyici byte bağı açık.
+
+- C/C++ 0.2 doğrudan clang bağlı scalar importer profilleri eklendi; conditional/helper call temel smoke 1/7 ve signed arithmetic açık ret iki dilde geçti. 0.1 migration etkinleştirilmedi. Tek dosya kapalı dünya varsayımı, preprocessor, signed aritmetik/dönüşümler, genel kaynak/build ve kapsamlı oracle hâlâ açık.

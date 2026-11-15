@@ -1,0 +1,110 @@
+"""Clang-bound C/C++ scalar functions directly into experimental P/0.2.
+
+This is a closed-world, exact-type subset. Signed arithmetic and implicit
+conversions are rejected; no 0.1 migration is activated by this importer.
+"""
+import json
+import re
+import secrets
+import shutil
+import subprocess
+from .codec import fail
+from .schema_v02 import validate
+
+
+def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,timeout=20):
+    if language not in ('c','cpp'): fail('UNSUPPORTED_FEATURE','C source language')
+    if not isinstance(source,str): fail('INVALID_FORMAT','C source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','C source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
+    if '#' in source: fail('UNSUPPORTED_FEATURE','preprocessor is not supported')
+    executable=clang or shutil.which('clang')
+    if not executable: fail('UNSUPPORTED_FEATURE','clang unavailable')
+    try:
+        result=subprocess.run([executable,'-target','x86_64-unknown-linux-gnu','-x','c' if language=='c' else 'c++','-nostdinc','-std=c2x' if language=='c' else '-std=c++23','-fsyntax-only','-Xclang','-ast-dump=json','-'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','clang deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','clang unavailable')
+    if result.returncode: fail('INVALID_FORMAT','C compiler rejected source')
+    if len(result.stdout)>32*1024*1024: fail('RESOURCE_LIMIT','clang AST size')
+    try: tree=json.loads(result.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','clang AST')
+    issued=set()
+    def ident():
+        while True:
+            x=secrets.token_hex(16)
+            if x!='0'*32 and x not in issued: issued.add(x);return x
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};names=set()
+    for node in tree.get('inner',[]):
+        if node.get('isImplicit'): continue
+        if node.get('kind')!='FunctionDecl': fail('UNSUPPORTED_FEATURE','C top-level declaration')
+        name=node.get('name');children=node.get('inner',[]);params=[x for x in children if x.get('kind')=='ParmVarDecl'];bodies=[x for x in children if x.get('kind')=='CompoundStmt']
+        if not isinstance(name,str) or name in names or len(bodies)!=1 or len(children)!=len(params)+1 or node.get('variadic') or node.get('storageClass') not in (None,'static','extern'): fail('UNSUPPORTED_FEATURE','C function declaration')
+        names.add(name);result_type=node.get('type',{}).get('qualType','').split(' (',1)[0]
+        if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
+        try: kinds=[mapping[x['type']['qualType']] for x in params]
+        except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
+        if len(params)>64: fail('RESOURCE_LIMIT','C parameter count')
+        fid=ident();signatures[node['id']]=(fid,kinds,mapping[result_type]);definitions.append((node,params,bodies[0]))
+    if not definitions or len(definitions)>1000: fail('RESOURCE_LIMIT','C function count')
+    entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
+    functions=[]
+    for node,parameters,body in definitions:
+        fid,kinds,returns=signatures[node['id']];scope={};params=[]
+        for param,t in zip(parameters,kinds):
+            pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':{'kind':t}})
+        def expr(n,region,depth=0,condition=False):
+            if depth>64: fail('RESOURCE_LIMIT','C expression depth')
+            kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
+            if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
+                if kind=='ImplicitCastExpr' and (n.get('castKind') not in ('LValueToRValue','NoOp') or typename!=children[0].get('type',{}).get('qualType')): fail('UNSUPPORTED_FEATURE','C implicit conversion')
+                return expr(children[0],region,depth+1,condition)
+            if kind=='DeclRefExpr':
+                ref=n.get('referencedDecl',{}).get('id')
+                if ref not in scope: fail('UNRESOLVED_BINDING','C parameter')
+                return scope[ref]
+            if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','==') and len(children)==2:
+                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt!=rt or n['opcode']=='<' and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
+                value=ident();region.append({'op':'lt' if n['opcode']=='<' else 'eq','id':value,'left':left,'right':right});return value,'bool'
+            if kind=='CallExpr' and children:
+                callee=children[0]
+                if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
+                target=callee['inner'][0];target_id=target.get('referencedDecl',{}).get('id')
+                if target.get('kind')!='DeclRefExpr' or target_id not in signatures: fail('UNRESOLVED_BINDING','C call target')
+                call_id,expected,ret=signatures[target_id];args=[expr(x,region,depth+1) for x in children[1:]]
+                if [t for _,t in args]!=expected: fail('UNSUPPORTED_FEATURE','C argument conversion')
+                value=ident();region.append({'op':'call','id':value,'callee':call_id,'args':[v for v,_ in args]});return value,ret
+            if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
+                n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
+            if kind=='CXXBoolLiteralExpr' and typename=='bool':
+                value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':n['value']});return value,'bool'
+            if kind=='IntegerLiteral' and typename in ('int','long'):
+                t=mapping[typename];value=n['value'];bits=32 if t=='i32' else 64
+                if not -(1<<(bits-1))<=int(value)<(1<<(bits-1)): fail('INVALID_PROGRAM','C literal range')
+                vid=ident();region.append({'op':'const','id':vid,'type':{'kind':t},'value':value});return vid,t
+            fail('UNSUPPORTED_FEATURE','C expression or signed arithmetic')
+        def statement(n,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','C control depth')
+            if n.get('kind')=='CompoundStmt':
+                children=n.get('inner',[])
+                if len(children)!=1: fail('UNSUPPORTED_FEATURE','C block form')
+                return statement(children[0],depth+1)
+            region=[];children=n.get('inner',[])
+            if n.get('kind')=='ReturnStmt' and len(children)==1:
+                value,t=expr(children[0],region)
+                if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
+                region.append({'op':'return','value':value})
+            elif n.get('kind')=='IfStmt' and len(children)==3:
+                condition,t=expr(children[0],region,condition=True)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','C truthiness conversion')
+                region.append({'op':'if','condition':condition,'then':statement(children[1],depth+1),'else':statement(children[2],depth+1)})
+            else: fail('UNSUPPORTED_FEATURE','C statement')
+            return region
+        functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(body)})
+    entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})

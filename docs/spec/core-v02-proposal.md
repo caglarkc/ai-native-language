@@ -56,3 +56,5 @@ JavaScript 0.2 manifest kaynak yolu sabit Acorn 8.15.0 parser ile açık i32/boo
 `BoundDurableProject`, core/manifest ve proje kimliği bağını ayrı yerel binding dosyasında saklar; açılışta dependency byte eşleşmesini denetler ve mevcut 0.2 WAL ile işlem/rollback geçmişini yeniden oynatır. Paketleme/emit isteğe bağlı expected revision denetimi yapar. Tek reopen+idempotent tekrar smoke, crash/disk-full, dış WAL değişikliği, binding dosyası kurcalama ve platform concurrency garantisi sağlamaz; R hâlâ pakete gömülmez.
 
 TypeScript 0.2 manifest profili, kilitli TypeScript 5.9.3 derleyicisiyle single-file typecheck ve tip anotasyonu çıkarımı ardından Acorn/JavaScript alt kümesine indirger. number girişi yine -0 dışı i32 sözleşmesidir; modül, sınıf ve genel TS semantics açık. Derleyici/Acorn çalışma anı byte doğrulaması yoktur.
+
+C/C++ 0.2 profilleri clang AST bağlamasından doğrudan typed region/if/fonksiyon/call üretir; signed aritmetik, preprocessor, örtük dönüşümler ve gerçek build graph reddedilir. Yalnız tek dosyalı kapalı dünya scalar alt kümesidir; 0.1→0.2 migration adayını otomatik etkinleştirmez.

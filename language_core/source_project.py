@@ -14,6 +14,7 @@ from .import_python import import_python as python01
 from .import_python_v02 import import_python as python_heap02
 from .import_python_str_v02 import import_python as python_unicode02
 from .import_c import import_c
+from .import_c_v02 import import_c as import_c02
 from .import_javascript_ast_v02 import import_javascript
 from .import_typescript_v02 import import_typescript
 
@@ -26,6 +27,8 @@ _PROFILES={
     ('python','0.1','python-portable'): 'Python portable numeric bridge subset',
     ('python','0.2','python-heap'): 'Python explicit heap runtime subset',
     ('python','0.2','python-unicode'): 'Python Unicode string subset',
+    ('c','0.2','c-region'): 'C clang-bound direct region scalar subset',
+    ('cpp','0.2','cpp-region'): 'C++ clang-bound direct region scalar subset',
     ('c','0.1','c-scalar'): 'C clang-bound scalar subset',
     ('cpp','0.1','cpp-scalar'): 'C++ clang-bound scalar subset',
 }
@@ -48,7 +51,7 @@ def validate_manifest(manifest, sources):
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
     if (language,semantic,profile)==('javascript','0.2','javascript-i32'):
         if 'signature' not in manifest: fail('INVALID_FORMAT','JavaScript signature required')
     elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
@@ -97,6 +100,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     elif (language,semantic,profile)==('python','0.1','python-portable'): program=python01(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-heap'): program=python_heap02(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])
+    elif semantic=='0.2' and language in ('c','cpp'): program=import_c02(source,clang=clang,program_id=program_id,language=language,entry_name=manifest['entry'])
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
     return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'single-file-subset','status':'unverified'}
 
