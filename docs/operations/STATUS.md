@@ -312,3 +312,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go çok kaynak importer: manifestte SHA-256 bağlı, aynı package içinde en fazla 100 dosya ve seçilen entry ile go/types statik helper bağlama; iki dosya `Main(7)=8` smoke geçti. Build directive ret smoke geçti. Harici import/modül/build graph, pointer/interface/goroutine, Go panic ve toolchain byte bağı açık.
 
 - Ruby kaynak 0.2 Ripper profili: açık i32/boolean imza, kapalı dünya statik method adları, tek expression/if/else, literal/karşılaştırma ve helper çağrısı; manifest dal smoke ve sınırsız aritmetik ret geçti. Ruby method monkey-patching/ambient receiver override dışı sözleşme, genel Ruby/Integer/nesne/loop ve runtime byte bağı açık.
+
+- Swift kaynak 0.2 compiler-typed JSON AST profili: Swift 6.3, Int32/Int64/Bool, labelsiz fonksiyon/helper/call, if/else, standart overload bağlı wrap aritmetik ve karşılaştırmalar. Helper/overflow smoke ve trap eden normal toplama/directive ret smoke geçti; compiler/SDK byte bağı, genel Swift ve kapsamlı oracle açık.

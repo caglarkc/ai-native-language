@@ -1,0 +1,128 @@
+"""Swift compiler-typed AST import for a conservative primitive P/0.2 subset.
+
+The AST JSON format is compiler-version specific. Trapping arithmetic,
+external bindings, objects and unhandled source syntax are rejected.
+"""
+import json
+import re
+import secrets
+import shutil
+import subprocess
+from .codec import fail
+from .schema_v02 import validate
+
+_TYPES={'$ss5Int32VD':'i32','$ss5Int64VD':'i64','$sSbD':'bool'}
+_OPS={
+    's:s17FixedWidthIntegerPsE2apoiyxx_xtFZ':'add',
+    's:s17FixedWidthIntegerPsE2asoiyxx_xtFZ':'sub',
+    's:s17FixedWidthIntegerP2amoiyxx_xtFZ':'mul',
+    's:s5Int32V2eeoiySbAB_ABtFZ':'eq','s:s5Int64V2eeoiySbAB_ABtFZ':'eq','s:Sb2eeoiyS2b_SbtFZ':'eq',
+    's:s5Int32V1loiySbAB_ABtFZ':'lt','s:s5Int64V1loiySbAB_ABtFZ':'lt',
+}
+
+
+def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20):
+    if not isinstance(source,str): fail('INVALID_FORMAT','Swift source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','Swift source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','Swift source size')
+    if '#' in source or '@' in source: fail('UNSUPPORTED_FEATURE','Swift directives or attributes')
+    executable=swiftc or shutil.which('swiftc')
+    if not executable: fail('UNSUPPORTED_FEATURE','Swift compiler unavailable')
+    try: done=subprocess.run([executable,'-dump-ast','-dump-ast-format','json','-'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','Swift compiler deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','Swift compiler unavailable')
+    if done.returncode: fail('INVALID_FORMAT','Swift compiler rejected source')
+    if len(done.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','Swift AST size')
+    try: tree=json.loads(done.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','Swift AST response')
+    version=tree.get('compiler_version',{})
+    if (version.get('major'),version.get('minor'))!=('6','3'): fail('UNSUPPORTED_VERSION','Swift AST format')
+    nodes=tree.get('items')
+    if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(x.get('_kind')!='func_decl' for x in nodes): fail('UNSUPPORTED_FEATURE','Swift top-level source')
+    def typ(t):
+        if t not in _TYPES: fail('UNSUPPORTED_FEATURE','Swift value type')
+        return _TYPES[t]
+    issued=set()
+    def ident():
+        while True:
+            value=secrets.token_hex(16)
+            if value!='0'*32 and value not in issued: issued.add(value);return value
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();signatures={};names=set()
+    for fn in nodes:
+        try:
+            name=fn['name']['base_name']['name'];usr=fn['usr'];parameters=fn['params']['params'];labels=fn['name'].get('args',[])
+            if not isinstance(name,str) or name in names or not isinstance(usr,str) or usr in signatures or len(parameters)>64 or labels!=['']*len(parameters) or fn.get('thrown_type') or fn.get('async') or fn.get('generic_signature') or fn.get('attrs'): fail('UNSUPPORTED_FEATURE','Swift function form')
+            names.add(name);kinds=[typ(p['interface_type']) for p in parameters]
+            if any(p.get('default_arg') or p.get('variadic') or p.get('inout') for p in parameters): fail('UNSUPPORTED_FEATURE','Swift parameter form')
+            names_of_params=[p['name']['base_name']['name'] for p in parameters]
+            if len(names_of_params)!=len(set(names_of_params)): fail('INVALID_PROGRAM','Swift parameter names')
+            signatures[usr]=(ident(),kinds,typ(fn['result']),name)
+        except (KeyError,TypeError): fail('INVALID_FORMAT','Swift function AST')
+    entries=[n for n in nodes if entry_name is None or n['name']['base_name']['name']==entry_name]
+    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose Swift entry')
+    def expr(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Swift expression depth')
+        k=node.get('_kind');t=typ(node.get('type'))
+        if k=='declref_expr':
+            decl=node.get('decl',{});name=decl.get('base_name')
+            if decl.get('decl_usr') or name not in scope: fail('UNRESOLVED_BINDING','Swift local')
+            return scope[name]
+        if k=='integer_literal_expr':
+            value=node.get('value')
+            if t not in ('i32','i64') or not isinstance(value,str) or not re.fullmatch(r'[0-9]+',value) or len(value)>19: fail('INVALID_PROGRAM','Swift integer literal')
+            value=int(value)*(-1 if node.get('negative') else 1);bits=32 if t=='i32' else 64
+            if not -(1<<(bits-1))<=value<(1<<(bits-1)): fail('INVALID_PROGRAM','Swift integer range')
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':t},'value':str(value)});return out,t
+        if k=='boolean_literal_expr' and t=='bool' and node.get('value') in ('true','false'):
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':node['value']=='true'});return out,'bool'
+        if k=='call_expr':
+            target=node.get('fn',{}).get('decl',{}).get('decl_usr')
+            if target not in signatures: fail('UNRESOLVED_BINDING','Swift call target')
+            fid,expected,returns,_=signatures[target];arguments=node.get('args',{}).get('args',[])
+            if any(a.get('label') for a in arguments): fail('UNSUPPORTED_FEATURE','Swift argument label')
+            args=[expr(a['expr'],region,scope,depth+1) for a in arguments]
+            if [kind for _,kind in args]!=expected or returns!=t: fail('INVALID_PROGRAM','Swift call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[v for v,_ in args]});return out,t
+        if k=='binary_expr':
+            fn=node.get('fn',{});decl=fn.get('fn',{}).get('decl',{});op=_OPS.get(decl.get('decl_usr'))
+            if not op: fail('UNSUPPORTED_FEATURE','Swift trapping or unresolved operator')
+            args=node.get('args',{}).get('args',[])
+            if len(args)!=2: fail('INVALID_PROGRAM','Swift binary arguments')
+            left,lt=expr(args[0]['expr'],region,scope,depth+1);right,rt=expr(args[1]['expr'],region,scope,depth+1)
+            if lt!=rt or op in ('add','sub','mul','lt') and lt not in ('i32','i64') or t!=('bool' if op in ('eq','lt') else lt): fail('INVALID_PROGRAM','Swift binary types')
+            # Require the exact standard-library overload for comparisons.
+            usr=decl['decl_usr']
+            if op in ('eq','lt') and (lt=='i32' and 'Int32' not in usr or lt=='i64' and 'Int64' not in usr or lt=='bool' and usr!='s:Sb2eeoiyS2b_SbtFZ'): fail('UNRESOLVED_BINDING','Swift operator overload')
+            out=ident();region.append({'op':op,'id':out,'left':left,'right':right});return out,t
+        fail('UNSUPPORTED_FEATURE','Swift expression')
+    def statement(node,scope,returns,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','Swift control depth')
+        k=node.get('_kind');region=[]
+        if k=='brace_stmt':
+            for item in node.get('elements',[]): region.extend(statement(item,scope,returns,depth+1))
+        elif k=='return_stmt':
+            value,t=expr(node['result'],region,scope)
+            if t!=returns: fail('INVALID_PROGRAM','Swift return type')
+            region.append({'op':'return','value':value})
+        elif k=='if_stmt':
+            conditions=node.get('conditions',[])
+            if len(conditions)!=1 or not node.get('else_stmt'): fail('UNSUPPORTED_FEATURE','Swift conditional form')
+            value,t=expr(conditions[0],region,scope)
+            if t!='bool': fail('INVALID_PROGRAM','Swift condition type')
+            region.append({'op':'if','condition':value,'then':statement(node['then_stmt'],dict(scope),returns,depth+1),'else':statement(node['else_stmt'],dict(scope),returns,depth+1)})
+        else: fail('UNSUPPORTED_FEATURE','Swift statement')
+        return region
+    functions=[]
+    try:
+        for fn in nodes:
+            fid,kinds,returns,_=signatures[fn['usr']];scope={};params=[]
+            for p,t in zip(fn['params']['params'],kinds):
+                name=p['name']['base_name']['name'];value=ident();scope[name]=(value,t);params.append({'id':value,'type':{'kind':t}})
+            functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(fn['body'],scope,returns)})
+        selected=entries[0];fid,kinds,returns,name=signatures[selected['usr']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
+        return validate({'programId':program_id,'revision':revision,'entryName':name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
+    except (KeyError,TypeError,IndexError,AttributeError,RecursionError): fail('INVALID_FORMAT','Swift AST structure')

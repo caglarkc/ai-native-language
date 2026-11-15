@@ -66,3 +66,5 @@ Go P/0.2 kaynak profili yerel go/parser ve go/types ile tek package içinde en f
 Go çok kaynaklı manifest, seçilen entry dosyası ve aynı package dosyalarındaki statik helper'ları go/types ile çözer; build tags ve toolchain directives açık ret. Bu modül bağımlılık grafı veya genel Go proje yükleme değildir.
 
 Ruby kaynak `ruby-i32` profili Ripper AST, açık i32/boolean imza ve kapalı dünya statik method adı bağlamasıyla tek expression/if/else, literal, karşılaştırma ve helper çağrısı alır. Ruby dinamik dispatch/monkey-patching ve sınırsız Integer aritmetiği temsil edilmediğinden ambient override olmaması profil önkoşulu, native aritmetik ve diğer Ruby özellikleri ret. Runtime byte bağı/bağımsız oracle yoktur.
+
+Swift 0.2 kaynak profili Swift 6.3 compiler typed JSON AST kullanır: Int32/Int64/Bool, labelsiz parametre, static helper/call, if/else, sabit, standart kütüphane kimliği doğrulanan wrap aritmetiği ve eşitlik/sıralama. Trap eden normal aritmetik, directive/attribute, generic/throws, nesne ve genel kaynak reddedilir; compiler/SDK byte bağ ve bağımsız oracle açık. AST JSON formatı Swift 6.3 ile sınırlandırılmıştır.
