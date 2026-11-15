@@ -181,6 +181,9 @@ class LinkedProject:
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua
                             return emit_lua(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='r':
+                            from .emit_r_v02 import emit_r
+                            return emit_r(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua

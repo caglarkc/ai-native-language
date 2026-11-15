@@ -428,3 +428,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP açık global manifestli çoklu public proje için tek kaynak, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; PHP/GMP yok, sözdizimi/çalıştırma, ABI, ref/array globals ve kapsamlı doğrulama açık.
 
 - Lua açık global manifestli çoklu public proje için tek kaynak, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; Lua runtime yok, sözdizimi/çalıştırma, nullable/ref/array globals, ABI ve kapsamlı doğrulama açık.
+
+- R/GMP açık global manifestli çoklu public proje için tek kaynak, ortak Project heap/state ve saklı başlangıç kaynak üretimi eklendi. İki Go public giriş için yalnız kaynak üretimi smoke yapıldı; R/GMP yok, sözdizimi/çalıştırma, ABI, ref/array globals ve kapsamlı doğrulama açık.

@@ -4,12 +4,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_r(program, *, effect_manifest=None):
+def emit_r(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -34,7 +40,13 @@ def emit_r(program, *, effect_manifest=None):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' <- .in'+str(inputs.index(op)));continue
-            if k=='effectCall':
+            if k=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expr='.global_read('+text(op['name'])+')'
+            elif k=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                out.append(indent+'.global_write('+text(op['name'])+', '+v(op['value'])+')');continue
+            elif k=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];expr='.effect_value(do.call(.effects[['+text(op['symbol'])+']], list('+', '.join(v(x) for x in op['args'])+')), '+text(t.kind)+')'
             elif k=='const':
@@ -133,8 +145,25 @@ def emit_r(program, *, effect_manifest=None):
     if effect_manifest is not None:
         lines.append('  if (!requireNamespace("openssl", quietly=TRUE)) stop("openssl package required")')
         lines.append('  .effect_value <- function(x,kind) { if(kind=="bool") { if(!is.logical(x) || length(x)!=1L || is.na(x)) stop("invalid effect result") } else if(kind=="bytes") { if(!is.integer(x) || length(x)>1000000L || anyNA(x) || any(x<0L | x>255L)) stop("invalid effect result") } else { bits <- if(kind=="i32") 32L else 64L; if(!inherits(x,"bigz") || length(x)!=1L || x < -(gmp::as.bigz(2)^(bits-1L)) || x >= gmp::as.bigz(2)^(bits-1L)) stop("invalid effect result") }; x }')
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.append('  .global_check <- function(name,value) {')
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if(identical(name,'+name+')) {')
+            if nullable: lines.append('      if(is.null(value)) return(NULL)')
+            if kind=='bool': condition='!is.logical(value) || length(value)!=1L || is.na(value)'
+            elif kind in ('i32','i64'):
+                bits=32 if kind=='i32' else 64;condition='!inherits(value,"bigz") || length(value)!=1L || value < -(gmp::as.bigz(2)^'+str(bits-1)+'L) || value >= gmp::as.bigz(2)^'+str(bits-1)+'L'
+            else:
+                upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;condition='!is.integer(value) || length(value)>1000000L || anyNA(value) || any(value<0L | value>'+str(upper)+'L)'
+            lines.extend(['      if('+condition+') stop("invalid global"); return(value)','    }'])
+        lines.extend(['    stop("unknown global")','  }', '  .new_project <- function(initial) { if(!is.list(initial) || length(initial)!='+str(len(global_manifest['globals']))+'L) stop("invalid globals"); p <- new.env(parent=emptyenv()); p$contract <- '+text(contract)+'; p$globals <- new.env(parent=emptyenv()); p$heap <- new.env(parent=emptyenv()); p$heap$sequence <- 0L; p$heap$elements <- 0L; p$heap$events <- list()'])
+        for declaration in global_manifest['globals']:
+            name=text(declaration['name']);lines.append('    if(!('+name+' %in% names(initial))) stop("missing global"); assign('+name+',.global_check('+name+',initial[['+name+']]),envir=p$globals)')
+        lines.extend(['    p','  }'])
     args=['.in'+str(i) for i in range(len(inputs))]
-    run_args=args+(['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])
+    run_args=args+(['.project'] if global_manifest is not None else [])+(['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])
     lines.append('  run <- function('+', '.join(run_args)+') {')
     if effect_manifest is not None:
         lines.append('    if(!is.list(.effect_artifacts) || !is.list(.effect_adapters) || !is.character(.effect_permissions) || length(.effect_artifacts)!='+str(len(effect_manifest['effects']))+'L || length(.effect_adapters)!='+str(len(effect_manifest['effects']))+'L) stop("invalid effect bindings")')
@@ -151,7 +180,10 @@ def emit_r(program, *, effect_manifest=None):
             upper='65535L' if t.kind=='text' else '255L' if t.kind=='bytes' else '1114111L';condition='!is.integer('+arg+') || length('+arg+')>1000000L || anyNA('+arg+') || any('+arg+'<0L | '+arg+'>'+upper+')'
             if t.nullable: condition='!is.null('+arg+') && ('+condition+')'
         lines.append('    if ('+condition+') stop("invalid input")')
-    lines.extend(['    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$events <- list()',
+    if global_manifest is not None:
+        lines.append('    if(!is.environment(.project) || !identical(.project$contract,'+text(contract)+')) stop("invalid project"); .heap <- .project$heap; .event_start <- length(.heap$events)')
+    else: lines.append('    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$events <- list()')
+    lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
            '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
@@ -161,10 +193,15 @@ def emit_r(program, *, effect_manifest=None):
            '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
            '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',
            '    .array_store <- function(a,i,v) { j <- .check(a,i); .log(list("array_store",a$id,j-1L)); a$values[j] <- list(v); invisible(NULL) }'])
+    if global_manifest is not None:
+        lines.append('    .global_read <- function(name) { if(!exists(name,envir=.project$globals,inherits=FALSE)) stop("unknown global"); .log(list("global_load",name)); get(name,envir=.project$globals,inherits=FALSE) }')
+        lines.append('    .global_write <- function(name,value) { value <- .global_check(name,value); .log(list("global_store",name)); assign(name,value,envir=.project$globals); invisible(NULL) }')
     for fn in functions.values():
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'      '));lines.append('      NULL');lines.append('    }')
     lines.append('    .execute <- function() {');lines.extend(lower(instructions,{},'      '));lines.append('      NULL');lines.append('    }')
     lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=e$kind))', '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
+    if global_manifest is not None:
+        lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project)') for line in lines]
     import re
     return re.sub(r'}\n\s*else', '} else', '\n'.join(lines)+'\n')
