@@ -238,3 +238,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# P/0.2 primitive fonksiyon/call, if/loop/CFG, aritmetik ve return kaynak üreticisi ve bağlı hedef yolu eklendi. Yalnız kaynak üretim smoke: dotnet/csc yerelde bulunmadığından derleme/çalıştırma yapılmadı; metin/Unicode/heap/exception region açık ret, SDK ve runtime bütünlüğü bağlı değil.
 
 - C# P/0.2 kaynak yolu UTF-16/Python Unicode, nesne/dizi heap ve sınırlı throw/handler/finally ile genişletildi; finally içinden return C# dil kısıtı nedeniyle açık ret. Yalnız Unicode kaynak üretimi ve ret smoke yapıldı; C# derleyicisi yok, hiçbir C# derleme/çalıştırma veya heap/iz karşılaştırması yapılmadı. Hedef gözlenebilirliği ve sıralı heap kimliği açık risk.
+
+- Rust P/0.2 primitive kaynak/target/manifest yolu eklendi: fonksiyon/call, if/loop/CFG, sayısal işlemler ve return; rustc bulunmadığı için yalnız kaynak üretimi smoke, derleme/çalıştırma yok. Text/Unicode, heap ve exception region ret; tam toolchain/ayar bağı açık.
