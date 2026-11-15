@@ -1,5 +1,6 @@
 """Experimental Ruby multi-entry source using one shared project heap."""
 import hashlib
+import copy
 from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -11,12 +12,21 @@ from .values_v02 import Type
 def emit_ruby_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={};shared_header=None
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];public='Program_'+hashlib.sha256(key.encode('utf-8')).hexdigest()[:24]
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_ruby(entry['program'],global_manifest=manifest)
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_ruby(program,global_manifest=manifest)
             if source.count('class Program\n')!=1: fail('INVALID_PROGRAM','Ruby emitter layout')
             header,body=source.split('class Program\n',1)
             if shared_header is None: shared_header=header
@@ -49,6 +59,11 @@ def emit_ruby_project(collection):
     reference_cases=', '.join(rb(cid)+'=>['+', '.join(rb(child) for child in classes if cid in class_mro[child])+']' for cid in classes)
     nominal_tags=', '.join(rb(cid)+'=>'+rb(repr(Type('ref',cid))) for cid in classes)
     api.extend(['  def self.dynamic_object(state,handle,nominal)', '    refs={'+reference_cases+'}; tags={'+nominal_tags+'}; raise ArgumentError unless refs.key?(nominal); object=state.resolve_object(handle,refs[nominal]); state.check(Dynamic.new(tags[nominal],object),["dynamic",false])', '  end'])
+    api.extend(['  def self.array_address(state,token,kind,offset=0)', '    raise ArgumentError unless ["bool","i32","i64"].include?(kind) && offset.instance_of?(Integer); a=state.resolve_array(token,kind); state.wrap_address(state.heap.address_array(a,offset))', '  end', '  def self.field_address(state,token,kind,field)', '    o=state.resolve_object(token,['+', '.join(rb(cid) for cid in sorted(classes))+']);'])
+    for cid,fields in sorted(classes.items()):
+        for name,t in fields.items():
+            if t.kind in ('bool','i32','i64'): api.append('    return state.wrap_address(state.heap.address_field(o,field,kind)) if o.kind=='+rb(cid)+' && field=='+rb(name)+' && kind=='+rb(t.kind))
+    api.extend(['    raise ArgumentError, "unsupported address field"','  end', '  def self.address_read(state,token,kind)', '    state.check(state.heap.address_load(state.resolve_address(token,kind)),[kind,false])', '  end', '  def self.address_write(state,token,kind,value)', '    state.heap.address_store(state.resolve_address(token,kind),state.check(value,[kind,false]))', '  end', '  def self.invalidate_array_address_base(state,token,kind)', '    state.heap.address_invalidate(state.resolve_array(token,kind))', '  end', '  def self.invalidate_object_address_base(state,token)', '    state.heap.address_invalidate(state.resolve_object(token,['+', '.join(rb(cid) for cid in sorted(classes))+']))', '  end'])
     api.extend(['  def self.dynamic(state,kind,value)', '    tags={'+', '.join(rb(k)+'=>'+rb(repr(Type(k))) for k in ('bool','i32','i64','bigint','f64','unicode'))+'}; raise ArgumentError unless tags.key?(kind); Dynamic.new(tags.fetch(kind),state.check(value,[kind,false])).freeze', '  end', '  def self.list_kind(kind)'])
     list_types=[]
     for cid,fields in sorted(classes.items()):
