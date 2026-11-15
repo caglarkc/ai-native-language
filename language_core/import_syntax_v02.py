@@ -272,37 +272,55 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();lua_shapes={}
+    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set()
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind[6:]],'nullable':False} if kind.startswith('class:') else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind[6:]],'nullable':False} if kind.startswith('class:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':kind}
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
+    def lua_index(node):
+        target=field(node,'table');member=field(node,'field')
+        if node['type']=='dot_index_expression':
+            if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
+            return target,text(member)
+        if node['type']=='bracket_index_expression' and member['type']=='string':
+            spelling=text(member)
+            if len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ord(ch)>126 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','Lua byte-string table key')
+            return target,spelling[1:-1]
+        fail('UNSUPPORTED_FEATURE','Lua table key')
+    def lua_table_receiver(value,kind,region):
+        if kind=='dynamic':
+            out=ident();region.append({'op':'dynamicUnbox','id':out,'value':value,'type':descriptor('luatable')});return out
+        if kind!='luatable': fail('UNSUPPORTED_FEATURE','Lua table receiver')
+        return value
+    def lua_table_store(obj,name,value,kind,region):
+        key=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]})
+        if kind!='dynamic':
+            boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
+        is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
+        region.append({'op':'if','condition':is_nil,'then':[{'op':'dictContains','id':exists,'dict':obj,'key':key},{'op':'if','condition':exists,'then':[{'op':'dictDelete','dict':obj,'key':key}],'else':[]}],'else':[{'op':'dictSet','dict':obj,'key':key,'value':value}]})
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='lua' and kind=='nil':
+            null=ident();out=ident();region.append({'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None});region.append({'op':'dynamicBox','id':out,'value':null});return out,'dynamic'
         if language=='lua' and kind=='table_constructor':
-            values={};types={}
+            out=ident();region.append({'op':'dictNew','id':out,'element':{'kind':'dynamic'}});seen=set()
             for item in children(node):
                 if item['type']!='field' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Lua table constructor field')
                 key=field(item,'name');value_node=field(item,'value')
-                if key['type']!='identifier' or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','Lua table key')
-                name=text(key);value,t=expression(value_node,region,scope,depth+1)
-                if name in types: fail('UNSUPPORTED_FEATURE','Lua duplicate table field')
-                values[name]=value;types[name]=t
-            shape=tuple(sorted(types.items()))
-            if shape not in lua_shapes:
-                name='LuaTable_'+str(len(lua_shapes));lua_shapes[shape]=name;class_ids[name]=ident();class_specs[name]=[(field_name,t,True) for field_name,t in shape]
-            name=lua_shapes[shape];out=ident();region.append({'op':'alloc','id':out,'class':class_ids[name],'fields':values});return out,'class:'+name
-        if language=='lua' and kind=='dot_index_expression':
-            target=field(node,'table');member=field(node,'field')
-            if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table field')
-            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
-            match=[item for item in fields if item[0]==name]
-            if not match: fail('UNSUPPORTED_FEATURE','Lua missing table field')
-            out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
+                if key['type']!='identifier' or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
+                seen.add(text(key));value,t=expression(value_node,region,scope,depth+1)
+                lua_table_store(out,text(key),value,t,region)
+            return out,'luatable'
+        if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
+            target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region)
+            key=ident();exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
+            region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':exists,'dict':receiver,'key':key}])
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
         if language=='rust' and kind=='self':
             if '@this' not in scope: fail('UNRESOLVED_BINDING','Rust self receiver')
             return scope['@this']
@@ -468,6 +486,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
                 if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin arithmetic type')
                 out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,lt
+            if language=='lua' and operator in ('==','~=') and (left_node['type']=='nil' or right_node['type']=='nil'):
+                operand=right_node if left_node['type']=='nil' else left_node
+                value,t=expression(operand,region,scope,depth+1)
+                if t=='dynamic':
+                    out=ident();region.append({'op':'dynamicIs','id':out,'value':value,'type':{'kind':'text','nullable':True}})
+                else:
+                    out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':False})
+                if operator=='~=':
+                    inverse=ident();region.append({'op':'not','id':inverse,'value':out});out=inverse
+                return out,'bool'
             allowed=('===','!==','<','>','<=','>=') if language=='php' else ('==','!=','<','>','<=','>=')
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
@@ -596,6 +624,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             region.append({'op':'if','condition':value,'then':return_region(yes,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit),'else':return_region(no,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit)});return region
         if not explicit and not implicit and language!='rust': fail('UNSUPPORTED_FEATURE','explicit source return required')
         region=[];value,t=expression(node,region,scope)
+        if language=='lua' and t=='dynamic' and returns in ('i64','bool'):
+            result=ident();region.append({'op':'dynamicUnbox','id':result,'value':value,'type':descriptor(returns)});value=result;t=returns
         if t!=returns: fail('INVALID_PROGRAM','source return type')
         region.append({'op':'return','value':value});return region
     def csharp_block(node,scope,mutable,returns,depth=0,*,loop=False):
@@ -819,14 +849,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 value,kind=expression(right,region,scope)
                 if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','Lua local type change')
                 scope[name]=(value,kind)
-            elif left['type']=='dot_index_expression' and not local:
-                target=field(left,'table');member=field(left,'field');receiver,kind=expression(target,region,scope)
-                if member['type']!='identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Lua table assignment')
-                fields=class_specs.get(kind[6:],[]) if kind.startswith('class:') else [];match=[item for item in fields if item[0]==text(member)]
-                if len(match)!=1: fail('UNSUPPORTED_FEATURE','Lua new table field')
-                value,t=expression(right,region,scope)
-                if t!=match[0][1]: fail('UNSUPPORTED_FEATURE','Lua table field type change')
-                region.append({'op':'store','object':receiver,'field':text(member),'value':value})
+            elif left['type'] in ('dot_index_expression','bracket_index_expression') and not local:
+                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region)
+                value,t=expression(right,region,scope);lua_table_store(receiver,name,value,t,region)
             else: fail('UNSUPPORTED_FEATURE','Lua table assignment target')
         return region
     def php_object_block(node,scope,returns):
