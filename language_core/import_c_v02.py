@@ -137,9 +137,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     entries=[n for n,_,_ in definitions if n.get('storageClass')!='static' and (entry_name is None or n['name']==entry_name)]
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
-    def unsupported_entry(kind):
-        return kind.startswith(('struct:','array:','refalias:','scalarref:','ptr:')) or kind.startswith('scalarptr:') and not project_handles
-    if unsupported_entry(entry_signature[2]) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
+    def unsupported_entry(kind,*,result=False):
+        if kind.startswith(('struct:','array:','refalias:','scalarref:')): return True
+        if kind.startswith('ptr:'): return result or not project_handles
+        return kind.startswith('scalarptr:') and not project_handles
+    if unsupported_entry(entry_signature[2],result=True) or any(unsupported_entry(t) for t in entry_signature[1]): fail('UNSUPPORTED_FEATURE','C struct, array, reference or pointer public ABI')
+    public_pointer_structs={t[4:] for t in entry_signature[1] if t.startswith('ptr:')}
+    for name in public_pointer_structs:
+        if any(kind not in ('bool','i32','i64') or boxed for _,kind,_,boxed in structs[name][1]): fail('UNSUPPORTED_FEATURE','C public struct pointer layout')
     functions=[];pointer_wrappers={};pointer_definitions=[]
     for node,parameters,body in definitions:
         fid,kinds,returns=signatures[node['id']];scope={};params=[]
@@ -238,6 +243,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if node.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
             matches=[item for item in fields if item[2]==node.get('referencedMemberDecl') and item[0]==node.get('name')]
             if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C struct member')
+            if node.get('isArrow') and t.startswith('ptr:') and t[4:] in public_pointer_structs:
+                name,kind,_,boxed=matches[0]
+                if boxed or kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','C public struct pointer field')
+                probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':name})
             return obj,matches[0]
         def array_location(node,region,depth=0,*,one_past=False):
             parts=node.get('inner',[])
@@ -522,6 +531,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 value,t=expr(children[0],region,depth+1)
                 if not is_pointer(t): fail('UNSUPPORTED_FEATURE','C pointer dereference')
                 guard_pointer(value,t,region)
+                if t.startswith('ptr:') and t[4:] in public_pointer_structs:
+                    first=structs[t[4:]][1][0][0];probe=ident();region.append({'op':'addressFromField','id':probe,'object':value,'field':first})
                 if t.startswith('scalarptr:'):
                     loaded=ident()
                     if array_pointer_mode: region.append({'op':'addressLoad','id':loaded,'address':value})
