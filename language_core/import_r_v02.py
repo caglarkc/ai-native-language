@@ -393,7 +393,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if kind=='while_statement':
                 return {'kind':'loop','condition':field(n,'condition'),'body':cfg_record(field(n,'body'),depth+1)}
             if kind=='if_statement':
-                if implicit: fail('UNSUPPORTED_FEATURE','R implicit conditional return')
+                if implicit: return {'kind':'return','source':n}
                 alternatives=[x['node'] for x in n['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','R CFG else')
                 return {'kind':'if','condition':field(n,'condition'),'then':cfg_record(field(n,'consequence'),depth+1),'else':cfg_record(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
@@ -410,7 +410,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
         pending=[record['body']];has_loop=False
         while pending:
             current=pending.pop()
-            if current['type']=='while_statement': has_loop=True;break
+            if current['type'] in ('while_statement','if_statement'): has_loop=True;break
             pending.extend(children(current))
         body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
