@@ -805,3 +805,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - R/GMP shared Project scalar/dynamic sahipli array handle, `newArray`/`arrayItems` ve heap/element kontrolü kaynak üretimi eklendi; i32 array örneği için kaynak üretildi. R/GMP yok; sözdizimi/çalıştırma, nullable/ref/nested array ve kapsamlı doğrulama açık.
 
 - Javac bağlı Java kaynak alımı, statik iç sınıf kurucularında tipleri tam eşleşen parametreleri ve `this.field = parameter`/literal atamalarını destekler; argümanlar allocation öncesi sırayla değerlendirilir. `new Box(n)` alan okuması P smoke'ta 42, varsayılan kurucu smoke'ta 0 verdi. Aşırı yükleme, dönüşümler, constructor çağrıları/yan etkileri, genel instance method ve kapsamlı doğrulama açık.
+
+- Java çok dosyalı javac graph, başka kaynak dosyadaki statik iç sınıfı ve sınırlı parametreli kurucusunu kullanmayı alır; nested class allocation/field erişimi üst sınıf kaynak bağımlılığını kaydeder. Main→Helper.Box örneği graph'ta Main→Helper ve P smoke'ta 42 verdi. Genel top-level instance class, constructor overload/çağrı/yan etki, inheritance/init ve kapsamlı doğrulama açık.

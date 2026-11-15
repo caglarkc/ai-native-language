@@ -20,6 +20,7 @@ class Extract {
   static TypeElement owner;
   static Set<Element> visibleVariables;
   static Map<String,ClassTree> nestedClasses=new LinkedHashMap<>();
+  static Map<ClassTree,TreePath> nestedPaths=new IdentityHashMap<>();
   static Map<ClassTree,MethodTree> constructors=new IdentityHashMap<>();
   static Map<ClassTree,List<StatementTree>> constructorStatements=new IdentityHashMap<>();
   static String q(String value) {
@@ -75,6 +76,10 @@ class Extract {
       return ints ? Integer.valueOf((int)result) : Long.valueOf(result);
     }
     throw new IllegalArgumentException("static field initializer");
+  }
+  static void nestedDependency(Element nested) {
+    Element enclosing=nested.getEnclosingElement();
+    if(owner!=null && enclosing instanceof TypeElement top && owners.contains(top) && !owner.equals(top)) dependencies.computeIfAbsent(owner.toString(),k->new TreeSet<>()).add(top.toString());
   }
   static boolean supportedImports(CompilationUnitTree unit) {
     for(ImportTree imp:unit.getImports()) if(imp.isStatic() || imp.getQualifiedIdentifier().toString().endsWith(".*")) return false;
@@ -133,6 +138,7 @@ class Extract {
     if(extended && t instanceof NewClassTree creation && creation.getEnclosingExpression()==null && creation.getClassBody()==null && nestedClasses.containsKey(ty)) {
       Element selected=trees.getElement(path);
       if(!(selected instanceof ExecutableElement constructor) || !constructor.getEnclosingElement().toString().equals(ty) || creation.getArguments().size()!=constructor.getParameters().size()) throw new IllegalArgumentException("constructor binding");
+      nestedDependency(constructor.getEnclosingElement());
       StringJoiner args=new StringJoiner(",","[","]");
       for(int i=0;i<creation.getArguments().size();i++) {
         TreePath argument=new TreePath(path,creation.getArguments().get(i));
@@ -151,6 +157,7 @@ class Extract {
     if(extended && t instanceof MemberSelectTree field) {
       Element element=trees.getElement(path);
       if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !nestedClasses.containsKey(variable.getEnclosingElement().toString()) || variable.getModifiers().contains(Modifier.STATIC)) throw new IllegalArgumentException("field binding");
+      nestedDependency(variable.getEnclosingElement());
       TreePath receiver=new TreePath(path,field.getExpression());
       return "{\"kind\":\"load\",\"type\":"+q(ty)+",\"field\":"+q(variable.getSimpleName().toString())+",\"object\":"+expression(receiver,depth+1)+"}";
     }
@@ -269,6 +276,7 @@ class Extract {
     if(extended && t instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree assignment && assignment.getVariable() instanceof MemberSelectTree field) {
       TreePath ap=new TreePath(path,assignment);TreePath fp=new TreePath(ap,field);TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(fp);
       if(!(element instanceof VariableElement variable) || variable.getKind()!=ElementKind.FIELD || !nestedClasses.containsKey(variable.getEnclosingElement().toString()) || variable.getModifiers().contains(Modifier.STATIC) || !type(fp).equals(type(value))) throw new IllegalArgumentException("field assignment");
+      nestedDependency(variable.getEnclosingElement());
       return "{\"kind\":\"store\",\"field\":"+q(variable.getSimpleName().toString())+",\"object\":"+expression(new TreePath(fp,field.getExpression()),0)+",\"value\":"+expression(value,0)+"}";
     }
     if(t instanceof ReturnTree r && r.getExpression()!=null) {
@@ -328,7 +336,10 @@ class Extract {
       for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
       if((!multi && (unit.getPackageName()!=null || !unit.getImports().isEmpty())) || (multi && !supportedImports(unit)) || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
-      if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
+      if(extended) for(CompilationUnitTree scanUnit:units) {
+        if(!multi && scanUnit!=unit) continue;
+        if(scanUnit.getTypeDecls().size()!=1 || !(scanUnit.getTypeDecls().get(0) instanceof ClassTree scanClass)) throw new IllegalArgumentException("class form");
+        for(Tree member:scanClass.getMembers()) if(member instanceof ClassTree nested) {
         if(nested.getKind()!=Tree.Kind.CLASS || !nested.getModifiers().getFlags().contains(Modifier.STATIC) || nested.getModifiers().getFlags().contains(Modifier.ABSTRACT) || nested.getExtendsClause()!=null || !nested.getImplementsClause().isEmpty() || !nested.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class form");
         for(Tree innerMember:nested.getMembers()) {
           if(innerMember instanceof VariableTree variable) {
@@ -336,6 +347,7 @@ class Extract {
           } else if(innerMember instanceof MethodTree constructor && constructor.getName().contentEquals("<init>") && constructor.getParameters().size()<=64 && constructor.getThrows().isEmpty() && constructor.getModifiers().getAnnotations().isEmpty() && constructor.getBody()!=null && !constructors.containsKey(nested)) {
             constructors.put(nested,constructor);constructorStatements.put(nested,new ArrayList<>(constructor.getBody().getStatements()));
           } else throw new IllegalArgumentException("nested class member");
+        }
         }
       }
       task.analyze();
@@ -360,11 +372,14 @@ class Extract {
         }
       }
       StringJoiner classes=new StringJoiner(",","[","]");
-      if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
-        TreePath np=new TreePath(cp,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);
+      if(extended) for(CompilationUnitTree sourceUnit:units) {
+        ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0);TreePath sourcePath=TreePath.getPath(sourceUnit,sourceClass);
+        for(Tree member:sourceClass.getMembers()) if(member instanceof ClassTree nested) {
+          TreePath np=new TreePath(sourcePath,nested);Element ne=trees.getElement(np);nestedClasses.put(ne.toString(),nested);nestedPaths.put(nested,np);
+        }
       }
       if(extended) for(var entry:nestedClasses.entrySet()) {
-        ClassTree nested=entry.getValue();TreePath np=new TreePath(cp,nested);StringJoiner fields=new StringJoiner(",","[","]");
+        ClassTree nested=entry.getValue();TreePath np=nestedPaths.get(nested);StringJoiner fields=new StringJoiner(",","[","]");
         for(Tree field:nested.getMembers()) {
           if(field instanceof MethodTree method && method.getName().contentEquals("<init>")) continue;
           if(!(field instanceof VariableTree variable)) throw new IllegalArgumentException("nested class member");
@@ -408,7 +423,7 @@ class Extract {
       for(CompilationUnitTree other:helperUnits) {
         ClassTree helper=(ClassTree)other.getTypeDecls().get(0); TreePath hp=TreePath.getPath(other,helper); owner=(TypeElement)trees.getElement(hp);
         for(Tree member:helper.getMembers()) {
-          if(sharedFields && member instanceof VariableTree) continue;
+          if(sharedFields && member instanceof VariableTree || extended && member instanceof ClassTree) continue;
           if(!(member instanceof MethodTree m)) throw new IllegalArgumentException("helper class member");
           if(m.getName().contentEquals("<init>")) continue;
           TreePath mp=new TreePath(hp,m); ExecutableElement e=(ExecutableElement)trees.getElement(mp);
