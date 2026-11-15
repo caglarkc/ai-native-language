@@ -102,7 +102,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
     return {'kind':'sequence','items':items};
   }
   if(stmt is ReturnStatement && stmt.expression!=null) return {'kind':'return','value':expression(stmt.expression!,vars,functions)};
-  if(stmt is IfStatement && stmt.elseStatement!=null) return {'kind':'if','condition':expression(stmt.expression,vars,functions),'then':statement(stmt.thenStatement,vars,functions,depth+1),'else':statement(stmt.elseStatement!,vars,functions,depth+1)};
+  if(stmt is IfStatement) return {'kind':'if','condition':expression(stmt.expression,vars,functions),'then':statement(stmt.thenStatement,vars,functions,depth+1),'else':stmt.elseStatement==null ? {'kind':'sequence','items':<Object>[]} : statement(stmt.elseStatement!,vars,functions,depth+1)};
   reject();
 }
 Future<void> main(List<String> args) async {
