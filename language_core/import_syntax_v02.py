@@ -338,6 +338,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='csharp' and (actual,expected)==('i32','i64'):
             result=ident();region.append({'op':'i32ToI64','id':result,'value':value});return result
         fail('UNSUPPORTED_FEATURE','source implicit conversion')
+    def lua_tostring(value,kind,region):
+        if kind=='bytes': return value
+        if kind=='i64':
+            from .numeric_lower_v02 import signed_i64_bytes
+            return signed_i64_bytes(region,ident,value)
+        if kind=='bool':
+            entry=ident();yes=ident();no=ident();positive=ident();negative=ident();out=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'bytes','id':positive,'units':[116,114,117,101]}],'term':{'kind':'yield','value':positive}},{'id':no,'params':[],'body':[{'op':'bytes','id':negative,'units':[102,97,108,115,101]}],'term':{'kind':'yield','value':negative}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bytes'},'entry':entry,'args':[],'blocks':blocks});return out
+        fail('UNSUPPORTED_FEATURE','Lua tostring value type')
     def lua_equal(left,lt,right,rt,region):
         if lt not in ('dynamic','bool','i64','bytes','luatable') or rt not in ('dynamic','bool','i64','bytes','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
         if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
@@ -757,7 +765,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='lua' and operator=='..':
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
-                if lt!='bytes' or rt!='bytes': fail('UNSUPPORTED_FEATURE','Lua concatenation conversion')
+                if lt not in ('bytes','i64') or rt not in ('bytes','i64'): fail('UNSUPPORTED_FEATURE','Lua concatenation conversion')
+                left=lua_tostring(left,lt,region);right=lua_tostring(right,rt,region)
                 out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='kotlin' and operator in ('+','-','*'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
@@ -826,6 +835,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
         call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
         if kind==call_types[language]:
+            if language=='lua':
+                target=field(node,'name');name=text(target)
+                if target['type']=='identifier' and name=='tostring' and name not in functions and name not in scope:
+                    arguments=children(field(node,'arguments'))
+                    if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua tostring arguments')
+                    arg=arguments[0]
+                    if arg['type']=='nil':
+                        out=ident();region.append({'op':'bytes','id':out,'units':[110,105,108]});return out,'bytes'
+                    value,t=expression(arg,region,scope,depth+1);return lua_tostring(value,t,region),'bytes'
             if language=='php':
                 target=field(node,'function');name=text(target)
                 if target['type']=='name' and name.lower()=='strlen' and name.lower() not in functions:

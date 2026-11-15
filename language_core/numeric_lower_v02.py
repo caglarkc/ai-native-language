@@ -91,3 +91,17 @@ def signed_i64_text(region, ident, number):
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
     region.extend(temporary);return result
+
+
+def signed_i64_bytes(region, ident, number):
+    """Format a signed i64 as ASCII bytes."""
+    temporary=[];result=signed_i64_decimal(temporary,ident,number);pending=[temporary]
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if node.get('op')=='unicode': node['op']='bytes';node['units']=node.pop('points')
+            elif node.get('op')=='unicodeConcat': node['op']='bytesConcat'
+            if node.get('op')=='cfg' and node.get('type',{}).get('kind')=='unicode': node['type']={'kind':'bytes'}
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
+    region.extend(temporary);return result
