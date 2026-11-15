@@ -186,6 +186,14 @@ class SharedProject:
         for name,t in schema.items():
             self._check_value(t,fields[name])
         return self.heap.allocate(nominal,fields)
+    def claim_owned_object_graph(self,root):
+        """Claim a scalar/object value graph and couple its address lifetimes.
+
+        The host must call this before passing the graph to a source profile
+        requiring aggregate ownership. Other target runtimes do not yet expose
+        the same operation.
+        """
+        self.heap.claim_object_graph(root)
     def object_fields(self,ref):
         """Return the nominal type and a snapshot of the project's object fields."""
         nominal,values=self.heap._object(ref)

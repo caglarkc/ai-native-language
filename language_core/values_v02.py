@@ -166,7 +166,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -216,6 +216,7 @@ class Heap:
     def _object(self,ref):
         if ref is None: raise VMThrow('java.lang.NullPointerException')
         if not isinstance(ref,Ref) or ref.heap_id!=self._heap_id or not isinstance(ref.object_id,str) or ref.object_id not in self._objects: fail('INVALID_PROGRAM','invalid object reference')
+        if ref.object_id in self._owned_roots and ref.object_id in self._address_dead: raise VMThrow('c.UndefinedBehavior')
         return self._objects[ref.object_id]
     def allocate(self, nominal, fields):
         if nominal not in self._classes: fail('UNRESOLVED_BINDING','class not defined')
@@ -234,7 +235,30 @@ class Heap:
         nominal,values=self._object(ref)
         if not isinstance(field,str) or field not in self._classes[nominal]: fail('UNRESOLVED_BINDING','field not defined')
         self._check(self._classes[nominal][field],value)
+        if (ref.object_id,field) in self._owned_edges and value!=values[field]: fail('INVALID_PROGRAM','owned subobject cannot be rebound')
         self._log(('store',ref.object_id,field)); values[field]=value
+    def claim_object_graph(self,root):
+        """Claim an acyclic, uniquely owned scalar/object graph until its root dies.
+
+        Every reference field is treated as an owned subobject; arrays, nullable
+        references and other non-scalar fields are deliberately rejected.
+        """
+        self._object(root);nodes=set();edges=set();pending=[root]
+        while pending:
+            ref=pending.pop();nominal,fields=self._object(ref)
+            if ref.object_id in nodes: fail('INVALID_PROGRAM','aliased or cyclic owned subobject')
+            if ref.object_id in self._address_dead: raise VMThrow('c.UndefinedBehavior')
+            owner=self._owned_roots.get(ref.object_id)
+            if owner is not None and owner!=root.object_id: fail('CONFLICT','subobject already owned')
+            nodes.add(ref.object_id)
+            for field,t in self._classes[nominal].items():
+                if t.kind in ('bool','i32','i64'): continue
+                if t.kind!='ref' or t.nullable: fail('UNSUPPORTED_FEATURE','owned object field type')
+                self._check(t,fields[field]);edges.add((ref.object_id,field));pending.append(fields[field])
+        previous=self._owned_graphs.get(root.object_id)
+        if previous is not None and previous!=nodes: fail('CONFLICT','owned object graph changed')
+        for node in nodes: self._owned_roots[node]=root.object_id
+        self._owned_graphs[root.object_id]=nodes;self._owned_edges.update(edges)
     def allocate_array(self,element,length):
         if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
         Type('array',nullable=False,element=element)
@@ -306,7 +330,9 @@ class Heap:
         return a[3]==b[3] if operation=='eq' else a[3]<b[3] if operation=='lt' else a[3]-b[3]
     def address_invalidate(self,base):
         if not isinstance(base,Ref) or base.heap_id!=self._heap_id or base.object_id not in self._arrays and base.object_id not in self._objects: fail('INVALID_PROGRAM','invalid address base')
-        self._address_dead.add(base.object_id)
+        owner=self._owned_roots.get(base.object_id)
+        if owner is not None and owner!=base.object_id: fail('INVALID_PROGRAM','cannot end owned subobject lifetime independently')
+        self._address_dead.update(self._owned_graphs.get(base.object_id,{base.object_id}))
     def array_append(self,ref,value):
         element,values=self._array(ref);self._check(element,value)
         if len(values)>=1000000 or self._array_elements>=1000000: fail('RESOURCE_LIMIT','array limit')
