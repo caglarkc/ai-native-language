@@ -221,10 +221,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
+            if node.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array,kind=expression(callee['object'],region,scope,depth+1)
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
+            if method=='slice':
+                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array slice bounds')
+                element=kind.split(':')[1];length=ident();result=ident();zero=ident();one=ident();index=ident();final=ident();test=ident();value=ident();next_index=ident()
+                region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'arrayNew','id':result,'element':{'kind':'dynamic' if element=='text' else element},'length':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayStore','array':result,'index':index,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}]);return result,kind
             if method in ('pop','shift'):
                 if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments')
                 pending=[fn['body']];pops=0
