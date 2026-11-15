@@ -18,9 +18,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
-    if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable dictionary input ABI')
-    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].nullable or op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
-    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Dart nullable object input ABI')
+    if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'void'}
@@ -286,7 +284,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
-    args=[('ObjectHandle ' if op['type'].kind=='ref' else 'DictionaryHandle ' if op['type'].kind=='dict' else 'ArrayHandle ' if op['type'].kind=='array' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('?' if op['type'].nullable else '')+' ' if op['type'].kind in ('ref','dict','array') else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['ProjectState projectState']; values+=(', ' if values else '')+'projectState'
     if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
@@ -303,15 +301,15 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
-            lines.append('  if(!identical('+arg+'._owner,_heap) || !<String>{'+', '.join(text(cid) for cid in allowed)+'}.contains('+arg+'._value.kind)) throw ArgumentError("invalid object handle");')
+            lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !<String>{'+', '.join(text(cid) for cid in allowed)+'}.contains('+arg+'._value.kind))) throw ArgumentError("invalid object handle");')
     for op in inputs:
         if op['type'].kind=='dict':
-            arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || '+arg+'._value.kind!='+text(dict_kind(op['type'].element))+') throw ArgumentError("invalid dictionary handle");')
+            arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || '+arg+'._value.kind!='+text(dict_kind(op['type'].element))+')) throw ArgumentError("invalid dictionary handle");')
     for op in inputs:
         if op['type'].kind=='array':
-            arg=v(op['id']);lines.append('  if(!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || '+arg+'._value.kind!='+text(op['type'].element.kind)+') throw ArgumentError("invalid array handle");')
+            arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid array handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+('._value' if op['type'].kind in ('ref','dict','array') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
