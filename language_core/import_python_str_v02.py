@@ -274,6 +274,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             result=ident();region.append({'op':'call','id':result,'callee':callee,'args':[x for x,_ in args]});return result,returns
         if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and not node.keywords:
             obj,kind=expr(node.func.value,region,scope,depth+1)
+            if kind.startswith('list:') and node.func.attr=='copy':
+                if node.args: fail('UNSUPPORTED_FEATURE','Python list copy arguments')
+                element=kind[5:];stored='dynamic' if element=='unicode' else element
+                if stored not in ('bool','i32','bigint','f64','dynamic'): fail('UNSUPPORTED_FEATURE','Python list copy element')
+                length=ident();source=ident();array=ident();zero=ident();one=ident();index=ident();final_index=ident();test=ident();value=ident();next_index=ident();result=ident()
+                region.extend([{'op':'load','id':length,'object':obj,'field':'length'},{'op':'load','id':source,'object':obj,'field':'data'},{'op':'arrayNew','id':array,'element':descriptor(stored),'length':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final_index}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'arrayLoad','id':value,'array':source,'index':index},{'op':'arrayStore','array':array,'index':index,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]},{'op':'alloc','id':result,'class':list_specs[element],'fields':{'data':array,'length':length}}])
+                return result,kind
             if not kind.startswith('object:') or node.func.attr not in class_specs[kind[7:]]['methods']: fail('UNSUPPORTED_FEATURE','Python method binding')
             base=kind[7:];callee,expected,returns=signatures[class_specs[base]['methods'][node.func.attr]];args=[(obj,kind)]+[expr(x,region,scope,depth+1) for x in node.args]
             if len(args)!=len(expected) or any(not compatible_type(t,e) for (_,t),e in zip(args,expected)): fail('INVALID_PROGRAM','Python method signature')
