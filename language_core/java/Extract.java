@@ -14,6 +14,7 @@ class Extract {
   static boolean multi;
   static boolean sharedFields;
   static Map<Element,String> staticFields=new HashMap<>();
+  static Map<Element,Object> initializerValues=new HashMap<>();
   static Set<Element> owners=new HashSet<>();
   static Map<String,Set<String>> dependencies=new TreeMap<>();
   static TypeElement owner;
@@ -30,6 +31,50 @@ class Extract {
       else b.append(c);
     }
     return b.append('"').toString();
+  }
+  // Only pure same-class expressions whose referenced fields were initialized
+  // earlier are folded. Cross-class access and failing initialization stay out.
+  static Object initializer(TreePath path, Element currentClass, int depth) {
+    if(depth>64) throw new IllegalArgumentException("initializer depth");
+    Tree t=path.getLeaf(); String resultType=trees.getTypeMirror(path).toString();
+    if(t instanceof LiteralTree literal && (literal.getValue() instanceof Number || literal.getValue() instanceof Boolean)) return literal.getValue();
+    if(t instanceof IdentifierTree) {
+      Element target=trees.getElement(path);
+      if(target==null || !target.getEnclosingElement().equals(currentClass) || !initializerValues.containsKey(target)) throw new IllegalArgumentException("initializer binding");
+      return initializerValues.get(target);
+    }
+    if(t instanceof ParenthesizedTree paren) return initializer(new TreePath(path,paren.getExpression()),currentClass,depth+1);
+    if(t instanceof UnaryTree unary) {
+      Object operand=initializer(new TreePath(path,unary.getExpression()),currentClass,depth+1);
+      if(unary.getKind()==Tree.Kind.LOGICAL_COMPLEMENT && operand instanceof Boolean b) return !b;
+      if(!(operand instanceof Number)) throw new IllegalArgumentException("initializer unary");
+      long v=((Number)operand).longValue(); long result=switch(unary.getKind()) { case UNARY_PLUS -> v; case UNARY_MINUS -> -v; case BITWISE_COMPLEMENT -> ~v; default -> throw new IllegalArgumentException("initializer unary"); };
+      return resultType.equals("int") ? Integer.valueOf((int)result) : Long.valueOf(result);
+    }
+    if(t instanceof BinaryTree binary) {
+      Object left=initializer(new TreePath(path,binary.getLeftOperand()),currentClass,depth+1);
+      if(binary.getKind()==Tree.Kind.CONDITIONAL_AND && Boolean.FALSE.equals(left)) return false;
+      if(binary.getKind()==Tree.Kind.CONDITIONAL_OR && Boolean.TRUE.equals(left)) return true;
+      Object right=initializer(new TreePath(path,binary.getRightOperand()),currentClass,depth+1);
+      if(left instanceof Boolean a && right instanceof Boolean b) return switch(binary.getKind()) {
+        case CONDITIONAL_AND, AND -> a && b; case CONDITIONAL_OR, OR -> a || b; case XOR -> a ^ b; case EQUAL_TO -> a == b; case NOT_EQUAL_TO -> a != b; default -> throw new IllegalArgumentException("initializer boolean"); };
+      if(!(left instanceof Number) || !(right instanceof Number)) throw new IllegalArgumentException("initializer operands");
+      long a=((Number)left).longValue(), b=((Number)right).longValue();
+      if(resultType.equals("boolean")) return switch(binary.getKind()) {
+        case EQUAL_TO -> a==b; case NOT_EQUAL_TO -> a!=b; case LESS_THAN -> a<b; case LESS_THAN_EQUAL -> a<=b; case GREATER_THAN -> a>b; case GREATER_THAN_EQUAL -> a>=b; default -> throw new IllegalArgumentException("initializer comparison"); };
+      boolean ints=resultType.equals("int");
+      if((binary.getKind()==Tree.Kind.DIVIDE || binary.getKind()==Tree.Kind.REMAINDER) && b==0) throw new IllegalArgumentException("initializer division");
+      long result=switch(binary.getKind()) {
+        case PLUS -> a+b; case MINUS -> a-b; case MULTIPLY -> a*b;
+        case DIVIDE -> ints ? (int)a/(int)b : a/b; case REMAINDER -> ints ? (int)a%(int)b : a%b;
+        case AND -> a&b; case OR -> a|b; case XOR -> a^b;
+        case LEFT_SHIFT -> ints ? (int)a << (int)b : a << (int)b;
+        case RIGHT_SHIFT -> ints ? (int)a >> (int)b : a >> (int)b;
+        case UNSIGNED_RIGHT_SHIFT -> ints ? (int)a >>> (int)b : a >>> (int)b;
+        default -> throw new IllegalArgumentException("initializer arithmetic"); };
+      return ints ? Integer.valueOf((int)result) : Long.valueOf(result);
+    }
+    throw new IllegalArgumentException("static field initializer");
   }
   static boolean supportedImports(CompilationUnitTree unit) {
     for(ImportTree imp:unit.getImports()) if(imp.isStatic() || imp.getQualifiedIdentifier().toString().endsWith(".*")) return false;
@@ -300,14 +345,9 @@ class Extract {
           Set<Modifier> mods=field.getModifiers().getFlags(); if(!mods.contains(Modifier.STATIC) || mods.contains(Modifier.FINAL) || mods.contains(Modifier.VOLATILE) || !field.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("static field form");
           TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean").contains(ft)) throw new IllegalArgumentException("static field type");
           Object value=ft.equals("boolean")?Boolean.FALSE:Long.valueOf(0);
-          if(field.getInitializer()!=null) {
-            ExpressionTree initial=field.getInitializer();
-            if(initial instanceof LiteralTree l) value=l.getValue();
-            else if(initial instanceof UnaryTree u && u.getKind()==Tree.Kind.UNARY_MINUS && u.getExpression() instanceof LiteralTree l && l.getValue() instanceof Number n) value=-n.longValue();
-            else throw new IllegalArgumentException("static field initializer");
-          }
+          if(field.getInitializer()!=null) value=initializer(new TreePath(fp,field.getInitializer()),element.getEnclosingElement(),0);
           if(ft.equals("boolean") && !(value instanceof Boolean) || !ft.equals("boolean") && !(value instanceof Number)) throw new IllegalArgumentException("static field initializer type");
-          String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);
+          String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);initializerValues.put(element,value);
           globals.add("{\"name\":"+q(name)+",\"type\":"+q(ft)+",\"initial\":"+q(value.toString())+"}");
         }
       }
