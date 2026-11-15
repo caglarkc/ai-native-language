@@ -112,11 +112,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if not params or params[0]['type']!='self_parameter' or text(params[0]) not in ('&self','&mut self'): fail('UNSUPPORTED_FEATURE','Rust method receiver')
                 method_owners[id(method)]=owner;rust_methods[id(method)]=text(params[0])=='&mut self';result.append(method)
         units=result
-        if set(class_specs)-rust_copy_classes:
-            pending=list(units)
-            while pending:
-                item=pending.pop();pending.extend(children(item))
-                if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow')
+        noncopy=set(class_specs)-rust_copy_classes
+        if noncopy:
+            for function in units:
+                pending=[function];has_control=False;has_owned_type=False
+                while pending:
+                    item=pending.pop();pending.extend(children(item))
+                    if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): has_control=True
+                    if item['type']=='type_identifier' and text(item) in noncopy: has_owned_type=True
+                if has_control and has_owned_type: fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow with owned types')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
         statics=[];instance_members=[];class_names=set()
