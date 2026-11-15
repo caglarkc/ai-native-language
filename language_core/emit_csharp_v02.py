@@ -4,7 +4,7 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -21,11 +21,10 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','dict':'Dict','dynamic':'Dynamic','exception':'PException','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -37,7 +36,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op'] in ('return','returnUnit','throw','throwValue'): return True
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -67,6 +66,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return null;' if top else 'return;'));continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# nonterminal throw')
+                out.append(indent+'throw new PThrow('+v(op['value'])+');');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 nonterminal throw')
                 out.append(indent+'throw new PThrow('+string_literal(op['type'])+');');continue
@@ -75,13 +77,16 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 if terminal([op]) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C# 0.2 unreachable continuation')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {')
                 out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True,item.get('bind')) for item in op['handlers']]
                 if handlers:
                     out.append(indent+'catch (System.Exception _error'+uid+') {')
                     out.append(indent+'  string _type'+uid+' = _exceptionType(_error'+uid+');')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(_type'+uid+', '+string_literal(name)+')' if poly else '_type'+uid+' == '+string_literal(name)
-                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    ',top=top));out.append(indent+'  }')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matchesThrow(_error'+uid+', '+string_literal(name)+')' if poly else '_type'+uid+' == '+string_literal(name)
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    var _payload'+uid+' = _error'+uid+' as PThrow; if (_payload'+uid+'==null || _payload'+uid+'.Payload==null) throw new System.InvalidOperationException("exception payload unavailable");');out.append(indent+'    PException '+v(bind)+' = _payload'+uid+'.Payload;');local[bind]=Type('exception')
+                        out.extend(lower(body,local,indent+'    ',top=top));out.append(indent+'  }')
                     out.append(indent+'  else { throw; }');out.append(indent+'}')
                 out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
             if kind=='if':
@@ -164,6 +169,9 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression=v(op['text'])+'.Length'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew': t=Type('exception');expression='new PException('+string_literal(op['name'])+', new string[]{'+', '.join(string_literal(x) for x in op['ancestors'])+'}, '+v(op['message'])+')'
+            elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.Message()'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+string_literal(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='new Dynamic('+string_literal(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.Tag == '+string_literal(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+string_literal(repr(t))+')')
@@ -201,7 +209,10 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '  public struct F64 { public readonly ulong Bits; public F64(ulong bits) { Bits=bits; } }',
            '  private static F64 _f64Op(F64 a,F64 b,string k) { double x=System.BitConverter.Int64BitsToDouble(unchecked((long)a.Bits)), y=System.BitConverter.Int64BitsToDouble(unchecked((long)b.Bits)); if(k=="f64Div" && y==0.0) throw new PThrow("python.ZeroDivisionError"); double z; switch(k) { case "f64Add": z=x+y; break; case "f64Sub": z=x-y; break; case "f64Mul": z=x*y; break; case "f64Div": z=x/y; break; default: throw new System.InvalidOperationException("INVALID_PROGRAM"); } return new F64(unchecked((ulong)System.BitConverter.DoubleToInt64Bits(z))); }',
            '  private static bool _f64Compare(F64 a,F64 b,string k) { double x=System.BitConverter.Int64BitsToDouble(unchecked((long)a.Bits)), y=System.BitConverter.Int64BitsToDouble(unchecked((long)b.Bits)); switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw new System.InvalidOperationException("INVALID_PROGRAM"); } }','  public sealed class Result { public string Kind; public object Value; public object[] Events; }',
-           '  private sealed class PThrow : System.Exception { public string Kind; public PThrow(string kind) { Kind=kind; } }',
+           '  public sealed class PException { public readonly string Type; private readonly string[] ancestors; private readonly int[] message; internal PException(string type,string[] ancestors,int[] message) { Type=type; this.ancestors=(string[])ancestors.Clone(); this.message=(int[])message.Clone(); } public string[] Ancestors() { return (string[])ancestors.Clone(); } public int[] Message() { return (int[])message.Clone(); } internal bool Matches(string name) { return Type==name || System.Array.IndexOf(ancestors,name)>=0; } }',
+           '  private sealed class PThrow : System.Exception { public string Kind; public PException Payload; public PThrow(string kind) { Kind=kind; } public PThrow(PException payload) { Kind=payload.Type; Payload=payload; } }',
+           '  private static bool _matchesException(PException e,string name) { return e.Matches(name); }',
+           '  private static bool _matchesThrow(System.Exception e,string name) { var p=e as PThrow; return p!=null && p.Payload!=null ? p.Payload.Matches(name) : _matches(_exceptionType(e),name); }',
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
            '  internal sealed class Obj { public int Id; public System.Collections.Generic.Dictionary<string,object> Fields = new System.Collections.Generic.Dictionary<string,object>(); }',
@@ -294,6 +305,6 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None: lines.append('    if(project==null || project.contract!='+string_literal(contract)+') throw new System.ArgumentException("invalid project"); var _heap=project.heap; int eventStart=_heap.Events.Count;')
     else: lines.append('    var _heap = new Heap();')
     if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'

@@ -1,6 +1,6 @@
 """Experimental Kotlin/JVM lowering for P/0.2 region programs."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,11 +17,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -59,18 +58,24 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             if kind in ('return','returnUnit'):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal return')
                 out.append(indent+('return '+v(op['value']) if kind=='return' else 'return null' if top else 'return'));continue
+            if kind=='throwValue':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin nonterminal throw')
+                out.append(indent+'throw VMThrow('+v(op['value'])+'.type, '+v(op['value'])+')');continue
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+')');continue
             if kind=='try':
                 if contains_return([op]): fail('UNSUPPORTED_FEATURE','Kotlin return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'}')
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
                     out.append(indent+'catch (_error'+uid+': VMThrow) {')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(_error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
-                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    ',top=top));out.append(indent+'  }')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matchesThrow(_error'+uid+', '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    val '+v(bind)+' = _error'+uid+'.payload ?: error("exception payload unavailable")');local[bind]=Type('exception')
+                        out.extend(lower(body,local,indent+'    ',top=top));out.append(indent+'  }')
                     out.append(indent+'  else { throw _error'+uid+' }');out.append(indent+'}')
                 out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  ',top=top));out.append(indent+'}');continue
             if kind=='if':
@@ -151,6 +156,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='exceptionNew': t=Type('exception');expression='PException('+text(op['name'])+', listOf('+', '.join(text(x) for x in op['ancestors'])+'), '+v(op['message'])+'!!)'
+            elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message()'
+            elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression=cast(t,'_dynamicUnbox('+v(op['value'])+', '+text(repr(t))+')')
@@ -188,7 +196,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  data class F64(val bits:Long)',
            '  private fun _f64Op(a:F64,b:F64,k:String):F64 { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); val z=when(k) { "f64Add" -> x+y; "f64Sub" -> x-y; "f64Mul" -> x*y; "f64Div" -> x/y; else -> error("INVALID_PROGRAM") }; return F64(java.lang.Double.doubleToRawLongBits(z)) }',
            '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
-           '  private class VMThrow(val type: String): RuntimeException()',
+           '  class PException(val type:String, ancestors:List<String>, message:IntArray) { private val parents=ancestors.toList(); private val text=message.clone(); fun ancestors():List<String> = parents.toList(); fun message():IntArray = text.clone() }',
+           '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',
+           '  private fun _matchesException(e:PException,caught:String):Boolean = e.type==caught || e.ancestors().contains(caught)',
+           '  private fun _matchesThrow(e:VMThrow,caught:String):Boolean = if(e.payload!=null) _matchesException(e.payload,caught) else _matches(e.type,caught)',
            '  internal class Obj(val id:Int, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
@@ -276,6 +287,6 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; val eventStart=heap.events.size')
     else: lines.append('    val heap=Heap()')
     if effect_manifest is not None: lines.append('    heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
-    lines.extend([ '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.type, heap.events.toList()) }','  }','}'])
+    lines.extend([ '    return try { Result("return", _execute(heap'+(' , '+inputs_values if inputs_values else '')+'), heap.events.toList()) }', '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }','  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'
