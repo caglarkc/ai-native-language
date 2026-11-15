@@ -8,12 +8,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_java(program, *, effect_manifest=None):
+def emit_java(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
@@ -150,7 +156,13 @@ def emit_java(program, *, effect_manifest=None):
                 emitted.extend([indent+'    default: throw new IllegalStateException("invalid CFG program counter");',indent+'  }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];typ=typename(t);expression=cast(t,'_globalRead(_heap, '+java_string(op['name'])+')')
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                emitted.append(indent+'_globalWrite(_heap, '+java_string(op['name'])+', '+v(op['value'])+');');continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];typ=typename(t);args=[]
                 for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'.clone()' if param.kind=='bytes' else v(arg))
@@ -223,6 +235,7 @@ def emit_java(program, *, effect_manifest=None):
            '  private static final class Heap {',
            '    int sequence=0, elements=0; final java.util.List<Object> events=new java.util.ArrayList<>();',
            '    java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effects=java.util.Map.of();',
+           '    java.util.Map<String,Object> globals=new java.util.HashMap<>();',
            '    void log(Object... event) { if (events.size()>=100000) throw new IllegalStateException("RESOURCE_LIMIT"); events.add(java.util.List.of(event)); }',
            '    Obj allocate(String type, String[] keys, Object[] values) { if (sequence>=10000) throw new IllegalStateException("RESOURCE_LIMIT"); Obj obj=new Obj(++sequence); for (int i=0;i<keys.length;i++) obj.fields.put(keys[i],values[i]); log("allocate",obj.id,type); return obj; }',
            '    Object load(Obj obj, String field) { java.util.Objects.requireNonNull(obj); log("load",obj.id,field); return obj.fields.get(field); }',
@@ -252,6 +265,28 @@ def emit_java(program, *, effect_manifest=None):
             lines.append('    if (artifacts.get('+symbol+')==null || !_sha(artifacts.get('+symbol+')).equals('+digest+')) throw new IllegalArgumentException("adapter integrity failure");')
             lines.append('    if (adapters.get('+symbol+')==null) throw new IllegalArgumentException("invalid adapter"); out.put('+symbol+', adapters.get('+symbol+'));')
         lines.extend(['    return java.util.Map.copyOf(out);','  }'])
+    if global_manifest is not None:
+        import hashlib
+        contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
+        lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
+          '  private static Object _globalCheck(String name,Object value) {'])
+        for declaration in global_manifest['globals']:
+            name=java_string(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False)
+            lines.append('    if (name.equals('+name+')) {')
+            if nullable: lines.append('      if (value==null) return null;')
+            if kind in ('bool','i32','i64'):
+                typ={'bool':'Boolean','i32':'Integer','i64':'Long'}[kind];lines.append('      if (!(value instanceof '+typ+')) throw new IllegalArgumentException("invalid global value"); return value;')
+            elif kind=='text': lines.append('      if (!(value instanceof String s) || s.length()>1000000) throw new IllegalArgumentException("invalid global value"); return value;')
+            elif kind=='bytes': lines.append('      if (!(value instanceof byte[] b) || b.length>1000000) throw new IllegalArgumentException("invalid global value"); return b.clone();')
+            else: lines.append('      if (!(value instanceof int[] a) || a.length>1000000) throw new IllegalArgumentException("invalid global value"); for(int n:a) if(n<0 || n>1114111) throw new IllegalArgumentException("invalid global value"); return a.clone();')
+            lines.append('    }')
+        lines.extend(['    throw new IllegalArgumentException("unknown global");','  }',
+          '  public static Project newProject(java.util.Map<String,Object> initial) { if(initial==null || initial.size()!='+str(len(global_manifest['globals']))+') throw new IllegalArgumentException("invalid globals"); Heap h=new Heap();'])
+        for declaration in global_manifest['globals']:
+            name=java_string(declaration['name']);lines.append('    if (!initial.containsKey('+name+')) throw new IllegalArgumentException("missing global"); h.globals.put('+name+',_globalCheck('+name+',initial.get('+name+')));')
+        lines.extend(['    return new Project(h,'+java_string(contract)+');','  }',
+          '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(name,h.globals.get(name)); }',
+          '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(name,value); h.log("global_store",name); h.globals.put(name,value); }'])
     for fn in functions.values():
         result=typename(fn['returns']); params=[];scope={}
         for param in fn['params']:
@@ -262,6 +297,7 @@ def emit_java(program, *, effect_manifest=None):
     values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
     for op in inputs:
@@ -275,10 +311,13 @@ def emit_java(program, *, effect_manifest=None):
             arg=v(op['id']); check=arg+' != null' if op['type'].nullable else 'true'
             if not op['type'].nullable: lines.append('    if ('+arg+' == null) throw new IllegalArgumentException("invalid Unicode input");')
             lines.append('    if ('+check+') { if ('+arg+'.length > 1000000) throw new IllegalArgumentException("invalid Unicode input"); for (int point : '+arg+') if (point < 0 || point > 1114111) throw new IllegalArgumentException("invalid Unicode input"); }')
-    lines.append('    Heap _heap = new Heap();')
+    if global_manifest is not None: lines.append('    if (project==null || !project.contract.equals('+java_string(contract)+')) throw new IllegalArgumentException("invalid project state"); Heap _heap=project.heap; int eventStart=_heap.events.size();')
+    else: lines.append('    Heap _heap = new Heap();')
     if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([
                   '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
+    if global_manifest is not None:
+        lines=[line.replace('java.util.List.copyOf(_heap.events)', 'java.util.List.copyOf(_heap.events.subList(eventStart,_heap.events.size()))') for line in lines]
     return '\n'.join(lines)+'\n'
