@@ -38,7 +38,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
     parameter_types={node['id']:[item.get('type',{}).get('qualType') for item in node.get('inner',[]) if item.get('kind')=='ParmVarDecl'] for node in tree.get('inner',[]) if node.get('kind')=='FunctionDecl' and 'id' in node}
     pending=[tree];addressed_fields=set()
     while pending:
@@ -109,6 +109,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if result_type not in mapping: fail('UNSUPPORTED_FEATURE','C return type')
         try: kinds=[mapping[x['type']['qualType']] for x in params]
         except KeyError: fail('UNSUPPORTED_FEATURE','C parameter type')
+        if 'unit' in kinds: fail('UNSUPPORTED_FEATURE','C unit parameter')
         if len(params)>64: fail('RESOURCE_LIMIT','C parameter count')
         decls.append((node,name,kinds,mapping[result_type]))
         if bodies:
@@ -484,6 +485,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     args.append((value,t))
                 if [t for _,t in args]!=expected: fail('UNSUPPORTED_FEATURE','C argument conversion')
                 args=[(copy_struct(v,t,region),t) for v,t in args]
+                if ret=='unit': region.append({'op':'callUnit','callee':call_id,'args':[v for v,_ in args]});return None,'unit'
                 value=ident();region.append({'op':'call','id':value,'callee':call_id,'args':[v for v,_ in args]});return value,ret
             if kind=='UnaryOperator' and n.get('opcode')=='-' and len(children)==1 and children[0].get('kind')=='IntegerLiteral':
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
@@ -506,10 +508,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if len(children)!=1: fail('UNSUPPORTED_FEATURE','C block form')
                 return statement(children[0],depth+1)
             region=[];children=n.get('inner',[])
-            if n.get('kind')=='ReturnStmt' and len(children)==1:
+            if n.get('kind')=='ReturnStmt' and not children and returns=='unit': region.append({'op':'returnUnit'})
+            elif n.get('kind')=='ReturnStmt' and len(children)==1:
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
-                region.append({'op':'return','value':copy_struct(value,t,region)})
+                region.append({'op':'returnUnit'} if t=='unit' else {'op':'return','value':copy_struct(value,t,region)})
             elif n.get('kind')=='IfStmt' and len(children)==3:
                 condition,t=expr(children[0],region,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C truthiness conversion')
@@ -532,6 +535,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 loop={'kind':'loop','condition':test or None,'body':cfg_record(body_node,depth+1),'post':cfg_record(post,depth+1) if post else {'kind':'sequence','items':[]}}
                 return {'kind':'sequence','items':prefix+[loop]}
             if kind=='BinaryOperator' and n.get('opcode')=='=': return {'kind':'local','source':n}
+            if kind=='CallExpr': return {'kind':'local','source':n}
             if kind=='CompoundAssignOperator' and n.get('opcode') in ('+=','-=','*=','/=','%=') or kind=='UnaryOperator' and n.get('opcode') in ('++','--'): return {'kind':'local','source':n}
             if kind=='CXXOperatorCallExpr': return {'kind':'local','source':n}
             if kind=='NullStmt': return {'kind':'sequence','items':[]}
@@ -544,10 +548,13 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def cfg_leaf(item,local,depth):
             current[0]=local;n=item['source'];kind=n.get('kind');children=n.get('inner',[]);region=[]
             if kind=='ReturnStmt':
+                if not children and returns=='unit': return [{'op':'returnUnit'}]
                 if len(children)!=1: fail('UNSUPPORTED_FEATURE','C return')
                 value,t=expr(children[0],region)
                 if t!=returns: fail('UNSUPPORTED_FEATURE','C return conversion')
-                region.append({'op':'return','value':copy_struct(value,t,region)});return region
+                region.append({'op':'returnUnit'} if t=='unit' else {'op':'return','value':copy_struct(value,t,region)});return region
+            if kind=='CallExpr':
+                expr(n,region);return region
             if kind=='VarDecl':
                 typ=mapping.get(n.get('type',{}).get('qualType'));name=n.get('id')
                 if typ is None or not isinstance(name,str) or name in local or len(children)!=1 or n.get('storageClass') is not None: fail('UNSUPPORTED_FEATURE','C local declaration')
@@ -669,7 +676,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             item=pending.pop()
             if item.get('kind') in ('WhileStmt','ForStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
-        lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 else statement(body)
+        lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 or returns=='unit' else statement(body)
+        if returns=='unit': lowered.append({'op':'returnUnit'})
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':prelude+lowered})
     entry=entries[0];fid,kinds,returns=signatures[entry['id']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];result=ident()
     classes=[{'id':nominal,'name':name,'fields':sorted([{'name':field,'type':descriptor('cell:'+kind if boxed else kind)} for field,kind,_,boxed in fields],key=lambda item:item['name'])} for name,(nominal,fields) in structs.items()]
@@ -677,4 +685,6 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         name='__C_cell_'+kind
         while name in structs: name='_'+name
         classes.append({'id':nominal,'name':name,'fields':[{'name':'value','type':descriptor(kind)}]})
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
+    entry_call={'op':'callUnit','callee':fid,'args':[x['id'] for x in inputs]} if returns=='unit' else {'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]}
+    finish={'op':'returnUnit'} if returns=='unit' else {'op':'return','value':result}
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted(classes,key=lambda item:item['id']),'instructions':pointer_definitions+functions+inputs+[entry_call,finish]})
