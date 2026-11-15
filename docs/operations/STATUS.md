@@ -2027,3 +2027,5 @@ P now supports invocation-scoped user function values with validated receiver/pa
 Java and Go generation now supports the invocation-scoped user function value/call profile. A small object-method example with mutable captured state and a dynamic argument compiled and ran in both. General function bodies, Symbol.iterator, shared project lifetime and other targets remain open.
 
 Ruby and Dart generation now includes invocation-scoped user function values and calls. A small mutable-capture and dynamic-argument object-method example ran in each. General function bodies, Symbol.iterator and shared lifetime remain open.
+
+Swift generation now supports invocation-scoped user function values and calls. A mutable-capture and dynamic-argument object-method example ran. Generated callback closures hold the heap weakly to reduce ownership cycles; captured objects may still form reference cycles under Swift ARC, so reclamation is not proven. General function bodies, Symbol.iterator, shared lifetime and other targets remain open.
