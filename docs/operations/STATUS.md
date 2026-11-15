@@ -2033,3 +2033,5 @@ Swift generation now supports invocation-scoped user function values and calls. 
 C/C++ and AMD64-via-C now generate the invocation-scoped user function value/call profile using typed trampolines and context-owned captures. A mutable-capture and dynamic-argument object-method example compiled and ran under C/C++; AMD64 assembly generation succeeded without execution. Capture memory is retained until context release; general function bodies, Symbol.iterator and shared lifetime remain open.
 
 Kotlin and C# source generation includes invocation-scoped user function values and calls. Only generation was checked; local compilers are unavailable. General function bodies, Symbol.iterator and shared project lifetime remain open.
+
+PHP and Lua source generation includes invocation-scoped user function values and calls. Only generation was checked; neither runtime is locally available. General function bodies, Symbol.iterator and shared lifetime remain open.
