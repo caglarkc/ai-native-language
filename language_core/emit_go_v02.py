@@ -19,7 +19,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
@@ -525,7 +525,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         for declaration in global_manifest['globals']:
             name=go_string(declaration['name']);kind=declaration['type']['kind']
             if kind=='dynamic':
-                lines.append('  case '+name+': var d Dynamic; switch x:=value.(type) { case Dynamic: d=x; case *DynamicHandle: if x==nil { panic("invalid dynamic global") }; d=x.value; default: panic("invalid dynamic global") }; switch d.tag { case '+go_string(repr(Type('jsnull')))+', '+go_string(repr(Type('jsundefined')))+': if d.value!=nil { panic("invalid nullish global") }; return d; case '+go_string(repr(Type('jsobject')))+', '+go_string(repr(Type('jsfunction')))+': heap.jsKind(d); return d; case '+go_string(repr(Type('text')))+': x,ok:=d.value.(*Text); if !ok || x==nil || len(x.Units)>1000000 { panic("invalid text global") }; return Dynamic{tag:d.tag,value:&Text{Units:append([]uint16{},x.Units...)}} }; checked:=_dictionaryValue("dynamic",d).(Dynamic); if o,ok:=checked.value.(*Obj); ok && o.owner!=heap { panic("foreign dynamic object") }; return checked')
+                constraint='' if declaration.get('constraint')!='js-object-or-nullish' else 'if d.tag!='+go_string(repr(Type('jsobject')))+' && d.tag!='+go_string(repr(Type('jsnull')))+' && d.tag!='+go_string(repr(Type('jsundefined')))+' { panic("JavaScript object global constraint") }; '
+                lines.append('  case '+name+': var d Dynamic; switch x:=value.(type) { case Dynamic: d=x; case *DynamicHandle: if x==nil { panic("invalid dynamic global") }; d=x.value; default: panic("invalid dynamic global") }; '+constraint+'switch d.tag { case '+go_string(repr(Type('jsnull')))+', '+go_string(repr(Type('jsundefined')))+': if d.value!=nil { panic("invalid nullish global") }; return d; case '+go_string(repr(Type('jsobject')))+', '+go_string(repr(Type('jsfunction')))+': heap.jsKind(d); return d; case '+go_string(repr(Type('text')))+': x,ok:=d.value.(*Text); if !ok || x==nil || len(x.Units)>1000000 { panic("invalid text global") }; return Dynamic{tag:d.tag,value:&Text{Units:append([]uint16{},x.Units...)}} }; checked:=_dictionaryValue("dynamic",d).(Dynamic); if o,ok:=checked.value.(*Obj); ok && o.owner!=heap { panic("foreign dynamic object") }; return checked')
             else:
                 typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
                 bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''

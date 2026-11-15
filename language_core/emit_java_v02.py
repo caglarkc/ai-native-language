@@ -28,7 +28,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest)
+        validate_global_manifest(program,global_manifest,allow_constraints=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
@@ -555,6 +555,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
             if nullable: lines.append('      if (value==null) return null;')
             if kind=='dynamic':
                 lines.append('      if (value instanceof DynamicHandle handle) value=handle.value; if (!(value instanceof Dynamic d)) throw new IllegalArgumentException("invalid dynamic global");')
+                if declaration.get('constraint')=='js-object-or-nullish': lines.append('      if (!java.util.Set.of('+', '.join(java_string(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+').contains(d.tag)) throw new IllegalArgumentException("JavaScript object global constraint");')
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('jsnull')))+') || d.tag.equals('+java_string(repr(Type('jsundefined')))+')) { if(d.value!=null) throw new IllegalArgumentException("invalid nullish global"); return d; }')
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('jsobject')))+') || d.tag.equals('+java_string(repr(Type('jsfunction')))+')) { heap.jsKind(d); return d; }')
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('text')))+')) { if(!(d.value instanceof String)) throw new IllegalArgumentException("invalid text global"); return d; }')

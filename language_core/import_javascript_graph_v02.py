@@ -97,7 +97,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'}
                 if kind=='dynamic': binding['objectOnly']=True
-                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsnull'} if kind=='dynamic' else value if kind=='bool' else str(value)})
+                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsnull'} if kind=='dynamic' else value if kind=='bool' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     for path in names:

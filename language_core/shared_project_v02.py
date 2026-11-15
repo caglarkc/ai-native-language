@@ -15,7 +15,8 @@ def decode_initial_state(state):
     if not isinstance(state,dict) or set(state)!={'format','globals'} or state['format']!='0.1' or not isinstance(state['globals'],list): fail('INVALID_FORMAT','stored global state')
     declarations=[];initial={};names=[]
     for item in state['globals']:
-        if not isinstance(item,dict) or set(item)!={'name','type','initial'}: fail('INVALID_FORMAT','stored global declaration')
+        if not isinstance(item,dict) or set(item) not in ({'name','type','initial'},{'name','type','initial','constraint'}): fail('INVALID_FORMAT','stored global declaration')
+        if 'constraint' in item and (item['constraint']!='js-object-or-nullish' or item['type']!={'kind':'dynamic'}): fail('INVALID_FORMAT','global constraint')
         name=item['name'];t=_type(item['type']);v=item['initial']
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
         if t.kind=='dynamic' and isinstance(v,dict) and set(v)=={'kind'} and v['kind'] in ('jsnull','jsundefined'):
@@ -37,7 +38,7 @@ def decode_initial_state(state):
             v=n
         elif t.kind=='bool' and type(v) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','stored global initializer')
-        names.append(name);declarations.append({'name':name,'type':item['type']});initial[name]=v
+        names.append(name);declarations.append({'name':name,'type':item['type'],**({'constraint':item['constraint']} if 'constraint' in item else {})});initial[name]=v
     if names!=sorted(set(names)): fail('INVALID_FORMAT','stored global ordering')
     return {'format':'0.1','globals':declarations},initial
 
@@ -52,14 +53,17 @@ class SharedProject:
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
-        self._types={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();classes={};parents={}
+        if 'state' in collection and decode_initial_state(collection['state'])[0]!=manifest: fail('INCOMPATIBLE_BUNDLE','stored global contract')
+        self._types={};self._constraints={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();classes={};parents={}
         for declaration in manifest['globals']:
-            if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
+            if not isinstance(declaration,dict) or set(declaration) not in ({'name','type'},{'name','type','constraint'}): fail('INVALID_FORMAT','global declaration')
+            if 'constraint' in declaration and (declaration['constraint']!='js-object-or-nullish' or declaration['type']!={'kind':'dynamic'}): fail('INVALID_FORMAT','global constraint')
             name=declaration['name']
             if not isinstance(name,str) or not name or len(name.encode('utf-8'))>4096 or name in self._types: fail('INVALID_FORMAT','global name')
             t=_type(declaration['type'])
             if t.kind=='unit': fail('INVALID_FORMAT','global type')
             self._types[name]=t
+            if 'constraint' in declaration: self._constraints[name]=declaration['constraint']
         if set(initial_values)!=set(self._types): fail('INVALID_FORMAT','global initial values')
         for module in collection['modules']:
             for entry in module['exports']:
@@ -90,11 +94,15 @@ class SharedProject:
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
-            self._check_value(t,initial_values[name])
+            self._check_global(name,t,initial_values[name])
             self._values[name]=initial_values[name]
         if 'initializers' in collection:
             results=self.initialize(collection['initializers'])
             if results and results[-1][0].kind=='throw': fail('INITIALIZATION_FAILED',str(results[-1][0].value))
+    def _check_global(self,name,t,value):
+        from .values_v02 import DynamicValue
+        if self._constraints.get(name)=='js-object-or-nullish' and (not isinstance(value,DynamicValue) or value.type.kind not in ('jsobject','jsnull','jsundefined')): fail('INVALID_INPUT','JavaScript object global constraint')
+        self._check_value(t,value)
     def _check_value(self,t,value):
         from .values_v02 import DynamicValue, bounded_bigint
         self.heap._check(t,value)
@@ -208,7 +216,7 @@ class SharedProject:
         self.heap._log(('global_load',name));return self._values[name]
     def write(self,name,t,value):
         if self._types.get(name)!=t: fail('INCOMPATIBLE_BUNDLE','global contract')
-        self._check_value(t,value)
+        self._check_global(name,t,value)
         self.heap._log(('global_store',name));self._values[name]=value
     def _effect_handlers(self,key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions):
         classes,instructions=self._entries[key];bindings=(effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
@@ -281,12 +289,15 @@ class SharedProject:
     def globals(self): return copy.deepcopy(self._values)
 
 
-def validate_global_manifest(program,manifest):
+def validate_global_manifest(program,manifest,*,allow_constraints=False):
     """Check every P global operation against an explicit type contract."""
     if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list): fail('INVALID_FORMAT','global manifest')
     declared={}
     for item in manifest['globals']:
-        if not isinstance(item,dict) or set(item)!={'name','type'} or not isinstance(item['name'],str) or not item['name'] or item['name'] in declared: fail('INVALID_FORMAT','global declaration')
+        if not isinstance(item,dict) or set(item) not in ({'name','type'},{'name','type','constraint'}) or not isinstance(item['name'],str) or not item['name'] or item['name'] in declared: fail('INVALID_FORMAT','global declaration')
+        if 'constraint' in item:
+            if item['constraint']!='js-object-or-nullish' or item['type']!={'kind':'dynamic'}: fail('INVALID_FORMAT','global constraint')
+            if not allow_constraints: fail('UNSUPPORTED_FEATURE','target global constraint')
         declared[item['name']]=_type(item['type'])
     _,instructions=materialize(program);stack=[instructions]
     while stack:
@@ -301,7 +312,8 @@ def validate_global_manifest(program,manifest):
 def validate_project_state(state,manifest,classes,parents=None):
     if not isinstance(state,SharedProject): fail('INVALID_FORMAT','shared project state')
     declared={item['name']:_type(item['type']) for item in manifest['globals']}
-    if declared!=state._types: fail('INCOMPATIBLE_BUNDLE','global contract')
+    constraints={item['name']:item['constraint'] for item in manifest['globals'] if 'constraint' in item}
+    if declared!=state._types or constraints!=state._constraints: fail('INCOMPATIBLE_BUNDLE','global contract')
     if any(state.heap._classes.get(name)!=fields for name,fields in classes.items()): fail('INCOMPATIBLE_BUNDLE','shared class contract')
     if parents is not None and any(state.heap._parents.get(name)!=parent for name,parent in parents.items()): fail('INCOMPATIBLE_BUNDLE','shared parent contract')
     return state
