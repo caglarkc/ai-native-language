@@ -37,6 +37,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         if op['op'] in ('return','returnUnit','throw','throwValue'): return True
@@ -49,6 +50,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -56,7 +58,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False,returns=None,error_label=None,return_label=None):
         nonlocal sequence
         out=[]
@@ -83,6 +85,15 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                     else: out.append(indent+'return _zero();')
                 else: out.append(indent+('return '+v(op['value'])+';' if kind=='return' else 'return;'))
                 continue
+            if kind=='stateScope':
+                out.append(indent+'{')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'  '+typename(slot['type'])+' _s'+slot['id']+' = '+v(slot['initial'])+';')
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label));out.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = _s'+op['slot']+';');continue
+            if kind=='stateSet':
+                out.append(indent+'_s'+op['slot']+' = '+v(op['value'])+';');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C nonterminal throw')
                 out.append(indent+'_ctx->exception = '+v(op['value'])+'; _ctx->error = '+v(op['value'])+'->type;');out.append(guard(indent));continue

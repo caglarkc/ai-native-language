@@ -1115,3 +1115,5 @@ Ruby, PHP, C# and Kotlin bounded source paths now also select the CFG lowering f
 The Dart analyzer-backed source path now uses cleanup state cells for assignments to existing locals in try/finally, while declarations within those regions and catch clauses remain rejected. A no-loop Dart source example returned 42 in P and generated Dart. Broader Dart semantics and completion cases remain unverified.
 
 Rust source generation now supports lexical state cells in regions that do not need a CFG jump. Abrupt CFG jump and return through try remain explicitly unsupported; nested state scopes are included when detecting the latter. A hand-built P state-scope example evaluated to 42 and Rust source was generated; rustc is unavailable, so the generated code is unverified.
+
+C and C++ source generators now support lexical state cells in regions without abrupt CFG jumps. A hand-built state-scope P program returned 42 and compiled/executed with local clang and clang++; CFG jump remains explicitly unsupported, so cleanup jump state is not yet available in these targets. Full completion and broader verification remain outstanding.
