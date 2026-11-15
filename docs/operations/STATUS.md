@@ -288,3 +288,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python Unicode importer: döngü dışındaki if/else yerel yeniden atamalarında devam kodu dallara çoğaltılarak bağlanır; iki dalda `A!`/`A?` Python adapter temel smoke geçti. Kontrol genişletmesi sınırlandırıldı; loop içinde dal ataması, while-else, break/continue ve sınırsız Python int hâlâ açık.
 
 - JavaScript P/0.2 kaynak importer başlangıcı: manifestte açık i32/boolean imza, tam dosya tek function/return kapalı grammar, identity/literal, eşitlik/sıralama, bool not ve `(a +/- b) | 0`; -0 dışı i32 Number input sözleşmesi. i32 taşma ve return-newline ret temel smoke geçti. Genel JS parser, modül/objeler/floating Number ve diğer kaynak diller açık.
+
+- Root index üzerinden kimliksiz P/0.2 effect insert/replace/delete ve süreç içi BoundProject (bağlı paket oku → revision edit → paket → bound emitter) eklendi. Source→binary→instruction edit→binary→Python bound emit temel smoke ve root store replace smoke geçti. BoundProject ledger/geçmişi binary paketine yazmaz, yeniden açma/crash/concurrency garantisi yoktur; veri/provenance bağı ayrı ve kapsamlı test not_run.

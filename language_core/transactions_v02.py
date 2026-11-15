@@ -70,6 +70,20 @@ class MemoryProject:
                     result=copy.deepcopy(body['program'])
                     if not isinstance(result,dict) or result.get('programId')!=p['programId'] or result.get('revision')!=p['revision']: fail('INVALID_PROGRAM','program identity')
                     p=result;continue
+                if kind in ('insertRootInstruction','replaceRootInstruction','deleteRootInstruction'):
+                    if target!=p['programId'] or digest(p)!=edit['expectedHash']: fail('CONFLICT','root precondition')
+                    keys={'index'} if kind=='deleteRootInstruction' else {'index','instruction'}
+                    if not isinstance(body,dict) or set(body)!=keys or type(body['index']) is not int: fail('INVALID_PROGRAM','root edit payload')
+                    index=body['index'];limit=len(p['instructions'])
+                    if not 0<=index<(limit+1 if kind=='insertRootInstruction' else limit): fail('INVALID_PROGRAM','root instruction index')
+                    if kind=='deleteRootInstruction': p['instructions'].pop(index);continue
+                    instruction=body['instruction']
+                    if not isinstance(instruction,dict): fail('INVALID_PROGRAM','root instruction payload')
+                    if kind=='replaceRootInstruction':
+                        if instruction.get('id')!=p['instructions'][index].get('id'): fail('INVALID_PROGRAM','replacement identity')
+                        p['instructions'][index]=copy.deepcopy(instruction)
+                    else: p['instructions'].insert(index,copy.deepcopy(instruction))
+                    continue
                 if kind=='replaceClass':
                     found=[cls for cls in p['classes'] if cls['id']==target]
                     if len(found)!=1 or digest(found[0])!=edit['expectedHash']: fail('CONFLICT','class precondition')
