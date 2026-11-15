@@ -2079,3 +2079,5 @@ C/C++ now emit the iterator throw guard, and the small body-call failure/failing
 Kotlin and C# source generation now includes the iterator throw guard. Generation succeeded for a small failing body and failing close; compilers remain unavailable, so emitted compilation and precedence are unverified.
 
 PHP, Lua and R source generation now includes the iterator throw guard and distinguishes their language throw signals from internal control signals. Small sources generated successfully; the runtimes are unavailable locally, so execution and distinct-error precedence remain unverified.
+
+Rust source generation now includes the iterator throw guard. This target distinguishes return/jump completions but shares error strings between runtime failures and typed throws; guarded programs with arbitrary exception values, external effects or colliding reserved throw names are explicitly rejected. Source generation for the guarded example succeeded for all 17 targets, including AMD64 assembly generation. Rust borrow-checking, unavailable runtime execution, assembly execution and comprehensive equivalence remain unverified.

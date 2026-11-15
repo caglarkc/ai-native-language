@@ -39,7 +39,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     def terminal(region):
         if not region: return False
         op=region[-1]
-        if op['op']=='stateScope': return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
@@ -49,7 +49,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
-            if k=='stateScope' and contains_return(op['body']): return True
+            if k in ('stateScope','jsIteratorGuardThrow') and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -62,9 +62,18 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_control=True
+            if item.get('op') in ('cfgJump','jsIteratorGuardThrow') or item.get('op')=='try' and contains_return([item]): has_control=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
+    pending=[instructions];has_guard=False;ambiguous_guard_errors=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='jsIteratorGuardThrow': has_guard=True
+            if item.get('op') in ('throwValue','effectCall') or item.get('op')=='throw' and item.get('type') in ('RESOURCE_LIMIT','INVALID_INPUT','UNSUPPORTED_FEATURE'): ambiguous_guard_errors=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    if has_guard and ambiguous_guard_errors: fail('UNSUPPORTED_FEATURE','Rust iterator guard cannot classify arbitrary external error payloads')
     has_exception=has_exception or has_control
     variants={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','address':'Address','dynamic':'Dynamic','exception':'Exception','jsobject':'JSObject','jsiterator':'JSIterator'}
     def wrap(t,value): return 'Value::'+variants[t.kind]+'('+value+'.clone())'
@@ -110,6 +119,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust 0.2 nonterminal throw')
                 out.append(indent+'return Err('+rust_string(op['type'])+('.into()' if has_exception else '')+');');continue
+            if kind=='jsIteratorGuardThrow':
+                sequence+=1;uid=str(sequence);out.append(indent+'let _iteratorPending'+uid+': Result<(),PError> = (|| {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'    Ok(())');out.append(indent+'})();');out.append(indent+'if let Err(_iteratorError'+uid+') = _iteratorPending'+uid+' {');out.append(indent+'    if matches!(&_iteratorError'+uid+', PError::Return(_) | PError::Jump(_, _)) || matches!(_iteratorError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_iteratorError'+uid+'); }');out.append(indent+'    if let Err(_closeError'+uid+') = _js_iterator_close(_heap, '+v(op['iterator'])+') { if matches!(_closeError'+uid+'.kind(), "RESOURCE_LIMIT" | "INVALID_INPUT" | "UNSUPPORTED_FEATURE") { return Err(_closeError'+uid+'); } }');out.append(indent+'    return Err(_iteratorError'+uid+');');out.append(indent+'}');continue
             if kind=='try':
                 if not has_control and contains_return([op]): fail('UNSUPPORTED_FEATURE','Rust return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'let mut _pending'+uid+': Result<(),String> = (|| {')
