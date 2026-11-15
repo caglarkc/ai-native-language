@@ -8,7 +8,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_csharp(program):
+def emit_csharp(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -116,7 +121,12 @@ def emit_csharp(program):
                 out.extend([indent+'    default: throw new System.InvalidOperationException("invalid CFG program counter");',indent+'  }',indent+'}',indent+'_end'+uid+':;'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];args=[]
+                for arg,param in zip(op['args'],op['params']): args.append('(int[])'+v(arg)+'.Clone()' if param.kind=='bytes' else v(arg))
+                expression=cast(t,'_effectValue(_heap.Effects['+string_literal(op['symbol'])+'](new object[]{'+', '.join(args)+'}), '+string_literal(t.kind)+')')
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value']
                 expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
@@ -162,6 +172,7 @@ def emit_csharp(program):
            '  private sealed class Arr { public int Id; public object[] Values; }',
            '  private sealed class Heap {',
            '    private int sequence=0, elements=0; public System.Collections.Generic.List<object> Events = new System.Collections.Generic.List<object>();',
+           '    public System.Collections.Generic.Dictionary<string,System.Func<object[],object>> Effects = new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();',
            '    private void Log(params object[] ev) { if (Events.Count>=100000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); Events.Add(ev); }',
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
@@ -183,12 +194,21 @@ def emit_csharp(program):
            '  private static int[] _unicodeAt(int[] s, int i) { long index=i; if (index<0) index+=s.Length; if (index<0 || index>=s.Length) throw new PThrow("python.IndexError"); return new int[]{s[(int)index]}; }',
            '  private static int _div32(int a, int b) { if (b == 0) throw new System.DivideByZeroException(); return a == int.MinValue && b == -1 ? int.MinValue : a / b; }',
            '  private static long _div64(long a, long b) { if (b == 0) throw new System.DivideByZeroException(); return a == long.MinValue && b == -1 ? long.MinValue : a / b; }']
+    if effect_manifest is not None:
+        lines.append('  private static object _effectValue(object x,string kind) { if (kind=="bool" && x is bool || kind=="i32" && x is int || kind=="i64" && x is long) return x; var b=x as int[]; if(kind=="bytes" && b!=null && b.Length<=1000000) { foreach(var v in b) if(v<0 || v>255) throw new System.ArgumentException("invalid effect result"); return (int[])b.Clone(); } throw new System.ArgumentException("invalid effect result"); }')
+        lines.append('  private static System.Collections.Generic.Dictionary<string,System.Func<object[],object>> _bindEffects(System.Collections.Generic.Dictionary<string,byte[]> artifacts,System.Collections.Generic.Dictionary<string,System.Func<object[],object>> adapters,System.Collections.Generic.HashSet<string> permissions) {')
+        lines.append('    if(artifacts==null || adapters==null || permissions==null || artifacts.Count!='+str(len(effect_manifest['effects']))+' || adapters.Count!='+str(len(effect_manifest['effects']))+') throw new System.ArgumentException("invalid effect bindings"); var result=new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();')
+        for effect in effect_manifest['effects']:
+            symbol=string_literal(effect['symbol']);permission=string_literal(effect['permission']);digest=string_literal(effect['artifactSha256'])
+            lines.append('    if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); result.Add('+symbol+',adapters['+symbol+']);')
+        lines.extend(['    return result;', '  }'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(typename(param['type'])+' '+v(param['id']))
         lines.append('  private static '+typename(fn['returns'])+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private static object _execute(Heap _heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
+    if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
     for op in inputs:
         arg=v(op['id']);kind=op['type'].kind
@@ -199,5 +219,7 @@ def emit_csharp(program):
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>255) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
             if kind=='unicode':
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
-    lines.extend(['    var _heap = new Heap();', '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
+    lines.append('    var _heap = new Heap();')
+    if effect_manifest is not None: lines.append('    _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', '  }', '}'])
     return '\n'.join(lines)+'\n'
