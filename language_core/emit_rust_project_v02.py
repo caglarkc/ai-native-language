@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 
 def emit_rust_project(collection):
-    validate_collection(collection);validate_shared_classes(collection)
+    validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
     for module in collection['modules']:
@@ -90,5 +90,11 @@ def emit_rust_project(collection):
     api.extend(['pub fn array_handle(project:&Project,array:Rc<RefCell<Arr>>)->Result<ArrayHandle,String> { if !project.heap.borrow().arrays.iter().any(|x| Rc::ptr_eq(x,&array)) { return Err("INVALID_INPUT".into()) } Ok(ArrayHandle{owner:project.heap.clone(),value:array}) }',
       'pub fn new_array(project:&Project,kind:&str,items:Vec<Value>)->Result<ArrayHandle,String> { if !["bool","i32","i64","f64","dynamic"].contains(&kind) || items.iter().any(|v| !_owned_value(project,kind,v)) { return Err("INVALID_INPUT".into()) } { let h=project.heap.borrow(); if h.sequence+1>10000 || h.elements+items.len()>1000000 || h.events.len()+items.len()+1>100000 { return Err("RESOURCE_LIMIT".into()) } } let array=project.heap.borrow_mut().array_new(kind.to_string(),items.len() as i32).map_err(|_| "INVALID_INPUT".to_string())?; for (i,v) in items.into_iter().enumerate() { project.heap.borrow_mut().array_store(&array,i as i32,v).map_err(|_| "INVALID_INPUT".to_string())?; } Ok(ArrayHandle{owner:project.heap.clone(),value:array.ok_or("INVALID_INPUT")?}) }',
       'pub fn array_items(project:&Project,handle:&ArrayHandle)->Result<Vec<Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let values=handle.value.borrow().values.clone(); Ok(values) }'])
-    init='\npub fn new_initialized_project()->Result<Project,String> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  new_project(initial)\n}\n'
+    startup=[]
+    for step in collection.get('initializers',[]):
+        call=names[step['module']+'::'+step['name']]
+        startup.append('  '+call+'(&p).result?;')
+    if startup: prefix=prefix.replace('pub fn new_project(', 'fn new_project(',1)
+    error_type='PError' if startup and 'pub enum PError' in prefix else 'String'
+    init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?;\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
