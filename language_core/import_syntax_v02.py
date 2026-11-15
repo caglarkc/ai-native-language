@@ -44,7 +44,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
     class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={}
     def check_type(node):
-        name=text(node);kind=('class:'+name if name in class_specs else _PROFILES[language].get(name))
+        name=text(node)
+        if language=='rust' and node['type']=='reference_type':
+            inner=field(node,'type');name=text(inner);prefix=raw[node['start']:inner['start']].decode('utf-8')
+            if name not in class_specs or prefix not in ('&','&mut '): fail('UNSUPPORTED_FEATURE','Rust reference type')
+            return ('borrow_mut:' if prefix=='&mut ' else 'borrow:')+name
+        kind=('class:'+name if name in class_specs else _PROFILES[language].get(name))
         if kind is None: fail('UNSUPPORTED_FEATURE','source primitive type')
         return kind
     units=children(root)
@@ -257,6 +262,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         entry_name=records[0]['name']
     selected=[x for x in records if x['owner'] is None and x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
+    if any(t and t.startswith(('borrow:','borrow_mut:')) for _,t in selected[0]['params']): fail('UNSUPPORTED_FEATURE','Rust reference entry ABI')
     if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -274,7 +280,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     else: issued.add(program_id)
     revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set()
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind[6:]],'nullable':False} if kind.startswith('class:') else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':kind}
+    def rust_nominal(kind):
+        return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
@@ -348,7 +356,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if language=='rust' and kind=='field_expression':
             target=field(node,'value');member=field(node,'field')
             if member['type']!='field_identifier' or raw[target['end']:member['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Rust field access')
-            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            receiver,t=expression(target,region,scope,depth+1);name=text(member);fields=class_specs.get(rust_nominal(t),[])
             match=[item for item in fields if item[0]==name]
             if not match: fail('UNRESOLVED_BINDING','Rust struct field')
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
@@ -522,11 +530,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if name not in operations:
                 if receiver['type'] not in ('identifier','self'): fail('UNSUPPORTED_FEATURE','Rust borrowed method receiver')
                 obj,obj_type=expression(receiver,region,scope,depth+1)
-                if not obj_type.startswith('class:'): fail('UNRESOLVED_BINDING','Rust method receiver')
-                key=obj_type[6:]+'.'+name
+                if rust_nominal(obj_type) is None: fail('UNRESOLVED_BINDING','Rust method receiver')
+                key=rust_nominal(obj_type)+'.'+name
                 if key not in functions: fail('UNRESOLVED_BINDING','Rust instance method')
                 if rust_mutable_methods[key] and obj not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust mutable receiver')
-                values=[(obj,obj_type)]
+                values=[(obj,'class:'+rust_nominal(obj_type))]
                 for arg in children(field(node,'arguments')):
                     if rust_mutable_methods[key]:
                         pending=[arg]
@@ -602,15 +610,26 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if any(field[0]==name for field in class_specs[owner]): fail('UNSUPPORTED_FEATURE','Kotlin callable property')
                 if member in functions: key=member;parts.append(receiver)
             if name in scope or key not in functions: fail('UNRESOLVED_BINDING','source call target')
+            fid,expected,returns=functions[key];borrowed=set()
             for arg in children(arguments):
                 if arg['type'] in ('argument','value_argument'):
                     nested=children(arg)
                     if len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','source call argument form')
                     arg=nested[0]
+                if language=='rust' and borrowed:
+                    pending=[arg]
+                    while pending:
+                        node2=pending.pop();pending.extend(children(node2))
+                        if node2['type']=='identifier' and text(node2) in borrowed: fail('UNSUPPORTED_FEATURE','Rust overlapping call borrow')
+                if language=='rust' and arg['type']=='reference_expression':
+                    target_ref=field(arg,'value');prefix=raw[arg['start']:target_ref['start']].decode('utf-8')
+                    if target_ref['type']!='identifier' or prefix not in ('&','&mut ') or text(target_ref) not in scope: fail('UNSUPPORTED_FEATURE','Rust borrow argument')
+                    name_ref=text(target_ref);value,kind=scope[name_ref]
+                    if not kind.startswith('class:') or prefix=='&mut ' and value not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust borrow receiver')
+                    borrowed.add(name_ref);parts.append((value,('borrow_mut:' if prefix=='&mut ' else 'borrow:')+kind[6:]));continue
                 value,t=expression(arg,region,scope,depth+1)
                 if language=='rust' and t.startswith('class:'): value=rust_copy(value,t,region)
                 parts.append((value,t))
-            fid,expected,returns=functions[key]
             if [t for _,t in parts]!=expected: fail('INVALID_PROGRAM','source call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in parts]});return out,returns
         fail('UNSUPPORTED_FEATURE','source expression')
@@ -795,7 +814,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if target['type']=='field_expression':
                     instance=field(target,'value');member=field(target,'field')
                     if instance['type'] not in ('identifier','self') or member['type']!='field_identifier' or operator!='=': fail('UNSUPPORTED_FEATURE','Rust field assignment')
-                    obj,kind=expression(instance,region,scope,depth+1);fields=class_specs.get(kind[6:],[]) if kind.startswith('class:') else [];match=[f for f in fields if f[0]==text(member)]
+                    obj,kind=expression(instance,region,scope,depth+1);fields=class_specs.get(rust_nominal(kind),[]);match=[f for f in fields if f[0]==text(member)]
                     if obj not in mutable_refs or len(match)!=1: fail('UNSUPPORTED_FEATURE','Rust mutable field')
                     value,t=expression(value_node,region,scope,depth+1)
                     if t!=match[0][1]: fail('INVALID_PROGRAM','Rust field assignment type')
@@ -1092,7 +1111,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         fid,kinds,returns=functions[record['key']];scope={};params=[]
         for (name,_),kind in zip(record['params'],kinds):
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':descriptor(kind)})
-            if name=='@this' and record['receiverMutable'] or record['parameterMutable'].get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
+            if name=='@this' and record['receiverMutable'] or record['parameterMutable'].get(name,False) and kind.startswith('class:') or kind.startswith('borrow_mut:'): mutable_refs.add(value)
         body=record['body'];parts=children(body)
         if language=='rust' and body['type']=='block' and len(parts)>1:
             pending=[body];has_loop=False
