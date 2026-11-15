@@ -949,3 +949,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JavaScript/TypeScript graph initialization resolves zero-argument calls through named imports to the supplied function and executes them in the caller's module initialization order. A two-module JavaScript `setup()`/`read()` P smoke returned 42. Other call forms, general module effects, cycles and TypeScript execution validation remain open.
 
 - JavaScript/TypeScript module initializer calls may pass supported positional arguments to resolved local or named-import functions; private wrappers retain call evaluation order and source-name collision checks. Two-module JavaScript `setup((40 + 2)|0)` P smoke returned 42. General callable syntax, unmodeled effects, and TypeScript execution remain unsupported or unverified.
+
+- JavaScript/TypeScript module initialization preserves supported assignments to previously declared mutable module globals after a runtime initializer call as ordered private steps. A JavaScript `setup(); x = (x + 2)|0` P smoke returned 42. Unmodeled statements, initialization before declarations, arbitrary effects and TypeScript execution are not covered.

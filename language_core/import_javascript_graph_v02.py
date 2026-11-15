@@ -105,6 +105,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 call=decl['expression'];callee=call.get('callee',{})
                 if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
                 module_steps[path].append(copy.deepcopy(call));after_runtime=True;continue
+            if after_runtime and k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='AssignmentExpression':
+                assignment=decl['expression'];target=assignment.get('left',{})
+                if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
+                module_steps[path].append(copy.deepcopy(assignment));continue
             if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k=='ImportDeclaration': continue
             if k=='ExportNamedDeclaration':
@@ -163,6 +167,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     runtime_steps=[];synthetic_exports=set()
     for path in order:
         for call in module_steps[path]:
+            if call.get('type')=='AssignmentExpression':
+                internal='__p_init_assignment_'+hashlib.sha256((path+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
+                if (path,internal) in functions or internal in module_globals[path] or internal in aliases[path] or source_mentions(internal): fail('CONFLICT','JavaScript initializer name')
+                fn={'type':'FunctionDeclaration','id':{'type':'Identifier','name':internal},'params':[],'body':{'type':'BlockStatement','body':[{'type':'ExpressionStatement','expression':call},{'type':'ReturnStatement','argument':{'type':'Literal','value':0}}]}}
+                functions[(path,internal)]=fn;signatures[path][internal]={'params':[],'returns':'i32'}
+                exports[path][internal]=('function',(path,internal));synthetic_exports.add((path,internal));runtime_steps.append({'module':path,'name':internal});continue
             name=call['callee']['name']
             binding=aliases[path].get(name,('function',(path,name)))
             if binding[0]!='function' or binding[1] not in functions: fail('UNRESOLVED_BINDING','JavaScript initializer function')
