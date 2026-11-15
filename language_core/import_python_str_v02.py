@@ -115,7 +115,7 @@ def import_python(source,*,program_id=None,entry_name=None):
         for item in ast.walk(fn):
             if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
-        def statements(items,scope,depth=0):
+        def statements(items,scope,depth=0,*,branch=False,loop=False):
             if depth>64: fail('RESOURCE_LIMIT','statement depth')
             region=[]
             for item in items:
@@ -124,18 +124,35 @@ def import_python(source,*,program_id=None,entry_name=None):
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
-                    if depth and item.targets[0].id in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    name=item.targets[0].id
+                    if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    if loop and name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
                     value,t=expr(item.value,region,scope)
-                    scope[item.targets[0].id]=(value,t)
+                    if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
+                    scope[name]=(value,t)
                 elif isinstance(item,ast.AnnAssign) and isinstance(item.target,ast.Name) and item.value is not None:
-                    if depth and item.target.id in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    name=item.target.id
+                    if branch and name in scope: fail('UNSUPPORTED_FEATURE','branch reassignment')
+                    if loop and name not in scope: fail('UNSUPPORTED_FEATURE','uninitialized loop local')
                     value,t=expr(item.value,region,scope)
                     if annotation(item.annotation)!=t: fail('INVALID_PROGRAM','local annotation mismatch')
-                    scope[item.target.id]=(value,t)
+                    if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
+                    scope[name]=(value,t)
+                elif isinstance(item,ast.While):
+                    if branch or item.orelse: fail('UNSUPPORTED_FEATURE','Python loop branch or else')
+                    names=list(scope);state=[];inner={}
+                    for name in names:
+                        initial,t=scope[name];slot=ident();result=ident()
+                        state.append({'id':slot,'initial':initial,'result':result});inner[name]=(slot,t)
+                    condition=[];test,t=expr(item.test,condition,inner)
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    body_scope=dict(inner);body=statements(item.body,body_scope,depth+1,loop=True)
+                    region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
+                    for name,item_state in zip(names,state): scope[name]=(item_state['result'],scope[name][1])
                 elif isinstance(item,ast.If):
                     condition,t=expr(item.test,region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
-                    region.append({'op':'if','condition':condition,'then':statements(item.body,dict(scope),depth+1),'else':statements(item.orelse,dict(scope),depth+1)})
+                    region.append({'op':'if','condition':condition,'then':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)})
                 else: fail('UNSUPPORTED_FEATURE','Python str statement')
             return region
         body=statements(fn.body,scope);definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
