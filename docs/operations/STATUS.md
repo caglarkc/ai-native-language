@@ -2243,3 +2243,5 @@ P and generated Python/JS/TS now represent non-enumerable toString/valueOf intri
 Java and Go now generate the modeled primitive prototype toString/valueOf functions, including per-prototype identities, receiver checks and conservative numeric conversion limits. A Boolean wrapper toString example compiled and returned true in each. Other intrinsic descriptors, primitive Symbol and comprehensive equivalence remain open.
 
 Ruby and Dart now generate the modeled primitive prototype toString/valueOf functions and receiver checks. A Boolean wrapper toString example returned true in each runtime. Other intrinsic descriptors, numeric radix and f64 formatting, primitive Symbol and comprehensive equivalence remain open.
+
+Swift and Kotlin now generate the modeled primitive prototype toString/valueOf functions and receiver checks. Swift compiled and returned true for a Boolean wrapper example; Kotlin only generated source because its compiler was unavailable. Other intrinsic descriptors, numeric radix/f64 formatting, Symbol and broad equivalence remain open.
