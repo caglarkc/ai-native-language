@@ -144,7 +144,12 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if key not in virtual_wrappers:
                 wrapper=ident();inputs=[{'id':ident(),'type':{'kind':'ref','nominal':class_ids[child],'nullable':False}}]
                 inputs.extend({'id':ident(),'type':descriptor(t)} for t in params[1:]);result_id=ident()
-                wrapper_definitions.append({'op':'function','id':wrapper,'params':inputs,'returns':descriptor(result),'body':[{'op':'call','id':result_id,'callee':target,'args':[p['id'] for p in inputs]},{'op':'return','value':result_id}]})
+                if result=='unit':
+                    body=[{'op':'callUnit','callee':target,'args':[p['id'] for p in inputs]},{'op':'const','id':result_id,'type':{'kind':'bool'},'value':True},{'op':'return','value':result_id}]
+                    wrapper_returns={'kind':'bool'}
+                else:
+                    body=[{'op':'call','id':result_id,'callee':target,'args':[p['id'] for p in inputs]},{'op':'return','value':result_id}];wrapper_returns=descriptor(result)
+                wrapper_definitions.append({'op':'function','id':wrapper,'params':inputs,'returns':wrapper_returns,'body':body})
                 virtual_wrappers[key]=wrapper
             candidates[class_ids[child]]=virtual_wrappers[key]
         return candidates
@@ -315,8 +320,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             callee,expected,returns=signatures[call['callee']];operands=[expression(arg,region,scope,depth+1) for arg in call['args']]
             if returns!='unit' or len(operands)!=len(expected) or any(not compatible_java(actual,wanted) for (_,actual),wanted in zip(operands,expected)): fail('INVALID_PROGRAM','Java unit call')
             check_instance_receiver(call,operands,region)
-            if virtual_candidates(call): fail('UNSUPPORTED_FEATURE','Java void virtual method')
-            region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
+            candidates=virtual_candidates(call)
+            if candidates: region.append({'op':'virtualCall','id':ident(),'receiver':operands[0][0],'candidates':candidates,'args':[value for value,_ in operands[1:]]})
+            else: region.append({'op':'callUnit','callee':callee,'args':[value for value,_ in operands]})
         elif node['kind']=='return':
             value,_=expression(node['expression'],region,scope);region.append({'op':'return','value':value})
         elif node['kind']=='if':
