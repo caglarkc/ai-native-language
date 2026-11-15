@@ -196,7 +196,9 @@ def reject_dict_abi(instructions, *, allow_scalar_handles=False, allow_object_ha
         pending=[instructions]
         while pending:
             node=pending.pop()
-            if isinstance(node,Type) and node.kind=='address': fail('UNSUPPORTED_FEATURE','native address lowering unavailable')
+            if isinstance(node,Type):
+                if node.kind=='address': fail('UNSUPPORTED_FEATURE','native address lowering unavailable')
+                if node.element is not None: pending.append(node.element)
             if isinstance(node,dict):
                 if str(node.get('op','')).startswith('address'): fail('UNSUPPORTED_FEATURE','native address lowering unavailable')
                 pending.extend(node.values())
