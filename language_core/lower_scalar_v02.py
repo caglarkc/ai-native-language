@@ -85,11 +85,21 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         return False
+    def flatten_sequence(items, depth=0):
+        # Extractors use unique binding identities, so nested lexical blocks can
+        # share this continuation without introducing source-name collisions.
+        if depth>64: fail('RESOURCE_LIMIT','Scalar control depth')
+        result=[]
+        for item in items:
+            if item.get('kind')=='sequence': result.extend(flatten_sequence(item['items'],depth+1))
+            else: result.append(item)
+            if len(result)>20000: fail('RESOURCE_LIMIT','Scalar control expansion')
+        return result
     def statements(node,scope,returns,depth=0,*,branch=False,loop=False):
         if depth>64: fail('RESOURCE_LIMIT','Scalar control depth')
         k=node['kind'];region=[]
         if k=='sequence':
-            items=node['items'];expansion[0]+=len(items)
+            items=flatten_sequence(node['items']);expansion[0]+=len(items)
             if expansion[0]>20000: fail('RESOURCE_LIMIT','Scalar control expansion')
             for position,item in enumerate(items):
                 if item.get('kind')=='if' and changes_local(item):
