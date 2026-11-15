@@ -36,11 +36,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if name=='float' and float_profile: return 'f64'
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
         return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
-    class_specs={};method_owners={};dict_specs={}
+    class_specs={};method_owners={};dict_specs={};list_specs={}
     def descriptor(kind):
         if kind.startswith('dict:'): return {'kind':'ref','nominal':kind[5:],'nullable':False}
         if kind.startswith('object:'): return {'kind':'ref','nominal':class_specs[kind[7:]]['id'],'nullable':False}
-        if kind.startswith('list:'): return {'kind':'array','element':descriptor(kind[5:]),'nullable':False}
+        if kind.startswith('list:'): return {'kind':'ref','nominal':list_specs[kind[5:]],'nullable':False}
         return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     for cls in class_nodes:
         if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.keywords or cls.decorator_list: fail('UNSUPPORTED_FEATURE','Python class form')
@@ -87,9 +87,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
         if any(arg.arg in exception_names or arg.arg in class_specs for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
         names.add(fn.name);params=[('object:'+method_owners[fn.name]) if i==0 and fn.name in method_owners else annotation(x.annotation) for i,x in enumerate(a.args)];signatures[fn.name]=(ident(),params,annotation(fn.returns))
-    def list_index(array,index,region):
+    def list_index(obj,index,region):
+        array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
-        length=ident();region.append({'op':'arrayLength','id':length,'array':array})
+        length=ident();region.append({'op':'load','id':length,'object':obj,'field':'length'})
         neg=ident();region.append({'op':'lt','id':neg,'left':index,'right':zero})
         entry=ident();yes=ident();no=ident();normalized=ident();adjusted=ident()
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':neg,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda x:x['id'])
@@ -99,7 +100,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         valid=ident();region.append({'op':'lt','id':valid,'left':normalized,'right':length})
         invalid=ident();region.append({'op':'not','id':invalid,'value':valid})
         region.append({'op':'if','condition':invalid,'then':[{'op':'throw','type':'python.IndexError'}],'else':[]})
-        return normalized
+        return array,normalized
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','expression depth')
         if isinstance(node,ast.Name) and node.id in scope: return scope[node.id]
@@ -124,7 +125,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor(kind),'length':length})
             for i,(value,_) in enumerate(values):
                 index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)});region.append({'op':'arrayStore','array':array,'index':index,'value':value})
-            return array,'list:'+kind
+            cid=list_specs.setdefault(kind,ident());obj=ident();region.append({'op':'alloc','id':obj,'class':cid,'fields':{'data':array,'length':length}})
+            return obj,'list:'+kind
         if isinstance(node,ast.Constant):
             value=node.value;vid=ident()
             if type(value) is float and float_profile:
@@ -164,7 +166,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if kind!='unicode' and not kind.startswith(('list:','dict:')): fail('UNSUPPORTED_FEATURE','len operand')
                 result=ident()
                 if kind.startswith('dict:'): region.append({'op':'const','id':result,'type':{'kind':'i32'},'value':str(len(dict_specs[kind[5:]]))})
-                else: region.append({'op':'arrayLength','id':result,'array':value} if kind.startswith('list:') else {'op':'unicodeLength','id':result,'text':value})
+                elif kind.startswith('list:'): region.append({'op':'load','id':result,'object':value,'field':'length'})
+                else: region.append({'op':'unicodeLength','id':result,'text':value})
                 if integer_profile=='bigint':
                     converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted,'bigint'
                 return result,'i32'
@@ -181,7 +184,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             index,t=expr(node.slice,region,scope,depth+1)
             if kind.startswith('list:'):
                 if t!='i32': fail('UNSUPPORTED_FEATURE','Python list requires i32 index profile')
-                index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':value,'index':index});return result,kind[5:]
+                array,index=list_index(value,index,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,kind[5:]
             if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
             result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
@@ -267,6 +270,14 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
+                elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
+                    obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
+                    if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list append type')
+                    old=ident();length=ident();one=ident();size=ident();new=ident();zero=ident()
+                    region.extend([{'op':'load','id':old,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayNew','id':new,'element':descriptor(t),'length':size},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
+                    slot=ident();result=ident();test=ident();copy_value=ident();next_index=ident()
+                    region.append({'op':'loop','state':[{'id':slot,'initial':zero,'result':result}],'condition':[{'op':'lt','id':test,'left':slot,'right':length}],'test':test,'body':[{'op':'arrayLoad','id':copy_value,'array':old,'index':slot},{'op':'arrayStore','array':new,'index':slot,'value':copy_value},{'op':'add','id':next_index,'left':slot,'right':one}],'next':[next_index]})
+                    region.extend([{'op':'arrayStore','array':new,'index':length,'value':value},{'op':'store','object':obj,'field':'data','value':new},{'op':'store','object':obj,'field':'length','value':size}])
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Attribute):
                     value,t=expr(item.value,region,scope);obj,kind=expr(item.targets[0].value,region,scope);field=item.targets[0].attr
                     if not kind.startswith('object:') or field not in class_specs[kind[7:]]['fields'] or class_specs[kind[7:]]['fields'][field][1]!=t: fail('UNSUPPORTED_FEATURE','Python object field assignment')
@@ -278,7 +289,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         region.append({'op':'store','object':array,'field':key.value,'value':value});continue
                     index,it=expr(key,region,scope)
                     if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
-                    index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
+                    array,index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
                     name=item.targets[0].id
                     if name in global_bindings:
@@ -345,5 +356,5 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry=entries[0];fid,kinds,_=signatures[entry.name];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
-    classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in dict_specs.items());classes.sort(key=lambda x:x['id'])
+    classes=[{'id':spec['id'],'name':name,'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in dict_specs.items());classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor(kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
     return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
