@@ -103,7 +103,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('text')});return unboxed
     def dynamic_value(value,kind,region):
         if kind=='dynamic': return value
-        if kind not in ('i32','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
+        if kind not in ('i32','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
     def property_key_value(value,kind,region):
         if kind=='text': return value
@@ -227,6 +227,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         return value,kind
     def truthy(value,kind,region):
         if kind=='bool': return value
+        if kind=='bigint': value=dynamic_value(value,kind,region);kind='dynamic'
         if kind=='dynamic':
             result=ident();region.append({'op':'jsTruthy','id':result,'value':value});return result
         if kind=='jsobject':
@@ -268,6 +269,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return value,kind
         if k=='Literal':
             x=node.get('value')
+            if 'bigint' in node:
+                value=node['bigint']
+                if not isinstance(value,str) or not re.fullmatch(r'(0|[1-9][0-9]*)',value): fail('INVALID_FORMAT','JavaScript BigInt literal')
+                if len(value)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt literal')
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':'bigint'},'value':value});return out,'bigint'
             if x is None and node.get('raw')=='null':
                 out=ident();region.append({'op':'jsNull','id':out});return out,'dynamic'
             if isinstance(x,str):
@@ -480,11 +486,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,kind=expression(node['argument'],region,scope,depth+1)
                 if kind=='dynamic':
                     out=ident();region.append({'op':'jsTypeof','id':out,'value':value});return out,'text'
-                name={'i32':'number','bool':'boolean','text':'string'}.get(kind)
+                name={'i32':'number','bigint':'bigint','bool':'boolean','text':'string'}.get(kind)
                 if kind=='jsobject' or kind.startswith(('array:','object:')): name='object'
                 if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
                 out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
             if node['operator']=='-' and node['argument'].get('type')=='Literal':
+                if 'bigint' in node['argument']:
+                    value=node['argument']['bigint']
+                    if not isinstance(value,str) or not re.fullmatch(r'(0|[1-9][0-9]*)',value): fail('INVALID_FORMAT','JavaScript BigInt literal')
+                    if len(value)>4096: fail('RESOURCE_LIMIT','JavaScript BigInt literal')
+                    out=ident();region.append({'op':'const','id':out,'type':{'kind':'bigint'},'value':value if value=='0' else '-'+value});return out,'bigint'
                 x=node['argument'].get('value')
                 if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
@@ -676,7 +687,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks.sort(key=lambda block:block['id'])
                 region.append({'op':'cfg','id':out,'type':{'kind':'jsobject'},'entry':entry,'args':[],'blocks':blocks})
                 return out,'jsobject'
-            if t not in ('bool','i32','text'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
+            if t not in ('bool','i32','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
             value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
