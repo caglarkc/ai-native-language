@@ -137,7 +137,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind in ('add','sub','mul','lt') and left.kind not in ('i32','i64','bigint'): fail('INVALID_PROGRAM','integer operands')
                 if kind=='div' and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer division operands')
                 if kind in ('floorDiv','mod') and left.kind!='bigint': fail('INVALID_PROGRAM','bigint division operands')
-                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array'): fail('INVALID_PROGRAM','equality operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array','dict'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
             elif kind=='f64':
                 record(op,('op','id','bits'))

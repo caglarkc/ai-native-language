@@ -268,7 +268,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
                 if operand.kind=='bigint':
                     a=v(op['left']);b=v(op['right']);expression=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b if kind in ('eq','lt') else 'try _bigDiv('+a+', '+b+', '+text(kind)+')' if kind in ('floorDiv','mod') else '_big('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+')'
-                else: expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                else: expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array','dict') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+(', _state' if global_manifest is not None else '')+')'
                 if kind=='callUnit': out.append(indent+expression);continue

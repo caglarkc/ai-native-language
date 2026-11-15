@@ -109,7 +109,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
             elif k in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];check(operand);t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind in ('bool','text','unicode','bytes','ref','array'): expr=a+' === '+b
+                if k=='eq' and operand.kind in ('bool','text','unicode','bytes','ref','array','dict'): expr=a+' === '+b
                 elif k in ('eq','lt'): expr='gmp_cmp('+a+', '+b+') '+('=== 0' if k=='eq' else '< 0')
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
                 elif k in ('floorDiv','mod'): expr='_big_div('+a+', '+b+', '+text(k)+')'

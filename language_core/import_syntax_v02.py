@@ -294,6 +294,25 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
     rust_mutable_methods={r['key']:r['receiverMutable'] for r in records if r['owner'] and language=='rust'}
     default='i64' if language in ('php','lua') else 'i32'
+    def lua_equal(left,lt,right,rt,region):
+        if lt not in ('dynamic','bool','i64','luatable') or rt not in ('dynamic','bool','i64','luatable'): fail('UNSUPPORTED_FEATURE','Lua equality value type')
+        if lt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':left});left=boxed
+        if rt!='dynamic': boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':right});right=boxed
+        entry=ident();current=entry;blocks=[]
+        for kind in ('bool','i64','luatable','nil'):
+            t={'kind':'text','nullable':True} if kind=='nil' else descriptor(kind)
+            left_test,right_test,check_right,compare,next_block=(ident() for _ in range(5))
+            blocks.append({'id':current,'params':[],'body':[{'op':'dynamicIs','id':left_test,'value':left,'type':t}],'term':{'kind':'branch','condition':left_test,'trueTarget':check_right,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}})
+            fail_block=ident();false=ident()
+            blocks.append({'id':check_right,'params':[],'body':[{'op':'dynamicIs','id':right_test,'value':right,'type':t}],'term':{'kind':'branch','condition':right_test,'trueTarget':compare,'trueArgs':[],'falseTarget':fail_block,'falseArgs':[]}})
+            blocks.append({'id':fail_block,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}})
+            if kind=='nil':
+                result=ident();body=[{'op':'const','id':result,'type':{'kind':'bool'},'value':True}]
+            else:
+                a,b,result=ident(),ident(),ident();body=[{'op':'dynamicUnbox','id':a,'value':left,'type':t},{'op':'dynamicUnbox','id':b,'value':right,'type':t},{'op':'eq','id':result,'left':a,'right':b}]
+            blocks.append({'id':compare,'params':[],'body':body,'term':{'kind':'yield','value':result}});current=next_block
+        false=ident();blocks.append({'id':current,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}})
+        out=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out
     def lua_truth(value,kind,region):
         if kind=='bool': return value
         if kind!='dynamic':
@@ -553,18 +572,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     inverse=ident();region.append({'op':'not','id':inverse,'value':out});out=inverse
                 return out,'bool'
             if language=='lua' and operator in ('==','~='):
-                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
-                if lt=='dynamic' and rt in ('bool','i64') or rt=='dynamic' and lt in ('bool','i64'):
-                    dynamic,scalar,scalar_type=(left,right,rt) if lt=='dynamic' else (right,left,lt)
-                    matches=ident();entry=ident();yes=ident();no=ident();unboxed=ident();equal=ident();false=ident();out=ident()
-                    region.append({'op':'dynamicIs','id':matches,'value':dynamic,'type':descriptor(scalar_type)})
-                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':matches,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dynamicUnbox','id':unboxed,'value':dynamic,'type':descriptor(scalar_type)},{'op':'eq','id':equal,'left':unboxed,'right':scalar}],'term':{'kind':'yield','value':equal}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda b:b['id'])
-                    region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks})
-                elif lt in ('bool','i64') and rt in ('bool','i64'):
-                    out=ident()
-                    if lt==rt: region.append({'op':'eq','id':out,'left':left,'right':right})
-                    else: region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':False})
-                else: fail('UNSUPPORTED_FEATURE','Lua dynamic equality types')
+                left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1);out=lua_equal(left,lt,right,rt,region)
                 if operator=='~=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
                 return out,'bool'
             allowed=('===','!==','<','>','<=','>=') if language=='php' else ('==','!=','<','>','<=','>=')

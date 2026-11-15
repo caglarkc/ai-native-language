@@ -73,7 +73,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
             elif k in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
-                if k=='eq' and operand.kind in ('text','unicode','bytes','ref','array'): expr='identical('+a+', '+b+')'
+                if k=='eq' and operand.kind in ('text','unicode','bytes','ref','array','dict'): expr='identical('+a+', '+b+')'
                 elif k=='div': expr='.div('+a+', '+b+', '+operand.kind[1:]+'L)'
                 elif k in ('floorDiv','mod'): expr='.big_div('+a+', '+b+', '+text(k)+')'
                 elif k in ('add','sub','mul') and operand.kind=='bigint': expr='.big('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+')'

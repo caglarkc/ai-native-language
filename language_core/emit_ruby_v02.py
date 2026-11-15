@@ -59,7 +59,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='not': t=Type('bool');expr='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if kind in ('eq','lt') else operand
-                if kind=='eq' and operand.kind in ('ref','array'): expr=a+'.equal?('+b+')'
+                if kind=='eq' and operand.kind in ('ref','array','dict'): expr=a+'.equal?('+b+')'
                 elif kind=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
                 elif kind in ('floorDiv','mod'): expr='_big_div('+a+', '+b+', '+text(kind)+')'
                 elif kind in ('add','sub','mul') and operand.kind=='bigint': expr='_big('+a+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+b+')'
