@@ -1945,3 +1945,5 @@ The JS/TS accessor importer now represents captured initialized `let` bindings o
 Fixed-type captured `let` cells also work across the importer's supported non-loop conditional branches; a small P/Python/Node conditional assignment example passed. Loop/try capture remains rejected, along with dynamic type changes and general closure lifetime.
 
 Supported fixed-type captured `let` cells now pass through the existing CFG loop lowering. One while-loop getter example passed in P/Python/Node, and a break example passed in P. Per-iteration lexical bindings, try capture, dynamic type changes and broad control-flow conformance remain unsupported or unverified.
+
+The supported mutable accessor capture profile also boxes captured bool/i32 function parameters, so getter reads observe later parameter assignment. A small P/Python/Node example passed; Node used the existing bigint-backed i32 host ABI. General closure lifetime, dynamic type changes and try capture remain open.

@@ -457,7 +457,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
         top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
-        let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+        let_names={decl.get('id',{}).get('name') for node in top if node.get('type')=='VariableDeclaration' and node.get('kind')=='let' for decl in node.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'} | {p['name'] for p in fn['params']}
         captured_mutables=set();pending=[top];complex_control=False
         while pending:
             item=pending.pop()
@@ -476,6 +476,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     search.extend(part.values())
             pending.extend(item.values())
         if captured_mutables and complex_control: fail('UNSUPPORTED_FEATURE','mutable accessor capture across control flow')
+        parameter_cells=[]
+        for param in fn['params']:
+            name=param['name']
+            if name in captured_mutables:
+                value,t=scope[name];length=ident();zero=ident();cell=ident()
+                parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[name]=(cell,'cell:'+t)
         def body_list(node):
             if node is None: return []
             return node['body'] if node.get('type')=='BlockStatement' else [node]
@@ -779,7 +785,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return statements([item['source']],local,mutable,depth)
             body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statements(top,scope,mutable)
-        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':parameter_cells+body})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
