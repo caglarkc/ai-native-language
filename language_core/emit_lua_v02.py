@@ -86,6 +86,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='dynamicBox': t=Type('dynamic');expr='{tag='+text(repr(scope[op['value']]))+',value='+v(op['value'])+'}'
+            elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
+            elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new()'
             elif k=='dictLength': t=Type('i32');expr='_heap:dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='_heap:dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
@@ -158,6 +161,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _f64_neg(a) return string.char(a:byte(1) ~ 128)..a:sub(2) end',
            'local function _f64_op(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Div" and y==0 then _throw("python.ZeroDivisionError") end; local z; if k=="f64Add" then z=x+y elseif k=="f64Sub" then z=x-y elseif k=="f64Mul" then z=x*y elseif k=="f64Div" then z=x/y else error("INVALID_PROGRAM") end; return string.pack(">d",z) end',
            'local function _f64_compare(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Eq" then return x==y elseif k=="f64Lt" then return x<y elseif k=="f64Le" then return x<=y elseif k=="f64Gt" then return x>y elseif k=="f64Ge" then return x>=y else error("INVALID_PROGRAM") end end',
+           'local function _dynamic_unbox(x,tag) if x.tag~=tag then _throw("python.TypeError") end; return x.value end',
            'local function _wrap32(x) return ((x + 0x80000000) & 0xffffffff) - 0x80000000 end',
            'local function _div(a,b,bits) if b==0 then _throw("java.lang.ArithmeticException") end; if a==math.mininteger and b==-1 then return a end; local q=a//b; if a%b~=0 and ((a<0)~=(b<0)) then q=q+1 end; return bits==32 and _wrap32(q) or q end',
            'local function _text(s) if s==nil then _throw("java.lang.NullPointerException") end; return s end',
@@ -181,7 +185,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            '  function h:dict_get(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_get",d.id,k}); return d.values[key] end',
            '  function h:dict_set(d,k,v) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); local fresh=not d.present[key]; if fresh and (self.elements>=1000000 or self.key_units+#k>1000000) then error("RESOURCE_LIMIT") end; self:log({"dict_set",d.id,k}); d.values[key]=v; d.present[key]=true; if fresh then d.n=d.n+1; d.order[d.n]=key; d.keys[key]={table.unpack(k)}; self.elements=self.elements+1; self.key_units=self.key_units+#k end end',
            '  function h:dict_delete(d,k) if not d then _throw("java.lang.NullPointerException") end; local key=table.concat(k,","); if not d.present[key] then _throw("python.KeyError") end; self:log({"dict_delete",d.id,k}); d.values[key]=nil; d.present[key]=nil; d.keys[key]=nil; for i,x in ipairs(d.order) do if x==key then table.remove(d.order,i); break end end; d.n=d.n-1; self.elements=self.elements-1; self.key_units=self.key_units-#k end',
-           '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="f64" then value=string.rep(string.char(0),8) end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
+           '  function h:array_new(kind,n) if n<0 then _throw("java.lang.NegativeArraySizeException") end; if n>1000000 or self.elements+n>1000000 or self.sequence>=10000 then error("RESOURCE_LIMIT") end; local value=nil; if kind=="bool" then value=false elseif kind=="i32" or kind=="i64" then value=0 elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="dynamic" then value={tag='+text(repr(Type('bool')))+',value=false} end; self.sequence=self.sequence+1; self.elements=self.elements+n; local a={id=self.sequence,n=n,values={}}; for i=1,n do a.values[i]=value end; self:log({"array_new",a.id,n}); return a end',
            '  function h:array_length(a) if not a then _throw("java.lang.NullPointerException") end; self:log({"array_length",a.id}); return a.n end',
            '  function h:check(a,i) if not a then _throw("java.lang.NullPointerException") end; if i<0 or i>=a.n then _throw("java.lang.ArrayIndexOutOfBoundsException") end end',
            '  function h:array_load(a,i) self:check(a,i); self:log({"array_load",a.id,i}); return a.values[i+1] end',
@@ -196,7 +200,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
           'local function _big_parse(x) if _bint.isbint(x) then return _bint.tobint(_big_check(x),true) end; if type(x)~="string" or not x:match("^%-?%d+$") or x=="-0" then error("invalid bigint") end; local d=x:sub(1,1)=="-" and x:sub(2) or x; if #d>4096 or (#d>1 and d:sub(1,1)=="0") then error("invalid bigint") end; return _big_check(_bint(x)) end',
           'local function _big_div(a,b,kind) if _bint.iszero(b) then _throw("python.ZeroDivisionError") end; if kind=="floorDiv" then return _big_check(a//b) else return _big_check(a%b) end end',
           'local function _unicode_at_big(s,i) if i<_bint(-2147483648) or i>_bint(2147483647) then _throw("python.IndexError") end; return _unicode_at(s,_bint.tointeger(i)) end']
-        lines=[line.replace('elseif kind=="f64" then value=string.rep(string.char(0),8) end;', 'elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
+        lines=[line.replace('elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="dynamic" then value={tag='+text(repr(Type('bool')))+',value=false} end;', 'elseif kind=="f64" then value=string.rep(string.char(0),8) elseif kind=="dynamic" then value={tag='+text(repr(Type('bool')))+',value=false} elseif kind=="bigint" then value=_bint(0) end;') for line in lines]
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()

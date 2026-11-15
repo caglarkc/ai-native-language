@@ -80,6 +80,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
             elif k=='unicodeAt': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr='identical('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='dynamicBox': t=Type('dynamic');expr='list(tag='+text(repr(scope[op['value']]))+', value='+v(op['value'])+')'
+            elif k=='dynamicIs': t=Type('bool');expr='identical('+v(op['value'])+'$tag, '+text(repr(op['type']))+')'
+            elif k=='dynamicUnbox': t=op['type'];expr='.dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new()'
             elif k=='dictLength': t=Type('i32');expr='.dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
@@ -153,6 +156,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '  .f64_neg <- function(a) { a[[1L]] <- as.raw(bitwXor(as.integer(a[[1L]]),128L)); a }',
            '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,stop("INVALID_PROGRAM")); writeBin(z,raw(),size=8L,endian="big") }',
            '  .f64_compare <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(is.na(x) || is.na(y)) return(FALSE); switch(k,f64Eq=x==y,f64Lt=x<y,f64Le=x<=y,f64Gt=x>y,f64Ge=x>=y,stop("INVALID_PROGRAM")) }',
+           '  .dynamic_unbox <- function(x,tag) { if(!identical(x$tag,tag)) .throw("python.TypeError"); x$value }',
            '  .big <- function(x) { if(!inherits(x,"bigz") || length(x)!=1L || nchar(as.character(abs(x)),type="bytes")>4096L) stop("RESOURCE_LIMIT"); x }',
            '  .big_div <- function(a,b,kind) { if(b==0) .throw("python.ZeroDivisionError"); q <- abs(a) %/% abs(b); r <- abs(a) %% abs(b); if((a<0)!=(b<0)) { q <- -q; if(r!=0) q <- q-1 }; .big(if(kind=="floorDiv") q else a-b*q) }',
            '  .wrap <- function(x,bits) { m <- gmp::as.bigz(2)^bits; h <- gmp::as.bigz(2)^(bits-1L); ((x+h) %% m)-h }',
@@ -223,7 +227,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '    .dict_get <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); if(!exists(key,envir=d$values,inherits=FALSE)) .throw("python.KeyError"); .log(list("dict_get",d$id,k)); get(key,envir=d$values,inherits=FALSE) }',
            '    .dict_set <- function(d,k,v) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); fresh <- !exists(key,envir=d$values,inherits=FALSE); if(fresh && (.heap$elements>=1000000L || .heap$key_units+length(k)>1000000L)) stop("RESOURCE_LIMIT"); .log(list("dict_set",d$id,k)); assign(key,v,envir=d$values); if(fresh) { d$n <- d$n+1L; d$order <- c(d$order,key); .heap$elements <- .heap$elements+1L; .heap$key_units <- .heap$key_units+length(k) }; invisible(NULL) }',
            '    .dict_delete <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); key <- .dict_key(k); if(!exists(key,envir=d$values,inherits=FALSE)) .throw("python.KeyError"); .log(list("dict_delete",d$id,k)); rm(list=key,envir=d$values); d$order <- d$order[d$order!=key]; d$n <- d$n-1L; .heap$elements <- .heap$elements-1L; .heap$key_units <- .heap$key_units-length(k); invisible(NULL) }',
-           '    .array_new <- function(kind,n) { if(n<0) .throw("java.lang.NegativeArraySizeException"); if(n>1000000 || .heap$elements+as.integer(n)>1000000 || .heap$sequence>=10000L) stop("RESOURCE_LIMIT"); n <- as.integer(n); value <- if(kind=="bool") FALSE else if(kind=="f64") raw(8L) else if(kind=="i32" || kind=="i64" || kind=="bigint") gmp::as.bigz(0) else NULL; .heap$sequence <- .heap$sequence+1L; .heap$elements <- .heap$elements+n; a <- new.env(parent=emptyenv()); a$id <- .heap$sequence; a$values <- rep(list(value),n); .log(list("array_new",a$id,n)); a }',
+           '    .array_new <- function(kind,n) { if(n<0) .throw("java.lang.NegativeArraySizeException"); if(n>1000000 || .heap$elements+as.integer(n)>1000000 || .heap$sequence>=10000L) stop("RESOURCE_LIMIT"); n <- as.integer(n); value <- if(kind=="bool") FALSE else if(kind=="dynamic") list(tag='+text(repr(Type('bool')))+',value=FALSE) else if(kind=="f64") raw(8L) else if(kind=="i32" || kind=="i64" || kind=="bigint") gmp::as.bigz(0) else NULL; .heap$sequence <- .heap$sequence+1L; .heap$elements <- .heap$elements+n; a <- new.env(parent=emptyenv()); a$id <- .heap$sequence; a$values <- rep(list(value),n); .log(list("array_new",a$id,n)); a }',
            '    .array_length <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); .log(list("array_length",a$id)); length(a$values) }',
            '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
            '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',

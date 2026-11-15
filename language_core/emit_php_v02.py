@@ -23,7 +23,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     def v(key): return '$_v'+key
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -62,6 +62,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' === '+v(op['right'])
+            elif k=='dynamicBox': t=Type('dynamic');expr='new Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'->tag() === '+text(repr(op['type']))
+            elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
             elif k=='dictNew': t=Type('dict',element=op['element']);expr='$_heap->dictNew()'
             elif k=='dictLength': t=Type('i32');expr='gmp_init($_heap->dictLength('+v(op['dict'])+'))'
             elif k=='dictKeyAt': t=Type('unicode');expr='$_heap->dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
@@ -133,6 +136,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr+';')
         return out
     lines=['<?php','declare(strict_types=1);',
+           'class Dynamic { private string $tag; private $value; function __construct(string $tag,$value) { $this->tag=$tag; $this->value=$value; } function tag():string { return $this->tag; } function value() { return $this->value; } }',
+           'function _dynamic_unbox($x,$tag) { if($x->tag()!==$tag) throw new VMThrow("python.TypeError"); return $x->value(); }',
            'class F64 { private string $bits; function __construct(string $bits) { if(strlen($bits)!==8) throw new InvalidArgumentException("invalid f64"); $this->bits=$bits; } function bits():string { return $this->bits; } function value():float { return unpack("E",$this->bits)[1]; } }',
            'function _f64_neg($a) { $b=$a->bits(); $b[0]=chr(ord($b[0]) ^ 128); return new F64($b); }',
            'function _f64_op($a,$b,$k) { $x=$a->value(); $y=$b->value(); if($k==="f64Div" && $y==0.0) throw new VMThrow("python.ZeroDivisionError"); switch($k) { case "f64Add": $z=$x+$y; break; case "f64Sub": $z=$x-$y; break; case "f64Mul": $z=$x*$y; break; case "f64Div": $z=$x/$y; break; default: throw new RuntimeException("INVALID_PROGRAM"); } return new F64(pack("E",$z)); }',
@@ -152,7 +157,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function dictGet($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); if(!array_key_exists($key,$d->values)) throw new VMThrow("python.KeyError"); $this->log(["dict_get",$d->id,$k]); return $d->values[$key]; }',
            '  function dictSet($d,$k,$v) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); $fresh=!array_key_exists($key,$d->values); if($fresh && ($this->elements>=1000000 || $this->keyUnits+count($k)>1000000)) throw new RuntimeException("RESOURCE_LIMIT"); $this->log(["dict_set",$d->id,$k]); $d->values[$key]=$v; if($fresh) { $this->elements++; $this->keyUnits+=count($k); } }',
            '  function dictDelete($d,$k) { if($d===null) throw new VMThrow("java.lang.NullPointerException"); $key=pack("N*",...$k); if(!array_key_exists($key,$d->values)) throw new VMThrow("python.KeyError"); $this->log(["dict_delete",$d->id,$k]); unset($d->values[$key]); $this->elements--; $this->keyUnits-=count($k); }',
-           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64" || $kind==="bigint") ? gmp_init(0) : ($kind==="f64" ? new F64(str_repeat("\\0",8)) : null)); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
+           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64" || $kind==="bigint") ? gmp_init(0) : ($kind==="f64" ? new F64(str_repeat("\\0",8)) : ($kind==="dynamic" ? new Dynamic('+text(repr(Type('bool')))+',false) : null))); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
            '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
            '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
            '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',

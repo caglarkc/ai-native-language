@@ -582,3 +582,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Tagged dynamic değerler Kotlin ve C# kaynak üretiminde temsil edilir; heterojen liste örneği için kaynak üretildi. Yerel derleyiciler bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
 
 - Rust üreticisine referansla taşınan tagged dynamic değerler ve dynamic dizi varsayılanı eklendi; heterojen liste örneğinden kaynak üretildi. Rust derleyicisi bulunmadığından derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
+
+- Tagged dynamic değerler PHP/Lua/R kaynak üretimine bağlandı; heterojen liste örneği için kaynaklar üretildi, Lua bigint ile dynamic varsayılanlarının birlikte kaynakta bulunduğu kontrol edildi. Çalışma ortamı olmadığı için derleme/çalıştırma ve kapsamlı doğrulama yapılmadı.
