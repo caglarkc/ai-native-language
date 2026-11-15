@@ -74,6 +74,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             for i,(value,_) in enumerate(values):
                 index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
             return array,t
+        if k=='sliceRangeLoad':
+            array,kind=expression(node['array'],region,scope,depth+1);index,index_kind=expression(node['index'],region,scope,depth+1)
+            if kind!='slice:'+t or index_kind!='i32': fail('INVALID_PROGRAM','Scalar slice range index')
+            out=ident();region.append({'op':'arrayLoad','id':out,'array':array,'index':index});return out,t
         if k=='sliceIndex':
             array,kind=expression(node['array'],region,scope,depth+1)
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice index type')

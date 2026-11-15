@@ -222,6 +222,19 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         if n.Label!=nil || (n.Tok!=token.BREAK && n.Tok!=token.CONTINUE) { reject() }
         if n.Tok==token.BREAK { return map[string]any{"kind":"break"} }
         return map[string]any{"kind":"continue"}
+    case *ast.RangeStmt:
+        if n.Tok!=token.DEFINE && n.Tok!=token.ASSIGN { reject() };key,ok:=n.Key.(*ast.Ident);if !ok || key.Name!="_" { reject() };value,ok:=n.Value.(*ast.Ident);if !ok || value.Name=="_" { reject() }
+        source,ok:=n.X.(*ast.Ident);if !ok { reject() };sourceObject:=e.info.Uses[source];bound,ok:=e.bounds[sourceObject];if !ok { reject() };sliceType:=kind(sourceObject.Type());if !strings.HasPrefix(sliceType,"slice:") { reject() };element:=strings.TrimPrefix(sliceType,"slice:")
+        var valueObject types.Object;items:=[]map[string]any{}
+        if n.Tok==token.DEFINE { valueObject=e.info.Defs[value];if valueObject==nil { reject() };e.nextVar++;e.vars[valueObject]=fmt.Sprintf("l%d",e.nextVar);items=append(items,map[string]any{"kind":"local","name":e.vars[valueObject],"type":element,"new":true,"value":zeroValue(valueObject.Type())}) } else { valueObject=e.info.Uses[value];if valueObject==nil { reject() } }
+        valueName,ok:=e.vars[valueObject];if !ok || kind(valueObject.Type())!=element { reject() }
+        e.nextVar++;counter:=fmt.Sprintf("l%d",e.nextVar);zero:=map[string]any{"kind":"literal","type":"i32","value":"0"};one:=map[string]any{"kind":"literal","type":"i32","value":"1"};counterValue:=map[string]any{"kind":"variable","type":"i32","name":counter}
+        items=append(items,map[string]any{"kind":"local","name":counter,"type":"i32","new":true,"value":zero})
+        condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":map[string]any{"kind":"literal","type":"i32","value":fmt.Sprint(bound)}}
+        array:=e.expr(source,depth+1);load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue}
+        body:=map[string]any{"kind":"sequence","items":[]map[string]any{{"kind":"local","name":valueName,"type":element,"new":false,"value":load},e.stmt(n.Body,depth+1)}}
+        post:=map[string]any{"kind":"local","name":counter,"type":"i32","new":false,"value":map[string]any{"kind":"binary","type":"i32","op":"add","left":counterValue,"right":one}}
+        items=append(items,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post});return map[string]any{"kind":"sequence","items":items}
     case *ast.ForStmt:
         out:=[]map[string]any{}; if n.Init!=nil { out=append(out,e.stmt(n.Init,depth+1)) }
         condition:=map[string]any{"kind":"literal","type":"bool","value":true}
