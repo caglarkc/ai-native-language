@@ -270,3 +270,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - R/gmp P/0.2 primitive/text/Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally kaynak ve bağlı profil eklendi; try içinde return açık ret. R/gmp yok: yalnız kaynak üretimi smoke; syntax/çalışma/iz ve paket/tüm ortam doğrulaması yapılmadı.
 
 - AMD64 SysV P/0.2: C 0.2 lowering → headersiz x86_64 Linux ABI öntanımı → clang GNU assembly, compiler-driver hash kontrolü ve hedef profili eklendi. Tek sabit fixture cross-assembly smoke geçti; Linux x86_64 çalıştırma yok. C yaşam süresi/abort/try-return sınırları, libc/clang kaynakları/linker/TOCTOU ve tam ortam bağı açık. 17 hedef kaydı deneysel ve doğrulanmamış; tam dil/ürün desteği değildir.
+
+- C/C++ P/0.2 try/finally return completion durumu eklendi; C11/C++17 finally return override temel smoke geçti. İç içe completion/istisna etkileşimleri, bellek yaşamı ve Assembly üzerinden çalışma ayrıca doğrulanmadı.

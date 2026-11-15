@@ -1,6 +1,6 @@
 """Experimental C11/C++ source lowering for primitive P/0.2 regions.
 
-Requires two's-complement exact-width integer types. Abrupt return from exception regions is rejected; the generated ABI is experimental.
+Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
 from .schema_v02 import materialize
@@ -22,7 +22,12 @@ def emit_c(program, *, cpp=False):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        if op['op'] in ('return','returnUnit','throw'): return True
+        if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
+        if op['op']=='try':
+            handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+            return terminal(op['finally']) or (terminal(op['body']) and all(terminal(h) for h in handlers))
+        return False
     def contains_return(region):
         for op in region:
             k=op['op']
@@ -35,11 +40,11 @@ def emit_c(program, *, cpp=False):
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
     sequence=0
-    def lower(region,scope,indent,*,top=False,required=False,returns=None,error_label=None):
+    def lower(region,scope,indent,*,top=False,required=False,returns=None,error_label=None,return_label=None):
         nonlocal sequence
         out=[]
         def guard(level):
-            if error_label: return level+'if (_ctx->error) goto '+error_label+';'
+            if error_label: return level+'if (_ctx->error) { _completion = false; goto '+error_label+'; }'
             if top: return level+'if (_ctx->error) return _zero();'
             if returns.kind=='unit': return level+'if (_ctx->error) return;'
             return level+'if (_ctx->error) return 0;'
@@ -50,6 +55,10 @@ def emit_c(program, *, cpp=False):
                 if kind=='input': scope[op['id']]=op['type'];typename(op['type'])
                 continue
             if kind in ('return','returnUnit'):
+                if return_label:
+                    value='_value_'+variant(scope[op['value']])+'('+v(op['value'])+')' if kind=='return' else '_zero()'
+                    out.append(indent+'_completion_value = '+value+'; _completion = true; _ctx->error = NULL; goto '+return_label+';')
+                    continue
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal return')
                 if top:
                     if kind=='return':
@@ -61,31 +70,35 @@ def emit_c(program, *, cpp=False):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 nonterminal throw')
                 out.append(indent+'_ctx->error = '+c_string(op['type'])+';');out.append(guard(indent));continue
             if kind=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','C 0.2 return in try region')
                 sequence+=1;uid=str(sequence);catch='_catch'+uid;final='_final'+uid;end='_done'+uid
                 out.extend([indent+'{',indent+'  const char *_pending'+uid+' = NULL;',indent+'  {'])
-                out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch))
+                out.extend(lower(op['body'],dict(scope),indent+'    ',top=top,returns=returns,error_label=catch,return_label=final))
                 out.extend([indent+'  }',indent+'  goto '+final+';',indent+catch+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;'])
                 handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
                 for i,(name,body,poly) in enumerate(handlers):
                     test='_matches(_pending'+uid+', '+c_string(name)+')' if poly else 'strcmp(_pending'+uid+', '+c_string(name)+') == 0'
                     out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
-                    out.extend(lower(body,dict(scope),indent+'    ',top=top,returns=returns,error_label=final));out.append(indent+'  }')
+                    out.extend(lower(body,dict(scope),indent+'    ',top=top,returns=returns,error_label=final,return_label=final));out.append(indent+'  }')
                 if handlers: out.append(indent+'  else { _ctx->error = _pending'+uid+'; }')
                 else: out.append(indent+'  _ctx->error = _pending'+uid+';')
                 out.extend([indent+final+':;',indent+'  _pending'+uid+' = _ctx->error; _ctx->error = NULL;',indent+'  {'])
-                out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,returns=returns,error_label=end))
-                out.extend([indent+'  }',indent+'  if (!_ctx->error) _ctx->error = _pending'+uid+';',indent+end+':;',guard(indent+'  '),indent+'}']);continue
+                out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top,returns=returns,error_label=end,return_label=end))
+                out.extend([indent+'  }',indent+'  if (!_ctx->error && !_completion) _ctx->error = _pending'+uid+';',indent+end+':;',guard(indent+'  ')])
+                if return_label: out.append(indent+'  if (_completion) goto '+return_label+';')
+                elif top: out.append(indent+'  if (_completion) return _completion_value;')
+                elif returns.kind=='unit': out.append(indent+'  if (_completion) return;')
+                else: out.append(indent+'  if (_completion) return _completion_value.data.'+variant(returns)+';')
+                out.append(indent+'}');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','C 0.2 unreachable continuation')
-                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'}');continue
+                out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label));out.append(indent+'}');continue
             if kind=='loop':
                 sequence+=1;uid=str(sequence);local=dict(scope)
                 for item in op['state']:
                     t=scope[item['initial']];local[item['id']]=t;out.append(indent+typename(t)+' '+v(item['id'])+' = '+v(item['initial'])+';')
                 if terminal(op['condition']): fail('UNSUPPORTED_FEATURE','C 0.2 unconditional loop condition completion')
-                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top,returns=returns,error_label=error_label));out.append(indent+'  if (!'+v(op['test'])+') break;')
-                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top,returns=returns,error_label=error_label))
+                out.append(indent+'while (true) {');out.extend(lower(op['condition'],local,indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label));out.append(indent+'  if (!'+v(op['test'])+') break;')
+                body_scope=dict(local);out.extend(lower(op['body'],body_scope,indent+'  ',top=top,returns=returns,error_label=error_label,return_label=return_label))
                 if not terminal(op['body']):
                     for i,(item,value) in enumerate(zip(op['state'],op['next'])): out.append(indent+'  '+typename(local[item['id']])+' _next'+uid+'_'+str(i)+' = '+v(value)+';')
                     for i,item in enumerate(op['state']): out.append(indent+'  '+v(item['id'])+' = _next'+uid+'_'+str(i)+';')
@@ -107,7 +120,7 @@ def emit_c(program, *, cpp=False):
                 for param,arg in zip(blocks[op['entry']]['params'],op['args']): out.append(indent+v(param['id'])+' = '+v(arg)+';')
                 out.extend([indent+'int _pc'+uid+' = '+str(numbers[op['entry']])+';',indent+'while (true) {',indent+'  switch (_pc'+uid+') {'])
                 for block in op['blocks']:
-                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top,returns=returns,error_label=error_label));term=block['term'];level=indent+'      '
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    case '+str(numbers[block['id']])+': {');out.extend(lower(block['body'],local,indent+'      ',top=top,returns=returns,error_label=error_label,return_label=return_label));term=block['term'];level=indent+'      '
                     if terminal(block['body']): pass
                     elif term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value'])+';',level+'goto _end'+uid+';'])
                     elif term['kind']=='yieldUnit': out.append(level+'goto _end'+uid+';')
@@ -203,9 +216,9 @@ def emit_c(program, *, cpp=False):
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+');')
     for fn in functions.values():
         scope={p['id']:p['type'] for p in fn['params']};params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
-        lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('}')
+        lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
-    lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
+    lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
     if cpp: lines.append('extern "C" {')
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     lines.append('  Context ctx = {0};')
