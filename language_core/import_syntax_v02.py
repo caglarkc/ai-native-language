@@ -443,12 +443,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if language=='php' and kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
                 if len(clauses)!=1 or any(x['type'] not in ('compound_statement','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','PHP CFG catch or try form')
-                body=field(item,'body');cleanup=field(clauses[0],'body');pending=[body,cleanup]
+                body=field(item,'body');cleanup=field(clauses[0],'body');pending=[body,cleanup];stateful=False
                 while pending:
                     candidate=pending.pop()
-                    if candidate['type'] in ('assignment_expression','augmented_assignment_expression','update_expression'): fail('UNSUPPORTED_FEATURE','PHP CFG try local mutation')
+                    if candidate['type'] in ('augmented_assignment_expression','update_expression'): fail('UNSUPPORTED_FEATURE','PHP CFG try assignment form')
+                    if candidate['type']=='assignment_expression': stateful=True
                     pending.extend(children(candidate))
-                return {'kind':'try','body':convert(body,depth+1),'finally':convert(cleanup,depth+1)}
+                return {'kind':'try','stateful':stateful,'body':convert(body,depth+1),'finally':convert(cleanup,depth+1)}
             if kind in ('else_statement','else_clause'):
                 if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source CFG else')
                 return convert(parts[0],depth+1)
@@ -495,17 +496,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if len(clauses)!=1 or any(x['type'] not in ('block','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','C# CFG catch or try form')
                 cleanup=children(clauses[0])
                 if len(cleanup)!=1 or cleanup[0]['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG finally')
-                pending=[field(item,'body'),cleanup[0]]
+                pending=[field(item,'body'),cleanup[0]];stateful=False
                 while pending:
                     candidate=pending.pop()
-                    if candidate['type'] in ('local_declaration_statement','assignment_expression','postfix_unary_expression','prefix_unary_expression'): fail('UNSUPPORTED_FEATURE','C# CFG try local mutation')
+                    if candidate['type'] in ('local_declaration_statement','postfix_unary_expression','prefix_unary_expression'): fail('UNSUPPORTED_FEATURE','C# CFG try local form')
+                    if candidate['type']=='assignment_expression': stateful=True
                     pending.extend(children(candidate))
                 pending=[cleanup[0]]
                 while pending:
                     candidate=pending.pop()
                     if candidate['type'] in ('return_statement','break_statement','continue_statement'): fail('UNSUPPORTED_FEATURE','C# CFG finally control')
                     pending.extend(children(candidate))
-                return {'kind':'try','body':convert(field(item,'body'),depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
+                return {'kind':'try','stateful':stateful,'body':convert(field(item,'body'),depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
             if kind=='while_statement':
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG loop body')
@@ -596,12 +598,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if len(parts)!=2 or parts[0]['type']!='block' or parts[1]['type']!='finally_block': fail('UNSUPPORTED_FEATURE','Kotlin CFG catch or try form')
                 cleanup=children(parts[1])
                 if len(cleanup)!=1 or cleanup[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG finally')
-                pending=[parts[0],cleanup[0]]
+                pending=[parts[0],cleanup[0]];stateful=False
                 while pending:
                     candidate=pending.pop()
-                    if candidate['type'] in ('property_declaration','assignment','unary_expression'): fail('UNSUPPORTED_FEATURE','Kotlin CFG try local mutation')
+                    if candidate['type'] in ('property_declaration','unary_expression'): fail('UNSUPPORTED_FEATURE','Kotlin CFG try local form')
+                    if candidate['type']=='assignment': stateful=True
                     pending.extend(children(candidate))
-                return {'kind':'try','body':convert(parts[0],depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
+                return {'kind':'try','stateful':stateful,'body':convert(parts[0],depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
             if kind=='while_statement':
                 condition=field(item,'condition');bodies=[x for x in parts if x is not condition]
                 if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG loop body')
