@@ -94,7 +94,7 @@ def validate_manifest(manifest, sources):
     entry_source=manifest.get('entrySource')
     if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
     if len(records)>1:
-        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('csharp','0.2','csharp-scalar-syntax')): fail('UNSUPPORTED_FEATURE','multi-file source project profile unavailable')
+        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('csharp','0.2','csharp-scalar-syntax'),('ruby','0.2','ruby-i32')): fail('UNSUPPORTED_FEATURE','multi-file source project profile unavailable')
         if len(records)>100: fail('RESOURCE_LIMIT','source count')
         if entry_source is None: fail('INVALID_FORMAT','entry source required')
         if language=='java':
@@ -120,6 +120,11 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
     elif semantic=='0.2' and profile==language+'-scalar-syntax' and language in ('csharp','kotlin','rust','php','lua'): program=import_syntax(source,language=language,program_id=program_id,entry_name=manifest['entry'],signature=manifest.get('signature'))
     elif (language,semantic,profile)==('dart','0.2','dart-vm-scalar'): program=import_dart(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('swift','0.2','swift-scalar'): program=import_swift(source,program_id=program_id,entry_name=manifest['entry'])
+    elif (language,semantic,profile)==('ruby','0.2','ruby-i32') and len(manifest['sources'])>1:
+        from .import_ruby_project_v02 import import_ruby_bundle
+        try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
+        except UnicodeError: fail('INVALID_FORMAT','Ruby context is not UTF-8')
+        program=import_ruby_bundle(context,entry_source=record['path'],entry_name=manifest['entry'],signature=manifest['signature'],program_id=program_id)
     elif (language,semantic,profile)==('ruby','0.2','ruby-i32'): program=import_ruby(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
     elif language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):
         try: context={r['path']:sources[r['path']].decode('utf-8') for r in manifest['sources']}
@@ -139,7 +144,7 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None,symbo
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
     if language=='go' and symbol_metadata is not None and len(manifest['sources'])==1:
         for symbol in symbol_metadata.values(): symbol['source']=record['path']
-    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'multi-file-partial-class-syntax-subset' if language=='csharp' and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
+    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':('multi-class-static-subset' if len(manifest['sources'])>1 else 'selected-class-only') if language=='java' and semantic=='0.2' else 'multi-file-package-subset' if language=='go' and len(manifest['sources'])>1 else 'multi-file-partial-class-syntax-subset' if language=='csharp' and len(manifest['sources'])>1 else 'multi-file-function-bundle-subset' if language=='ruby' and len(manifest['sources'])>1 else 'single-file-subset','status':'unverified'}
 
 
 def import_package(source_manifest,sources,package_manifest,core,artifacts,*,program_id=None,java=None,clang=None):
