@@ -136,6 +136,9 @@ class LinkedProject:
                         if target=='python':
                             from .emit_python_v02 import emit_python
                             return emit_python(e['program'],effect_manifest=effect_manifest)
+                        if target=='rust':
+                            from .emit_rust_v02 import emit_rust
+                            return emit_rust(e['program'],effect_manifest=effect_manifest)
                         if target=='r':
                             from .emit_r_v02 import emit_r
                             return emit_r(e['program'],effect_manifest=effect_manifest)

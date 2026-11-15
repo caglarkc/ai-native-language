@@ -7,7 +7,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_rust(program):
+def emit_rust(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -111,7 +116,12 @@ def emit_rust(program):
                 out.extend([indent+'        _ => panic!("invalid CFG program counter"),',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];variants={'bool':'Bool','i32':'I32','i64':'I64','bytes':'Bytes'}
+                args=['Value::'+variants[param.kind]+'('+v(arg)+'.clone())' for arg,param in zip(op['args'],op['params'])]
+                expression='_as_'+t.kind+'(_effect(_heap, '+rust_string(op['symbol'])+', vec!['+', '.join(args)+'], '+rust_string(t.kind)+')?)'
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='None' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else (typename(t)+'::MIN' if value==-(1<<(int(t.kind[1:])-1)) else str(value)+'_'+typename(t))
             elif kind=='text': t=Type('text');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'u16' for x in op['units'])+']))'
             elif kind=='bytes': t=Type('bytes');expression='Some(std::rc::Rc::new(vec!['+', '.join(str(x)+'i32' for x in op['units'])+']))'
@@ -158,7 +168,7 @@ def emit_rust(program):
            '#[derive(Debug, Clone)]','pub enum Value { Bool(bool), I32(i32), I64(i64), Text(Option<Rc<Vec<u16>>>), Unicode(Option<Rc<Vec<i32>>>), Bytes(Option<Rc<Vec<i32>>>), Ref(Option<Rc<RefCell<Obj>>>), Array(Option<Rc<RefCell<Arr>>>), Unit }',
            '#[derive(Debug)] pub struct Obj { id:usize, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',
-           '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>> }',
+           '#[derive(Default)] struct Heap { sequence:usize, elements:usize, events:Vec<Vec<String>>, effects:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>> }',
            'impl Heap {',
            ' fn log(&mut self,parts:Vec<String>) { if self.events.len()>=100000 { panic!("RESOURCE_LIMIT") } self.events.push(parts) }',
            ' fn allocate(&mut self,kind:String,fields:Vec<(String,Value)>) -> Result<Option<Rc<RefCell<Obj>>>,String> { if self.sequence>=10000 { panic!("RESOURCE_LIMIT") } self.sequence+=1; let id=self.sequence; let o=Rc::new(RefCell::new(Obj{id,fields:fields.into_iter().collect()})); self.log(vec!["allocate".into(),id.to_string(),kind]); Ok(Some(o)) }',
@@ -184,6 +194,14 @@ def emit_rust(program):
            'fn _div64(a:i64,b:i64)->Result<i64,String> { if b==0 { return Err("java.lang.ArithmeticException".into()); } Ok(a.wrapping_div(b)) }']
     for kind, variant in (('bool','Bool'),('i32','I32'),('i64','I64'),('text','Text'),('unicode','Unicode'),('bytes','Bytes'),('ref','Ref'),('array','Array')):
         lines.append('fn _as_'+kind+'(v:Value)->'+names[kind]+' { if let Value::'+variant+'(x)=v { x } else { panic!("INVALID_PROGRAM") } }')
+    if effect_manifest is not None:
+        lines.insert(0,'use sha2::Digest;')
+        lines.append('fn _effect(heap:&Rc<RefCell<Heap>>,symbol:String,args:Vec<Value>,kind:String)->Result<Value,String> { let adapter=heap.borrow().effects.get(&symbol).cloned().ok_or("INVALID_EFFECT_BINDING")?; let value=adapter(args)?; match (&value,kind.as_str()) { (Value::Bool(_),"bool") | (Value::I32(_),"i32") | (Value::I64(_),"i64") => Ok(value), (Value::Bytes(Some(b)),"bytes") if b.len()<=1000000 && b.iter().all(|v| *v>=0 && *v<=255) => Ok(value), _=>Err("INVALID_EFFECT_RESULT".into()) } }')
+        lines.append('fn _bind_effects(artifacts:std::collections::HashMap<String,Vec<u8>>,adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>,permissions:std::collections::HashSet<String>)->Result<std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>,String> { if artifacts.len()!='+str(len(effect_manifest['effects']))+' || adapters.len()!='+str(len(effect_manifest['effects']))+' { return Err("INVALID_EFFECT_BINDING".into()) }; let mut out=std::collections::HashMap::new();')
+        for effect in effect_manifest['effects']:
+            symbol=rust_string(effect['symbol']);permission=rust_string(effect['permission']);digest=rust_string(effect['artifactSha256'])
+            lines.append('    { let symbol='+symbol+'; if !permissions.contains(&'+permission+') { return Err("INVALID_EFFECT_BINDING".into()) }; let bytes=artifacts.get(&symbol).ok_or("INVALID_EFFECT_BINDING")?; if format!("{:x}",sha2::Sha256::digest(bytes))!='+digest+' { return Err("INVALID_EFFECT_BINDING".into()) }; let adapter=adapters.get(&symbol).cloned().ok_or("INVALID_EFFECT_BINDING")?; out.insert(symbol,adapter); }')
+        lines.extend(['    Ok(out)','}'])
     for fn in functions.values():
         scope={};params=[]
         for param in fn['params']: scope[param['id']]=param['type'];params.append(v(param['id'])+': '+typename(param['type']))
@@ -200,5 +218,7 @@ def emit_rust(program):
             if kind=='unicode': lines.append('        if value.iter().any(|point| *point<0 || *point>1114111) { return Err("INVALID_INPUT".into()); }')
             lines.append('    }')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
-    lines.append('pub fn run('+', '.join(args)+') -> Outcome { let heap=Rc::new(RefCell::new(Heap::default())); let result=_execute(&heap'+(' , '+values if values else '')+'); let events=heap.borrow().events.clone(); Outcome { result, events } }')
+    if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
+    bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
+    lines.append('pub fn run('+', '.join(args)+') -> Outcome { let heap=Rc::new(RefCell::new(Heap::default()));'+bind+' let result=_execute(&heap'+(' , '+values if values else '')+'); let events=heap.borrow().events.clone(); Outcome { result, events } }')
     return '\n'.join(lines)+'\n'
