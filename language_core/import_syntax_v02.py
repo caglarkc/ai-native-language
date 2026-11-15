@@ -303,14 +303,26 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             spelling=text(member)
             if len(spelling)<2 or spelling[0] not in ('\"',"'") or spelling[-1]!=spelling[0] or any(ord(ch)<32 or ord(ch)>126 or ch in ('\\',spelling[0]) for ch in spelling[1:-1]): fail('UNSUPPORTED_FEATURE','Lua byte-string table key')
             return target,spelling[1:-1]
+        if node['type']=='bracket_index_expression': return target,member
         fail('UNSUPPORTED_FEATURE','Lua table key')
     def lua_table_receiver(value,kind,region):
         if kind=='dynamic':
             out=ident();region.append({'op':'dynamicUnbox','id':out,'value':value,'type':descriptor('luatable')});return out
         if kind!='luatable': fail('UNSUPPORTED_FEATURE','Lua table receiver')
         return value
-    def lua_table_store(obj,name,value,kind,region):
-        key=ident();region.append({'op':'unicode','id':key,'points':[ord(ch) for ch in name]})
+    def lua_key(key,region,scope,depth=0):
+        if isinstance(key,str):
+            out=ident();region.append({'op':'unicode','id':out,'points':[ord(ch) for ch in 's:'+key]});return out
+        value,kind=expression(key,region,scope,depth+1)
+        if kind=='i64':
+            from .numeric_lower_v02 import signed_i64_decimal
+            number=signed_i64_decimal(region,ident,value);prefix=ident();out=ident();region.extend([{'op':'unicode','id':prefix,'points':[105,58]},{'op':'unicodeConcat','id':out,'left':prefix,'right':number}]);return out
+        if kind=='bool':
+            yes=ident();no=ident();entry=ident();true_value=ident();false_value=ident();out=ident()
+            blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'unicode','id':true_value,'points':[98,58,49]}],'term':{'kind':'yield','value':true_value}},{'id':no,'params':[],'body':[{'op':'unicode','id':false_value,'points':[98,58,48]}],'term':{'kind':'yield','value':false_value}}];blocks.sort(key=lambda block:block['id'])
+            region.append({'op':'cfg','id':out,'type':{'kind':'unicode','nullable':False},'entry':entry,'args':[],'blocks':blocks});return out
+        fail('UNSUPPORTED_FEATURE','Lua dynamic table key type')
+    def lua_table_store(obj,key,value,kind,region):
         if kind!='dynamic':
             boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed
         is_nil=ident();exists=ident();region.append({'op':'dynamicIs','id':is_nil,'value':value,'type':{'kind':'text','nullable':True}})
@@ -329,12 +341,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 key=field(item,'name');value_node=field(item,'value')
                 if key['type']!='identifier' or raw[key['end']:value_node['start']].decode('utf-8').strip()!='=' or text(key) in seen: fail('UNSUPPORTED_FEATURE','Lua table key')
                 seen.add(text(key));value,t=expression(value_node,region,scope,depth+1)
-                lua_table_store(out,text(key),value,t,region)
+                encoded=lua_key(text(key),region,scope,depth+1);lua_table_store(out,encoded,value,t,region)
             return out,'luatable'
         if language=='lua' and kind in ('dot_index_expression','bracket_index_expression'):
-            target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region)
-            key=ident();exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
-            region.extend([{'op':'unicode','id':key,'points':[ord(ch) for ch in name]},{'op':'dictContains','id':exists,'dict':receiver,'key':key}])
+            target,name=lua_index(node);receiver,t=expression(target,region,scope,depth+1);receiver=lua_table_receiver(receiver,t,region);key=lua_key(name,region,scope,depth+1)
+            exists=ident();value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
+            region.append({'op':'dictContains','id':exists,'dict':receiver,'key':key})
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':exists,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
         if language=='rust' and kind=='self':
@@ -883,8 +895,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if name in scope and scope[name][1]!=kind: fail('UNSUPPORTED_FEATURE','Lua local type change')
                 scope[name]=(value,kind)
             elif left['type'] in ('dot_index_expression','bracket_index_expression') and not local:
-                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region)
-                value,t=expression(right,region,scope);lua_table_store(receiver,name,value,t,region)
+                target,name=lua_index(left);receiver,kind=expression(target,region,scope);receiver=lua_table_receiver(receiver,kind,region);key=lua_key(name,region,scope)
+                value,t=expression(right,region,scope);lua_table_store(receiver,key,value,t,region)
             else: fail('UNSUPPORTED_FEATURE','Lua table assignment target')
         return region
     def php_object_block(node,scope,returns):
