@@ -224,6 +224,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if len(parts)!=2: fail('UNSUPPORTED_FEATURE','C array subscript')
             base=parts[0];inner=base.get('inner',[])
             if base.get('kind')!='ImplicitCastExpr' or base.get('castKind')!='ArrayToPointerDecay' or len(inner)!=1: fail('UNSUPPORTED_FEATURE','C array base')
+            while inner[0].get('kind')=='ImplicitCastExpr' and inner[0].get('castKind')=='NoOp' and len(inner[0].get('inner',[]))==1 and inner[0].get('type',{}).get('qualType')==inner[0]['inner'][0].get('type',{}).get('qualType'):
+                inner=inner[0]['inner']
             if inner[0].get('kind')=='DeclRefExpr':
                 ref=inner[0].get('referencedDecl',{}).get('id')
                 if ref not in current[0]: fail('UNSUPPORTED_FEATURE','C array binding')
