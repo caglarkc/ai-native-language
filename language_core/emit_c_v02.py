@@ -3,7 +3,7 @@
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -18,21 +18,20 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    reject_f64(program)
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','ref':'Obj *','array':'Arr *','unit':'void'}
+    names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','C 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def c_string(value): return '"'+''.join('\\%03o'%x for x in value.encode('utf-8'))+'"'
-    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','ref':'o','array':'a'}[t.kind]
+    def variant(t): return {'bool':'b','i32':'i','i64':'l','text':'t','unicode':'u','bytes':'u','bigint':'z','f64':'d','ref':'o','array':'a'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -167,6 +166,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
                 t=Type(kind);points=op['points'] if kind=='unicode' else op['units'];name='_data'+op['id']
                 out.append(indent+'static const uint32_t '+name+'[] = {'+(', '.join(str(x)+'u' for x in points) if points else '0u')+'};')
                 expression='_new_text(_ctx, '+name+', '+str(len(points))+')'
+            elif kind=='f64': t=Type('f64');expression='UINT64_C(0x'+op['bits']+')'
+            elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ UINT64_C(0x8000000000000000)'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'(_ctx, '+v(op['left'])+', '+v(op['right'])+', '+c_string(kind)+')';checked=t.kind=='f64'
             elif kind=='i32ToBigint': t=Type('bigint');expression='_bigFromI32(_ctx, '+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='concat': t=Type('text');expression='_concat(_ctx, '+v(op['left'])+', '+v(op['right'])+')'
@@ -181,7 +184,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='(int32_t)'+v(op['text'])+'->size'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicode_at(_ctx, '+v(op['text'])+', '+v(op['index'])+')';checked=True
             elif kind=='unicodeEquals': t=Type('bool');expression='_equal('+v(op['left'])+', '+v(op['right'])+')'
-            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_array_new(_ctx, '+str({'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bigint':8,'f64':9,'ref':6,'array':7}[op['element'].kind])+', '+v(op['length'])+')';checked=True
             elif kind=='arrayLength': t=Type('i32');expression='_array_length(_ctx, '+v(op['array'])+')';checked=True
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_array_load(_ctx, '+v(op['array'])+', '+v(op['index'])+').data.'+variant(t);checked=True
             elif kind=='arrayStore':
@@ -213,7 +216,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         return out
     lines=['#include <stdbool.h>','#include <stdint.h>','#include <limits.h>','#include <stdlib.h>','#include <string.h>','#include <stddef.h>',
            '#if INT32_MIN != (-2147483647 - 1) || INT64_MIN != (-9223372036854775807LL - 1)', '#error two_complement_required', '#endif',
-           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; const Text *t; const Text *u; Obj *o; Arr *a; } data; } Value;',
+           'typedef union Allocation { union Allocation *next; max_align_t align; } Allocation;', 'typedef struct { size_t size; uint32_t *units; } Text;', 'typedef struct Obj Obj; typedef struct Arr Arr;', 'typedef struct { int tag; union { bool b; int32_t i; int64_t l; uint64_t d; const Text *t; const Text *u; Obj *o; Arr *a; } data; } Value;',
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
@@ -243,6 +246,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
+    if '"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals']):
+        lines.insert(0,'#include <float.h>')
+        lines.insert(1,'#ifdef __FAST_MATH__\n#error fast_math_not_supported\n#endif\n#if FLT_RADIX != 2 || DBL_MANT_DIG != 53 || DBL_MAX_EXP != 1024\n#error IEEE_binary64_required\n#endif')
+    lines.extend(['typedef char _require_binary64_size[sizeof(double)==8 ? 1 : -1];', 'static Value _value_d(uint64_t x) { Value v=_zero(); v.tag=9; v.data.d=x; return v; }', 'static uint64_t _f64Op(Context *c,uint64_t a,uint64_t b,const char *k) { double x,y,z; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Div")==0 && y==0.0) { c->error="python.ZeroDivisionError"; return 0; } if(strcmp(k,"f64Add")==0) z=x+y; else if(strcmp(k,"f64Sub")==0) z=x-y; else if(strcmp(k,"f64Mul")==0) z=x*y; else if(strcmp(k,"f64Div")==0) z=x/y; else abort(); uint64_t r; memcpy(&r,&z,8); return r; }', 'static bool _f64Compare(Context *c,uint64_t a,uint64_t b,const char *k) { (void)c; double x,y; memcpy(&x,&a,8); memcpy(&y,&b,8); if(strcmp(k,"f64Eq")==0) return x==y; if(strcmp(k,"f64Lt")==0) return x<y; if(strcmp(k,"f64Le")==0) return x<=y; if(strcmp(k,"f64Gt")==0) return x>y; if(strcmp(k,"f64Ge")==0) return x>=y; abort(); }'])
     if has_bigint:
         lines.insert(0,'#include <gmp.h>')
         lines=[line.replace('union Allocation *next; max_align_t align;', 'struct { union Allocation *next; void (*cleanup)(void *); } info; max_align_t align;').replace('a->next','a->info.next').replace('free(a); a=next;', 'if(a->info.cleanup) a->info.cleanup(a+1); free(a); a=next;').replace('c->allocations=a; return a+1;', 'a->info.cleanup=NULL; c->allocations=a; return a+1;').replace('const Text *u; Obj *o;', 'const Text *u; const BigInt *z; Obj *o;') for line in lines]
@@ -269,7 +276,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
         for index,declaration in enumerate(global_manifest['globals']): lines.append('  if(strcmp(name,'+c_string(declaration['name'])+')==0) return '+str(index)+';')
         lines.extend(['  return -1;','}', 'static bool _globalValid(int index,Value value) { switch(index) {'])
         for index,declaration in enumerate(global_manifest['globals']):
-            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'text':4,'unicode':5,'bytes':5}[kind]
+            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5}[kind]
             if kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
             elif kind in ('text','unicode','bytes'):
                 field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)

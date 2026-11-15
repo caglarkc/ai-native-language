@@ -31,6 +31,7 @@ def emit_c_project(collection,*,cpp=False):
         if kind=='bool': expression='_value_b('+('true' if value else 'false')+')'
         elif kind=='i32': expression='_value_i('+('INT32_MIN' if value==-(1<<31) else str(value))+')'
         elif kind=='i64': expression='_value_l('+('INT64_MIN' if value==-(1<<63) else str(value)+'LL')+')'
+        elif kind=='f64': expression='_value_d(UINT64_C(0x'+format(value.bits,'016x')+'))'
         elif kind=='bigint':
             name='_initial'+str(index);declarations.append('  BigInt '+name+'; mpz_init('+name+'.value); if(mpz_set_str('+name+'.value, "'+str(value)+'",10)!=0) abort();');cleanup.append('  mpz_clear('+name+'.value);');expression='_value_z(&'+name+')'
         elif kind in ('bytes','unicode'):

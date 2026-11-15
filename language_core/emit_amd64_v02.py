@@ -74,6 +74,7 @@ def emit_amd64(program, *, compiler=None, effect_manifest=None, global_manifest=
 
 
 def compile_amd64(source,*,compiler=None):
+    if '#include <float.h>' in source: fail('UNSUPPORTED_FEATURE','AMD64 f64 lowering not yet available')
     for line in _INCLUDES:
         if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
         source=source.replace(line,'',1)
