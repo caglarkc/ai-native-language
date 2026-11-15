@@ -89,6 +89,17 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
   if(stmt is ContinueStatement) { if(stmt.label!=null) reject(); return {'kind':'continue'}; }
   if(stmt is Block) return {'kind':'sequence','items':stmt.statements.map((s)=>statement(s,vars,functions,depth+1)).toList()};
   if(stmt is VariableDeclarationStatement) return {'kind':'sequence','items':declarations(stmt.variables,vars,functions,depth+1)};
+  if(stmt is TryStatement) {
+    if(stmt.catchClauses.isNotEmpty || stmt.finallyBlock==null) reject();
+    final body=statement(stmt.body,vars,functions,depth+1),cleanup=statement(stmt.finallyBlock!,vars,functions,depth+1);
+    final pending=<Object?>[body,cleanup];
+    while(pending.isNotEmpty) {
+      final item=pending.removeLast();
+      if(item is Map) { if(item['kind']=='local') reject(); pending.addAll(item.values); }
+      else if(item is List) pending.addAll(item);
+    }
+    return {'kind':'try','body':body,'finally':cleanup};
+  }
   if(stmt is ExpressionStatement) return assignment(stmt.expression,vars,functions,depth+1);
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
   if(stmt is ForStatement) {
