@@ -109,8 +109,12 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind=='jsStrictEqual' else v(op['value'])
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
-            elif kind=='jsCallBuiltin':
-                scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_call_builtin('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
+            elif kind=='jsFunctionNew':
+                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
+                scope[op['id']]=Type('dynamic');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
+                lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
+            elif kind in ('jsCallBuiltin','jsCall'):
+                scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_call_builtin' if kind=='jsCallBuiltin' else 'js_call')+'('+v(op['function'])+', '+v(op['receiver'])+', ['+', '.join(v(x) for x in op['args'])+'])')
             elif kind=='jsObjectNew':
                 scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_new()')
             elif kind=='jsObjectDefaultPrototype':

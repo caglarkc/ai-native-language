@@ -219,9 +219,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return prop.get('type')=='Property' and prop.get('kind')=='init' and not prop.get('method') and not prop.get('computed') and not prop.get('shorthand') and (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__'
             prototype=[p for p in properties if proto_property(p)]
             null_prototype=bool(len(prototype)==1 and prototype[0].get('value',{}).get('type')=='Literal' and prototype[0]['value'].get('raw')=='null')
-            default_prototype=bool(len(prototype)==1 and not null_prototype) or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') for p in properties))
+            default_prototype=bool(len(prototype)==1 and not null_prototype) or not prototype and (not properties or id(node) in dynamic_literal_ids or any(p.get('type')=='SpreadElement' or p.get('computed') or p.get('kind') in ('get','set') or p.get('method') for p in properties))
             if null_prototype or default_prototype:
-                obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') for prop in properties)
+                obj=ident();region.append({'op':'jsObjectNew','id':obj});accessors=any(prop.get('kind') in ('get','set') or prop.get('method') for prop in properties)
                 if default_prototype:
                     parent=ident();boxed=ident();region.extend([{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':boxed,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':boxed}])
                 for prop in properties:
@@ -241,7 +241,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
                         copy_object_data(obj,value,region,define=accessors or default_prototype)
                         continue
-                    if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set') or prop.get('method'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
+                    if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
                     if prop.get('computed'):
                         key,kt=expression(key_node,region,scope,depth+1)
@@ -251,7 +251,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if type(name) is int and 0<=name<1<<31: name=str(name)
                         if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object property key coercion')
                         raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
-                    if prop['kind'] in ('get','set'):
+                    if prop.get('method'):
+                        method=prop.get('value',{});parameters=method.get('params',[]);items=method.get('body',{}).get('body',[])
+                        if prop['kind']!='init' or method.get('type')!='FunctionExpression' or method.get('async') or method.get('generator') or len(parameters)>64 or any(p.get('type')!='Identifier' for p in parameters) or len({p['name'] for p in parameters})!=len(parameters) or len(items)!=1 or items[0].get('type')!='ReturnStatement' or items[0].get('argument') is None: fail('UNSUPPORTED_FEATURE','JavaScript object method body')
+                        receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];shadowed={p['name'] for p in parameters}
+                        for param in parameters:
+                            pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
+                        captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
+                        if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript method capture limit')
+                        for name,value,kind in captured:
+                            pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
+                        body=[];value,vt=expression(items[0]['argument'],body,local,depth+1);value=dynamic_value(value,vt,body);body.append({'op':'return','value':value})
+                        definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
+                        function=ident();region.extend([{'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]},{'op':'jsObjectDefineData','object':obj,'key':key,'value':function}])
+                    elif prop['kind'] in ('get','set'):
                         try: field=forward_accessor_field(prop)
                         except CoreError as error:
                             if error.code!='UNSUPPORTED_FEATURE': raise
@@ -436,7 +449,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript builtin call arguments')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
-                result=ident();region.append({'op':'jsCallBuiltin','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
+                result=ident();builtin_names=('hasOwnProperty','propertyIsEnumerable','isPrototypeOf','toString','valueOf')
+                operation='jsCallBuiltin' if not callee.get('computed') and prop.get('name') in builtin_names and not user_method_names else 'jsCall'
+                region.append({'op':operation,'id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
             if callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name') not in ('push','pop','shift','slice','splice'): fail('UNSUPPORTED_FEATURE','JavaScript array method')
             method=prop['name'];array=base
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
@@ -497,7 +512,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
         top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
-        literal_bindings={};aliases={};dynamic_names=set();pending=[top]
+        literal_bindings={};aliases={};dynamic_names=set();user_method_names=set();pending=[top]
         while pending:
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
@@ -506,6 +521,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 name=item['id']['name'];init=item.get('init') or {}
                 if init.get('type')=='ObjectExpression': literal_bindings[name]=id(init)
                 if init.get('type')=='Identifier': aliases[name]=init['name']
+            if item.get('type')=='Property' and item.get('method'):
+                user_method_names.add(None)
+                key=item.get('key',{});name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                if isinstance(name,str): user_method_names.add(name)
             if item.get('type')=='Property' and item.get('kind')=='init' and not item.get('computed') and not item.get('method') and not item.get('shorthand'):
                 key=item.get('key',{});value=item.get('value',{})
                 if (key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None)=='__proto__' and value.get('type')=='Identifier': dynamic_names.add(value['name'])
@@ -532,7 +551,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
             if item.get('type')=='SwitchStatement': complex_control=True
-            if item.get('type')=='Property' and item.get('kind') in ('get','set'):
+            if item.get('type')=='Property' and (item.get('kind') in ('get','set') or item.get('method')):
                 accessor=item.get('value',{});shadowed={p.get('name') for p in accessor.get('params',[]) if p.get('type')=='Identifier'};search=[accessor.get('body',{})]
                 while search:
                     part=search.pop()

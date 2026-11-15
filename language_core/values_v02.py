@@ -162,6 +162,11 @@ class JSBuiltinPlaceholder:
     heap_id: str
 
 @dataclass(frozen=True)
+class JSUserFunction:
+    heap_id: str
+    object_id: str
+
+@dataclass(frozen=True)
 class JSProtoAccessor:
     pass
 
@@ -193,7 +198,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_default_prototype=None; self._js_builtin_functions={}; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_default_prototype=None; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -220,6 +225,7 @@ class Heap:
             if t.kind in ('ref','text','unicode','array','dict','address') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
         if t.kind=='jsfunction' and isinstance(value,JSBuiltinPlaceholder) and value.heap_id==self._heap_id and self._js_builtin_functions.get(value.name) is value: return
+        if t.kind=='jsfunction' and isinstance(value,JSUserFunction) and value.heap_id==self._heap_id and value.object_id in self._js_user_functions: return
         if t.kind=='exception' and isinstance(value,ExceptionValue): return
         if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
         if t.kind=='bool' and type(value) is bool: return
@@ -253,10 +259,10 @@ class Heap:
         if nominal not in self._classes: fail('UNRESOLVED_BINDING','class not defined')
         schema=self._classes[nominal]
         if not isinstance(fields,dict) or set(fields)!=set(schema): fail('INVALID_PROGRAM','object fields')
-        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)+len(self._js_user_functions)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         for name,t in schema.items(): self._check(t,fields[name])
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators or identifier in self._js_user_functions: identifier=secrets.token_hex(16)
         self._log(('allocate',identifier,nominal)); self._objects[identifier]=(nominal,dict(fields)); return Ref(self._heap_id,identifier)
     def load(self,ref,field):
         nominal,values=self._object(ref)
@@ -299,9 +305,9 @@ class Heap:
             planned[root.object_id]=nodes
         self._owned_roots.update(owners);self._owned_graphs.update(planned);self._owned_edges.update(all_edges)
     def _js_allocate_id(self):
-        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)+len(self._js_user_functions)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         identifier=secrets.token_hex(16)
-        while any(identifier in table for table in (self._objects,self._arrays,self._dicts,self._js_objects,self._js_iterators)): identifier=secrets.token_hex(16)
+        while any(identifier in table for table in (self._objects,self._arrays,self._dicts,self._js_objects,self._js_iterators,self._js_user_functions)): identifier=secrets.token_hex(16)
         return identifier
     def _js_object(self,ref):
         self._check(Type('jsobject'),ref)
@@ -335,10 +341,28 @@ class Heap:
             return (x.to_float() if a=='f64' else x)==(y.to_float() if b=='f64' else y)
         if a!=b: return False
         if a in ('jsundefined','jsnull'): return True
+        if a=='jsfunction': return x is y if isinstance(x,JSBuiltinPlaceholder) else x==y
         return x==y
+    def js_function_new(self,arity,callback,captures):
+        if type(arity) is not int or not 0<=arity<=64 or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript function')
+        units=1+len(captures)
+        if self._js_function_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript function limit')
+        identifier=self._js_allocate_id();ref=JSUserFunction(self._heap_id,identifier)
+        self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
+    def js_call(self,function,receiver,args):
+        kind,target=self._js_value(function)
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        if isinstance(target,JSBuiltinPlaceholder): return self.js_call_builtin(function,receiver,args)
+        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript function frame')
+        receiver_kind,receiver_value=self._js_value(receiver)
+        if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript user function receiver')
+        info=self._js_user_functions[target.object_id];arguments=list(args[:info['arity']])
+        while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
+        result=info['callback'](receiver_value,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
     def js_call_builtin(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='isPrototypeOf':
@@ -522,9 +546,9 @@ class Heap:
         if not isinstance(element,Type) or type(length) is not int: fail('INVALID_PROGRAM','array arguments')
         Type('array',nullable=False,element=element)
         if length<0: raise VMThrow('java.lang.NegativeArraySizeException')
-        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)+len(self._js_user_functions)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators or identifier in self._js_user_functions: identifier=secrets.token_hex(16)
         default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else Float64(0) if element.kind=='f64' else DynamicValue(Type('bool'),False) if element.kind=='dynamic' else None
         self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
         return Ref(self._heap_id,identifier)
@@ -602,9 +626,9 @@ class Heap:
         self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def allocate_dict(self,element):
         Type('dict',element=element)
-        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
+        if len(self._objects)+len(self._arrays)+len(self._dicts)+len(self._js_objects)+len(self._js_iterators)+len(self._js_user_functions)>=self._max_objects: fail('RESOURCE_LIMIT','heap limit')
         identifier=secrets.token_hex(16)
-        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators: identifier=secrets.token_hex(16)
+        while identifier in self._objects or identifier in self._arrays or identifier in self._dicts or identifier in self._js_objects or identifier in self._js_iterators or identifier in self._js_user_functions: identifier=secrets.token_hex(16)
         self._log(('dict_new',identifier));self._dicts[identifier]=(element,{})
         return Ref(self._heap_id,identifier)
     def _dict(self,ref):
