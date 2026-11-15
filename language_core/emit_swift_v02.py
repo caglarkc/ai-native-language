@@ -26,14 +26,14 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Void'}
+    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','bytes':'[UInt8]','bigint':'BigInt','f64':'UInt64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Void','jsobject':'JSObj','jsiterator':'JSIter'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
-    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','f64':'f64','ref':'ref','array':'array','dict':'dict','address':'address','dynamic':'dynamic','exception':'exception'}[t.kind]
+    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','bytes':'bytes','bigint':'bigint','f64':'f64','ref':'ref','array':'array','dict':'dict','address':'address','dynamic':'dynamic','exception':'exception','jsobject':'jsobject','jsiterator':'jsiterator'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
@@ -156,9 +156,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Swift CFG without normal exit')
                 for block in op['blocks']:
                     for p in block['params']:
-                        typ=typename(p['type']);out.append(indent+'var '+v(p['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
+                        typ=typename(p['type']);decl=typ+'!' if p['type'].kind in ('jsobject','jsiterator','dynamic') else typ;out.append(indent+'var '+v(p['id'])+': '+decl+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
                 if kind=='cfg':
-                    typ=typename(op['type']);out.append(indent+'var '+v(op['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
+                    typ=typename(op['type']);decl=typ+'!' if op['type'].kind in ('jsobject','jsiterator','dynamic') else typ;out.append(indent+'var '+v(op['id'])+': '+decl+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
                 def edge(target,args,level):
                     params=blocks[target]['params'];lines=[]
                     for i,(p,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+' = '+v(arg))
@@ -237,6 +237,17 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', .'+variant(scope[op['value']])+'('+v(op['value'])+'))'
+            elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', .'+('jsundefined' if kind=='jsUndefined' else 'jsnull')+')'
+            elif kind=='jsObjectNew': t=Type('jsobject');expression='try _heap.jsObjectNew()'
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
+                t=Type('text' if kind=='jsTypeof' else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='try _heap.'+{'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual'}[kind]+'('+args+')'
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                t=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'jsObjectGet','jsObjectHas':'jsObjectHas','jsObjectHasOwn':'jsObjectHas','jsObjectDelete':'jsObjectDelete'}[kind];expression='try _heap.'+method+'('+v(op['object'])+', '+v(op['key'])+'!'+(', true' if kind=='jsObjectHasOwn' else ', false' if kind=='jsObjectHas' else '')+')'
+            elif kind=='jsObjectSet': out.append(indent+'try _heap.jsObjectSet('+v(op['object'])+', '+v(op['key'])+'!, '+v(op['value'])+')');continue
+            elif kind=='jsObjectSetPrototype': out.append(indent+'try _heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
+            elif kind=='jsObjectKeys': t=Type('jsiterator');expression='try _heap.jsObjectKeys('+v(op['object'])+')'
+            elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='try _heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
+            elif kind=='jsIteratorClose': out.append(indent+'try _heap.jsIteratorClose('+v(op['iterator'])+')');continue
             elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                 tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)]
                 allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
@@ -289,7 +300,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Swift 0.2 explicit terminal return required')
         return out
-    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), f64(UInt64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), dict(Dict?), address(Addr?), dynamic(Dynamic), exception(PException), unit }',
+    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), f64(UInt64), text([UInt16]?), unicode([Int32]?), bytes([UInt8]), ref(Obj?), array(Arr?), dict(Dict?), address(Addr?), dynamic(Dynamic), exception(PException), jsobject(JSObj), jsiterator(JSIter), jsundefined, jsnull, unit }',
            'public final class Dynamic { let tag:String; let value:Value; init(_ tag:String,_ value:Value) { self.tag=tag; self.value=value } }',
            'private func _dynamicRefIs(_ x:Dynamic,_ tags:[String],_ allowed:[String]) -> Bool { guard tags.contains(x.tag), case let .ref(o?)=x.value else { return false }; return allowed.contains(o.kind) }',
            'private func _dynamicRefUnbox(_ x:Dynamic,_ tags:[String],_ allowed:[String]) throws -> Obj? { guard _dynamicRefIs(x,tags,allowed), case let .ref(o?)=x.value else { throw VMError.thrown("python.TypeError") }; return o }',
@@ -305,7 +316,26 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
            'public final class Addr { fileprivate let owner:Heap; fileprivate let base:AnyObject; fileprivate let field:String?; fileprivate let kind:String; fileprivate let offset:Int64; fileprivate let epoch:Int; fileprivate init(_ owner:Heap,_ base:AnyObject,_ field:String?,_ offset:Int64,_ epoch:Int,_ kind:String) { self.owner=owner; self.base=base; self.field=field; self.kind=kind; self.offset=offset; self.epoch=epoch } }',
            'public final class Arr { let id:Int; let kind:String; var values:[Value]; init(_ id:Int,_ kind:String,_ values:[Value]) { self.id=id; self.kind=kind; self.values=values } }',
            'public final class Dict { let id:Int; let kind:String; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int,_ kind:String) { self.id=id; self.kind=kind } }',
+           'public final class JSObj { fileprivate let id:Int; fileprivate weak var owner:Heap?; fileprivate var prototype:JSObj?; fileprivate var properties:[[UInt16]:Dynamic]=[:]; fileprivate var order:[[UInt16]]=[]; fileprivate init(_ id:Int,_ owner:Heap) { self.id=id; self.owner=owner } }',
+           'public final class JSIter { fileprivate let id:Int; fileprivate weak var owner:Heap?; fileprivate var keys:[[UInt16]]; fileprivate var index=0; fileprivate var done=false; fileprivate init(_ id:Int,_ owner:Heap,_ keys:[[UInt16]]) { self.id=id; self.owner=owner; self.keys=keys } }',
            'fileprivate final class Heap {',
+           '    var jsIteratorUnits=0',
+           '    func jsKind(_ d:Dynamic) throws -> String { '+''.join('if d.tag == '+text(repr(Type(kind)))+' { '+('guard case let .jsobject(o)=d.value, o.owner === self else { throw VMError.thrown("INVALID_INPUT") }; ' if kind=='jsobject' else '')+'return '+text(kind)+' }; ' for kind in ('jsundefined','jsnull','jsobject','bool','i32','f64','text')+ (('bigint',) if has_bigint else ()))+'throw VMError.thrown("UNSUPPORTED_JS_VALUE") }',
+           '    func jsTruthy(_ d:Dynamic) throws -> Bool { let k=try jsKind(d); switch (k,d.value) { case ("jsundefined",_), ("jsnull",_): return false; case ("jsobject",_): return true; case let ("bool",.bool(x)): return x; case let ("i32",.i32(x)): return x != 0; case let ("f64",.f64(x)): let n=Double(bitPattern:x); return n != 0 && !n.isNaN; case let ("text",.text(x?)): return !x.isEmpty; '+('case let ("bigint",.bigint(x)): return x != 0; ' if has_bigint else '')+'default: throw VMError.thrown("INVALID_INPUT") } }',
+           '    func jsTypeof(_ d:Dynamic) throws -> [UInt16]? { let names=["jsundefined":"undefined","jsnull":"object","jsobject":"object","bool":"boolean","i32":"number","f64":"number","bigint":"bigint","text":"string"]; return Array(names[try jsKind(d)]!.utf16) }',
+           '    func jsStrictEqual(_ a:Dynamic,_ b:Dynamic) throws -> Bool { let ak=try jsKind(a), bk=try jsKind(b); func number(_ v:Value)->Double? { switch v { case let .i32(x): return Double(x); case let .f64(x): return Double(bitPattern:x); default: return nil } }; if ["i32","f64"].contains(ak) && ["i32","f64"].contains(bk) { guard let x=number(a.value), let y=number(b.value) else { throw VMError.thrown("INVALID_INPUT") }; return x==y }; if ak != bk { return false }; switch (ak,a.value,b.value) { case ("jsundefined",_,_), ("jsnull",_,_): return true; case let ("jsobject",.jsobject(x),.jsobject(y)): return x === y; case let ("bool",.bool(x),.bool(y)): return x==y; case let ("text",.text(x?),.text(y?)): return x==y; '+('case let ("bigint",.bigint(x),.bigint(y)): return x==y; ' if has_bigint else '')+'default: throw VMError.thrown("INVALID_INPUT") } }',
+           '    func jsObjectNew() throws -> JSObj { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=JSObj(sequence,self); log("js_object_new",o.id); return o }',
+           '    func jsCheck(_ o:JSObj) throws { if o.owner !== self { throw VMError.thrown("INVALID_INPUT") } }',
+           '    func jsSetPrototype(_ o:JSObj,_ v:Dynamic) throws { try jsCheck(o); let k=try jsKind(v); var p:JSObj?; if k=="jsobject", case let .jsobject(x)=v.value { p=x } else if k=="jsnull" { p=nil } else { throw VMError.thrown("javascript.TypeError") }; var x=p; while let node=x { if node === o { throw VMError.thrown("javascript.TypeError") }; x=node.prototype }; log("js_prototype_set",o.id); o.prototype=p }',
+           '    func jsObjectGet(_ o:JSObj,_ key:[UInt16]) throws -> Dynamic { try jsCheck(o); var x:JSObj?=o; while let node=x { if let value=node.properties[key] { log("js_property_get",o.id); return value }; x=node.prototype }; log("js_property_get",o.id); return Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined) }',
+           '    func jsObjectHas(_ o:JSObj,_ key:[UInt16],_ own:Bool) throws -> Bool { try jsCheck(o); var x:JSObj?=o; var found=false; while let node=x { if node.properties[key] != nil { found=true; break }; x=own ? nil : node.prototype }; log("js_property_has",o.id); return found }',
+           '    func jsObjectSet(_ o:JSObj,_ key:[UInt16],_ value:Dynamic) throws { try jsCheck(o); let fresh=o.properties[key]==nil; if fresh && (o.properties.count>=1000000 || keyUnits+key.count>1000000) { fatalError("RESOURCE_LIMIT") }; log("js_property_set",o.id); o.properties[key]=value; if fresh { o.order.append(key); keyUnits+=key.count } }',
+           '    func jsObjectDelete(_ o:JSObj,_ key:[UInt16]) throws -> Bool { try jsCheck(o); log("js_property_delete",o.id); if o.properties.removeValue(forKey:key) != nil { keyUnits-=key.count; o.order.removeAll { $0==key } }; return true }',
+           '    func jsIndex(_ key:[UInt16])->Int64? { if key.isEmpty || key.count>10 || key.count>1 && key[0]==48 { return nil }; var n:Int64=0; for x in key { if x<48 || x>57 { return nil }; n=n*10+Int64(x-48) }; return n<4294967295 ? n : nil }',
+           '    func jsObjectKeys(_ o:JSObj) throws -> JSIter { try jsCheck(o); let units=o.order.reduce(0) { $0+$1.count+1 }; if sequence>=10000 || jsIteratorUnits+units>1000000 { fatalError("RESOURCE_LIMIT") }; let numeric=o.order.filter { jsIndex($0) != nil }.sorted { jsIndex($0)! < jsIndex($1)! }; let other=o.order.filter { jsIndex($0)==nil }; sequence+=1; let it=JSIter(sequence,self,numeric+other); jsIteratorUnits+=units; log("js_keys_iterator",o.id); return it }',
+           '    func jsIteratorNext(_ it:JSIter) throws -> Dynamic { if it.owner !== self { throw VMError.thrown("INVALID_INPUT") }; log("js_iterator_next",it.id); if it.done || it.index>=it.keys.count { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined) }; let key=it.keys[it.index]; it.index+=1; return Dynamic('+text(repr(Type('text')))+',.text(key)) }',
+           '    func jsIteratorDone(_ it:JSIter) throws -> Bool { if it.owner !== self { throw VMError.thrown("INVALID_INPUT") }; return it.done }',
+           '    func jsIteratorClose(_ it:JSIter) throws { if it.owner !== self { throw VMError.thrown("INVALID_INPUT") }; log("js_iterator_close",it.id); it.done=true }',
            '    var addressCount=0; var addressEpoch:[ObjectIdentifier:Int]=[:]; var addressDead:Set<ObjectIdentifier>=[]',
            '    var ownedRoots:[ObjectIdentifier:ObjectIdentifier]=[:]; var ownedGraphs:[ObjectIdentifier:Set<ObjectIdentifier>]=[:]; var ownedEdges:[ObjectIdentifier:Set<String>]=[:]',
            '    func checkOwnedAlive(_ o:Obj) throws { let id=ObjectIdentifier(o); if ownedRoots[id] != nil && addressDead.contains(id) { throw VMError.thrown("c.UndefinedBehavior") } }',
@@ -347,7 +377,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
            '    func arrayPop(_ a:Arr?) throws { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; if a.values.isEmpty { throw VMError.thrown("java.lang.ArrayIndexOutOfBoundsException") }; log("array_pop",a.id,"",a.values.count-1); a.values.removeLast(); elements-=1; let key=ObjectIdentifier(a); addressEpoch[key]=(addressEpoch[key] ?? 0)+1 }',
            '    func arrayStore(_ a:Arr?,_ i:Int32,_ v:Value) throws { let a=try check(a,i); log("array_store",a.id,"",Int(i)); a.values[Int(i)]=v }',
            '}',
-           'private func _matches(_ value:String,_ caught:String)->Bool { var t:String?=value; while let x=t { if x==caught { return true }; switch x { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; case "java.lang.RuntimeException": t="java.lang.Exception"; case "java.lang.Exception": t="java.lang.Throwable"; default: t=nil } }; return false }',
+           'private func _matches(_ value:String,_ caught:String)->Bool { var t:String?=value; while let x=t { if x==caught { return true }; switch x { case "javascript.TypeError": t="javascript.Error"; case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; case "java.lang.RuntimeException": t="java.lang.Exception"; case "java.lang.Exception": t="java.lang.Throwable"; default: t=nil } }; return false }',
            'private func _text(_ s:[UInt16]?) throws -> [UInt16] { guard let s=s else { throw VMError.thrown("java.lang.NullPointerException") }; return s }',
            'private func _concat(_ a:[UInt16]?,_ b:[UInt16]?) throws -> [UInt16]? { let a=try _text(a); let b=try _text(b); if a.count+b.count>1000000 { fatalError("RESOURCE_LIMIT") }; return a+b }',
            'private func _charAt(_ s:[UInt16]?,_ i:Int32) throws -> Int32 { let s=try _text(s); if i<0 || Int(i)>=s.count { throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }; return Int32(s[Int(i)]) }',
@@ -367,7 +397,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
           'private func _bigDiv(_ a:BigInt,_ b:BigInt,_ kind:String) throws -> BigInt { if b==0 { throw VMError.thrown("python.ZeroDivisionError") }; var q=a/b; var r=a%b; if r != 0 && ((a<0) != (b<0)) { q-=1; r+=b }; return _big(kind=="floorDiv" ? q : r) }',
           'private func _bigIndex(_ i:BigInt) throws -> Int32 { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return Int32(i.description)! }',
           'private func _unicodeAtBig(_ s:[Int32]?,_ i:BigInt) throws -> [Int32]? { if i<BigInt(Int32.min) || i>BigInt(Int32.max) { throw VMError.thrown("python.IndexError") }; return try _unicodeAt(s,Int32(i.description)!) }'])
-    value_kinds=['bool','i32','i64','f64','text','unicode','bytes','ref','array','dict','address','dynamic','exception']
+    value_kinds=['bool','i32','i64','f64','text','unicode','bytes','ref','array','dict','address','dynamic','exception','jsobject','jsiterator']
     if has_bigint: value_kinds.append('bigint')
     for kind in value_kinds:
         lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')
