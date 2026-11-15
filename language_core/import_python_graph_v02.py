@@ -186,7 +186,7 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
                     names.add(name)
                 runtime_assignments(node)
                 internal='__p_init_statement_'+hashlib.sha256((module+'\0'+str(len(runtime_steps))).encode('utf-8')).hexdigest()
-                if (module,internal) in functions or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
+                if (module,internal) in functions or (module,internal) in classes or internal in globals_by_module[module] or internal in bindings[module] or internal in module_aliases[module] or source_mentions(internal): fail('CONFLICT','Python initializer name')
                 body=([ast.Global(names=sorted(names))] if names else [])+[copy.deepcopy(node),ast.Return(value=ast.Constant(value=0))]
                 fn=ast.FunctionDef(name=internal,args=ast.arguments(posonlyargs=[],args=[],kwonlyargs=[],kw_defaults=[],defaults=[]),body=body,decorator_list=[],returns=ast.Name(id='int',ctx=ast.Load()))
                 generated_initializers[module].append(fn);functions[(module,internal)]=fn;runtime_steps.append({'module':module,'name':internal});continue
