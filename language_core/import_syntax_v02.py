@@ -351,6 +351,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def descriptor(kind):
         if kind=='luakey': return {'kind':'dynamic'}
         if kind=='rustunit': return {'kind':'unit'}
+        if kind.startswith('rustborrowval:'): return {'kind':kind.split(':',1)[1]}
         if kind.startswith('rustarray:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
@@ -812,6 +813,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source unary expression')
             prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
+            if language=='rust' and prefix=='*':
+                value,t=expression(parts[0],region,scope,depth+1)
+                if not t.startswith('rustborrowval:'): fail('UNSUPPORTED_FEATURE','Rust dereference type')
+                return value,t.split(':',1)[1]
             if language=='lua' and prefix=='#':
                 value,t=expression(parts[0],region,scope,depth+1)
                 return lua_length(value,t,region),'i64'
@@ -1712,7 +1717,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
                 return {'kind':'loop','condition':{'synthetic':'rustTrue'},'body':convert(body,depth+1,True)}
             if kind=='for_expression':
-                pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');reverse=False
+                pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');reverse=False;borrowed=False
+                if source['type']=='reference_expression':
+                    target=field(source,'value');prefix=raw[source['start']:target['start']].decode('utf-8')
+                    if prefix!='&' or target['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust borrowed array loop')
+                    array_name=text(target);pending=[body]
+                    while pending:
+                        candidate=pending.pop();pending.extend(children(candidate))
+                        if candidate['type']=='call_expression': fail('UNSUPPORTED_FEATURE','Rust borrowed array loop call')
+                        if candidate['type']=='assignment_expression':
+                            assigned=field(candidate,'left')
+                            if assigned['type']=='index_expression' or assigned['type']=='identifier' and text(assigned)==array_name: fail('UNSUPPORTED_FEATURE','Rust borrowed array loop mutation')
+                    source=target;borrowed=True
                 if source['type']=='call_expression':
                     target=field(source,'function');arguments=children(field(source,'arguments'))
                     if target['type']=='field_expression' and text(field(target,'field'))=='rev' and not arguments:
@@ -1727,13 +1743,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if pattern['type']!='identifier' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust loop pattern')
                 if source['type']!='range_expression':
                     if reverse: fail('UNSUPPORTED_FEATURE','Rust reversed iterator')
-                    uid=ident();meta={'name':text(pattern),'counter':'@rust_array_for_counter_'+uid,'array':'@rust_array_for_array_'+uid,'limit':'@rust_array_for_limit_'+uid,'source':source,'mutable':pattern_mutable}
+                    uid=ident();meta={'name':text(pattern),'counter':'@rust_array_for_counter_'+uid,'array':'@rust_array_for_array_'+uid,'limit':'@rust_array_for_limit_'+uid,'source':source,'mutable':pattern_mutable,'borrowed':borrowed}
                     init={'kind':'local','source':{'synthetic':'rustArrayForInit','meta':meta}}
                     sync={'kind':'local','source':{'synthetic':'rustArrayForSync','meta':meta}}
                     update={'kind':'local','source':{'synthetic':'rustArrayForUpdate','meta':meta}}
                     cleanup={'kind':'local','source':{'synthetic':'rustArrayForCleanup','meta':meta}}
                     return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'rustArrayForCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1,True)]},'post':update},cleanup]}
                 if len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
+                if borrowed: fail('UNSUPPORTED_FEATURE','Rust borrowed range loop')
                 operator=raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()
                 if operator not in ('..','..='): fail('UNSUPPORTED_FEATURE','Rust range loop')
                 uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..=','mutable':pattern_mutable,'reverse':reverse}
@@ -1774,9 +1791,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust array loop shadowing')
                     array,t=expression(meta['source'],region,local)
                     if not t.startswith('rustarray:'): fail('UNSUPPORTED_FEATURE','Rust array loop source')
-                    array=rust_copy(array,t,region);_,element,length=t.split(':');zero=ident();limit=ident();initial=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'const','id':initial,'type':descriptor(element),'value':False if element=='bool' else '0'}]);local[meta['name']]=(initial,element);local[meta['counter']]=(zero,'i32');local[meta['limit']]=(limit,'i32');local[meta['array']]=(array,t);mutable[meta['name']]=meta['mutable']
+                    if not meta['borrowed']: array=rust_copy(array,t,region)
+                    _,element,length=t.split(':');zero=ident();limit=ident();initial=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'const','id':initial,'type':descriptor(element),'value':False if element=='bool' else '0'}]);local[meta['name']]=(initial,'rustborrowval:'+element if meta['borrowed'] else element);local[meta['counter']]=(zero,'i32');local[meta['limit']]=(limit,'i32');local[meta['array']]=(array,t);mutable[meta['name']]=meta['mutable']
                 elif kind=='rustArrayForSync':
-                    array,t=local[meta['array']];element=t.split(':')[1];value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':local[meta['counter']][0]});local[meta['name']]=(value,element)
+                    array,t=local[meta['array']];element=t.split(':')[1];value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':local[meta['counter']][0]});local[meta['name']]=(value,'rustborrowval:'+element if meta['borrowed'] else element)
                 elif kind=='rustArrayForUpdate':
                     one=ident();value=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':value,'left':local[meta['counter']][0],'right':one}]);local[meta['counter']]=(value,'i32')
                 elif kind=='rustArrayForCleanup':
