@@ -73,19 +73,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind.startswith('array:'):
             _,element,_=kind.split(':');return {'kind':'array','element':{'kind':element},'nullable':False}
         return {'kind':kind}
-    def array_member(node,scope,region):
+    def array_member(node,scope,region,base_value=None,depth=0):
         base=node.get('object',{});prop=node.get('property',{})
-        if base.get('type')!='Identifier' or base.get('name') not in scope: fail('UNSUPPORTED_FEATURE','JavaScript array receiver')
-        array,kind=scope[base['name']]
-        if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array receiver')
+        array,kind=base_value if base_value is not None else expression(base,region,scope,depth+1)
+        if node.get('optional') or not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array receiver')
         _,element,minimum=kind.split(':')
         if node.get('computed') is not True or prop.get('type')!='Literal' or type(prop.get('value')) is not int or not 0<=prop['value']<int(minimum): fail('UNSUPPORTED_FEATURE','JavaScript array index may be absent')
         index=ident();region.append({'op':'const','id':index,'type':{'kind':'i32'},'value':str(prop['value'])});return array,element,index
-    def object_member(node,scope):
+    def object_member(node,scope,region,base_value=None,depth=0):
         base=node.get('object',{});prop=node.get('property',{})
-        if base.get('type')!='Identifier' or base.get('name') not in scope: fail('UNSUPPORTED_FEATURE','JavaScript object receiver')
-        value,kind=scope[base['name']]
-        if not kind.startswith('object:'): fail('UNSUPPORTED_FEATURE','JavaScript object receiver')
+        value,kind=base_value if base_value is not None else expression(base,region,scope,depth+1)
+        if node.get('optional') or not kind.startswith('object:'): fail('UNSUPPORTED_FEATURE','JavaScript object receiver')
         if node.get('computed') is True and prop.get('type')=='Literal' and isinstance(prop.get('value'),str): name=prop['value']
         elif node.get('computed') is False and prop.get('type')=='Identifier': name=prop['name']
         else: fail('UNSUPPORTED_FEATURE','JavaScript object property')
@@ -132,7 +130,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 except UnicodeError: fail('UNSUPPORTED_FEATURE','JavaScript object property Unicode')
                 if len(encoded_name)>4096: fail('RESOURCE_LIMIT','JavaScript object property size')
                 value,t=expression(prop['value'],region,scope,depth+1)
-                if t not in ('i32','bool','text'): fail('UNSUPPORTED_FEATURE','JavaScript object field type')
+                if t not in ('i32','bool','text') and not t.startswith(('array:','object:')): fail('UNSUPPORTED_FEATURE','JavaScript object field type')
                 fields[name]=value;field_types[name]=t
             shape=tuple(sorted(field_types.items()))
             if shape not in object_shapes:
@@ -149,15 +147,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return array,'array:'+element+':'+str(len(values))
         if k=='MemberExpression':
             base=node.get('object',{});prop=node.get('property',{})
-            if node.get('computed') is False and prop.get('type')=='Identifier' and prop.get('name')=='length' and (base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1]=='text' or base.get('type')=='Literal' and isinstance(base.get('value'),str)):
-                value,t=expression(base,region,scope,depth+1)
-                if t!='text': fail('UNSUPPORTED_FEATURE','JavaScript string length receiver')
-                result=ident();region.append({'op':'length','id':result,'text':value});return result,'i32'
-            if node.get('computed') is False and base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1].startswith('array:') and prop.get('type')=='Identifier' and prop.get('name')=='length':
-                result=ident();region.append({'op':'arrayLength','id':result,'array':scope[base['name']][0]});return result,'i32'
-            if base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1].startswith('object:'):
-                obj,name,t=object_member(node,scope);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
-            array,element,index=array_member(node,scope,region);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,element
+            if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
+            base_value=expression(base,region,scope,depth+1);value,kind=base_value
+            if node.get('computed') is False and prop.get('type')=='Identifier' and prop.get('name')=='length':
+                if kind=='text':
+                    result=ident();region.append({'op':'length','id':result,'text':value});return result,'i32'
+                if kind.startswith('array:'):
+                    result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
+            if kind.startswith('object:'):
+                obj,name,t=object_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
+            array,element,index=array_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return result,element
         if k=='UnaryExpression':
             if node['operator']=='typeof':
                 _,kind=expression(node['argument'],region,scope,depth+1)
@@ -266,8 +265,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value,t=expression(declaration['init'],region,scope);scope[var]=(value,t);mutable[var]=item['kind']=='let'
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
                     call=item['expression'];callee=call['callee'];base=callee.get('object',{});prop=callee.get('property',{})
-                    if call.get('optional') or callee.get('computed') or base.get('type')!='Identifier' or base.get('name') not in scope or prop.get('name')!='push' or len(call.get('arguments',[]))!=1: fail('UNSUPPORTED_FEATURE','JavaScript array push')
-                    array,kind=scope[base['name']]
+                    if call.get('optional') or callee.get('optional') or callee.get('computed') or prop.get('type')!='Identifier' or prop.get('name')!='push' or len(call.get('arguments',[]))!=1: fail('UNSUPPORTED_FEATURE','JavaScript array push')
+                    array,kind=expression(base,region,scope)
                     if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array push receiver')
                     value,t=expression(call['arguments'][0],region,scope)
                     if t!=kind.split(':')[1]: fail('UNSUPPORTED_FEATURE','JavaScript array push type')
@@ -276,12 +275,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     assignment=item['expression'];target=assignment['left']
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
-                        base=target.get('object',{})
-                        if base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1].startswith('object:'):
-                            obj,name,field_type=object_member(target,scope);value,t=expression(assignment['right'],region,scope)
+                        base_value=expression(target.get('object',{}),region,scope)
+                        if base_value[1].startswith('object:'):
+                            obj,name,field_type=object_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
                             region.append({'op':'store','object':obj,'field':name,'value':value});continue
-                        array,element,index=array_member(target,scope,region);value,t=expression(assignment['right'],region,scope)
+                        array,element,index=array_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                         if t!=element: fail('UNSUPPORTED_FEATURE','JavaScript array assignment type')
                         region.append({'op':'arrayStore','array':array,'index':index,'value':value});continue
                     if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
