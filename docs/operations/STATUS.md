@@ -709,3 +709,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# shared Project için DynamicHandle/DictionaryHandle, DynamicValue, NewDictionary/DictionaryItems ve heterojen liste kaynak üretimi eklendi; iki girişli dynamic sözlükten kaynak üretildi. Derleyici bulunmadığından derleme/çalıştırma yapılmadı; dynamic referans, nested koleksiyon ve kapsamlı doğrulama açık.
 
 - Rust multi-entry shared Project için scalar ObjectHandle, `new_object`/`object_fields`/`object_handle` ve heap/nominal girdi kontrolü kaynak üretimine eklendi; iki girişli örnekten kaynak üretildi. Rust derleyicisi bulunmadığından derleme/çalıştırma yapılmadı; bigint/nested nesne alanları, list/dict ABI, exception etkileşimi ve kapsamlı doğrulama açık.
+
+- Rust shared Project scalar/dynamic `dynamic_value`, `new_list` ve `list_items` kaynak üretimi eklendi; heterojen iki girişli liste örneğinden kaynak üretildi. Derleyici yok; borrow kontrolü, derleme, exception etkileşimi ve çalışma doğrulanmadı; bigint/nested liste ve dictionary ABI açık.

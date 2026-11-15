@@ -6,6 +6,7 @@ from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_rust_v02 import emit_rust
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_rust_project(collection):
@@ -53,5 +54,18 @@ def emit_rust_project(collection):
             else: api.append('    if !matches!(fields.get(&'+rs(name)+'),Some(Value::'+variants[t.kind]+'(_))) { return Err("INVALID_INPUT".into()) }')
         api.append('    let object=project.heap.borrow_mut().allocate(kind.to_string(),fields.into_iter().collect()).map_err(|_| "INVALID_INPUT".to_string())?.ok_or("INVALID_INPUT")?; return Ok(ObjectHandle{owner:project.heap.clone(),value:object}) }')
     api.extend(['  Err("UNSUPPORTED_OBJECT_CLASS".into())','}', 'pub fn object_fields(project:&Project,handle:&ObjectHandle)->Result<std::collections::HashMap<String,Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let fields=handle.value.borrow().fields.clone(); Ok(fields) }'])
+    kinds=('bool','i32','i64','f64','unicode')
+    dynamic_cases=', '.join('x if x=='+rs(repr(Type(k)))+' => _project_value('+rs(k)+'.as_str(),&d.value)' for k in kinds)
+    api.append('fn _project_value(kind:&str,value:&Value)->bool { match (kind,value) { ("bool",Value::Bool(_)) | ("i32",Value::I32(_)) | ("i64",Value::I64(_)) | ("f64",Value::F64(_)) => true, ("unicode",Value::Unicode(Some(x))) => x.len()<=1000000 && x.iter().all(|n| *n>=0 && *n<=1114111), ("dynamic",Value::Dynamic(d)) => match d.tag.as_str() { '+dynamic_cases+', _=>false }, _=>false } }')
+    dynamic_kind_cases=', '.join('x if x=='+rs(k)+' => '+rs(repr(Type(k))) for k in kinds)
+    api.append('pub fn dynamic_value(kind:&str,value:Value)->Result<Value,String> { if !_project_value(kind,&value) { return Err("INVALID_INPUT".into()) } let tag=match kind { '+dynamic_kind_cases+', _=>return Err("INVALID_INPUT".into()) }; Ok(Value::Dynamic(Rc::new(Dynamic{tag,value}))) }')
+    api.append('fn _list_kind(kind:&str)->Result<String,String> {')
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','f64','dynamic') or length!=Type('i32'): continue
+        api.append('  if kind=='+rs(cid)+' { return Ok('+rs(data.element.kind)+') }')
+    api.extend(['  Err("UNSUPPORTED_LIST_CLASS".into())','}',
+      'pub fn new_list(project:&Project,kind:&str,items:Vec<Value>)->Result<ObjectHandle,String> { let element=_list_kind(kind)?; if items.iter().any(|v| !_project_value(&element,v)) { return Err("INVALID_INPUT".into()) } { let h=project.heap.borrow(); if h.sequence+2>10000 || h.elements+items.len()>1000000 || h.events.len()+items.len()+2>100000 { return Err("RESOURCE_LIMIT".into()) } } let data=project.heap.borrow_mut().array_new(element,items.len() as i32).map_err(|_| "INVALID_INPUT".to_string())?; for (i,v) in items.into_iter().enumerate() { project.heap.borrow_mut().array_store(&data,i as i32,v).map_err(|_| "INVALID_INPUT".to_string())?; } let length=data.as_ref().ok_or("INVALID_INPUT")?.borrow().values.len() as i32; let object=project.heap.borrow_mut().allocate(kind.to_string(),vec![("data".into(),Value::Array(data)),("length".into(),Value::I32(length))]).map_err(|_| "INVALID_INPUT".to_string())?.ok_or("INVALID_INPUT")?; Ok(ObjectHandle{owner:project.heap.clone(),value:object}) }',
+      'pub fn list_items(project:&Project,handle:&ObjectHandle)->Result<Vec<Value>,String> { if !Rc::ptr_eq(&project.heap,&handle.owner) { return Err("INVALID_INPUT".into()) } let object=handle.value.borrow(); let _=_list_kind(&object.kind)?; match (object.fields.get("data"),object.fields.get("length")) { (Some(Value::Array(Some(a))),Some(Value::I32(n))) if *n>=0 && *n as usize==a.borrow().values.len() => Ok(a.borrow().values.clone()), _=>Err("INVALID_INPUT".into()) } }'])
     init='\npub fn new_initialized_project()->Result<Project,String> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  new_project(initial)\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
