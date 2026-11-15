@@ -23,7 +23,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     has_exception=any(('"'+name+'"') in json.dumps(program,sort_keys=True) for name in ('exceptionNew','exceptionMessage','exceptionIs','throwValue')) or '"bind":' in json.dumps(program,sort_keys=True)
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
     if any(op['op']=='input' and op['type'].kind=='dict' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable dictionary input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Rust nullable object input ABI')
@@ -180,6 +180,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='exceptionIs': t=Type('bool');expression='_matches_exception(&'+v(op['value'])+', &'+rust_string(op['name'])+')'
             elif kind=='dynamicBox':
                 t=Type('dynamic');source=scope[op['value']];variant={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','exception':'Exception'}[source.kind];expression='Rc::new(Dynamic { tag:'+rust_string(repr(source))+', value:Value::'+variant+'('+v(op['value'])+'.clone()) })'
+            elif kind in ('dynamicRefIs','dynamicRefUnbox'):
+                tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+                arguments='&'+v(op['value'])+', &['+', '.join(rust_string(x) for x in tags)+'], &['+', '.join(rust_string(x) for x in allowed)+']'
+                if kind=='dynamicRefIs': t=Type('bool');expression='_dynamic_ref_is('+arguments+')'
+                else: t=op['type'];expression='_dynamic_ref_unbox('+arguments+')?'
             elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+rust_string(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expression='_as_'+t.kind+'(_dynamic_unbox(&'+v(op['value'])+', '+rust_string(repr(t))+')?)'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.borrow_mut().dict_new('+rust_string(op['element'].kind)+')?'
@@ -225,6 +230,8 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
            '#[derive(Debug)] pub struct Obj { id:usize, kind:String, fields:std::collections::HashMap<String,Value> }', '#[derive(Debug)] pub struct Arr { id:usize, values:Vec<Value> }',
            '#[derive(Debug,Clone)] pub struct PException { kind:String, ancestors:Vec<String>, message:Vec<i32> } impl PException { pub fn type_name(&self)->&str { &self.kind } pub fn ancestors(&self)->&[String] { &self.ancestors } pub fn message(&self)->&[i32] { &self.message } }',
            '#[derive(Debug)] pub struct Dynamic { tag:String, value:Value }',
+           'fn _dynamic_ref_is(x:&Rc<Dynamic>,tags:&[String],allowed:&[String])->bool { if !tags.contains(&x.tag) { return false } match &x.value { Value::Ref(Some(o))=>allowed.contains(&o.borrow().kind), _=>false } }',
+           'fn _dynamic_ref_unbox(x:&Rc<Dynamic>,tags:&[String],allowed:&[String])->Result<Option<Rc<RefCell<Obj>>>,String> { if !_dynamic_ref_is(x,tags,allowed) { return Err("python.TypeError".into()) } match &x.value { Value::Ref(o)=>Ok(o.clone()), _=>unreachable!() } }',
            'fn _dynamic_unbox(x:&Rc<Dynamic>,tag:String)->Result<Value,String> { if x.tag!=tag { return Err("python.TypeError".into()) } Ok(x.value.clone()) }',
            '#[derive(Debug)] pub struct Dict { id:usize, kind:String, values:std::collections::HashMap<Vec<i32>,Value>, order:Vec<Vec<i32>> }',
            'pub struct Outcome { pub result:Result<Value,String>, pub events:Vec<Vec<String>> }',

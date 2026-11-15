@@ -741,3 +741,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin `dynamicRefIs`/`dynamicRefUnbox` ve `dynamicObject` için heap/nominal kontrolüyle liste/sözlük kaynak üretimi eklendi; örnek kaynak üretildi. Kotlin derleyicisi yok, derleme/çalıştırma yapılmadı; kaynak üretimi doğruluk kanıtı değildir.
 
 - C# `dynamicRefIs`/`dynamicRefUnbox` ve `DynamicObject` için heap/nominal kontrolüyle list/dict kaynak üretimi eklendi; örnek kaynak üretildi. C# derleyicisi yok, derleme/çalıştırma yapılmadı; kaynak üretimi doğruluk kanıtı değildir.
+
+- Rust `dynamicRefIs`/`dynamicRefUnbox` ve `dynamic_object` için heap/nominal kontrollü dynamic list/dict kaynak üretimi eklendi; örnek kaynak üretildi. Rust derleyicisi yok; borrow/exception etkileşimi, derleme ve çalışma doğrulanmadı.
