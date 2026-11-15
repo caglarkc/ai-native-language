@@ -69,6 +69,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     object_shapes={};object_fields={}
     def descriptor(kind):
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
+        if kind=='text': return {'kind':'text','nullable':False}
         if kind.startswith('array:'):
             _,element,_=kind.split(':');return {'kind':'array','element':{'kind':element},'nullable':False}
         return {'kind':kind}
@@ -101,6 +102,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return scope[node['name']]
         if k=='Literal':
             x=node.get('value')
+            if isinstance(x,str):
+                raw=x.encode('utf-16-le','surrogatepass')
+                if len(raw)>2000000: fail('RESOURCE_LIMIT','JavaScript string literal')
+                out=ident();region.append({'op':'text','id':out,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return out,'text'
             if type(x) is bool: kind='bool'
             elif type(x) is int and 0<=x<(1<<31): kind='i32'
             else: fail('UNSUPPORTED_FEATURE','JavaScript literal')
@@ -118,7 +123,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 except UnicodeError: fail('UNSUPPORTED_FEATURE','JavaScript object property Unicode')
                 if len(encoded_name)>4096: fail('RESOURCE_LIMIT','JavaScript object property size')
                 value,t=expression(prop['value'],region,scope,depth+1)
-                if t not in ('i32','bool'): fail('UNSUPPORTED_FEATURE','JavaScript object field type')
+                if t not in ('i32','bool','text'): fail('UNSUPPORTED_FEATURE','JavaScript object field type')
                 fields[name]=value;field_types[name]=t
             shape=tuple(sorted(field_types.items()))
             if shape not in object_shapes:
@@ -135,6 +140,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return array,'array:'+element+':'+str(len(values))
         if k=='MemberExpression':
             base=node.get('object',{});prop=node.get('property',{})
+            if node.get('computed') is False and prop.get('type')=='Identifier' and prop.get('name')=='length' and (base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1]=='text' or base.get('type')=='Literal' and isinstance(base.get('value'),str)):
+                value,t=expression(base,region,scope,depth+1)
+                if t!='text': fail('UNSUPPORTED_FEATURE','JavaScript string length receiver')
+                result=ident();region.append({'op':'length','id':result,'text':value});return result,'i32'
             if node.get('computed') is False and base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1].startswith('array:') and prop.get('type')=='Identifier' and prop.get('name')=='length':
                 result=ident();region.append({'op':'arrayLength','id':result,'array':scope[base['name']][0]});return result,'i32'
             if base.get('type')=='Identifier' and base.get('name') in scope and scope[base['name']][1].startswith('object:'):
@@ -170,7 +179,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
                     {'id':yes,'params':[],'body':yes_region,'term':{'kind':'yield','value':yes_value}},
                     {'id':no,'params':[],'body':no_region,'term':{'kind':'yield','value':no_value}}]
-            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':yes_type},'entry':entry,'args':[],'blocks':blocks});return out,yes_type
+            blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if k=='BinaryExpression':
             operator=node['operator']
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
@@ -179,6 +188,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 left,lt=expression(inner['left'],region,scope,depth+1);right,rt=expression(inner['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('INVALID_PROGRAM','JavaScript arithmetic types')
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
+            if operator=='+':
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript string concatenation')
+                out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if operator in ('===','!==') and descriptor(lt)!=descriptor(rt):
