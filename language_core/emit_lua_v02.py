@@ -20,7 +20,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
     if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Lua nullable handle input ABI')
     summary=inventory(program)
@@ -28,6 +28,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
+    def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
     def text(value): return '"'+''.join('\\%03d'%x for x in value.encode('utf-8'))+'"'
     def contains_return(region):
         for op in region:
@@ -106,7 +107,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
                 else: t=op['type'];out.append(indent+'if not ('+condition+') then _throw("python.TypeError") end');expr=source+'.value'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
-            elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new('+text(op['element'].kind)+')'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='_heap:dict_new('+text(dict_kind(op['element']))+')'
             elif k=='dictLength': t=Type('i32');expr='_heap:dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='_heap:dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
             elif k=='dictContains': t=Type('bool');expr='_heap:dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -263,7 +264,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]];tests=' and '.join(arg+'.value.kind~='+text(cid) for cid in allowed)
             lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value');continue
         if t.kind=='dict':
-            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.dictionaries['+arg+'.value] or '+arg+'.value.kind~='+text(t.element.kind)+' then error("invalid dictionary handle") end; '+arg+'='+arg+'.value');continue
+            lines.append('  if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.dictionaries['+arg+'.value] or '+arg+'.value.kind~='+text(dict_kind(t.element))+' then error("invalid dictionary handle") end; '+arg+'='+arg+'.value');continue
         if t.kind=='bigint':
             lines.append('  '+arg+' = _big_parse('+arg+')');continue
         if t.kind=='f64': condition='type('+arg+') ~= "string" or #'+arg+' ~= 8'

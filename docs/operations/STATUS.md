@@ -775,3 +775,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Rust shared dictionary nominal ref/list değerleri ve `reference_kind`/`reference_value` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Rust derleyicisi yok; borrow, exception etkileşimi, derleme/çalıştırma ve genel nested ABI doğrulanmadı.
 
 - PHP/GMP shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. PHP/GMP yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
+
+- Lua shared dictionary nominal ref/list değerleri ve `referenceKind` kaynak üretimi eklendi; dict[str,list[int]] iki giriş kaynağı üretildi. Lua çalışma ortamı yok; sözdizimi/çalıştırma ve genel nested ABI doğrulanmadı.
