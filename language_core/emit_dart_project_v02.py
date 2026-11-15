@@ -1,5 +1,6 @@
 """Experimental Dart VM multi-entry source with a shared project state."""
 import hashlib
+import copy
 from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -11,12 +12,21 @@ from .values_v02 import Type
 def emit_dart_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix;klass='Program_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_dart(entry['program'],global_manifest=manifest);marker='class Program { late Heap _heap;'
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_dart(program,global_manifest=manifest);marker='class Program { late Heap _heap;'
             if source.count(marker)!=1: fail('INVALID_PROGRAM','Dart emitter layout')
             head,tail=source.split(marker,1)
             if prefix is None: prefix=head
@@ -60,6 +70,13 @@ def emit_dart_project(collection):
     api.append('Dynamic dynamicValue(String kind,Object? value) { final tags=<String,String>{'+kinds+'}; if(!tags.containsKey(kind)) throw ArgumentError("invalid dynamic kind"); return Dynamic(tags[kind]!,_objectFieldValue(kind,value)); }')
     api.extend(['ArrayHandle newArray(ProjectState state,String kind,List<Object?> items) { if(!<String>{"bool","i32","i64","bigint","f64","dynamic"}.contains(kind)) throw ArgumentError("invalid array kind"); final checked=items.map((v)=>_ownedProjectValue(state,kind,v)).toList(); final h=state.heap; if(h.sequence+1>10000 || h.elements+checked.length>1000000 || h.events.length+checked.length+1>100000) throw StateError("RESOURCE_LIMIT"); final a=h.arrayNew(kind,checked.length); for(var i=0;i<checked.length;i++) { h.arrayStore(a,i,checked[i]); } return ArrayHandle._(h,a); }',
       'List<Object?> arrayItems(ProjectState state,ArrayHandle handle) { if(!identical(handle._owner,state.heap) || !identical(handle._value.owner,state.heap)) throw ArgumentError("invalid array handle"); return List.unmodifiable(handle._value.values); }'])
+    api.extend(['Addr _ownedAddress(ProjectState p,AddressHandle h,String kind) { if(!identical(h._owner,p.heap) || !identical(h._value.owner,p.heap) || !p.heap._addresses.contains(h._value) || h._value.kind!=kind) throw ArgumentError("invalid address handle"); return h._value; }',
+      'AddressHandle arrayAddress(ProjectState p,ArrayHandle h,String kind,int offset) { if(!identical(h._owner,p.heap) || !identical(h._value.owner,p.heap) || h._value.kind!=kind || !<String>{"bool","i32","i64"}.contains(kind)) throw ArgumentError("invalid address input"); return AddressHandle._(p.heap,p.heap.addressArray(h._value,offset)); }',
+      'AddressHandle fieldAddress(ProjectState p,ObjectHandle h,String field) { if(!identical(h._owner,p.heap) || !identical(h._value.owner,p.heap)) throw ArgumentError("invalid object handle"); return AddressHandle._(p.heap,p.heap.addressField(h._value,field)); }',
+      'Object? addressRead(ProjectState p,AddressHandle h,String kind) => _objectFieldValue(kind,p.heap.addressLoad(_ownedAddress(p,h,kind)));',
+      'void addressWrite(ProjectState p,AddressHandle h,String kind,Object? value) { p.heap.addressStore(_ownedAddress(p,h,kind),_objectFieldValue(kind,value)); }',
+      'AddressHandle addressAdvance(ProjectState p,AddressHandle h,String kind,int delta) => AddressHandle._(p.heap,p.heap.addressAdd(_ownedAddress(p,h,kind),delta));',
+      'void invalidateAddress(ProjectState p,AddressHandle h,String kind) { final a=_ownedAddress(p,h,kind); p.heap.addressCheck(a); p.heap.addressInvalidate(a.base); }'])
     api.append('String _listKind(String kind) {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')

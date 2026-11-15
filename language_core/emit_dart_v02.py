@@ -19,7 +19,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
-    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input ABI')
+    if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -259,11 +259,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
            'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
            'class Obj { final int id; final String kind; final Heap owner; final Map<String,Object?> fields; Obj(this.id,this.kind,this.owner,this.fields); }',
-           'class Addr { final Heap owner; final Object base; final String? field; final int offset,epoch; Addr(this.owner,this.base,this.field,this.offset,this.epoch); }',
+           'class Addr { final Heap owner; final Object base; final String? field; final String kind; final int offset,epoch; Addr._(this.owner,this.base,this.field,this.offset,this.epoch,this.kind); }',
            'class Arr { final int id; final String kind; final Heap owner; final List<Object?> values; Arr(this.id,this.kind,this.owner,this.values); }',
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
-           '  int addressCount=0; final addressEpoch=Map<Object,int>.identity(); final addressDead=Set<Object>.identity();',
+           '  int addressCount=0; final addressEpoch=Map<Object,int>.identity(); final addressDead=Set<Object>.identity(); final _addresses=Set<Addr>.identity();',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  String objectClass(Obj? o) { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind; }',
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,this,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
@@ -281,11 +281,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
            '  int epoch(Object b) => addressEpoch[b] ?? 0;',
-           '  Addr mint(Object b,String? f,int i) { if(addressDead.contains(b)) throw VMThrow("c.UndefinedBehavior"); if(addressCount>=10000) throw StateError("RESOURCE_LIMIT"); addressCount++; return Addr(this,b,f,i,epoch(b)); }',
-           '  int addressCheck(Addr? p) { if(p==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(p.owner,this)) throw ArgumentError("foreign address"); if(addressDead.contains(p.base) || epoch(p.base)!=p.epoch) throw VMThrow("c.UndefinedBehavior"); final n=p.field==null ? (p.base as Arr).values.length : 1; if(p.offset<0 || p.offset>n) throw VMThrow("c.UndefinedBehavior"); return n; }',
-           '  Addr addressArray(Arr? a,int i) { if(a==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(a.owner,this)) throw ArgumentError("foreign array"); if(i<0 || i>a.values.length) throw VMThrow("c.UndefinedBehavior"); return mint(a,null,i); }',
-           '  Addr addressField(Obj? o,String f) { if(o==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(o.owner,this) || !o.fields.containsKey(f)) throw ArgumentError("invalid field"); return mint(o,f,0); }',
-           '  Addr addressAdd(Addr? p,int d) { final n=addressCheck(p); final a=p!; if(d < -a.offset || d > n-a.offset) throw VMThrow("c.UndefinedBehavior"); return mint(a.base,a.field,a.offset+d); }',
+           '  Addr _mint(Object b,String? f,int i,String kind) { if(addressDead.contains(b)) throw VMThrow("c.UndefinedBehavior"); if(addressCount>=10000) throw StateError("RESOURCE_LIMIT"); addressCount++; final a=Addr._(this,b,f,i,epoch(b),kind); _addresses.add(a); return a; }',
+           '  int addressCheck(Addr? p) { if(p==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(p.owner,this) || !_addresses.contains(p)) throw ArgumentError("foreign address"); if(addressDead.contains(p.base) || epoch(p.base)!=p.epoch) throw VMThrow("c.UndefinedBehavior"); final n=p.field==null ? (p.base as Arr).values.length : 1; if(p.offset<0 || p.offset>n) throw VMThrow("c.UndefinedBehavior"); return n; }',
+           '  Addr addressArray(Arr? a,int i) { if(a==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(a.owner,this)) throw ArgumentError("foreign array"); if(i<0 || i>a.values.length) throw VMThrow("c.UndefinedBehavior"); return _mint(a,null,i,a.kind); }',
+           '  String _addressFieldKind(String nominal,String field) { '+''.join('if(nominal=='+text(cid)+' && field=='+text(name)+') return '+text(t.kind)+'; ' for cid,fields in classes.items() for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'throw ArgumentError("unsupported address field"); }',
+           '  Addr addressField(Obj? o,String f) { if(o==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(o.owner,this) || !o.fields.containsKey(f)) throw ArgumentError("invalid field"); final kind=_addressFieldKind(o.kind,f); return _mint(o,f,0,kind); }',
+           '  Addr addressAdd(Addr? p,int d) { final n=addressCheck(p); final a=p!; if(d < -a.offset || d > n-a.offset) throw VMThrow("c.UndefinedBehavior"); return _mint(a.base,a.field,a.offset+d,a.kind); }',
            '  Object? addressLoad(Addr? p) { final n=addressCheck(p); final a=p!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); return a.field==null ? arrayLoad(a.base as Arr,a.offset) : load(a.base as Obj,a.field!); }',
            '  void addressStore(Addr? p,Object? v) { final n=addressCheck(p); final a=p!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); if(a.field==null) { arrayStore(a.base as Arr,a.offset,v); } else { store(a.base as Obj,a.field!,v); } }',
            '  void addressPair(Addr? a,Addr? b) { addressCheck(a); addressCheck(b); if(!identical(a!.base,b!.base) || a.field!=b.field) throw VMThrow("c.UnsupportedPointerComparison"); }',
@@ -337,6 +338,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             lines.append('  }')
         lines.extend(['  throw ArgumentError("unknown global");', '}',
           'class ArrayHandle { final Heap _owner; final Arr _value; ArrayHandle._(this._owner,this._value); }',
+          'class AddressHandle { final Heap _owner; final Addr _value; AddressHandle._(this._owner,this._value); }',
           'class DictionaryHandle { final Heap _owner; final Dict _value; DictionaryHandle._(this._owner,this._value); }',
           'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
           'class ProjectState { final Heap heap=Heap(); final Map<String,Object?> globals={}; final String contract='+text(contract)+';',
@@ -352,7 +354,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         lines.append(typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'  ',required=True));lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('Object? _execute('+', '.join(args)+') {');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('}')
-    args=[(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle')+('?' if op['type'].nullable else '')+' ' if op['type'].kind in ('ref','dict','array') else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '')+' ' if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['ProjectState projectState']; values+=(', ' if values else '')+'projectState'
     if effect_manifest is not None: args+=['Map<String,List<int>> effectArtifacts','Map<String,Object? Function(List<Object?>)> effectAdapters','Set<String> effectPermissions']; values+=(', ' if values else '')+'effectArtifacts, effectAdapters, effectPermissions'
     lines.append('Map<String,Object?> run('+', '.join(args)+') {')
@@ -376,8 +378,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='array':
             arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid array handle");')
+    for op in inputs:
+        if op['type'].kind=='address':
+            arg=v(op['id']);lines.append('  if('+ (arg+'!=null && (' if op['type'].nullable else '(')+'!identical('+arg+'._owner,_heap) || !identical('+arg+'._value.owner,_heap) || !_heap._addresses.contains('+arg+'._value) || '+arg+'._value.kind!='+text(op['type'].element.kind)+')) throw ArgumentError("invalid address handle");')
     if effect_manifest is not None: lines.append('  _heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
-    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
+    lines.extend([ ('  try { final value=_execute('+', '.join(v(op['id'])+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)+'); return {"kind":"return", "value":'+('value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value is Addr ? AddressHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'
