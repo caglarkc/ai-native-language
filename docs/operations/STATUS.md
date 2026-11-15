@@ -2007,3 +2007,5 @@ C/C++ now generate invocation-scoped user iterator callbacks using typed C tramp
 Kotlin and C# source generation includes invocation-scoped user iterator callbacks. Only source generation was checked; neither compiler is available. Source Symbol.iterator, shared lifetime and full abrupt-completion behavior remain open.
 
 PHP and Lua source generation includes invocation-scoped user iterator callbacks. Only source generation was checked; neither runtime is available. Symbol.iterator import, shared-project lifetime and full abrupt completion remain open.
+
+R source generation includes invocation-scoped user iterator callbacks. Only generation was checked because R is unavailable. Source Symbol.iterator, shared-project lifetime and full abrupt-completion semantics remain open.
