@@ -1,0 +1,150 @@
+"""Experimental R/GMP lowering for P/0.2 regions."""
+from .codec import fail
+from .schema_v02 import materialize
+from .values_v02 import Type
+
+
+def emit_r(program):
+    classes,instructions=materialize(program)
+    functions={op['id']:op for op in instructions if op['op']=='function'}
+    inputs=[op for op in instructions if op['op']=='input']
+    def v(key): return '.v'+key
+    def text(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
+    def contains_return(region):
+        for op in region:
+            k=op['op']
+            if k in ('return','returnUnit'): return True
+            if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if k=='try':
+                hs=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in hs): return True
+        return False
+    sequence=0
+    def lower(region,scope,indent):
+        nonlocal sequence
+        out=[]
+        for op in region:
+            k=op['op']
+            if k=='function': continue
+            if k=='input': scope[op['id']]=op['type'];out.append(indent+v(op['id'])+' <- .in'+str(inputs.index(op)));continue
+            if k=='const':
+                t=op['type'];x=op['value'];expr='NULL' if x is None else 'TRUE' if x is True else 'FALSE' if x is False else 'gmp::as.bigz("'+str(x)+'")'
+            elif k in ('text','unicode'): t=Type(k);a=op['units' if k=='text' else 'points'];expr='c('+', '.join(str(x)+'L' for x in a)+')' if a else 'integer(0)'
+            elif k=='not': t=Type('bool');expr='!'+v(op['value'])
+            elif k in ('add','sub','mul','div','eq','lt'):
+                a=v(op['left']);b=v(op['right']);operand=scope[op['left']];t=Type('bool') if k in ('eq','lt') else operand
+                if k=='eq' and operand.kind in ('text','unicode','ref','array'): expr='identical('+a+', '+b+')'
+                elif k=='div': expr='.div('+a+', '+b+', '+operand.kind[1:]+'L)'
+                elif k in ('add','sub','mul'): expr='.wrap('+a+' '+{'add':'+','sub':'-','mul':'*'}[k]+' '+b+', '+operand.kind[1:]+'L)'
+                else: expr='as.logical('+a+' '+{'eq':'==','lt':'<'}[k]+' '+b+')'
+            elif k=='concat': t=Type('text');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='length': t=Type('i32');expr='gmp::as.bigz(length(.text('+v(op['text'])+')))'
+            elif k=='charAt': t=Type('i32');expr='gmp::as.bigz(.char_at('+v(op['text'])+', '+v(op['index'])+'))'
+            elif k=='codePointLength': t=Type('i32');expr='gmp::as.bigz(.cp_length('+v(op['text'])+'))'
+            elif k=='codePointAt': t=Type('text');expr='.cp_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='textEquals': t=Type('bool');expr='identical(.text('+v(op['left'])+'), '+v(op['right'])+')'
+            elif k=='unicodeConcat': t=Type('unicode');expr='.concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='unicodeLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
+            elif k=='unicodeAt': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
+            elif k=='unicodeEquals': t=Type('bool');expr='identical('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='arrayNew': t=Type('array',element=op['element']);expr='.array_new('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif k=='arrayLength': t=Type('i32');expr='gmp::as.bigz(.array_length('+v(op['array'])+'))'
+            elif k=='arrayLoad': t=scope[op['array']].element;expr='.array_load('+v(op['array'])+', '+v(op['index'])+')'
+            elif k=='arrayStore': out.append(indent+'.array_store('+v(op['array'])+', '+v(op['index'])+', '+v(op['value'])+')');continue
+            elif k=='alloc':
+                t=Type('ref',op['class']);keys=', '.join(text(n) for n in op['fields']);vals=', '.join(v(x) for x in op['fields'].values());expr='.allocate('+text(op['class'])+', c('+keys+'), list('+vals+'))'
+            elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='.load('+v(op['object'])+', '+text(op['field'])+')'
+            elif k=='store': out.append(indent+'.store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+')');continue
+            elif k in ('call','callUnit'):
+                t=functions[op['callee']]['returns'];expr='.f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                if k=='callUnit': out.append(indent+expr);continue
+            elif k=='return': out.append(indent+'return('+v(op['value'])+')');continue
+            elif k=='returnUnit': out.append(indent+'return(NULL)');continue
+            elif k=='throw': out.append(indent+'.throw('+text(op['type'])+')');continue
+            elif k=='if': out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'}');continue
+            elif k=='loop':
+                sequence+=1;uid=str(sequence);local=dict(scope)
+                for item in op['state']: local[item['id']]=scope[item['initial']];out.append(indent+v(item['id'])+' <- '+v(item['initial']))
+                out.append(indent+'repeat {');out.extend(lower(op['condition'],local,indent+'  '));out.append(indent+'  if (!'+v(op['test'])+') break');out.extend(lower(op['body'],dict(local),indent+'  '))
+                if op['state']:
+                    out.append(indent+'  .next'+uid+' <- list('+', '.join(v(x) for x in op['next'])+')')
+                    for i,item in enumerate(op['state']): out.append(indent+'  '+v(item['id'])+' <- .next'+uid+'[['+str(i+1)+'L]]')
+                out.append(indent+'}')
+                for item in op['state']: scope[item['result']]=local[item['id']];out.append(indent+v(item['result'])+' <- '+v(item['id']))
+                continue
+            elif k in ('cfg','cfgUnit'):
+                sequence+=1;uid=str(sequence);blocks={b['id']:b for b in op['blocks']};numbers={b['id']:i for i,b in enumerate(op['blocks'])}
+                def edge(target,args,level):
+                    ps=blocks[target]['params'];lines=[]
+                    if ps: lines.append(level+'.edge'+uid+' <- list('+', '.join(v(x) for x in args)+')')
+                    for i,p in enumerate(ps): lines.append(level+v(p['id'])+' <- .edge'+uid+'[['+str(i+1)+'L]]')
+                    lines.extend([level+'.pc'+uid+' <- '+str(numbers[target])+'L',level+'next']);return lines
+                entry=blocks[op['entry']]
+                for p,arg in zip(entry['params'],op['args']): out.append(indent+v(p['id'])+' <- '+v(arg))
+                out.extend([indent+'.pc'+uid+' <- '+str(numbers[op['entry']])+'L',indent+'repeat {'])
+                for j,block in enumerate(op['blocks']):
+                    local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'  '+('if' if j==0 else 'else if')+' (.pc'+uid+' == '+str(numbers[block['id']])+'L) {');out.extend(lower(block['body'],local,indent+'    '));term=block['term'];level=indent+'    '
+                    if term['kind']=='yield': out.extend([level+v(op['id'])+' <- '+v(term['value']),level+'break'])
+                    elif term['kind']=='yieldUnit': out.append(level+'break')
+                    elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
+                    else: out.append(level+'if ('+v(term['condition'])+') {');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'} else {');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'}')
+                    out.append(indent+'  }')
+                out.extend([indent+'  else stop("invalid CFG program counter")',indent+'}'])
+                if k=='cfg': scope[op['id']]=op['type']
+                continue
+            elif k=='try':
+                if contains_return([op]): fail('UNSUPPORTED_FEATURE','R return in try region')
+                sequence+=1;uid=str(sequence);out.append(indent+'.pending'+uid+' <- tryCatch({');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)')
+                hs=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if hs:
+                    out.append(indent+'if (inherits(.pending'+uid+', "pthrow")) {')
+                    for i,(name,body,poly) in enumerate(hs):
+                        test='.matches(.pending'+uid+'$kind, '+text(name)+')' if poly else 'identical(.pending'+uid+'$kind, '+text(name)+')'
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.append(indent+'    .pending'+uid+' <- tryCatch({');out.extend(lower(body,dict(scope),indent+'      '));out.append(indent+'      NULL');out.append(indent+'    }, error=function(e) e)');out.append(indent+'  }')
+                    out.append(indent+'}')
+                out.append(indent+'.final'+uid+' <- tryCatch({');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)');out.append(indent+'if (!is.null(.final'+uid+')) stop(.final'+uid+')');out.append(indent+'if (!is.null(.pending'+uid+')) stop(.pending'+uid+')');continue
+            else: fail('UNSUPPORTED_FEATURE','R 0.2 operation '+k)
+            scope[op['id']]=t;out.append(indent+v(op['id'])+' <- '+expr)
+        return out
+    lines=['local({', '  if (!requireNamespace("gmp", quietly=TRUE)) stop("gmp package required")',
+           '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
+           '  .wrap <- function(x,bits) { m <- gmp::as.bigz(2)^bits; h <- gmp::as.bigz(2)^(bits-1L); ((x+h) %% m)-h }',
+           '  .div <- function(a,b,bits) { if(b==0) .throw("java.lang.ArithmeticException"); q <- abs(a) %/% abs(b); if((a<0)!=(b<0)) q <- -q; .wrap(q,bits) }',
+           '  .text <- function(s) { if(is.null(s)) .throw("java.lang.NullPointerException"); s }',
+           '  .concat <- function(a,b) { if(length(a)+length(b)>1000000) stop("RESOURCE_LIMIT"); c(a,b) }',
+           '  .char_at <- function(s,i) { s <- .text(s); if(i<0 || i>=length(s)) .throw("java.lang.StringIndexOutOfBoundsException"); s[[as.integer(i)+1L]] }',
+           '  .width <- function(s,i) if(s[[i]]>=0xd800 && s[[i]]<=0xdbff && i<length(s) && s[[i+1L]]>=0xdc00 && s[[i+1L]]<=0xdfff) 2L else 1L',
+           '  .cp_length <- function(s) { s <- .text(s); i <- 1L; n <- 0L; while(i<=length(s)) { i <- i+.width(s,i); n <- n+1L }; n }',
+           '  .cp_at <- function(s,index) { s <- .text(s); i <- 1L; n <- 0L; while(i<=length(s)) { w <- .width(s,i); if(index==n) return(s[i:(i+w-1L)]); i <- i+w; n <- n+1L }; .throw("java.lang.StringIndexOutOfBoundsException") }',
+           '  .unicode_at <- function(s,i) { if(i<0) i <- i+length(s); if(i<0 || i>=length(s)) .throw("python.IndexError"); s[as.integer(i)+1L] }',
+           '  .matches <- function(t,caught) { parents <- c("java.lang.ArithmeticException"="java.lang.RuntimeException", "java.lang.NullPointerException"="java.lang.RuntimeException", "java.lang.NegativeArraySizeException"="java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"="java.lang.RuntimeException", "java.lang.RuntimeException"="java.lang.Exception", "java.lang.Exception"="java.lang.Throwable"); while(!is.null(t)) { if(identical(t,caught)) return(TRUE); t <- unname(parents[t]); if(is.na(t)) t <- NULL }; FALSE }']
+    args=['.in'+str(i) for i in range(len(inputs))]
+    lines.append('  run <- function('+', '.join(args)+') {')
+    for i,op in enumerate(inputs):
+        t=op['type'];arg=args[i]
+        if t.kind=='bool': condition='!is.logical('+arg+') || length('+arg+')!=1L || is.na('+arg+')'
+        elif t.kind in ('i32','i64'):
+            bits=int(t.kind[1:]);condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || '+arg+' < gmp::as.bigz("'+str(-(1<<(bits-1)))+'") || '+arg+' >= gmp::as.bigz("'+str(1<<(bits-1))+'")'
+        else:
+            upper='65535L' if t.kind=='text' else '1114111L';condition='!is.integer('+arg+') || length('+arg+')>1000000L || anyNA('+arg+') || any('+arg+'<0L | '+arg+'>'+upper+')'
+            if t.nullable: condition='!is.null('+arg+') && ('+condition+')'
+        lines.append('    if ('+condition+') stop("invalid input")')
+    lines.extend(['    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$events <- list()',
+           '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
+           '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
+           '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
+           '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
+           '    .array_new <- function(kind,n) { if(n<0) .throw("java.lang.NegativeArraySizeException"); if(n>1000000 || .heap$elements+as.integer(n)>1000000 || .heap$sequence>=10000L) stop("RESOURCE_LIMIT"); n <- as.integer(n); value <- if(kind=="bool") FALSE else if(kind=="i32" || kind=="i64") gmp::as.bigz(0) else NULL; .heap$sequence <- .heap$sequence+1L; .heap$elements <- .heap$elements+n; a <- new.env(parent=emptyenv()); a$id <- .heap$sequence; a$values <- rep(list(value),n); .log(list("array_new",a$id,n)); a }',
+           '    .array_length <- function(a) { if(is.null(a)) .throw("java.lang.NullPointerException"); .log(list("array_length",a$id)); length(a$values) }',
+           '    .check <- function(a,i) { if(is.null(a)) .throw("java.lang.NullPointerException"); if(i<0 || i>=length(a$values)) .throw("java.lang.ArrayIndexOutOfBoundsException"); as.integer(i)+1L }',
+           '    .array_load <- function(a,i) { j <- .check(a,i); .log(list("array_load",a$id,j-1L)); a$values[[j]] }',
+           '    .array_store <- function(a,i,v) { j <- .check(a,i); .log(list("array_store",a$id,j-1L)); a$values[j] <- list(v); invisible(NULL) }'])
+    for fn in functions.values():
+        params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
+        lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'      '));lines.append('      NULL');lines.append('    }')
+    lines.append('    .execute <- function() {');lines.extend(lower(instructions,{},'      '));lines.append('      NULL');lines.append('    }')
+    lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=e$kind))', '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
+    import re
+    return re.sub(r'}\n\s*else', '} else', '\n'.join(lines)+'\n')

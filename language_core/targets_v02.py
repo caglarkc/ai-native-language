@@ -18,9 +18,11 @@ from .emit_ruby_v02 import emit_ruby
 from .emit_dart_v02 import emit_dart
 from .emit_php_v02 import emit_php
 from .emit_lua_v02 import emit_lua
-from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound, emit_php_bound, emit_lua_bound
+from .emit_r_v02 import emit_r
+from .emit_bound_v02 import emit, emit_javascript_bound, emit_typescript_bound, emit_java_bound, emit_go_bound, emit_csharp_bound, emit_rust_bound, emit_c_bound, emit_cpp_bound, emit_kotlin_bound, emit_swift_bound, emit_ruby_bound, emit_dart_bound, emit_php_bound, emit_lua_bound, emit_r_bound
 
 _TARGETS = {
+    'r': (emit_r, emit_r_bound, 'r-region', 'program.R', 'r'),
     'lua': (emit_lua, emit_lua_bound, 'lua-region', 'program.lua', 'lua'),
     'php': (emit_php, emit_php_bound, 'php-region-primitive', 'program.php', 'php'),
     'dart': (emit_dart, emit_dart_bound, 'dart-region-primitive', 'program.dart', 'dart'),
@@ -38,7 +40,7 @@ _TARGETS = {
     'typescript': (emit_typescript, emit_typescript_bound, 'typescript-region', 'program.ts', 'node'),
 }
 _PLANNED = (
-            'amd64-sysv', 'r')
+            'amd64-sysv',)
 
 
 def capabilities():
