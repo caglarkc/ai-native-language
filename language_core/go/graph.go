@@ -28,7 +28,7 @@ func extractGraph() {
     var inputs []graphFile;if json.Unmarshal(data,&inputs)!=nil || len(inputs)<1 || len(inputs)>100 { reject() }
     fset:=token.NewFileSet();files:=map[string][]*ast.File{};paths:=map[*ast.File]string{};packages:=map[*ast.File]string{};seen:=map[string]bool{};edges:=map[string]map[string]bool{}
     for _,item:=range inputs {
-        if item.Path=="" || item.Package=="" || seen[item.Path] || len(item.Source)>1048576 { reject() };seen[item.Path]=true
+        if item.Path=="" || !plainSourceName(item.Path) || item.Package=="" || seen[item.Path] || len(item.Source)>1048576 { reject() };seen[item.Path]=true
         f,err:=parser.ParseFile(fset,item.Path,item.Source,parser.AllErrors|parser.ParseComments);if err!=nil { reject() }
         for _,group:=range f.Comments { for _,comment:=range group.List { text:=strings.TrimSpace(comment.Text);if strings.HasPrefix(text,"//go:") || strings.HasPrefix(text,"// +build") || strings.HasPrefix(text,"//export") || strings.HasPrefix(text,"/*go:") { reject() } } }
         if edges[item.Package]==nil { edges[item.Package]=map[string]bool{} }
