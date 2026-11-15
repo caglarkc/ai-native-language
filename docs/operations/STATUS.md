@@ -1507,3 +1507,5 @@ Rust `as i64`, C# `(long)` and Kotlin `Int.toLong()`/`Long.toLong()` now use the
 P now provides i64-to-i32 two’s-complement narrowing, with lowering across registered targets and linker support. Rust `as i32`, Kotlin `toInt()`, Java `(int)` and C# `unchecked((int)...)` use it in their admitted profiles; a P smoke covered i64 minimum and 32-bit boundaries, and Node returned -1 for 4294967295. All 17 targets emitted the small program, but only P and Node were executed. Checked C# narrowing, other conversions and target-specific equivalence remain open.
 
 The Lua integer numeric-for smoke also generated compilable Go and C source; those binaries were not executed. Other target compilation and semantic checks remain deferred.
+
+Kotlin quoted templates now interpolate supported non-null String variables and String-valued `${...}` expressions, preserving evaluation order and UTF-16 units. P and Node smokes covered an emoji before interpolation; escaped dollar was checked in P. Numeric/object conversion, raw strings, general identifiers and other target execution remain open.

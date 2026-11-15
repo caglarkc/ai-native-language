@@ -396,8 +396,41 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
         if language=='kotlin' and kind=='string_literal':
-            if any(part['type']!='string_content' for part in children(node)): fail('UNSUPPORTED_FEATURE','Kotlin string interpolation')
-            out=ident();region.append({'op':'text','id':out,'units':kotlin_quoted_string(value)});return out,'text'
+            if not value.startswith('\"') or value.startswith('\"\"\"') or not value.endswith('\"'): fail('UNSUPPORTED_FEATURE','Kotlin string literal form')
+            interpolations={part['start']:part for part in children(node) if part['type']=='interpolation'}
+            if any(part['type'] not in ('string_content','interpolation','escape_sequence') for part in children(node)): fail('UNSUPPORTED_FEATURE','Kotlin string interpolation')
+            data=raw[node['start']+1:node['end']-1];offset=node['start']+1;cursor=0;literal=bytearray();result=None
+            def add(part):
+                nonlocal result
+                if result is None: result=part
+                else:
+                    out=ident();region.append({'op':'concat','id':out,'left':result,'right':part});result=out
+            def flush():
+                if literal:
+                    try: part=literal.decode('utf-8')
+                    except UnicodeError: fail('INVALID_FORMAT','Kotlin string Unicode')
+                    out=ident();region.append({'op':'text','id':out,'units':kotlin_quoted_string('\"'+part+'\"')});literal.clear();add(out)
+            while cursor<len(data):
+                byte=data[cursor]
+                if byte==92:
+                    if cursor+1>=len(data): fail('UNSUPPORTED_FEATURE','Kotlin trailing escape')
+                    literal.extend(data[cursor:cursor+2]);cursor+=2;continue
+                if byte!=36: literal.append(byte);cursor+=1;continue
+                flush();absolute=offset+cursor
+                if absolute in interpolations:
+                    part=interpolations[absolute];inside=children(part)
+                    if len(inside)!=1: fail('UNSUPPORTED_FEATURE','Kotlin template expression')
+                    value_id,t=expression(inside[0],region,scope,depth+1);cursor=part['end']-offset
+                else:
+                    match=re.match(rb'[A-Za-z_][A-Za-z0-9_]*',data[cursor+1:])
+                    if not match or cursor+1+len(match.group())<len(data) and data[cursor+1+len(match.group())]>=128: fail('UNSUPPORTED_FEATURE','Kotlin template name')
+                    start=absolute+1;end=start+len(match.group());synthetic={'type':'identifier','start':start,'end':end,'children':[]}
+                    value_id,t=expression(synthetic,region,scope,depth+1);cursor+=1+len(match.group())
+                if t!='text': fail('UNSUPPORTED_FEATURE','Kotlin template conversion')
+                add(value_id)
+            flush()
+            if result is None: result=ident();region.append({'op':'text','id':result,'units':[]})
+            return result,'text'
         if language=='php' and kind in ('string','encapsed_string'):
             if any(part['type'] not in ('string_content','escape_sequence') for part in children(node)): fail('UNSUPPORTED_FEATURE','PHP string interpolation')
             out=ident();region.append({'op':'bytes','id':out,'units':list(php_quoted_string(value))});return out,'bytes'
