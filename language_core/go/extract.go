@@ -15,7 +15,7 @@ import (
     "strings"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; nextVar int }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; frozen map[types.Object]bool; nextVar int }
 func reject() { panic("unsupported Go source") }
 // Until build contexts are modeled, reject names that may select a platform,
 // architecture or test build. This also conservatively rejects other underscores.
@@ -34,6 +34,12 @@ func kind(t types.Type) string {
     }
     if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
+}
+// Address-taken value locals must never be rebound: P keeps their heap cell stable.
+func (e *extractor) freezeAddressed(body *ast.BlockStmt) {
+    e.frozen=map[types.Object]bool{}
+    ast.Inspect(body,func(n ast.Node) bool { if u,ok:=n.(*ast.UnaryExpr);ok && u.Op==token.AND { if id,ok:=u.X.(*ast.Ident);ok { obj:=e.info.Uses[id];if obj!=nil { e.frozen[obj]=true } } };return true })
+    ast.Inspect(body,func(n ast.Node) bool { if a,ok:=n.(*ast.AssignStmt);ok && a.Tok!=token.DEFINE { for _,target:=range a.Lhs { if id,ok:=target.(*ast.Ident);ok && e.frozen[e.info.Uses[id]] { reject() } } };return true })
 }
 func (e *extractor) sliceBound(x ast.Expr) int {
     if p,ok:=x.(*ast.ParenExpr); ok { return e.sliceBound(p.X) }
@@ -101,7 +107,8 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         if !strings.HasPrefix(t,"struct:") { reject() };value:=e.expr(n.X,depth+1);if value["type"]!="ptr:"+t { reject() };return map[string]any{"kind":"derefStruct","type":t,"value":value}
     case *ast.UnaryExpr:
         if n.Op==token.AND && strings.HasPrefix(t,"ptr:struct:") {
-            if _,ok:=n.X.(*ast.CompositeLit);!ok { reject() };value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
+            switch operand:=n.X.(type) { case *ast.CompositeLit: case *ast.Ident: if !e.frozen[e.info.Uses[operand]] { reject() };if _,ok:=e.vars[e.info.Uses[operand]];!ok { reject() };default: reject() }
+            value:=e.expr(n.X,depth+1);if value["type"]!=strings.TrimPrefix(t,"ptr:") { reject() };return map[string]any{"kind":"addressStruct","type":t,"value":value}
         }
         if n.Op!=token.NOT || t!="bool" { reject() }; return map[string]any{"kind":"not","type":t,"value":e.expr(n.X,depth+1)}
     case *ast.BinaryExpr:
@@ -269,7 +276,7 @@ func main() {
     for _,file:=range files { for _,decl:=range file.Decls { if gen,ok:=decl.(*ast.GenDecl);ok && gen.Tok==token.TYPE { for _,spec:=range gen.Specs { ts,ok:=spec.(*ast.TypeSpec);if !ok || ts.TypeParams!=nil || ts.Assign.IsValid() { reject() };if _,ok:=ts.Type.(*ast.StructType);!ok { reject() };kind(info.Defs[ts.Name].Type()) };continue };fn,ok:=decl.(*ast.FuncDecl); if !ok || fn.Recv!=nil || fn.Type.TypeParams!=nil || fn.Body==nil { reject() };obj:=info.Defs[fn.Name]; if obj==nil || obj.Pkg()!=pkg { reject() }; e.functions[obj]=fn.Name.Name } }
     result:=[]map[string]any{}
     for _,file:=range files { for _,decl:=range file.Decls { fn,ok:=decl.(*ast.FuncDecl);if !ok { continue }; obj:=info.Defs[fn.Name];sig,ok:=obj.Type().(*types.Signature);if !ok || sig.Variadic() || sig.Results().Len()!=1 || sig.Params().Len()>64 { reject() }
-        params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{}
+        params:=[]map[string]any{};e.vars=map[types.Object]string{};e.bounds=map[types.Object]int{};e.freezeAddressed(fn.Body)
         if (strings.HasPrefix(kind(sig.Results().At(0).Type()),"slice:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"struct:") || strings.HasPrefix(kind(sig.Results().At(0).Type()),"ptr:")) { reject() }
         for i:=0;i<sig.Params().Len();i++ { p:=sig.Params().At(i);if p.Name()=="" || p.Name()=="_" || (strings.HasPrefix(kind(p.Type()),"slice:") || strings.HasPrefix(kind(p.Type()),"struct:") || strings.HasPrefix(kind(p.Type()),"ptr:")) { reject() }; name:=fmt.Sprintf("p%d",i); e.vars[p]=name; params=append(params,map[string]any{"name":name,"type":kind(p.Type())}) }
         result=append(result,map[string]any{"name":fn.Name.Name,"source":paths[file],"public":ast.IsExported(fn.Name.Name),"params":params,"returns":kind(sig.Results().At(0).Type()),"body":e.stmt(fn.Body,0)})
