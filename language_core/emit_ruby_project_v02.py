@@ -5,6 +5,7 @@ from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_ruby_v02 import emit_ruby
 from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_ruby_project(collection):
@@ -42,5 +43,12 @@ def emit_ruby_project(collection):
         for name,t in fields.items(): api.append('      values['+rb(name)+']=state.check(fields.fetch('+rb(name)+'),['+rb(t.kind)+',false])')
         api.append('      return state.wrap_object(state.heap.allocate(kind,values)); end')
     api.extend(['    raise ArgumentError, "unsupported object class"','  end', '  def self.object_fields(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in allowed)+']); obj.fields.transform_values { |value| value.instance_of?(Array) ? value.dup : value }', '  end'])
+    api.extend(['  def self.list_kind(kind)'])
+    list_types=[]
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        list_types.append(cid);api.append('    return '+rb(data.element.kind)+' if kind=='+rb(cid))
+    api.extend(['    raise ArgumentError, "unsupported list class"','  end', '  def self.new_list(state,kind,items)', '    raise ArgumentError unless items.instance_of?(Array) && items.length<=1000000; element=list_kind(kind); values=items.map { |x| state.check(x,[element,false]) }; heap=state.heap; data=heap.array_new(element,values.length); values.each_with_index { |x,i| heap.array_store(data,i,x) }; state.wrap_object(heap.allocate(kind,{"data"=>data,"length"=>values.length}))','  end', '  def self.list_items(state,token)', '    obj=state.resolve_object(token,['+', '.join(rb(cid) for cid in list_types)+']); data=obj.fields.fetch("data"); n=obj.fields.fetch("length"); raise ArgumentError unless data.respond_to?(:values) && n.instance_of?(Integer) && n==data.values.length; data.values.dup','  end'])
     first=next(iter(names.values()));factory='\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project\n    '+first+'.new.create_project_state({'+', '.join(values)+'})\n  end\nend\n'
     return {'source':'\n'.join(parts)+factory,'public':names,'status':'unverified'}
