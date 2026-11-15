@@ -665,3 +665,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go ortak Project `NewList`/`ListItems` ile bool/i32/i64 typed listeleri taşır; iki girişte append ve okuma Go smoke'ta 42/8 ve iki öğe verdi. bigint/f64/dynamic ve iç içe liste public ABI'leri, bağımsız array handle ve kapsamlı doğrulama hâlâ yoktur.
 
 - Go shared Project `NewDynamic`/`DynamicHandle` ile scalar etiketli heterojen list/dict değerlerini doğrular ve taşır; Unicode/bool liste ve sözlük örnekleri iki public girişte Go smoke ile true/true verdi. Dynamic referanslar, genel Python object semantiği ve kapsamlı doğrulama hâlâ eksiktir; bigint/f64 kullanılabilirliği ilgili Go runtime özelliklerine bağlıdır.
+
+- Ruby çoklu giriş ProjectState/heap için scalar alanlı sahipli nesne handle, `ProjectFactory.new_object`/`object_fields` eklendi; iki public giriş ve host okuması Ruby smoke'ta 42/42/42 verdi. Her girişin ayrı kod üretimi `Dynamic` sabitinin yeniden tanımlanması uyarısını veriyor; nested alan/list/dict ABI, hostile-host güvenliği ve kapsamlı doğrulama hâlâ eksik.
