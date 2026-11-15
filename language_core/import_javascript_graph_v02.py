@@ -105,10 +105,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 call=decl['expression'];callee=call.get('callee',{})
                 if not manifest.get('runtimeInitialization',False) or not _collection or callee.get('type')!='Identifier' or call.get('optional') or not isinstance(call.get('arguments'),list): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer call')
                 module_steps[path].append(copy.deepcopy(call));after_runtime=True;continue
-            if after_runtime and k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='AssignmentExpression':
+            if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k=='ExpressionStatement' and decl.get('expression',{}).get('type')=='AssignmentExpression':
                 assignment=decl['expression'];target=assignment.get('left',{})
                 if assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript runtime global assignment')
-                module_steps[path].append(copy.deepcopy(assignment));continue
+                module_steps[path].append(copy.deepcopy(assignment));after_runtime=True;continue
             if (after_runtime or manifest.get('runtimeInitialization',False) and _collection) and k in ('IfStatement','WhileStatement','ForStatement'):
                 def supported_step(statement,depth=0):
                     if depth>64: fail('RESOURCE_LIMIT','JavaScript initializer control depth')
