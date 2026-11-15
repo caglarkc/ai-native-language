@@ -4,7 +4,7 @@ The generated module has no source/provenance dependency. Compiler and
 runtime remain unverified.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -19,12 +19,11 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
-    reject_f64(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','ref':'Obj','array':'Arr','unit':'void'}
+    types={'bool':'bool','i32':'int','i64':'long','text':'string','unicode':'int[]','bytes':'int[]','bigint':'System.Numerics.BigInteger','f64':'F64','ref':'Obj','array':'Arr','unit':'void'}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','C# 0.2 value type')
         return types[t.kind]
@@ -143,6 +142,10 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
                 t=op['type'];typename(t);value=op['value']
                 expression='System.Numerics.BigInteger.Parse('+string_literal(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('long.MinValue' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('int.MinValue' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='new string(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
+            elif kind=='f64': t=Type('f64');expression='new F64(0x'+op['bits']+'UL)'
+            elif kind=='f64Neg': t=Type('f64');expression='new F64('+v(op['value'])+'.Bits ^ 0x8000000000000000UL)'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+string_literal(kind)+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='new System.Numerics.BigInteger('+v(op['value'])+')'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='new int[]{'+', '.join(str(x) for x in op['units'])+'}'
@@ -181,7 +184,10 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+typename(t)+' '+v(op['id'])+' = '+expression+';')
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','C# 0.2 explicit terminal return required')
         return out
-    lines=['public static class Program {','  public sealed class Result { public string Kind; public object Value; public object[] Events; }',
+    lines=['public static class Program {',
+           '  public struct F64 { public readonly ulong Bits; public F64(ulong bits) { Bits=bits; } }',
+           '  private static F64 _f64Op(F64 a,F64 b,string k) { double x=System.BitConverter.Int64BitsToDouble(unchecked((long)a.Bits)), y=System.BitConverter.Int64BitsToDouble(unchecked((long)b.Bits)); if(k=="f64Div" && y==0.0) throw new PThrow("python.ZeroDivisionError"); double z; switch(k) { case "f64Add": z=x+y; break; case "f64Sub": z=x-y; break; case "f64Mul": z=x*y; break; case "f64Div": z=x/y; break; default: throw new System.InvalidOperationException("INVALID_PROGRAM"); } return new F64(unchecked((ulong)System.BitConverter.DoubleToInt64Bits(z))); }',
+           '  private static bool _f64Compare(F64 a,F64 b,string k) { double x=System.BitConverter.Int64BitsToDouble(unchecked((long)a.Bits)), y=System.BitConverter.Int64BitsToDouble(unchecked((long)b.Bits)); switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw new System.InvalidOperationException("INVALID_PROGRAM"); } }','  public sealed class Result { public string Kind; public object Value; public object[] Events; }',
            '  private sealed class PThrow : System.Exception { public string Kind; public PThrow(string kind) { Kind=kind; } }',
            '  private static string _exceptionType(System.Exception e) { var p=e as PThrow; if (p!=null) return p.Kind; if (e is System.DivideByZeroException) return "java.lang.ArithmeticException"; return null; }',
            '  private static bool _matches(string thrown, string caught) { while (thrown!=null) { if (thrown==caught) return true; switch (thrown) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": thrown="java.lang.Exception"; break; case "java.lang.Exception": thrown="java.lang.Throwable"; break; default: thrown=null; break; } } return false; }',
@@ -195,7 +201,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
            '    public Obj Allocate(string kind, string[] keys, object[] values) { if (sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); var o=new Obj { Id=++sequence }; for (int i=0;i<keys.Length;i++) o.Fields[keys[i]]=values[i]; Log("allocate",o.Id,kind); return o; }',
            '    public object Load(Obj o, string f) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("load",o.Id,f); return o.Fields[f]; }',
            '    public void Store(Obj o, string f, object v) { if (o==null) throw new PThrow("java.lang.NullPointerException"); Log("store",o.Id,f); o.Fields[f]=v; }',
-           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
+           '    public Arr ArrayNew(string kind, int n) { if (n<0) throw new PThrow("java.lang.NegativeArraySizeException"); if (n>1000000 || (long)elements+n>1000000 || sequence>=10000) throw new System.InvalidOperationException("RESOURCE_LIMIT"); object value=kind=="bool" ? (object)false : kind=="i32" ? (object)0 : kind=="i64" ? (object)0L : kind=="bigint" ? (object)System.Numerics.BigInteger.Zero : kind=="f64" ? (object)new F64(0UL) : null; var a=new Arr { Id=++sequence, Values=new object[n] }; for (int i=0;i<n;i++) a.Values[i]=value; elements+=n; Log("array_new",a.Id,n); return a; }',
            '    private void Check(Arr a, int i) { if (a==null) throw new PThrow("java.lang.NullPointerException"); if (i<0 || i>=a.Values.Length) throw new PThrow("java.lang.ArrayIndexOutOfBoundsException"); }',
            '    public int ArrayLength(Arr a) { if (a==null) throw new PThrow("java.lang.NullPointerException"); Log("array_length",a.Id); return a.Values.Length; }',
            '    public object ArrayLoad(Arr a, int i) { Check(a,i); Log("array_load",a.Id,i); return a.Values[i]; }',
@@ -230,7 +236,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=string_literal(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    if (name=='+name+') {')
             if nullable: lines.append('      if (value==null) return null;')
-            if kind=='bigint': lines.append('      if (!(value is System.Numerics.BigInteger)) throw new System.ArgumentException("invalid global"); return _big((System.Numerics.BigInteger)value);')
+            if kind=='f64': lines.append('      if (!(value is F64)) throw new System.ArgumentException("invalid global"); return value;')
+            elif kind=='bigint': lines.append('      if (!(value is System.Numerics.BigInteger)) throw new System.ArgumentException("invalid global"); return _big((System.Numerics.BigInteger)value);')
             elif kind in ('bool','i32','i64'): lines.append('      if (!(value is '+{'bool':'bool','i32':'int','i64':'long'}[kind]+')) throw new System.ArgumentException("invalid global"); return value;')
             elif kind=='text': lines.append('      var s=value as string; if(s==null || s.Length>1000000) throw new System.ArgumentException("invalid global"); return s;')
             else:
