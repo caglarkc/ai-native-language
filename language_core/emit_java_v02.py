@@ -21,7 +21,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
+    if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Java nullable object input ABI')
     functions = {op['id']: op for op in instructions if op['op'] == 'function'}
     inputs = [op for op in instructions if op['op'] == 'input']
     names = {'bool':'boolean', 'i32':'int', 'i64':'long', 'text':'String', 'unicode':'int[]', 'bytes':'byte[]', 'bigint':'java.math.BigInteger', 'f64':'F64', 'ref':'Obj', 'array':'Arr', 'dict':'Dict', 'dynamic':'Dynamic', 'exception':'PException', 'unit':'void'}
@@ -327,6 +329,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()
         lines.extend(['  public static final class Project { private final Heap heap; private final String contract; private Project(Heap h,String c) { heap=h; contract=c; } }',
+          '  public static final class ObjectHandle { private final Heap heap; private final Obj value; private ObjectHandle(Heap heap,Obj value) { this.heap=heap; this.value=value; } }',
           '  public record DictionaryEntry(int[] key,Object value) {}',
           '  public static final class DictionaryHandle { private final Heap heap; private final Dict value; private DictionaryHandle(Heap heap,Dict value) { this.heap=heap; this.value=value; } }',
           '  public static DictionaryHandle newDictionary(Project p,String kind,java.util.List<DictionaryEntry> entries) { if(p==null || entries==null || !java.util.Set.of("bool","i32","i64","bigint","f64","unicode").contains(kind)) throw new IllegalArgumentException("invalid dictionary contract"); Heap h=p.heap; if((long)h.events.size()+1+entries.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); java.util.List<DictionaryEntry> checked=new java.util.ArrayList<>(); java.util.Set<java.util.List<Integer>> keys=new java.util.HashSet<>(); long units=0, keyWork=0; for(DictionaryEntry e:entries) { if(e==null || e.key()==null || e.key().length>1000000) throw new IllegalArgumentException("invalid dictionary key"); for(int x:e.key()) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary key"); keyWork+=e.key().length; if(keyWork>1000000) throw new IllegalStateException("RESOURCE_LIMIT"); int[] k=e.key().clone(); Object v=_dictionaryValue(kind,e.value()); if(keys.add(h.dictKey(k))) units+=k.length; checked.add(new DictionaryEntry(k,v)); } if(h.sequence>=10000 || (long)h.elements+keys.size()>1000000 || (long)h.keyUnits+units>1000000 || (long)h.events.size()+1+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Dict d=h.dictNew(kind); for(DictionaryEntry e:checked) h.dictSet(d,e.key(),e.value()); return new DictionaryHandle(h,d); }',
@@ -358,10 +361,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind=='dict' else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else v(op['id'])+'.value' if op['type'].kind in ('dict','ref') else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[('DictionaryHandle ' if op['type'].kind=='dict' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
@@ -386,9 +389,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None):
     for op in inputs:
         if op['type'].kind=='dict':
             arg=v(op['id']);lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(op['type'].element.kind)+')) throw new IllegalArgumentException("invalid dictionary handle");')
+        if op['type'].kind=='ref':
+            arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
+            lines.append('    if ('+arg+'==null || '+arg+'.heap!=_heap || !java.util.Set.of('+', '.join(java_string(cid) for cid in allowed)+').contains('+arg+'.value.type)) throw new IllegalArgumentException("invalid object handle");')
     if effect_manifest is not None: lines.append('    _heap.effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     lines.extend([
-                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
+                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", error instanceof PThrow p && p.payload!=null ? p.payload : type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     if global_manifest is not None:

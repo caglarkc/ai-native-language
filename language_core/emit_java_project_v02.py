@@ -5,6 +5,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_java_v02 import emit_java
+from .schema_v02 import materialize
 
 
 def emit_java_project(collection):
@@ -39,5 +40,19 @@ def emit_java_project(collection):
         elif kind=='i64': expression='Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L'
         else: fail('UNSUPPORTED_FEATURE','Java project global initializer')
         values.append('    initial.put('+key+', '+expression+');')
+    def java_string(value):
+        raw=value.encode('utf-16-le','surrogatepass')
+        return 'new String(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    api=['  public static ObjectHandle newObject(Project p,String type,java.util.Map<String,Object> fields) {', '    if(p==null || fields==null) throw new IllegalArgumentException("invalid object contract");']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
+        keys=', '.join(java_string(name) for name in fields)
+        checks=', '.join('_dictionaryValue('+java_string(t.kind)+',fields.get('+java_string(name)+'))' for name,t in fields.items())
+        api.append('    if(type.equals('+java_string(cid)+')) { if(fields.size()!='+str(len(fields))+' || !fields.keySet().equals(java.util.Set.of('+keys+'))) throw new IllegalArgumentException("invalid object fields"); return new ObjectHandle(p.heap,p.heap.allocate(type,new String[]{'+keys+'},new Object[]{'+checks+'})); }')
+    api.extend(['    throw new IllegalArgumentException("unsupported object class");','  }', '  public static java.util.Map<String,Object> objectFields(Project p,ObjectHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid object handle"); java.util.Map<String,Object> out=new java.util.HashMap<>(); for(var e:h.value.fields.entrySet()) { Object v=e.getValue(); if(v instanceof int[] a) v=a.clone(); out.put(e.getKey(),v); } return java.util.Collections.unmodifiableMap(out); }'])
     init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    return newProject(initial);\n  }\n'
-    return {'source':prefix+'\n'.join(parts)+init+'}\n','public':names,'status':'unverified'}
+    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
