@@ -486,3 +486,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# P/0.2 kaynak üretimine `f64` bit taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; bu ortamda C# derleyicisi yok, üretilen kaynak derlenmedi veya çalıştırılmadı. Doğal C# float importu ve kapsamlı testler yapılmadı.
 
 - Kotlin P/0.2 kaynak üretimine `f64` bit taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; ortamda Kotlin derleyicisi bulunmadığından kaynak derlenmedi veya çalıştırılmadı. Doğal Kotlin float importu ve kapsamlı testler yapılmadı.
+
+- Rust P/0.2 kaynak üretimine `f64` bit taşıyıcısı, aritmetik/karşılaştırma, sıfıra bölme, dizi ve paylaşılan global desteği eklendi. İki public girişli Python float grafiği için kaynak üretimi kontrol edildi; Rust derleyicisi bulunmadığından derlenmedi veya çalıştırılmadı. Doğal Rust float importu ve kapsamlı testler yapılmadı.
