@@ -23,6 +23,7 @@ typedef long double max_align_t;
 #define INT32_MIN (-2147483647-1)
 #define INT64_MIN (-9223372036854775807L-1)
 extern void *malloc(size_t);
+extern void *calloc(size_t,size_t);
 extern void free(void *);
 extern void *memcpy(void *,const void *,size_t);
 extern void *memset(void *,int,size_t);
@@ -33,8 +34,12 @@ _INCLUDES = ('#include <stdbool.h>','#include <stdint.h>','#include <limits.h>',
              '#include <stdlib.h>','#include <string.h>','#include <stddef.h>')
 
 
-def emit_amd64(program, *, compiler=None, effect_manifest=None):
-    source=emit_c(program,effect_manifest=effect_manifest)
+def emit_amd64(program, *, compiler=None, effect_manifest=None, global_manifest=None):
+    source=emit_c(program,effect_manifest=effect_manifest,global_manifest=global_manifest)
+    return compile_amd64(source,compiler=compiler)
+
+
+def compile_amd64(source,*,compiler=None):
     for line in _INCLUDES:
         if line not in source: fail('INVALID_PROGRAM','unexpected C lowering prelude')
         source=source.replace(line,'',1)

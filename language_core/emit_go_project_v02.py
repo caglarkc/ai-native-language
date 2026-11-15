@@ -2,13 +2,13 @@
 import hashlib
 import re
 from .codec import fail
-from .multi_project_v02 import validate_collection
+from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_go_v02 import emit_go
 
 
 def emit_go_project(collection):
-    validate_collection(collection)
+    validate_collection(collection);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state'])
     prefix=None;parts=[];names={};function_ids=set()

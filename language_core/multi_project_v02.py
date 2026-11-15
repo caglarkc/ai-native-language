@@ -145,3 +145,16 @@ class MultiProject:
     def package(self,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         return encode_collection(self._state)
+
+
+def validate_shared_classes(collection):
+    """Reject conflicting nominal layouts before sharing a heap."""
+    from .schema_v02 import materialize
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program'])
+            for name,fields in own.items():
+                if name in classes and classes[name]!=fields: fail('INCOMPATIBLE_BUNDLE','shared class conflict')
+                classes[name]=fields
+    return classes

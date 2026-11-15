@@ -1,13 +1,13 @@
 """Experimental Ruby multi-entry source using one shared project heap."""
 import hashlib
 from .codec import fail
-from .multi_project_v02 import validate_collection
+from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_ruby_v02 import emit_ruby
 
 
 def emit_ruby_project(collection):
-    validate_collection(collection)
+    validate_collection(collection);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:

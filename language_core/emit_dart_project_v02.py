@@ -1,13 +1,13 @@
 """Experimental Dart VM multi-entry source with a shared project state."""
 import hashlib
 from .codec import fail
-from .multi_project_v02 import validate_collection
+from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_dart_v02 import emit_dart
 
 
 def emit_dart_project(collection):
-    validate_collection(collection)
+    validate_collection(collection);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={}
     for module in collection['modules']:

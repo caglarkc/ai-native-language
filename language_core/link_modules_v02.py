@@ -157,6 +157,15 @@ class LinkedProject:
                         if target=='swift':
                             from .emit_swift_v02 import emit_swift
                             return emit_swift(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='c':
+                            from .emit_c_v02 import emit_c
+                            return emit_c(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='cpp':
+                            from .emit_c_v02 import emit_cpp
+                            return emit_cpp(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
+                        if target=='amd64-sysv':
+                            from .emit_amd64_v02 import emit_amd64
+                            return emit_amd64(e['program'],effect_manifest=effect_manifest,global_manifest=global_manifest)
                         if global_manifest is not None: fail('UNSUPPORTED_FEATURE','global target unavailable')
                         if target=='lua':
                             from .emit_lua_v02 import emit_lua

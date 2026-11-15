@@ -7,12 +7,18 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
         validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
+    if global_manifest is not None:
+        from .shared_project_v02 import validate_global_manifest
+        from .codec import canonical, parse
+        validate_global_manifest(program,global_manifest)
+        global_manifest=parse(canonical(global_manifest))
+        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
@@ -137,7 +143,13 @@ def emit_c(program, *, cpp=False, effect_manifest=None):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             checked=False
-            if kind=='effectCall':
+            if kind=='globalLoad':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];expression='_globalRead(_ctx, '+c_string(op['name'])+').data.'+variant(t);checked=True
+            elif kind=='globalStore':
+                if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
+                t=op['type'];out.extend([indent+'_globalWrite(_ctx, '+c_string(op['name'])+', _value_'+variant(t)+'('+v(op['value'])+'));',guard(indent)]);continue
+            elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];name='_effect_args'+op['id'];items=[]
                 for arg,param in zip(op['args'],op['params']):
@@ -198,7 +210,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None):
            'typedef struct { const char *symbol; const unsigned char *artifact; size_t artifact_size; bool permitted; Value (*callback)(size_t,const Value *); } EffectBinding;',
            'struct Obj { size_t id; size_t size; Value *fields; }; struct Arr { size_t id; size_t size; Value *values; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; } Context;',
+           'typedef struct { const char *error; Allocation *allocations; size_t sequence, elements, event_count, event_capacity; Event *events; const EffectBinding *effects; size_t effect_count; void *project; } Context;',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
            'static Value _value_o(Obj *x) { Value v=_zero(); v.tag=6; v.data.o=x; return v; }', 'static Value _value_a(Arr *x) { Value v=_zero(); v.tag=7; v.data.a=x; return v; }',
@@ -224,6 +236,24 @@ def emit_c(program, *, cpp=False, effect_manifest=None):
            'static int32_t _cp_length(Context *c,const Text *s) { if(!s) { c->error="java.lang.NullPointerException"; return 0; } int32_t n=0; for(size_t i=0;i<s->size;n++) i+=_width(s,i); return n; }',
            'static const Text *_cp_at(Context *c,const Text *s,int32_t index) { if(!s) { c->error="java.lang.NullPointerException"; return NULL; } int32_t n=0; for(size_t i=0;i<s->size;n++) { size_t w=_width(s,i); if(n==index) return _new_text(c,s->units+i,w); i+=w; } c->error="java.lang.StringIndexOutOfBoundsException"; return NULL; }',
            'static const Text *_unicode_at(Context *c,const Text *s,int32_t index) { int64_t n=index; if(n<0) n+=(int64_t)s->size; if(n<0 || (uint64_t)n>=s->size) { c->error="python.IndexError"; return NULL; } return _new_text(c,s->units+n,1); }']
+    if global_manifest is not None:
+        lines=[line.replace('size_t event_count; const Event *events; } Result;', 'size_t event_count; const Event *events; bool borrowed; } Result;').replace('Allocation *a=r->allocations; while (a)', 'Allocation *a=r->borrowed ? NULL : r->allocations; while (a)') for line in lines]
+        count=len(global_manifest['globals']);lines.append('typedef struct { Context ctx; Value slots['+str(max(1,count))+']; } Project;')
+        lines.append('static int _globalIndex(const char *name) {')
+        for index,declaration in enumerate(global_manifest['globals']): lines.append('  if(strcmp(name,'+c_string(declaration['name'])+')==0) return '+str(index)+';')
+        lines.extend(['  return -1;','}', 'static bool _globalValid(int index,Value value) { switch(index) {'])
+        for index,declaration in enumerate(global_manifest['globals']):
+            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'text':4,'unicode':5,'bytes':5}[kind]
+            if kind in ('text','unicode','bytes'):
+                field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)
+                lines.append('  case '+str(index)+': { if(value.tag!='+str(tag)+') return false; const Text *v=value.data.'+field+'; if(!v) return '+('true' if nullable else 'false')+'; if(v->size>1000000 || (v->size && !v->units)) return false; for(size_t i=0;i<v->size;i++) if(v->units[i]>'+str(maximum)+'u) return false; return true; }')
+            else: lines.append('  case '+str(index)+': return value.tag=='+str(tag)+';')
+        lines.extend(['  default: return false; } }',
+          'static Value _globalCopy(Context *c,int index,Value value) { (void)index; if((value.tag==4 && value.data.t) || (value.tag==5 && value.data.u)) { const Text *v=value.tag==4 ? value.data.t : value.data.u; const Text *copy=_new_text(c,v->units,v->size); if(value.tag==4) value.data.t=copy; else value.data.u=copy; } return value; }',
+          'static Value _globalRead(Context *c,const char *name) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0) { c->error="INVALID_GLOBAL"; return _zero(); } _log(c,"global_load",0,name,0); return p->slots[i]; }',
+          'static void _globalWrite(Context *c,const char *name,Value value) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0 || !_globalValid(i,value)) { c->error="INVALID_GLOBAL"; return; } value=_globalCopy(c,i,value); _log(c,"global_store",0,name,0); p->slots[i]=value; }',
+          ('extern "C" ' if cpp else '')+'void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->next; free(a); a=next; } free(p); }',
+          ('extern "C" ' if cpp else '')+'Project *newProject(const Value *initial,size_t n) { if(n!='+str(count)+' || (n && !initial)) return NULL; Project *p=(Project*)calloc(1,sizeof(Project)); if(!p) abort(); p->ctx.project=p; for(size_t i=0;i<n;i++) { if(!_globalValid((int)i,initial[i])) { project_release(p); return NULL; } p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); } return p; }'])
     if effect_manifest is not None:
         lines.append(('extern "C" ' if cpp else 'extern ')+'unsigned char *SHA256(const unsigned char *,size_t,unsigned char *);')
         lines.append('static const EffectBinding *_effect_find(Context *c,const char *symbol) { for(size_t i=0;i<c->effect_count;i++) if(strcmp(c->effects[i].symbol,symbol)==0) return &c->effects[i]; return NULL; }')
@@ -245,22 +275,26 @@ def emit_c(program, *, cpp=False, effect_manifest=None):
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    if global_manifest is not None: args+=['Project *project']
     if effect_manifest is not None: args+=['const EffectBinding *effectBindings','size_t effectCount']
     if cpp: lines.append('extern "C" {')
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
-    lines.append('  Context ctx = {0};')
+    if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; size_t eventStart=ctxp->event_count;')
+    else: lines.append('  Context ctx = {0};')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
-        lines.append('  ctx.effects=effectBindings; ctx.effect_count=effectCount;')
+        lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
     for op in inputs:
         if op['type'].kind in ('text','unicode','bytes'):
             arg=v(op['id']);maximum='65535u' if op['type'].kind=='text' else '255u' if op['type'].kind=='bytes' else '1114111u'
             if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
-    lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
+    if global_manifest is not None:
+        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
+    else: lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
 
-def emit_cpp(program, *, effect_manifest=None): return emit_c(program,cpp=True,effect_manifest=effect_manifest)
+def emit_cpp(program, *, effect_manifest=None, global_manifest=None): return emit_c(program,cpp=True,effect_manifest=effect_manifest,global_manifest=global_manifest)
