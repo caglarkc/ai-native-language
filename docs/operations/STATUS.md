@@ -1759,3 +1759,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - C and C++ P/0.2 emitters now generate native bounded scalar array/field address operations using context-owned records, base lifetime flags and resize epochs. Address inputs remain rejected. A C pointer program produced both C and C++ source; neither output was compiled or executed, and cleanup/provenance conformance remains unverified.
 
 - Rust P/0.2 emitter now generates native scalar array/field address operations with heap-owned handles, explicit invalidation, one-past and resize generation checks. Address input remains rejected. A C pointer example generated Rust source; Rust compilation, execution, borrow-checker acceptance and conformance remain deferred.
+
+- The AMD64 SysV emitter inherits the native address implementation through C lowering. A minimal C pointer example produced AMD64 assembly through clang; that checks emission and C compilation to assembly only, not execution, C++ compilation or full semantics. Native address input ABI remains rejected.
