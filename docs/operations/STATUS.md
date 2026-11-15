@@ -2053,3 +2053,5 @@ Swift source generation now supports the same limited Symbol.iterator data-prope
 C and C++ now generate the limited Symbol.iterator and user-iterator operations, including dynamic `return` lookup for explicit close; the captured-state example compiled and ran successfully in both. AMD64 assembly generation succeeded for a simple iterator but assembly execution was not checked. Remaining targets and abrupt loop completion remain open.
 
 Kotlin and C# generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded for a simple example; their compilers are unavailable in this environment, so compilation and execution remain unverified. The other iterator and descriptor limitations above still apply.
+
+PHP and Lua generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded; neither runtime is installed, so these generated paths remain unexecuted and unverified. Other iterator and symbol limitations above still apply.
