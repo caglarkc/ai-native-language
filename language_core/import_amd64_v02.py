@@ -66,6 +66,10 @@ def import_amd64(source,*,signature,entry_name=None,program_id=None,clang=None,t
         if (width==64 and t!='i64') or (width==32 and t not in ('i32','bool')): fail('UNSUPPORTED_FEATURE','assembly operand width')
         return item['id'],t
     for line in instructions:
+        if line in ('xorl %eax, %eax','xorl %eax,%eax','xorq %rax, %rax','xorq %rax,%rax'):
+            width=32 if line.startswith('xorl') else 64;t=signature['returns']
+            if width==64 and t!='i64' or width==32 and t not in ('i32','bool'): fail('UNSUPPORTED_FEATURE','assembly zero width')
+            value=ident();region.append({'op':'const','id':value,'type':{'kind':t},'value':False if t=='bool' else '0'});current=(value,t);continue
         match=re.fullmatch(r'(mov|add|sub|imul)(l|q)\s+([^,\s]+)\s*,\s*(%eax|%rax)',line)
         if not match: fail('UNSUPPORTED_FEATURE','assembly instruction')
         op,suffix,argument,dest=match.groups();width=32 if suffix=='l' else 64
@@ -79,7 +83,14 @@ def import_amd64(source,*,signature,entry_name=None,program_id=None,clang=None,t
         elif op=='mov': current=operand(argument,width)
         else:
             if current is None: fail('UNRESOLVED_BINDING','assembly result register')
-            right,rt=operand(argument,width);left,lt=current
+            left,lt=current
+            if argument.startswith('$'):
+                literal=argument[1:]
+                if not re.fullmatch(r'-?(?:0|[1-9][0-9]*)',literal) or len(literal)>11: fail('UNSUPPORTED_FEATURE','assembly arithmetic immediate')
+                number=int(literal);limit=32 if width==64 else width
+                if not -(1<<(limit-1))<=number<(1<<(limit-1)) or (lt!='i32' if width==32 else lt!='i64'): fail('UNSUPPORTED_FEATURE','assembly arithmetic immediate')
+                right=ident();rt=lt;region.append({'op':'const','id':right,'type':{'kind':lt},'value':str(number)})
+            else: right,rt=operand(argument,width)
             if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','assembly arithmetic type')
             value=ident();region.append({'op':{'add':'add','sub':'sub','imul':'mul'}[op],'id':value,'left':left,'right':right});current=(value,lt)
     if current is None or current[1]!=signature['returns']: fail('INVALID_PROGRAM','assembly result type')
