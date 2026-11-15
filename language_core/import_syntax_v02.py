@@ -136,8 +136,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if item['type'] in ('parameter','let_declaration'):
                         types=[part['node'] for part in item['children'] if part['field']=='type']
                         names=[part['node'] for part in item['children'] if part['field']=='pattern']
-                        if item['type']=='let_declaration' and not types: inferred_local=True
-                        if len(types)==1 and types[0]['type']=='type_identifier' and text(types[0]) in noncopy:
+                        owned=len(types)==1 and types[0]['type']=='type_identifier' and text(types[0]) in noncopy
+                        if item['type']=='let_declaration' and not types:
+                            values=[part['node'] for part in item['children'] if part['field']=='value']
+                            if len(values)==1 and values[0]['type']=='struct_expression':
+                                candidate=field(values[0],'name');owned=candidate['type']=='type_identifier' and text(candidate) in noncopy
+                                if candidate['type']!='type_identifier' or text(candidate) not in class_specs: inferred_local=True
+                            elif len(values)!=1 or values[0]['type'] not in ('integer_literal','boolean_literal'): inferred_local=True
+                        if owned:
                             if len(names)!=1 or names[0]['type']!='identifier' or text(names[0]) in owned_names: ambiguous=True
                             else: owned_names.add(text(names[0]))
                 pending=[(function,False,None,None,False)];has_control=False;unsafe_owned=ambiguous;uses={name:[] for name in owned_names}
