@@ -454,3 +454,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - PHP/GMP bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; PHP/GMP yok, sözdizimi/çalışma, GMP yuvarlama API'si ve kapsamlı oracle doğrulanmadı.
 
 - R/GMP bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; R/GMP yok, sözdizimi/çalışma ve kapsamlı oracle doğrulanmadı.
+
+- Kotlin/JVM BigInteger bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; Kotlin derleyicisi yok, derleme/çalışma ve kapsamlı oracle doğrulanmadı.

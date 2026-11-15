@@ -1,6 +1,6 @@
 """Experimental Kotlin/JVM lowering for P/0.2 region programs."""
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,12 +15,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','ref':'Obj?','array':'Arr?','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','ref':'Obj?','array':'Arr?','unit':'Unit'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -128,8 +127,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
                 for arg,param in zip(op['args'],op['params']): args.append(v(arg)+'!!.clone()' if param.kind=='bytes' else v(arg))
                 expression='_effectValue(_heap.effects.getValue('+text(op['symbol'])+')(listOf('+', '.join(args)+')), '+text(t.kind)+') as '+typename(t)
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='java.math.BigInteger('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Long.MIN_VALUE' if value==-(1<<63) else str(value)+'L') if t.kind=='i64' else ('Int.MIN_VALUE' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
+            elif kind=='i32ToBigint': t=Type('bigint');expression='java.math.BigInteger.valueOf('+v(op['value'])+'.toLong())'
+            elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='intArrayOf('+', '.join(str(x) for x in op['units'])+')'
             elif kind=='bytesConcat': t=Type('bytes');expression='_unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
             elif kind=='bytesLength': t=Type('i32');expression='_unicode('+v(op['text'])+').size'
@@ -154,9 +155,11 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='load': t=classes[scope[op['object']].nominal][op['field']];expression=cast(t,'_heap.load('+v(op['object'])+', '+text(op['field'])+')')
             elif kind=='store': out.append(indent+'_heap.store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+')');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else (v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                if operand.kind=='bigint':
+                    a=v(op['left']);b=v(op['right']);expression=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b if kind in ('eq','lt') else '_bigDiv('+a+', '+b+', '+text(kind)+')' if kind in ('floorDiv','mod') else '_big('+a+'.'+{'add':'add','sub':'subtract','mul':'multiply'}[kind]+'('+b+'))'
+                else: expression=('_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')') if kind=='eq' and operand.kind in ('unicode','bytes') else (v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('_div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'+','sub':'-','mul':'*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];typename(t);expression='_f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression);continue
@@ -175,7 +178,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("load",o.id,field); return o.fields[field] }',
            '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); log("store",o.id,field); o.fields[field]=value }',
-           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; else -> null }; val a=Arr(++sequence,Array(n){value}); elements+=n; log("array_new",a.id,n); return a }',
+           '    fun arrayNew(kind:String,n:Int):Arr { if(n<0) throw VMThrow("java.lang.NegativeArraySizeException"); if(n>1000000 || elements.toLong()+n>1000000 || sequence>=10000) error("RESOURCE_LIMIT"); val value:Any?=when(kind) { "bool" -> false; "i32" -> 0; "i64" -> 0L; "bigint" -> java.math.BigInteger.ZERO; else -> null }; val a=Arr(++sequence,Array(n){value}); elements+=n; log("array_new",a.id,n); return a }',
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
@@ -190,6 +193,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
            '  private fun _codePointAt(s:String?,i:Int):String { val x=_text(s); if(i<0 || i>=x.codePointCount(0,x.length)) throw VMThrow("java.lang.StringIndexOutOfBoundsException"); val offset=x.offsetByCodePoints(0,i); return x.substring(offset,offset+java.lang.Character.charCount(x.codePointAt(offset))) }',
            '  private fun _unicodeEqual(a:IntArray?,b:IntArray?):Boolean = if(a==null || b==null) a===b else a.contentEquals(b)',
            '  private fun _unicodeConcat(a:IntArray?,b:IntArray?):IntArray { val x=_unicode(a); val y=_unicode(b); if(x.size.toLong()+y.size>1000000) error("RESOURCE_LIMIT"); return x+y }',
+           '  private fun _big(x:java.math.BigInteger):java.math.BigInteger { if(x.abs().toString().length>4096) error("RESOURCE_LIMIT"); return x }',
+           '  private fun _bigDiv(a:java.math.BigInteger,b:java.math.BigInteger,kind:String):java.math.BigInteger { if(b.signum()==0) throw VMThrow("python.ZeroDivisionError"); val qr=a.divideAndRemainder(b); if(qr[1].signum()!=0 && a.signum()!=b.signum()) { qr[0]=qr[0].subtract(java.math.BigInteger.ONE); qr[1]=qr[1].add(b) }; return _big(if(kind=="floorDiv") qr[0] else qr[1]) }',
+           '  private fun _unicodeAtBig(s:IntArray?,i:java.math.BigInteger):IntArray { if(i<java.math.BigInteger.valueOf(Int.MIN_VALUE.toLong()) || i>java.math.BigInteger.valueOf(Int.MAX_VALUE.toLong())) throw VMThrow("python.IndexError"); return _unicodeAt(s,i.toInt()) }',
            '  private fun _unicodeAt(s:IntArray?,i:Int):IntArray { val x=_unicode(s); var index=i.toLong(); if(index<0) index+=x.size; if(index<0 || index>=x.size) throw VMThrow("python.IndexError"); return intArrayOf(x[index.toInt()]) }',
            '  private fun _div32(a:Int,b:Int):Int { if (b==0) throw VMThrow("java.lang.ArithmeticException"); return a/b }',
            '  private fun _div64(a:Long,b:Long):Long { if (b==0L) throw VMThrow("java.lang.ArithmeticException"); return a/b }']
@@ -207,7 +213,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('    '+name+' -> {')
             if nullable: lines.append('      if(value==null) return null')
-            if kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
+            if kind=='bigint': lines.append('      require(value is java.math.BigInteger); return _big(value)')
+            elif kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
             elif kind=='text': lines.append('      require(value is String && value.length<=1000000); return value')
             else:
                 upper=255 if kind=='bytes' else 1114111;lines.append('      require(value is IntArray && value.size<=1000000 && value.all { it>=0 && it<='+str(upper)+' }); return value.clone()')
@@ -227,6 +234,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None):
     lines.append('  fun run('+', '.join(args)+'): Result {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
+        if kind=='bigint': lines.append('    _big('+arg+')')
         if kind in ('text','unicode','bytes'):
             if not op['type'].nullable: lines.append('    require('+arg+' != null)')
             lines.append('    require('+arg+' == null || '+arg+'.'+('length' if kind=='text' else 'size')+' <= 1000000)')
