@@ -919,3 +919,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - The same Python runtime initialization profile now permits nested conditional branches containing assignments to declared module globals, evaluated at runtime after preceding initializer steps. A bigint setup/conditional smoke produced 42. Other branch statements, cross-module effects and general initialization are still rejected or unsupported.
 
 - A narrow Python bigint module initializer with a runtime conditional was also emitted as a JavaScript shared project and returned 42 under Node. This is one cross-target smoke, not a broad compatibility result.
+
+- Python runtime initialization can invoke a zero-argument source function bound through a supplied `import module` or `from module import name`, subject to the existing graph and initializer restrictions. A two-module `dep.setup()` smoke updated shared `dep.x` to 42 before the root entry. External imports, calls with arguments, general effects and full module initialization remain unsupported.

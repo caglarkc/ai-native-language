@@ -166,12 +166,14 @@ def import_python_graph(manifest,sources,*,program_id=None,_collection=False):
         while pending:
             node=pending.popleft()
             if manifest.get('runtimeInitialization',False) and isinstance(node,(ast.AnnAssign,ast.Assign,ast.If)) and any(isinstance(child,ast.Attribute) for child in ast.walk(node)): fail('UNSUPPORTED_FEATURE','Python runtime initializer cross-module static read')
-            if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name) and not node.value.args and not node.value.keywords:
-                name=node.value.func.id
-                if not manifest.get('runtimeInitialization',False) or not _collection or (module,name) not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
-                fn=functions[(module,name)]
+            if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and not node.value.args and not node.value.keywords:
+                target=node.value.func;key=None
+                if isinstance(target,ast.Name): key=bindings[module].get(target.id,(module,target.id))
+                elif isinstance(target,ast.Attribute) and isinstance(target.value,ast.Name) and target.value.id in module_aliases[module]: key=(module_aliases[module][target.value.id],target.attr)
+                if not manifest.get('runtimeInitialization',False) or not _collection or key not in functions: fail('UNSUPPORTED_FEATURE','Python runtime initializer call')
+                fn=functions[key]
                 if fn.args.posonlyargs or fn.args.args or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg: fail('UNSUPPORTED_FEATURE','Python initializer arguments')
-                runtime_steps.append({'module':module,'name':name});after_runtime_call=True;continue
+                runtime_steps.append({'module':key[0],'name':key[1]});after_runtime_call=True;continue
             if after_runtime_call and isinstance(node,(ast.Assign,ast.If)):
                 names=set()
                 def runtime_assignments(item,depth=0):
