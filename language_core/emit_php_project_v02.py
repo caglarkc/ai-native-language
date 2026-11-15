@@ -30,7 +30,7 @@ def emit_php_project(collection):
         if kind=='bool': expression='true' if value else 'false'
         elif kind=='bytes': expression='['+', '.join(str(x) for x in value.units)+']'
         elif kind=='unicode': expression='['+', '.join(str(x) for x in value.points)+']'
-        elif kind in ('i32','i64'): expression="gmp_init('"+str(value)+"',10)"
+        elif kind in ('i32','i64','bigint'): expression="gmp_init('"+str(value)+"',10)"
         else: fail('UNSUPPORTED_FEATURE','PHP project global initializer')
         values.append(key+' => '+expression)
     init='\nfunction newInitializedProject() { return newProject(['+', '.join(values)+']); }\n'

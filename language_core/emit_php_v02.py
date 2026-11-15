@@ -1,6 +1,6 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_bigints
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -15,15 +15,14 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
-    reject_bigints(program)
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','bigint','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -44,6 +43,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='const':
                 t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
             elif k in ('text','unicode','bytes'): t=Type(k);expr='['+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+']'
+            elif k=='i32ToBigint': t=Type('bigint');expr=v(op['value'])
+            elif k=='unicodeAtBig': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
             elif k=='length': t=Type('i32');expr='gmp_init(count(_text('+v(op['text'])+')),10)'
             elif k=='charAt': t=Type('i32');expr='gmp_init(_char_at('+v(op['text'])+', '+v(op['index'])+'),10)'
@@ -64,11 +65,13 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='load': t=classes[scope[op['object']].nominal][op['field']];expr='$_heap->load('+v(op['object'])+', '+text(op['field'])+')'
             elif k=='store': out.append(indent+'$_heap->store('+v(op['object'])+', '+text(op['field'])+', '+v(op['value'])+');');continue
             elif k=='not': t=Type('bool');expr='!'+v(op['value'])
-            elif k in ('add','sub','mul','div','eq','lt'):
+            elif k in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 a=v(op['left']);b=v(op['right']);operand=scope[op['left']];check(operand);t=Type('bool') if k in ('eq','lt') else operand
                 if k=='eq' and operand.kind in ('bool','text','unicode','bytes','ref','array'): expr=a+' === '+b
                 elif k in ('eq','lt'): expr='gmp_cmp('+a+', '+b+') '+('=== 0' if k=='eq' else '< 0')
                 elif k=='div': expr='_div('+a+', '+b+', '+operand.kind[1:]+')'
+                elif k in ('floorDiv','mod'): expr='_big_div('+a+', '+b+', '+text(k)+')'
+                elif operand.kind=='bigint': expr='_big(gmp_'+{'add':'add','sub':'sub','mul':'mul'}[k]+'('+a+', '+b+'))'
                 else: expr='_wrap(gmp_'+{'add':'add','sub':'sub','mul':'mul'}[k]+'('+a+', '+b+'), '+operand.kind[1:]+')'
             elif k in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];check(t);expr='_f'+op['callee']+'($_heap'+''.join(', '+v(x) for x in op['args'])+')'
@@ -124,7 +127,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
            '  function store($o,$f,$v) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["store",$o->id,$f]); $o->fields[$f]=$v; }',
-           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64") ? gmp_init(0) : null); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
+           '  function arrayNew($kind,$n) { if(gmp_cmp($n,0)<0) throw new VMThrow("java.lang.NegativeArraySizeException"); if(gmp_cmp($n,1000000)>0 || $this->elements+gmp_intval($n)>1000000 || $this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $n=gmp_intval($n); $value=$kind==="bool" ? false : (($kind==="i32" || $kind==="i64" || $kind==="bigint") ? gmp_init(0) : null); $a=new Arr(++$this->sequence,array_fill(0,$n,$value)); $this->elements+=$n; $this->log(["array_new",$a->id,$n]); return $a; }',
            '  function arrayLength($a) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["array_length",$a->id]); return count($a->values); }',
            '  function check($a,$i) { if($a===null) throw new VMThrow("java.lang.NullPointerException"); if(gmp_cmp($i,0)<0 || gmp_cmp($i,count($a->values))>=0) throw new VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return gmp_intval($i); }',
            '  function arrayLoad($a,$i) { $j=$this->check($a,$i); $this->log(["array_load",$a->id,$j]); return $a->values[$j]; }',
@@ -137,6 +140,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'function _cp_at($s,$index) { $s=_text($s); $n=0; for($i=0;$i<count($s);$n++) { $w=_width($s,$i); if(gmp_cmp($index,$n)===0) return array_slice($s,$i,$w); $i+=$w; } throw new VMThrow("java.lang.StringIndexOutOfBoundsException"); }',
            'function _unicode_at($s,$index) { if(gmp_cmp($index,0)<0) $index=gmp_add($index,count($s)); if(gmp_cmp($index,0)<0 || gmp_cmp($index,count($s))>=0) throw new VMThrow("python.IndexError"); return [$s[gmp_intval($index)]]; }',
            'function _matches($t,$c) { $p=["java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"]; while($t!==null) { if($t===$c) return true; $t=$p[$t]??null; } return false; }',
+           'function _big($x): GMP { if(!($x instanceof GMP) || strlen(gmp_strval(gmp_abs($x)))>4096) throw new RuntimeException("RESOURCE_LIMIT"); return $x; }',
+           'function _big_div(GMP $a,GMP $b,string $kind): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("python.ZeroDivisionError"); $q=gmp_div_q($a,$b,GMP_ROUND_MINUSINF); return _big($kind==="floorDiv" ? $q : gmp_sub($a,gmp_mul($b,$q))); }',
            'function _wrap(GMP $x,int $bits): GMP { $m=gmp_pow(2,$bits); $h=gmp_pow(2,$bits-1); return gmp_sub(gmp_mod(gmp_add($x,$h),$m),$h); }',
            'function _div(GMP $a,GMP $b,int $bits): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("java.lang.ArithmeticException"); return _wrap(gmp_div_q($a,$b,GMP_ROUND_ZERO),$bits); }']
     if effect_manifest is not None:
@@ -153,7 +158,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);t=declaration['type'];kind=t['kind'];nullable=t.get('nullable',False);lines.append('  if($name==='+name+') {')
             if nullable: lines.append('    if($value===null) return null;')
-            if kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
+            if kind=='bigint': lines.append('    return _big($value);')
+            elif kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind in ('i32','i64'):
                 bits=32 if kind=='i32' else 64;lines.append('    if(!($value instanceof GMP) || gmp_cmp($value,gmp_neg(gmp_pow(2,'+str(bits-1)+')))<0 || gmp_cmp($value,gmp_pow(2,'+str(bits-1)+'))>=0) throw new InvalidArgumentException("invalid global"); return $value;')
             else:
@@ -178,6 +184,8 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
             lines.append('  if ('+a+' !== null) foreach ('+a+' as $point) if (!is_int($point) || $point<0 || $point>'+upper+') throw new InvalidArgumentException("invalid input");')
             continue
+        if t.kind=='bigint':
+            lines.append('  _big('+a+');');continue
         if t.kind=='bool': condition='!is_bool('+a+')'
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
