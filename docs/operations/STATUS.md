@@ -1095,3 +1095,5 @@ Ruby now emits the same lexical state cells and delayed jump argument resolution
 PHP source generation now includes lexical cleanup cells and delayed jump argument resolution. Generation was checked on a Java int CFG; PHP is not installed locally, so syntax, execution, and completion semantics have not been verified.
 
 Kotlin and C# source generators now also emit cleanup state cells and deferred jump arguments. Source generation was checked on a Java int CFG, but neither compiler is locally available; syntax, execution and completion semantics are unverified. These remain experimental partial backends.
+
+Lua source generation now represents return and CFG jump as distinct private tagged completions when a jump or return across try is present; protected-region handlers continue matching only VM exceptions, and cleanup completion takes precedence. CFG dispatch resolves deferred lexical state cells at their matching target. Generation was checked on one Java int CFG; no Lua interpreter or compiler is installed locally, so syntax, execution, limits, and completion semantics are unverified. This is not full Lua support.

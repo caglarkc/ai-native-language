@@ -33,6 +33,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -40,7 +41,14 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
                 hs=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in hs): return True
         return False
-    sequence=0
+    pending=[instructions];has_cfg_jump=False
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('op')=='cfgJump' or item.get('op')=='try' and contains_return([item]): has_cfg_jump=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False):
         nonlocal sequence
         out=[]
@@ -124,8 +132,20 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k in ('call','callUnit'):
                 t=functions[op['callee']]['returns'];expr='_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
                 if k=='callUnit': out.append(indent+expr);continue
-            elif k=='return': out.append(indent+'do return '+v(op['value'])+' end');continue
-            elif k=='returnUnit': out.append(indent+'do return nil end');continue
+            elif k=='return': out.append(indent+('_return('+v(op['value'])+')' if has_cfg_jump else 'do return '+v(op['value'])+' end'));continue
+            elif k=='returnUnit': out.append(indent+('_return(nil)' if has_cfg_jump else 'do return nil end'));continue
+            elif k=='stateScope':
+                if not has_cfg_jump: fail('UNSUPPORTED_FEATURE','Lua cleanup state without CFG jump')
+                out.append(indent+'do')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'  local _s'+slot['id']+' = {value='+v(slot['initial'])+'}')
+                out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'end');continue
+            elif k=='stateGet': t=slot_types[op['slot']];expr='_s'+op['slot']+'.value'
+            elif k=='stateSet': out.append(indent+'_s'+op['slot']+'.value = '+v(op['value']));continue
+            elif k=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['{tag=_slotTag,cell=_s'+refs[i]+'}' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'error({tag=_jumpTag,target='+text(op['target'])+',args={'+', '.join(args)+'}},0)');continue
             elif k=='throw': out.append(indent+'_throw('+text(op['type'])+')');continue
             elif k=='if': out.append(indent+'if '+v(op['condition'])+' then');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
             elif k=='loop':
@@ -147,18 +167,29 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
                     lines.extend([level+'_pc'+uid+' = '+str(numbers[target]),level+'break']);return lines
                 entry=blocks[op['entry']]
                 if entry['params']: out.append(indent+', '.join(v(p['id']) for p in entry['params'])+' = '+', '.join(v(x) for x in op['args']))
-                out.extend([indent+'local _pc'+uid+' = '+str(numbers[op['entry']]),indent+'local _done'+uid+' = false',indent+'while not _done'+uid+' do',indent+'  repeat'])
+                out.extend([indent+'local _pc'+uid+' = '+str(numbers[op['entry']]),indent+'local _done'+uid+' = false',indent+'while not _done'+uid+' do'])
+                if has_cfg_jump: out.append(indent+'  local _cfg_ok'+uid+', _cfg_error'+uid+' = pcall(function()')
+                out.append(indent+'  repeat')
                 for j,block in enumerate(op['blocks']):
                     local=dict(scope);local.update({p['id']:p['type'] for p in block['params']});out.append(indent+'    '+('if' if j==0 else 'elseif')+' _pc'+uid+' == '+str(numbers[block['id']])+' then');out.extend(lower(block['body'],local,indent+'      '));term=block['term'];level=indent+'      '
                     if term['kind']=='yield': out.extend([level+v(op['id'])+' = '+v(term['value']),level+'_done'+uid+' = true',level+'break'])
                     elif term['kind']=='yieldUnit': out.extend([level+'_done'+uid+' = true',level+'break'])
                     elif term['kind']=='jump': out.extend(edge(term['target'],term['args'],level))
                     else: out.append(level+'if '+v(term['condition'])+' then');out.extend(edge(term['trueTarget'],term['trueArgs'],level+'  '));out.append(level+'else');out.extend(edge(term['falseTarget'],term['falseArgs'],level+'  '));out.append(level+'end')
-                out.extend([indent+'    else error("invalid CFG program counter") end',indent+'  until true',indent+'end'])
+                out.extend([indent+'    else error("invalid CFG program counter") end',indent+'  until true'])
+                if has_cfg_jump:
+                    out.append(indent+'  end)');out.append(indent+'  if not _cfg_ok'+uid+' then');out.append(indent+'    local _jump'+uid+' = _cfg_error'+uid)
+                    out.append(indent+'    if type(_jump'+uid+') ~= "table" or _jump'+uid+'.tag ~= _jumpTag then error(_jump'+uid+',0) end')
+                    for j,block in enumerate(op['blocks']):
+                        out.append(indent+'    '+('if' if j==0 else 'elseif')+' _jump'+uid+'.target == '+text(block['id'])+' then')
+                        for i,param in enumerate(block['params']): out.append(indent+'      '+v(param['id'])+' = _resolve_slot(_jump'+uid+'.args['+str(i+1)+'])')
+                        out.append(indent+'      _pc'+uid+' = '+str(numbers[block['id']]))
+                    out.append(indent+'    else error(_jump'+uid+',0) end');out.append(indent+'  end')
+                out.append(indent+'end')
                 if k=='cfg': scope[op['id']]=op['type']
                 continue
             elif k=='try':
-                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Lua return in try region')
+                if not has_cfg_jump and contains_return([op]): fail('UNSUPPORTED_FEATURE','Lua return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'local _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'end)')
                 handlers=[(n,b,False,None) for n,b in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
@@ -175,7 +206,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+'local '+v(op['id'])+' = '+expr)
         return out
 
-    lines=['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
+    lines=(['local _jumpTag, _returnTag, _slotTag = {}, {}, {}','local function _return(value) error({tag=_returnTag,value=value},0) end','local function _resolve_slot(value) if type(value)=="table" and value.tag==_slotTag then return value.cell.value end; return value end'] if has_cfg_jump else [])+['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
            'local function _throw(kind) error({kind=kind},0) end',
            'local function _throw_value(value) error({kind=value.type,payload=value},0) end',
            'local function _copy_list(value) local out={}; for i,x in ipairs(value) do out[i]=x end; return out end',
@@ -282,9 +313,15 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     if functions: lines.append('  local '+', '.join('_f'+x for x in functions))
     for fn in functions.values():
         lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
-        lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'    '));lines.append('    return nil');lines.append('  end')
+        if has_cfg_jump: lines.append('    local _ok,_value = pcall(function()')
+        lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'      ' if has_cfg_jump else '    '))
+        if has_cfg_jump: lines.extend(['    end)','    if not _ok then if type(_value)=="table" and _value.tag==_returnTag then return _value.value end; error(_value,0) end','    return nil'])
+        else: lines.append('    return nil')
+        lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
-    lines.extend(['  local ok,value=pcall(_execute)', ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    lines.append('  local ok,value=pcall(_execute)')
+    if has_cfg_jump: lines.append('  if not ok and type(value)=="table" and value.tag==_returnTag then ok=true; value=value.value end')
+    lines.extend([ ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
     if global_manifest is not None:
         lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
         lines[-1]='return {run=run,newProject=newProject}'
