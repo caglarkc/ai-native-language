@@ -75,11 +75,32 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
                 inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
             return out,t
         fail('UNSUPPORTED_FEATURE','Scalar expression')
+    expansion=[0]
+    def changes_local(node):
+        pending=[node]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if item.get('kind')=='local' and not item.get('new'): return True
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
+        return False
     def statements(node,scope,returns,depth=0,*,branch=False,loop=False):
         if depth>64: fail('RESOURCE_LIMIT','Scalar control depth')
         k=node['kind'];region=[]
         if k=='sequence':
-            for item in node['items']: region.extend(statements(item,scope,returns,depth+1,branch=branch,loop=loop))
+            items=node['items'];expansion[0]+=len(items)
+            if expansion[0]>20000: fail('RESOURCE_LIMIT','Scalar control expansion')
+            for position,item in enumerate(items):
+                if item.get('kind')=='if' and changes_local(item):
+                    if loop: fail('UNSUPPORTED_FEATURE','Scalar loop branch assignment')
+                    condition,t=expression(item['condition'],region,scope)
+                    if t!='bool': fail('INVALID_PROGRAM','Scalar condition type')
+                    tail=items[position+1:]
+                    yes={'kind':'sequence','items':[item['then'],*tail]};no={'kind':'sequence','items':[item['else'],*tail]}
+                    region.append({'op':'if','condition':condition,'then':statements(yes,dict(scope),returns,depth+1),'else':statements(no,dict(scope),returns,depth+1)})
+                    return region
+                region.extend(statements(item,scope,returns,depth+1,branch=branch,loop=loop))
         elif k=='local':
             name=node['name'];is_new=node['new']
             if is_new and name in scope or not is_new and name not in scope: fail('UNRESOLVED_BINDING','Scalar local binding')
