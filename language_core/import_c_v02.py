@@ -60,6 +60,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         def expr(n,region,depth=0,condition=False):
             if depth>64: fail('RESOURCE_LIMIT','C expression depth')
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
+            if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
+                return expr(children[0],region,depth+1,condition=True)
             if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
                 if kind=='ImplicitCastExpr' and (n.get('castKind') not in ('LValueToRValue','NoOp') or typename!=children[0].get('type',{}).get('qualType')): fail('UNSUPPORTED_FEATURE','C implicit conversion')
                 return expr(children[0],region,depth+1,condition)
@@ -71,6 +73,17 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 if lt!=rt or n['opcode']=='<' and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
                 value=ident();region.append({'op':'lt' if n['opcode']=='<' else 'eq','id':value,'left':left,'right':right});return value,'bool'
+            if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
+                test,ct=expr(children[0],region,depth+1,condition=True)
+                if ct!='bool': fail('UNSUPPORTED_FEATURE','C conditional truthiness conversion')
+                yes_body=[];yes_value,yt=expr(children[1],yes_body,depth+1)
+                no_body=[];no_value,nt=expr(children[2],no_body,depth+1)
+                if yt!=nt or yt!=mapping[typename]: fail('UNSUPPORTED_FEATURE','C conditional conversion')
+                entry=ident();yes=ident();no=ident();out=ident()
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':test,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                        {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_value}},
+                        {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_value}}]
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':yt},'entry':entry,'args':[],'blocks':blocks});return out,yt
             if kind=='CallExpr' and children:
                 callee=children[0]
                 if callee.get('kind')!='ImplicitCastExpr' or callee.get('castKind')!='FunctionToPointerDecay' or len(callee.get('inner',[]))!=1: fail('UNSUPPORTED_FEATURE','indirect C call')
