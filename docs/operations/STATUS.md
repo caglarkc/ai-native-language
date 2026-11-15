@@ -1123,3 +1123,5 @@ The AMD64 SysV emitter delegates to C lowering and consequently generated assemb
 The structural inventory now descends into state scopes and counts slot types and enclosed operations. This prevents target resource estimates from silently omitting protected state regions; a basic inventory check observed the nested try, state accesses and CFG jump. Inventory remains structural and is not a semantic proof.
 
 Revision-checked block transactions now traverse state-scope bodies, making enclosed CFG blocks addressable for edits. A minimal same-terminator replacement reached a nested block and created a new revision; broader edit and persistence validation remains deferred.
+
+The compiler-typed Swift source path now lowers bounded `defer` scopes into protected CFG cleanup, including loop exits and captured existing locals. A Swift break/defer example returned 42 in P and generated Swift; a return value evaluated before defer remained 1 in P. Defer forms, declarations, shadowing, throws, captures and general Swift semantics remain restricted; broader validation is deferred.

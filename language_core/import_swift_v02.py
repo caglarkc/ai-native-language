@@ -152,7 +152,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('_kind')=='while_stmt': has_loop=True
+                    if item.get('_kind') in ('while_stmt','defer_stmt'): has_loop=True
                     if item.get('_kind')=='var_decl':
                         name=item.get('name',{}).get('base_name',{}).get('name')
                         if not isinstance(name,str) or name in local_names: fail('UNSUPPORTED_FEATURE','Swift local shadowing')
@@ -166,6 +166,12 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                     elements=item.get('elements',[]);out=[];index=0
                     while index<len(elements):
                         part=elements[index]
+                        if part.get('_kind')=='defer_stmt':
+                            declaration=part.get('temp_decl',{});cleanup=declaration.get('body')
+                            if declaration.get('_kind')!='func_decl' or not declaration.get('implicit') or not isinstance(cleanup,dict) or cleanup.get('_kind')!='brace_stmt': fail('UNSUPPORTED_FEATURE','Swift defer form')
+                            remainder={'_kind':'brace_stmt','elements':elements[index+1:]}
+                            out.append({'kind':'try','stateful':True,'body':cfg_record(remainder,depth+1),'finally':cfg_record(cleanup,depth+1)})
+                            break
                         if part.get('_kind')=='pattern_binding_decl':
                             if index+1>=len(elements) or elements[index+1].get('_kind')!='var_decl': fail('UNSUPPORTED_FEATURE','Swift local declaration')
                             out.append({'kind':'local','binding':part,'variable':elements[index+1]});index+=2;continue
