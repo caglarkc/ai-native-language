@@ -370,3 +370,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go effect kaynak üretimi açık manifest ile eklendi: adapter/artifact/izin mapleri, SHA-256 ve callback varlığı yürütmeden önce, primitive/string byte sonucu sonrasında doğrulanır. Go yetkili 8 ve izinsiz ret temel smoke geçti. Callback ve artifact kod bağı, determinism, panic/hata eşlemesi ve kapsamlı doğrulama açık; diğer henüz uygulanmayan hedefler effectCall'u reddeder.
 
 - Ruby effect kaynak üretimi açık manifest ile eklendi: izin/adapter/artifact hash kontrolü ve primitive/0..255 bayt sonuç denetimi yapılır. Ruby yetkili 8 ve izinsiz ret temel smoke geçti. Callback/artifact kod bağı, instance concurrency ve determinism doğrulanmadı; kapsamlı test yok.
+
+- PHP/GMP effect kaynak üretimi açık manifest ile eklendi; izin/adapter/hash ve GMP/boolean/byte sonucu kontrol kodu üretilir. Yalnız kaynak üretimi smoke yapıldı; PHP/GMP runtime bulunmadığı için sözdizimi/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback ile artifact arasındaki kod bağı kanıtlanmaz.

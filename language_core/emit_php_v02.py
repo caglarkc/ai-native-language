@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_php(program):
+def emit_php(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
@@ -20,7 +25,10 @@ def emit_php(program):
             k=op['op']
             if k=='function': continue
             if k=='input': scope[op['id']]=op['type'];check(op['type']);out.append(indent+v(op['id'])+' = $_in'+str(inputs.index(op))+';');continue
-            if k=='const':
+            if k=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];expr='_effect_value(($_heap->effects['+text(op['symbol'])+'])('+', '.join(v(x) for x in op['args'])+'), '+text(t.kind)+')'
+            elif k=='const':
                 t=op['type'];check(t);x=op['value'];expr='null' if x is None else ('true' if x else 'false') if t.kind=='bool' else "gmp_init('"+str(x)+"',10)"
             elif k in ('text','unicode','bytes'): t=Type(k);expr='['+', '.join(str(x) for x in op['points' if k=='unicode' else 'units'])+']'
             elif k=='concat': t=Type('text');expr='_concat('+v(op['left'])+', '+v(op['right'])+')'
@@ -98,7 +106,7 @@ def emit_php(program):
     lines=['<?php','declare(strict_types=1);','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
            'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
-           'class Heap { public int $sequence=0,$elements=0; public array $events=[];',
+           'class Heap { public int $sequence=0,$elements=0; public array $events=[]; public array $effects=[];',
            '  function log($e) { if(count($this->events)>=100000) throw new RuntimeException("RESOURCE_LIMIT"); $this->events[]=$e; }',
            '  function allocate($kind,$fields) { if($this->sequence>=10000) throw new RuntimeException("RESOURCE_LIMIT"); $o=new Obj(++$this->sequence,$fields); $this->log(["allocate",$o->id,$kind]); return $o; }',
            '  function load($o,$f) { if($o===null) throw new VMThrow("java.lang.NullPointerException"); $this->log(["load",$o->id,$f]); return $o->fields[$f]; }',
@@ -118,12 +126,20 @@ def emit_php(program):
            'function _matches($t,$c) { $p=["java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"]; while($t!==null) { if($t===$c) return true; $t=$p[$t]??null; } return false; }',
            'function _wrap(GMP $x,int $bits): GMP { $m=gmp_pow(2,$bits); $h=gmp_pow(2,$bits-1); return gmp_sub(gmp_mod(gmp_add($x,$h),$m),$h); }',
            'function _div(GMP $a,GMP $b,int $bits): GMP { if(gmp_cmp($b,0)===0) throw new VMThrow("java.lang.ArithmeticException"); return _wrap(gmp_div_q($a,$b,GMP_ROUND_ZERO),$bits); }']
+    if effect_manifest is not None:
+        lines.append('function _effect_value($x,$kind) { if($kind==="bool") { if(!is_bool($x)) throw new InvalidArgumentException("invalid effect result"); } elseif($kind==="bytes") { if(!is_array($x) || !array_is_list($x) || count($x)>1000000) throw new InvalidArgumentException("invalid effect result"); foreach($x as $v) if(!is_int($v) || $v<0 || $v>255) throw new InvalidArgumentException("invalid effect result"); } else { $bits=$kind==="i32" ? 32 : 64; if(!($x instanceof GMP) || gmp_cmp($x,gmp_neg(gmp_pow(2,$bits-1)))<0 || gmp_cmp($x,gmp_pow(2,$bits-1))>=0) throw new InvalidArgumentException("invalid effect result"); } return $x; }')
+        lines.append('function _bind_effects($artifacts,$adapters,$permissions) { if(!is_array($artifacts) || !is_array($adapters) || !is_array($permissions) || count($artifacts)!='+str(len(effect_manifest['effects']))+' || count($adapters)!='+str(len(effect_manifest['effects']))+') throw new InvalidArgumentException("invalid effect bindings"); $out=[];')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('  if(!in_array('+permission+', $permissions,true)) throw new InvalidArgumentException("effect permission denied"); if(!isset($artifacts['+symbol+']) || !is_string($artifacts['+symbol+']) || hash("sha256",$artifacts['+symbol+'])!=='+digest+') throw new InvalidArgumentException("adapter integrity failure"); if(!isset($adapters['+symbol+']) || !is_callable($adapters['+symbol+'])) throw new InvalidArgumentException("invalid adapter"); $out['+symbol+']=$adapters['+symbol+'];')
+        lines.extend(['  return $out;', '}'])
     for fn in functions.values():
         for p in fn['params']: check(p['type'])
         check(fn['returns']);lines.append('function _f'+fn['id']+'($_heap'+''.join(', '+v(p['id']) for p in fn['params'])+') {');lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'  '));lines.append('  return null;');lines.append('}')
     args=['$_in'+str(i) for i in range(len(inputs))]
     lines.append('function _execute($_heap'+''.join(', '+a for a in args)+') {');lines.extend(lower(instructions,{},'  '));lines.extend(['  return null;', '}'])
-    lines.append('function run('+', '.join(args)+') {')
+    run_args=args+(['$effectArtifacts','$effectAdapters','$effectPermissions'] if effect_manifest is not None else [])
+    lines.append('function run('+', '.join(run_args)+') {')
     for i,op in enumerate(inputs):
         t=op['type'];check(t);a=args[i]
         if t.kind in ('text','unicode','bytes'):
@@ -136,5 +152,7 @@ def emit_php(program):
         else:
             bits=int(t.kind[1:]);condition='!('+a+' instanceof GMP) || gmp_cmp('+a+", gmp_init('"+str(-(1<<(bits-1)))+"',10))<0 || gmp_cmp("+a+", gmp_init('"+str(1<<(bits-1))+"',10))>=0"
         lines.append('  if ('+condition+') throw new InvalidArgumentException("invalid input");')
-    lines.extend(['  $_heap=new Heap();', '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>$_heap->events]; }','}'])
+    lines.append('  $_heap=new Heap();')
+    if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
+    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>$_heap->events]; }','}'])
     return '\n'.join(lines)+'\n'
