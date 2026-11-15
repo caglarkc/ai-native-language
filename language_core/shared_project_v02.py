@@ -49,7 +49,7 @@ class SharedProject:
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
         self._max_bigint_digits=max_bigint_digits
-        self._types={};self._values={};self._entries={};self._programs={};self._source_effects={};classes={};parents={}
+        self._types={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();classes={};parents={}
         for declaration in manifest['globals']:
             if not isinstance(declaration,dict) or set(declaration)!={'name','type'}: fail('INVALID_FORMAT','global declaration')
             name=declaration['name']
@@ -70,6 +70,8 @@ class SharedProject:
                     parents[child]=parent
                 self._entries[(module['name'],entry['name'])]=(own,instructions);self._programs[(module['name'],entry['name'])]=entry['program']
                 source_manifest=entry.get('sourceManifest',{})
+                if source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True:
+                    self._owned_c_entries.add((module['name'],entry['name']))
                 if isinstance(source_manifest,dict) and source_manifest.get('sourceLevel') in (17,21) and 'build' in source_manifest:
                     from .java_build_v02 import effect_manifest_from_build
                     self._source_effects[(module['name'],entry['name'])]=effect_manifest_from_build(source_manifest['build'],entry['program'])
@@ -264,6 +266,13 @@ class SharedProject:
         if self._initialization in ('running','failed'): fail('CONFLICT','project initialization unavailable')
         if key not in self._entries: fail('UNRESOLVED_BINDING','public entry')
         handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)
+        if key in self._owned_c_entries:
+            inputs=[op['type'] for op in self._entries[key][1] if op['op']=='input']
+            actual=[] if arguments is None else arguments
+            if not isinstance(actual,list) or len(actual)!=len(inputs): fail('INVALID_PROGRAM','input arity')
+            for t,value in zip(inputs,actual): self._check_value(t,value)
+            for t,value in zip(inputs,actual):
+                if t.kind=='ref' and t.nullable and value is not None: self.heap.claim_object_graph(value)
         self._used=True
         return self._run_entry(key,arguments,max_steps,handlers)
     def globals(self): return copy.deepcopy(self._values)
