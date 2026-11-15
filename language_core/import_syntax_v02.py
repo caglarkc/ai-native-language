@@ -366,13 +366,51 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.append({'op':'return','value':value})
             else: fail('UNSUPPORTED_FEATURE','Kotlin statement')
         return region
+    def rust_block(node,scope,mutable,returns,depth=0,*,loop=False):
+        if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','Rust block form')
+        region=[];items=children(node)
+        for index,statement in enumerate(items):
+            kind=statement['type'];parts=children(statement)
+            if kind=='let_declaration':
+                if loop: fail('UNSUPPORTED_FEATURE','Rust loop local scope')
+                target=field(statement,'pattern');type_node=field(statement,'type');value_node=field(statement,'value');name=text(target)
+                modifiers=[x for x in parts if x['type']=='mutable_specifier']
+                if target['type']!='identifier' or len(modifiers)>1 or len(parts)!=3+len(modifiers) or name in scope or name in functions: fail('UNSUPPORTED_FEATURE','Rust local declaration')
+                value,t=expression(value_node,region,scope,depth+1)
+                if t!=check_type(type_node): fail('UNSUPPORTED_FEATURE','Rust local conversion')
+                scope[name]=(value,t);mutable[name]=bool(modifiers)
+            elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='assignment_expression':
+                assignment=parts[0];target=field(assignment,'left');value_node=field(assignment,'right');name=text(target)
+                if target['type']!='identifier' or raw[target['end']:value_node['start']].decode('utf-8').strip()!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Rust local assignment')
+                value,t=expression(value_node,region,scope,depth+1)
+                if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','Rust assignment conversion')
+                scope[name]=(value,t)
+            elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='while_expression':
+                statement=parts[0];condition=field(statement,'condition');body_node=field(statement,'body')
+                if body_node['type']!='block': fail('UNSUPPORTED_FEATURE','Rust loop body')
+                names=list(scope);state=[];inner={}
+                for name in names:
+                    value,t=scope[name];slot=ident();result=ident();state.append({'id':slot,'initial':value,'result':result});inner[name]=(slot,t)
+                condition_region=[];test,t=expression(condition,condition_region,inner,depth+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','Rust loop condition')
+                body_scope=dict(inner);body=rust_block(body_node,body_scope,dict(mutable),returns,depth+1,loop=True)
+                region.append({'op':'loop','state':state,'condition':condition_region,'test':test,'body':body,'next':[body_scope[name][0] for name in names]})
+                for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+            elif kind=='expression_statement' and len(parts)==1 and parts[0]['type']=='return_expression' and not loop:
+                region.extend(return_region(parts[0],scope,returns,depth+1));break
+            elif index==len(items)-1 and not loop and kind!='expression_statement':
+                region.extend(return_region(statement,scope,returns,depth+1,implicit=True))
+            else: fail('UNSUPPORTED_FEATURE','Rust statement')
+        return region
     definitions=[]
     for record in records:
         fid,kinds,returns=functions[record['key']];scope={};params=[]
         for (name,_),kind in zip(record['params'],kinds):
             value=ident();scope[name]=(value,kind);params.append({'id':value,'type':{'kind':kind}})
         body=record['body'];parts=children(body)
-        if language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
+        if language=='rust' and body['type']=='block' and len(parts)>1:
+            lowered=rust_block(body,scope,{name:False for name in scope},returns)
+        elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
             lowered=kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and len(parts)>1:
             lowered=csharp_block(body,scope,{name:True for name in scope},returns)
