@@ -21,7 +21,9 @@ def emit_php_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_php(program,global_manifest=manifest);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -54,10 +56,18 @@ def emit_php_project(collection):
     api.insert(2,'function referenceKind($nominal) { $tags=['+nominal+']; if(!isset($tags[$nominal])) throw new InvalidArgumentException(); return $tags[$nominal]; }')
     api.insert(2,'function dynamicObject($project,$handle,$nominal) { $tags=['+nominal+']; if(!($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || !isset($tags[$nominal])) throw new InvalidArgumentException(); return _owned_project_value($project,"dynamic",new Dynamic($tags[$nominal],$handle->value)); }')
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
-        checks=' '.join('if(!array_key_exists('+php(name)+',$fields)) throw new InvalidArgumentException(); $values['+php(name)+']=_project_value('+php(t.kind)+',$fields['+php(name)+']);' for name,t in fields.items())
+        if any(t.kind not in (*kinds,'ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        checks=[]
+        for name,t in fields.items():
+            value='$fields['+php(name)+']'
+            if t.kind=='ref':
+                converted='_owned_project_value($project,'+php(repr(Type('ref',t.nominal,t.nullable)))+','+value+')'
+                if t.nullable: converted='('+value+'===null ? null : '+converted+')'
+            else: converted='_project_value('+php(t.kind)+','+value+')'
+            checks.append('if(!array_key_exists('+php(name)+',$fields)) throw new InvalidArgumentException(); $values['+php(name)+']='+converted+';')
+        checks=' '.join(checks)
         api.append('  if($kind==='+php(cid)+') { if(count($fields)!=='+str(len(fields))+') throw new InvalidArgumentException(); $values=[]; '+checks+' return new ObjectHandle($project->heap,$project->heap->allocate($kind,$values)); }')
-    api.extend(['  throw new InvalidArgumentException("unsupported object class");','}', 'function objectFields($project,$handle) { if(!($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || ($project->heap->objects[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); return $handle->value->fields; }', 'function _project_list_kind($kind) {'])
+    api.extend(['  throw new InvalidArgumentException("unsupported object class");','}', 'function objectFields($project,$handle) { if(!($handle instanceof ObjectHandle) || $handle->owner!==$project->heap || ($project->heap->objects[spl_object_id($handle->value)] ?? null)!==$handle->value) throw new InvalidArgumentException(); $project->heap->checkOwnedAlive($handle->value); $out=[]; foreach($handle->value->fields as $k=>$v) $out[$k]=$v instanceof Obj ? new ObjectHandle($project->heap,$v) : $v; return $out; }', 'function _project_list_kind($kind) {'])
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
