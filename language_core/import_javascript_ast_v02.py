@@ -463,7 +463,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
-            if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','ForInStatement','DoWhileStatement','SwitchStatement','TryStatement'): complex_control=True
+            if item.get('type') in ('SwitchStatement','TryStatement'): complex_control=True
             if item.get('type')=='Property' and item.get('kind') in ('get','set'):
                 accessor=item.get('value',{});shadowed={p.get('name') for p in accessor.get('params',[]) if p.get('type')=='Identifier'};search=[accessor.get('body',{})]
                 while search:
