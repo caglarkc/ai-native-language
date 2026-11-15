@@ -1037,6 +1037,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if language=='lua':
                 wrapper={'type':'block','children':[{'field':None,'node':source}]}
                 return lua_table_block(wrapper,local,returns)
+            if language=='php' and class_specs:
+                assignment={'type':'expression_statement','children':[{'field':None,'node':source}]}
+                wrapper={'type':'compound_statement','children':[{'field':None,'node':assignment}]}
+                return php_object_block(wrapper,local,returns)
             if language=='php':
                 left=field(source,'left');right=field(source,'right')
                 if left['type']!='variable_name' or raw[left['end']:right['start']].decode('utf-8').strip()!='=': fail('UNSUPPORTED_FEATURE','PHP local assignment')
@@ -1239,7 +1243,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement' or language=='php' and item['type']=='try_statement': has_loop=True;break
+                if item['type']=='while_statement' or language=='php' and item['type'] in ('try_statement','if_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)
