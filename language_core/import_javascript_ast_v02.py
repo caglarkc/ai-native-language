@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None):
@@ -251,7 +252,46 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     for variable,state_item in zip(names,state): scope[variable]=(state_item['result'],scope[variable][1])
                 else: fail('UNSUPPORTED_FEATURE','JavaScript statement')
             return region
-        body=statements(top,scope,mutable)
+        def contains_loop(items):
+            pending=list(items)
+            while pending:
+                item=pending.pop()
+                if isinstance(item,dict):
+                    if item.get('type') in ('WhileStatement','ForStatement'): return True
+                    pending.extend(item.values())
+                elif isinstance(item,list): pending.extend(item)
+            return False
+        def cfg_record(item,depth=0):
+            if depth>64: fail('RESOURCE_LIMIT','JavaScript control depth')
+            kind=item.get('type')
+            if kind=='BlockStatement': return {'kind':'sequence','items':[cfg_record(x,depth+1) for x in item['body']]}
+            if kind=='VariableDeclaration': return {'kind':'local','source':item}
+            if kind=='ExpressionStatement': return {'kind':'local','source':item}
+            if kind=='ReturnStatement': return {'kind':'return','source':item}
+            if kind in ('BreakStatement','ContinueStatement'):
+                if item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript labeled loop control')
+                return {'kind':'break' if kind=='BreakStatement' else 'continue'}
+            if kind=='IfStatement':
+                return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1),'else':cfg_record(item['alternate'],depth+1) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
+            if kind in ('WhileStatement','ForStatement'):
+                condition=item.get('test')
+                if condition is None: condition={'type':'Literal','value':True}
+                body=cfg_record(item['body'],depth+1);post={'kind':'sequence','items':[]};prefix=[]
+                if kind=='ForStatement':
+                    init=item.get('init');update=item.get('update')
+                    if init is not None:
+                        if init.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
+                        prefix.append({'kind':'local','source':{'type':'ExpressionStatement','expression':init}})
+                    if update is not None:
+                        if update.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for update')
+                        post={'kind':'local','source':{'type':'ExpressionStatement','expression':update}}
+                prefix.append({'kind':'loop','condition':condition,'body':body,'post':post})
+                return {'kind':'sequence','items':prefix}
+            fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
+        if contains_loop(top):
+            records={'kind':'sequence','items':[cfg_record(item) for item in top]}
+            body=lower_cfg(records,scope,ident=ident,expression=expression,leaf=lambda item,local,depth:statements([item['source']],local,mutable,depth))
+        else: body=statements(top,scope,mutable)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
