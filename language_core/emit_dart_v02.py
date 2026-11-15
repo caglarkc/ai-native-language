@@ -38,7 +38,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         op=region[-1]
         if op['op']=='cfgUnit': return cfg_terminates(op,terminal)
         if op['op'] in ('return','returnUnit','throw','throwValue','cfgJump'): return True
-        if op['op'] in ('stateScope','jsIteratorGuardThrow'): return terminal(op['body'])
+        if op['op'] in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard'): return terminal(op['body'])
         if op['op']=='if': return terminal(op['then']) and terminal(op['else'])
         if op['op']=='try':
             handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (x['body'] for x in op['handlers'])
@@ -48,7 +48,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -84,6 +84,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if kind=='throw':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Dart 0.2 nonterminal throw')
                 out.append(indent+'throw VMThrow('+text(op['type'])+');');continue
+            if kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);flag='_iteratorClose'+uid;out.append(indent+'bool '+flag+' = true;');out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top))
+                if not terminal(op['body']): out.append(indent+'  '+flag+' = false;')
+                out.append(indent+'} on _CfgJump catch (_iteratorJump'+uid+') {');out.append(indent+'  if (_iteratorJump'+uid+'.target == '+text(op['continueTarget'])+') '+flag+' = false;');out.append(indent+'  rethrow;');out.append(indent+'} on VMThrow catch (_iteratorError'+uid+') {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  try { if (!_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+'); } on VMThrow catch (_) {}');out.append(indent+'  rethrow;');out.append(indent+'} catch (_) {');out.append(indent+'  '+flag+' = false;');out.append(indent+'  rethrow;');out.append(indent+'} finally {');out.append(indent+'  if ('+flag+' && !_heap.jsIteratorDone('+iterator+')) _heap.jsIteratorClose('+iterator+');');out.append(indent+'}');continue
             if kind=='jsIteratorGuardThrow':
                 out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  ',top=top));out.append(indent+'} on VMThrow catch (_iteratorError) {');out.append(indent+'  try { if (!_heap.jsIteratorDone('+v(op['iterator'])+')) _heap.jsIteratorClose('+v(op['iterator'])+'); } on VMThrow catch (_) {}');out.append(indent+'  rethrow;');out.append(indent+'}');continue
             if kind=='try':

@@ -30,7 +30,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     while pending:
         item=pending.pop()
         if isinstance(item,dict):
-            if item.get('op')=='cfgJump': has_cfg_jump=True
+            if item.get('op') in ('cfgJump','jsIteratorGuard'): has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     sequence=0;slot_types={}
@@ -219,6 +219,9 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 out.append(indent+'end')
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
+            elif kind=='jsIteratorGuard':
+                sequence+=1;uid=str(sequence);iterator=v(op['iterator']);flag='_iteratorClose'+uid;error='_iteratorError'+uid
+                out.append(indent+flag+' = true');out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  '+flag+' = false');out.append(indent+'rescue CfgJumpInternal => _iteratorJump'+uid);out.append(indent+'  '+flag+' = false if _iteratorJump'+uid+'.target == '+text(op['continueTarget']));out.append(indent+'  raise');out.append(indent+'rescue VMThrow => '+error);out.append(indent+'  '+flag+' = false');out.append(indent+'  begin');out.append(indent+'    @heap.js_iterator_close('+iterator+') unless @heap.js_iterator_done('+iterator+')');out.append(indent+'  rescue VMThrow');out.append(indent+'  end');out.append(indent+'  raise '+error);out.append(indent+'rescue Exception');out.append(indent+'  '+flag+' = false');out.append(indent+'  raise');out.append(indent+'ensure');out.append(indent+'  @heap.js_iterator_close('+iterator+') if '+flag+' && !@heap.js_iterator_done('+iterator+')');out.append(indent+'end');continue
             elif kind=='jsIteratorGuardThrow':
                 out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'rescue VMThrow');out.append(indent+'  begin');out.append(indent+'    @heap.js_iterator_close('+v(op['iterator'])+') unless @heap.js_iterator_done('+v(op['iterator'])+')');out.append(indent+'  rescue VMThrow');out.append(indent+'  end');out.append(indent+'  raise');out.append(indent+'end');continue
             elif kind=='try':
