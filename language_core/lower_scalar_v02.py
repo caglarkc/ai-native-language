@@ -93,7 +93,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
             if expansion[0]>20000: fail('RESOURCE_LIMIT','Scalar control expansion')
             for position,item in enumerate(items):
                 if item.get('kind')=='if' and changes_local(item):
-                    if loop: fail('UNSUPPORTED_FEATURE','Scalar loop branch assignment')
+                    if loop:
+                        region.extend(statements(item,scope,returns,depth+1,loop=True));continue
                     condition,t=expression(item['condition'],region,scope)
                     if t!='bool': fail('INVALID_PROGRAM','Scalar condition type')
                     tail=items[position+1:]
@@ -129,7 +130,28 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None):
         elif k=='if':
             condition,t=expression(node['condition'],region,scope)
             if t!='bool': fail('INVALID_PROGRAM','Scalar condition type')
-            region.append({'op':'if','condition':condition,'then':statements(node['then'],dict(scope),returns,depth+1,branch=True,loop=loop),'else':statements(node['else'],dict(scope),returns,depth+1,branch=True,loop=loop)})
+            if loop and changes_local(node):
+                changed=set();pending=[node]
+                while pending:
+                    item=pending.pop()
+                    if isinstance(item,dict):
+                        if item.get('kind')=='local' and not item.get('new'): changed.add(item['name'])
+                        if item.get('kind')=='return': fail('UNSUPPORTED_FEATURE','Scalar loop branch return')
+                        pending.extend(item.values())
+                    elif isinstance(item,list): pending.extend(item)
+                if len(changed)!=1: fail('UNSUPPORTED_FEATURE','Scalar loop branch multiple assignments')
+                name=next(iter(changed))
+                if name not in scope: fail('UNRESOLVED_BINDING','Scalar loop branch local')
+                yes_scope=dict(scope);no_scope=dict(scope)
+                yes_body=statements(node['then'],yes_scope,returns,depth+1,loop=True)
+                no_body=statements(node['else'],no_scope,returns,depth+1,loop=True)
+                entry=ident();yes=ident();no=ident();result=ident()
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
+                        {'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':yes_scope[name][0]}},
+                        {'id':no,'params':[],'body':no_body,'term':{'kind':'yield','value':no_scope[name][0]}}]
+                blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':result,'type':descriptor(scope[name][1]),'entry':entry,'args':[],'blocks':blocks});scope[name]=(result,scope[name][1])
+            else:
+                region.append({'op':'if','condition':condition,'then':statements(node['then'],dict(scope),returns,depth+1,branch=True,loop=loop),'else':statements(node['else'],dict(scope),returns,depth+1,branch=True,loop=loop)})
         else: fail('UNSUPPORTED_FEATURE','Scalar statement')
         return region
     functions=[]
