@@ -9,6 +9,7 @@ from .emit_javascript_v02 import emit_javascript
 from .emit_typescript_v02 import emit_typescript
 from .emit_java_v02 import emit_java
 from .emit_go_v02 import emit_go
+from .emit_csharp_v02 import emit_csharp
 
 ROOT=Path(__file__).resolve().parent
 RUNTIME=('codec.py','values_v02.py')
@@ -21,8 +22,8 @@ def local_manifests(target="python"):
         for name in files:
             raw=(ROOT/name).read_bytes();entries.append({'path':'language_core/'+name,'sha256':hashlib.sha256(raw).hexdigest()})
         data=canonical({'files':entries});return data,hashlib.sha256(data).hexdigest()
-    if target not in ('python','javascript','typescript','java','go'): fail('UNSUPPORTED_FEATURE','target')
-    runtime,runtime_hash=manifest(RUNTIME);compiler,compiler_hash=manifest(COMPILER if target=='python' else ('codec.py','emit_'+target+'_v02.py','runtime_v02.py','schema_v02.py','values_v02.py') if target in ('java','go') else JS_COMPILER+('emit_typescript_v02.py',) if target=='typescript' else JS_COMPILER)
+    if target not in ('python','javascript','typescript','java','go','csharp'): fail('UNSUPPORTED_FEATURE','target')
+    runtime,runtime_hash=manifest(RUNTIME);compiler,compiler_hash=manifest(COMPILER if target=='python' else ('codec.py','emit_'+target+'_v02.py','runtime_v02.py','schema_v02.py','values_v02.py') if target in ('java','go','csharp') else JS_COMPILER+('emit_typescript_v02.py',) if target=='typescript' else JS_COMPILER)
     return {'runtime':runtime,'runtimeHash':runtime_hash,'compiler':compiler,'compilerHash':compiler_hash}
 
 def emit(program,manifest,core,artifacts):
@@ -88,3 +89,16 @@ def emit_go_bound(program,manifest,core,artifacts,*,runtime_artifact):
     if runtime['id']!='go-toolchain' or hashlib.sha256(runtime_artifact).hexdigest()!=runtime['sha256']: fail('INCOMPATIBLE_BUNDLE','Go executable artifact')
     source=emit_go(program).encode('utf-8')
     return {'artifact':{'path':'program.go','sha256':hashlib.sha256(source).hexdigest(),'bytes':base64.b64encode(source).decode('ascii')},'runtimeHash':runtime['sha256'],'compilerManifestHash':actual['compilerHash'],'status':'unverified'}
+
+
+def emit_csharp_bound(program,manifest,core,artifacts,*,runtime_artifact):
+    """Bind source emitter and supplied dotnet executable; SDK remains unbound."""
+    resolve(manifest,core,artifacts,supported_semantic=('0.2',))
+    if core['profile']!={'id':'csharp-region-primitive','version':'0.2-dev'}: fail('INCOMPATIBLE_BUNDLE','target profile')
+    actual=local_manifests('csharp')
+    if core['compiler']!={'id':'csharp-region-emitter','version':'0.2-dev','sha256':actual['compilerHash']}: fail('INCOMPATIBLE_BUNDLE','compiler artifact')
+    runtime=core['runtime']
+    if not isinstance(runtime_artifact,bytes) or len(runtime_artifact)>256*1024*1024: fail('RESOURCE_LIMIT','runtime artifact')
+    if runtime['id']!='dotnet' or hashlib.sha256(runtime_artifact).hexdigest()!=runtime['sha256']: fail('INCOMPATIBLE_BUNDLE','dotnet executable artifact')
+    source=emit_csharp(program).encode('utf-8')
+    return {'artifact':{'path':'Program.cs','sha256':hashlib.sha256(source).hexdigest(),'bytes':base64.b64encode(source).decode('ascii')},'runtimeHash':runtime['sha256'],'compilerManifestHash':actual['compilerHash'],'status':'unverified'}
