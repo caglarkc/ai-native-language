@@ -21,7 +21,9 @@ def emit_swift_project(collection):
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
-            source=emit_swift(program,global_manifest=manifest);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source_manifest=entry.get('sourceManifest',{})
+            owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
+            source=emit_swift(program,global_manifest=manifest,_owned_aggregate=owned);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Swift emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -47,16 +49,19 @@ def emit_swift_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
-    api=['public func objectHandle(_ state:ProjectState,_ object:Obj) throws -> ObjectHandle { guard state.heap.objects[ObjectIdentifier(object)] === object else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }', 'public func newObject(_ state:ProjectState,_ kind:String,_ fields:[String:Value]) throws -> ObjectHandle {']
+    api=['public func objectHandle(_ state:ProjectState,_ object:Obj) throws -> ObjectHandle { guard state.heap.objects[ObjectIdentifier(object)] === object else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(object); return ObjectHandle(state.heap,object) }', 'public func objectValue(_ state:ProjectState,_ handle:ObjectHandle) throws -> Value { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(handle.value); return .ref(handle.value) }', 'public func newObject(_ state:ProjectState,_ kind:String,_ fields:[String:Value]) throws -> ObjectHandle {']
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','f64','unicode') or t.nullable for t in fields.values()): continue
+        if any(t.kind not in ('bool','i32','i64','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
         keys=', '.join(swift(name) for name in fields)
         api.append('  if kind == '+swift(cid)+' { guard Set(fields.keys)==Set<String>(['+keys+']) else { throw VMError.thrown("INVALID_INPUT") }')
         for name,t in fields.items():
-            if t.kind=='unicode': api.append('    guard case let .unicode(value)? = fields['+swift(name)+'], let value=value, value.count<=1000000, value.allSatisfy({ $0>=0 && $0<=1114111 }) else { throw VMError.thrown("INVALID_INPUT") }')
+            if t.kind=='ref':
+                allowed=', '.join(swift(child) for child in classes if t.nominal in class_mro[child])
+                api.append('    guard case let .ref(value)? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }; '+('if let value=value { ' if t.nullable else 'guard let value=value else { throw VMError.thrown("INVALID_INPUT") }; ')+'guard state.heap.objects[ObjectIdentifier(value)] === value, ['+allowed+'].contains(value.kind) else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(value)'+(' }' if t.nullable else ''))
+            elif t.kind=='unicode': api.append('    guard case let .unicode(value)? = fields['+swift(name)+'], let value=value, value.count<=1000000, value.allSatisfy({ $0>=0 && $0<=1114111 }) else { throw VMError.thrown("INVALID_INPUT") }')
             else: api.append('    guard case .'+t.kind+'? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }')
         api.append('    guard let object=try state.heap.allocate(kind,fields) else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }')
-    api.extend(['  throw VMError.thrown("UNSUPPORTED_OBJECT_CLASS")','}', 'public func objectFields(_ state:ProjectState,_ handle:ObjectHandle) throws -> [String:Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; return handle.value.fields }'])
+    api.extend(['  throw VMError.thrown("UNSUPPORTED_OBJECT_CLASS")','}', 'public func objectFields(_ state:ProjectState,_ handle:ObjectHandle) throws -> [String:Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(handle.value); return handle.value.fields }'])
     tag_map=', '.join(swift(repr(Type(k)))+': '+swift(k) for k in ('bool','i32','i64','f64','unicode'))
     kind_map=', '.join(swift(k)+': '+swift(repr(Type(k))) for k in ('bool','i32','i64','f64','unicode'))
     api.extend(['private func _projectValue(_ kind:String,_ value:Value) throws -> Value { switch (kind,value) { case ("bool",.bool), ("i32",.i32), ("i64",.i64), ("f64",.f64): return value; case let ("unicode",.unicode(v?)) where v.count<=1000000 && v.allSatisfy({ $0>=0 && $0<=1114111 }): return value; case let ("dynamic",.dynamic(d)): let tags:[String:String]=['+tag_map+']; guard let kind=tags[d.tag] else { throw VMError.thrown("INVALID_INPUT") }; return .dynamic(Dynamic(d.tag,try _projectValue(kind,d.value))); default: throw VMError.thrown("INVALID_INPUT") } }',

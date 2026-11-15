@@ -5,7 +5,8 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_swift(program, *, effect_manifest=None, global_manifest=None):
+def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False):
+    if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -306,13 +307,17 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            'public final class Dict { let id:Int; let kind:String; var values:[[Int32]:Value]=[:]; var order:[[Int32]]=[]; init(_ id:Int,_ kind:String) { self.id=id; self.kind=kind } }',
            'fileprivate final class Heap {',
            '    var addressCount=0; var addressEpoch:[ObjectIdentifier:Int]=[:]; var addressDead:Set<ObjectIdentifier>=[]',
+           '    var ownedRoots:[ObjectIdentifier:ObjectIdentifier]=[:]; var ownedGraphs:[ObjectIdentifier:Set<ObjectIdentifier>]=[:]; var ownedEdges:[ObjectIdentifier:Set<String>]=[:]',
+           '    func checkOwnedAlive(_ o:Obj) throws { let id=ObjectIdentifier(o); if ownedRoots[id] != nil && addressDead.contains(id) { throw VMError.thrown("c.UndefinedBehavior") } }',
+           '    func ownedFields(_ o:Obj) throws -> [String] { '+''.join('if o.kind == '+text(cid)+' { return ['+', '.join(text(name) for name,t in fields.items() if t.kind=='ref')+'] }; ' for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values()))+'throw VMError.thrown("UNSUPPORTED_OWNED_LAYOUT") }',
+           '    func claimOwned(_ roots:[Obj?]) throws { var plans:[ObjectIdentifier:Set<ObjectIdentifier>]=[:], owners:[ObjectIdentifier:ObjectIdentifier]=[:], edges:[ObjectIdentifier:Set<String>]=[:]; for case let root? in roots { let rootID=ObjectIdentifier(root); if plans[rootID] != nil { continue }; var pending=[root], nodes=Set<ObjectIdentifier>(); while let obj=pending.popLast() { let id=ObjectIdentifier(obj); guard objects[id] === obj else { throw VMError.thrown("INVALID_INPUT") }; if addressDead.contains(id) { throw VMError.thrown("c.UndefinedBehavior") }; if !nodes.insert(id).inserted { throw VMError.thrown("ALIASED_SUBOBJECT") }; if let owner=ownedRoots[id] ?? owners[id], owner != rootID { throw VMError.thrown("SUBOBJECT_ALREADY_OWNED") }; owners[id]=rootID; for field in try ownedFields(obj) { guard case let .ref(child?)?=obj.fields[field], objects[ObjectIdentifier(child)] === child else { throw VMError.thrown("INVALID_INPUT") }; edges[id,default:[]].insert(field); pending.append(child) } }; if let old=ownedGraphs[rootID], old != nodes { throw VMError.thrown("OWNED_GRAPH_CHANGED") }; plans[rootID]=nodes }; ownedRoots.merge(owners) { _,new in new }; ownedGraphs.merge(plans) { _,new in new }; for (id,fields) in edges { ownedEdges[id,default:[]].formUnion(fields) } }',
            '    var sequence=0; var elements=0; var keyUnits=0; var events:[Event]=[]; var objects:[ObjectIdentifier:Obj]=[:]; var dictionaries:[ObjectIdentifier:Dict]=[:]; var arrays:[ObjectIdentifier:Arr]=[:]',
            '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
            '    func objectClass(_ o:Obj?) throws -> String { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; return o.kind }',
            '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,kind,fields); objects[ObjectIdentifier(o)]=o; log("allocate",o.id,kind); return o }',
-           '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
-           '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
+           '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; try checkOwnedAlive(o); log("load",o.id,field); return o.fields[field]! }',
+           '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; try checkOwnedAlive(o); if ownedEdges[ObjectIdentifier(o)]?.contains(field) == true { guard case let .ref(old?)?=o.fields[field], case let .ref(new?)=value, old === new else { throw VMError.thrown("OWNED_SUBOBJECT_REBIND") } }; log("store",o.id,field); o.fields[field]=value }',
            '    func dictNew(_ kind:String) throws -> Dict? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let d=Dict(sequence,kind); dictionaries[ObjectIdentifier(d)]=d; log("dict_new",d.id); return d }',
            '    func dictLength(_ d:Dict?) throws -> Int32 { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; log("dict_length",d.id); return Int32(d.values.count) }',
            '    func dictKeyAt(_ d:Dict?,_ i:Int32) throws -> [Int32]? { guard let d=d else { throw VMError.thrown("java.lang.NullPointerException") }; if i<0 || Int(i)>=d.order.count { throw VMError.thrown("python.IndexError") }; log("dict_key_at",d.id,"",Int(i)); return d.order[Int(i)] }',
@@ -333,7 +338,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
            '    func addressLess(_ a:Addr?,_ b:Addr?) throws -> Bool { try addressPair(a,b); return a!.offset < b!.offset }',
            '    func addressDiff(_ a:Addr?,_ b:Addr?) throws -> Int64 { try addressPair(a,b); return a!.offset - b!.offset }',
            '    func addressInvalidate(_ b:Arr?) throws { guard let b=b, arrays[ObjectIdentifier(b)] === b else { fatalError("invalid address base") }; addressDead.insert(ObjectIdentifier(b)) }',
-           '    func addressInvalidate(_ b:Obj?) throws { guard let b=b, objects[ObjectIdentifier(b)] === b else { fatalError("invalid address base") }; addressDead.insert(ObjectIdentifier(b)) }',
+           '    func addressInvalidate(_ b:Obj?) throws { guard let b=b, objects[ObjectIdentifier(b)] === b else { fatalError("invalid address base") }; let id=ObjectIdentifier(b); if let root=ownedRoots[id] { guard root==id else { throw VMError.thrown("OWNED_SUBOBJECT_INVALIDATION") }; addressDead.formUnion(ownedGraphs[id]!) } else { addressDead.insert(id) } }',
            '    func arrayNew(_ kind:String,_ n:Int32) throws -> Arr? { if n<0 { throw VMError.thrown("java.lang.NegativeArraySizeException") }; if n>1000000 || elements+Int(n)>1000000 || sequence>=10000 { fatalError("RESOURCE_LIMIT") }; let value:Value; switch kind { case "bool": value = .bool(false); case "i32": value = .i32(0); case "i64": value = .i64(0); case "f64": value = .f64(0); case "text": value = .text(nil); case "unicode": value = .unicode(nil); case "ref": value = .ref(nil); case "array": value = .array(nil); case "dict": value = .dict(nil); case "address": value = .address(nil); case "dynamic": value = .dynamic(Dynamic('+text(repr(Type('bool')))+',.bool(false))); default: fatalError("INVALID_PROGRAM") }; sequence+=1; elements+=Int(n); let a=Arr(sequence,kind,Array(repeating:value,count:Int(n))); arrays[ObjectIdentifier(a)]=a; log("array_new",a.id,"",Int(n)); return a }',
            '    func arrayLength(_ a:Arr?) throws -> Int32 { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; log("array_length",a.id); return Int32(a.values.count) }',
            '    func check(_ a:Arr?,_ i:Int32) throws -> Arr { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; if i<0 || Int(i)>=a.values.count { throw VMError.thrown("java.lang.ArrayIndexOutOfBoundsException") }; return a }',
@@ -440,6 +445,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None):
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
     if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
-    lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
+    claim=''
+    if _owned_aggregate:
+        roots=[v(op['id'])+'?.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
+        claim='try heap.claimOwned(['+', '.join(roots)+']); '
+    lines.extend([ '    do { '+claim+'let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
     return '\n'.join(lines)+'\n'
