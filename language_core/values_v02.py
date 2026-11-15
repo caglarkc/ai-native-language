@@ -115,7 +115,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','ref','array','dict','dynamic','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -127,7 +127,15 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','bigint','f64','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+
+@dataclass(frozen=True)
+class DynamicValue:
+    """Tagged value for explicit dynamic operations; references remain heap-owned."""
+    type: Type
+    value: object
+    def __post_init__(self):
+        if not isinstance(self.type,Type) or self.type.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic value tag')
 
 @dataclass(frozen=True)
 class Ref:
@@ -151,6 +159,7 @@ class Heap:
         if value is None:
             if t.kind in ('ref','text','unicode','array','dict') and t.nullable: return
             fail('INVALID_PROGRAM','null value')
+        if t.kind=='dynamic' and isinstance(value,DynamicValue): self._check(value.type,value.value);return
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
         if t.kind=='f64' and type(value) is Float64: return
@@ -197,7 +206,7 @@ class Heap:
         if len(self._objects)+len(self._arrays)+len(self._dicts)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
         identifier=secrets.token_hex(16)
         while identifier in self._objects or identifier in self._arrays or identifier in self._dicts: identifier=secrets.token_hex(16)
-        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else Float64(0) if element.kind=='f64' else None
+        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else Float64(0) if element.kind=='f64' else DynamicValue(Type('bool'),False) if element.kind=='dynamic' else None
         self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
         return Ref(self._heap_id,identifier)
     def _array(self,ref):

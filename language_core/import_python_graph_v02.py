@@ -110,7 +110,7 @@ def import_python_graph(manifest,sources,*,program_id=None):
                     module_aliases[module][name]=alias.name;imports[module].add(alias.name)
             else: fail('UNSUPPORTED_FEATURE','Python module initialization')
         all_globals=set(globals_by_module[module])
-        reserved={'len','str','int','bool','float','IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError','LookupError','ArithmeticError','Exception','BaseException'}
+        reserved={'len','str','int','bool','float','isinstance','IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError','LookupError','ArithmeticError','Exception','BaseException'}
         if reserved & (local | set(bindings[module]) | set(module_aliases[module]) | all_globals): fail('UNSUPPORTED_FEATURE','Python builtin module binding shadowing')
         if local & (set(bindings[module])|set(module_aliases[module])|all_globals) or all_globals & (set(bindings[module])|set(module_aliases[module])): fail('CONFLICT','Python module binding shadow')
     for module,items in bindings.items():

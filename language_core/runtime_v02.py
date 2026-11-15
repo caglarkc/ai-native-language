@@ -6,7 +6,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, Type, VMThrow, bounded_bigint, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, Type, VMThrow, bounded_bigint, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -177,6 +177,14 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind=='arrayStore':
                     if not compatible(resolve(scope,op['value']),array.element): fail('INVALID_PROGRAM','array element type')
                 else: new_id(op['id']);scope[op['id']]=Type('i32') if kind=='arrayLength' else array.element
+            elif kind=='dynamicBox':
+                record(op,('op','id','value'));t=resolve(scope,op['value'])
+                if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind in ('dynamicIs','dynamicUnbox'):
+                record(op,('op','id','value','type'));t=op['type']
+                if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(t,Type) or t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic operation type')
+                check_nominal(t);new_id(op['id']);scope[op['id']]=Type('bool') if kind=='dynamicIs' else t
             elif kind=='dictNew':
                 record(op,('op','id','element'));element=op['element']
                 if not isinstance(element,Type): fail('INVALID_PROGRAM','dictionary element type')
@@ -411,6 +419,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='charAt':
                     if scope[op['text']] is None: raise VMThrow('java.lang.NullPointerException')
                     scope[op['id']]=scope[op['text']].char_at(scope[op['index']])
+                elif kind=='dynamicBox': scope[op['id']]=DynamicValue(value_types[op['value']],scope[op['value']])
+                elif kind=='dynamicIs': scope[op['id']]=scope[op['value']].type==op['type']
+                elif kind=='dynamicUnbox':
+                    value=scope[op['value']]
+                    if value.type!=op['type']: raise VMThrow('python.TypeError')
+                    scope[op['id']]=value.value
                 elif kind=='dictNew': scope[op['id']]=heap.allocate_dict(op['element'])
                 elif kind=='dictLength': scope[op['id']]=heap.dict_length(scope[op['dict']])
                 elif kind=='dictKeyAt': scope[op['id']]=heap.dict_key_at(scope[op['dict']],scope[op['index']])

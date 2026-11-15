@@ -53,7 +53,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if kind.startswith('list:'): return {'kind':'ref','nominal':list_specs[kind[5:]],'nullable':False}
         return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     for cls in class_nodes:
-        if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.keywords or cls.decorator_list: fail('UNSUPPORTED_FEATURE','Python class form')
+        if cls.name in class_specs or cls.name in ('len','str','int','bool','float','isinstance') or cls.keywords or cls.decorator_list: fail('UNSUPPORTED_FEATURE','Python class form')
         if cls.bases:
             if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name) or cls.bases[0].id not in class_specs or not cls.body or any(not isinstance(x,(ast.FunctionDef,ast.Pass)) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python inheritance form')
             parent=class_specs[cls.bases[0].id];methods={};sources={method.name:method for method in parent['method_sources']};overrides=set()
@@ -94,8 +94,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
-        if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
-        if any(arg.arg in exception_names or arg.arg in class_specs for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
+        if fn.name in names or fn.name in exception_names or fn.name in class_specs or fn.name in ('len','str','int','bool','float','isinstance') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
+        if any(arg.arg in exception_names or arg.arg in class_specs or arg.arg in ('len','str','int','bool','float','isinstance') for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
         names.add(fn.name);params=[('object:'+method_owners[fn.name]) if i==0 and fn.name in method_owners else annotation(x.annotation,allow_list=True) for i,x in enumerate(a.args)];signatures[fn.name]=(ident(),params,annotation(fn.returns,allow_list=True))
     def list_index(obj,index,region):
         array=ident();region.append({'op':'load','id':array,'object':obj,'field':'data'})
@@ -129,14 +129,27 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 pairs.append((k,v,vt))
             kind=pairs[0][2]
             if kind not in ('bool','i32','bigint','f64','unicode') and not kind.startswith(('list:','map:','object:')): fail('UNSUPPORTED_FEATURE','Python dictionary value type')
-            if any(t!=kind for _,_,t in pairs): fail('UNSUPPORTED_FEATURE','Python heterogeneous dictionary values')
+            heterogeneous=any(t!=kind for _,_,t in pairs)
+            if heterogeneous:
+                boxed=[]
+                for k,v,t in pairs:
+                    if t=='dynamic': boxed.append((k,v,t));continue
+                    item=ident();region.append({'op':'dynamicBox','id':item,'value':v});boxed.append((k,item,'dynamic'))
+                pairs=boxed;kind='dynamic'
             result=ident();region.append({'op':'dictNew','id':result,'element':descriptor(kind)})
             for k,v,_ in pairs: region.append({'op':'dictSet','dict':result,'key':k,'value':v})
             return result,'map:'+kind
         if isinstance(node,ast.List):
             if not node.elts or len(node.elts)>1000000: fail('UNSUPPORTED_FEATURE','Python list literal size')
             values=[expr(x,region,scope,depth+1) for x in node.elts];kind=values[0][1]
-            if kind not in ('bool','i32','bigint','f64') or any(t!=kind for _,t in values): fail('UNSUPPORTED_FEATURE','Python homogeneous scalar list')
+            if any(t not in ('bool','i32','bigint','f64','unicode') for _,t in values): fail('UNSUPPORTED_FEATURE','Python list value type')
+            heterogeneous=any(t!=kind for _,t in values)
+            if not heterogeneous and kind=='unicode': fail('UNSUPPORTED_FEATURE','Python homogeneous string list')
+            if heterogeneous:
+                boxed=[]
+                for value,t in values:
+                    box=ident();region.append({'op':'dynamicBox','id':box,'value':value});boxed.append((box,'dynamic'))
+                values=boxed;kind='dynamic'
             length=ident();region.append({'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))})
             array=ident();region.append({'op':'arrayNew','id':array,'element':descriptor(kind),'length':length})
             for i,(value,_) in enumerate(values):
@@ -177,6 +190,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 spec=class_specs[name];args=[expr(x,region,scope,depth+1) for x in node.args]
                 if [t for _,t in args]!=[t for _,t in spec['params']]: fail('INVALID_PROGRAM','Python constructor signature')
                 values=dict(zip([n for n,_ in spec['params']],[v for v,_ in args]));result=ident();region.append({'op':'alloc','id':result,'class':spec['id'],'fields':{field:values[param] for field,(param,_) in sorted(spec['fields'].items())}});return result,'object:'+name
+            if name=='isinstance' and len(node.args)==2 and isinstance(node.args[1],ast.Name):
+                value,kind=expr(node.args[0],region,scope,depth+1);target={'str':'unicode','bool':'bool',**({'float':'f64'} if float_profile else {})}.get(node.args[1].id)
+                if kind!='dynamic' or target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
+                result=ident();region.append({'op':'dynamicIs','id':result,'value':value,'type':descriptor(target)});return result,'bool'
             if name=='len' and len(node.args)==1:
                 value,kind=expr(node.args[0],region,scope,depth+1)
                 if kind!='unicode' and not kind.startswith(('list:','map:')): fail('UNSUPPORTED_FEATURE','len operand')
@@ -262,12 +279,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     for fn in nodes:
         fid,kinds,returns=signatures[fn.name];params=[];scope={};body=[]
         for arg,t in zip(fn.args.args,kinds):
-            if arg.arg in signatures or arg.arg in ('len','str','int','bool','float'): fail('UNSUPPORTED_FEATURE','call target shadowing')
+            if arg.arg in signatures or arg.arg in ('len','str','int','bool','float','isinstance'): fail('UNSUPPORTED_FEATURE','call target shadowing')
             value=ident();params.append({'id':value,'type':descriptor(t)});scope[arg.arg]=(value,t)
         # Python treats an assignment anywhere in a function as a local binding.
         # Reject shadowing up front even when the assignment occurs in a branch.
         for item in ast.walk(fn):
-            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|exception_names|set(class_specs)|{'len','str','int','bool','float'}):
+            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|exception_names|set(class_specs)|{'len','str','int','bool','float','isinstance'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
         expansion=[0]
         def statements(items,scope,depth=0,*,branch=False,loop=False):
@@ -296,6 +313,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     region.append({'op':'return','value':value});break
                 elif isinstance(item,ast.Expr) and isinstance(item.value,ast.Call) and isinstance(item.value.func,ast.Attribute) and item.value.func.attr=='append' and len(item.value.args)==1 and not item.value.keywords:
                     obj,kind=expr(item.value.func.value,region,scope);value,t=expr(item.value.args[0],region,scope)
+                    if kind=='list:dynamic' and t!='dynamic':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                     if not kind.startswith('list:') or kind[5:]!=t: fail('UNSUPPORTED_FEATURE','Python list append type')
                     array=ident();length=ident();one=ident();size=ident()
                     region.extend([{'op':'load','id':array,'object':obj,'field':'data'},{'op':'load','id':length,'object':obj,'field':'length'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':size,'left':length,'right':one},{'op':'arrayAppend','array':array,'value':value},{'op':'store','object':obj,'field':'length','value':size}])
@@ -311,9 +330,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item.value,region,scope);array,kind=expr(item.targets[0].value,region,scope);key=item.targets[0].slice
                     if kind.startswith('map:'):
                         index,it=expr(key,region,scope)
+                        if kind=='map:dynamic' and t!='dynamic':
+                            boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                         if it!='unicode' or kind[4:]!=t: fail('UNSUPPORTED_FEATURE','Python dictionary assignment types')
                         region.append({'op':'dictSet','dict':array,'key':index,'value':value});continue
                     index,it=expr(key,region,scope)
+                    if kind=='list:dynamic' and t!='dynamic':
+                        boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});value=boxed;t='dynamic'
                     if not kind.startswith('list:') or kind[5:]!=t or it!='i32': fail('UNSUPPORTED_FEATURE','Python list assignment types')
                     array,index=list_index(array,index,region);region.append({'op':'arrayStore','array':array,'index':index,'value':value})
                 elif isinstance(item,ast.Assign) and len(item.targets)==1 and isinstance(item.targets[0],ast.Name):
@@ -382,6 +405,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 elif isinstance(item,ast.If):
                     condition,t=expr(item.test,region,scope)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','Python truthiness')
+                    if isinstance(item.test,ast.Call) and isinstance(item.test.func,ast.Name) and item.test.func.id=='isinstance' and len(item.test.args)==2 and isinstance(item.test.args[0],ast.Name) and isinstance(item.test.args[1],ast.Name) and item.test.args[0].id in scope and scope[item.test.args[0].id][1]=='dynamic':
+                        name=item.test.args[0].id;target={'str':'unicode','bool':'bool',**({'float':'f64'} if float_profile else {})}.get(item.test.args[1].id)
+                        if target is None: fail('UNSUPPORTED_FEATURE','Python dynamic isinstance')
+                        narrowed=ident();yes_scope=dict(scope);yes_scope[name]=(narrowed,target);yes=[{'op':'dynamicUnbox','id':narrowed,'value':scope[name][0],'type':descriptor(target)}]+statements(item.body,yes_scope,depth+1,branch=True,loop=loop)
+                        region.append({'op':'if','condition':condition,'then':yes,'else':statements(item.orelse,dict(scope),depth+1,branch=True,loop=loop)});continue
                     assigned=any(isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del)) for node in ast.walk(item))
                     if assigned and loop:
                         changed={node.id for node in ast.walk(item) if isinstance(node,ast.Name) and isinstance(node.ctx,(ast.Store,ast.Del))}
