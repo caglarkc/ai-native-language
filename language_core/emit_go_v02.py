@@ -25,11 +25,12 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes, instructions = materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Go address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Go array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','dynamic':'Dynamic','exception':'*PException','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','address':'*Addr','dynamic':'Dynamic','exception':'*PException','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -245,6 +246,14 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+').('+typename(t)+')'
             elif kind=='dictSet': lines.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+')');continue
             elif kind=='dictDelete': lines.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+')');continue
+            elif kind=='addressFromArray': t=Type('address',element=scope[op['array']].element);expression='_heap.addressArray('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expression='_heap.addressField('+v(op['object'])+', '+go_string(op['field'])+')'
+            elif kind=='addressAdd': t=Type('address',element=scope[op['address']].element);expression='_heap.addressAdd('+v(op['address'])+', '+v(op['delta'])+')'
+            elif kind=='addressLoad': t=scope[op['address']].element;expression='_heap.addressLoad('+v(op['address'])+').('+typename(t)+')'
+            elif kind=='addressStore': lines.append(indent+'_heap.addressStore('+v(op['address'])+', '+v(op['value'])+')');continue
+            elif kind in ('addressEq','addressLt','addressDiff'):
+                t=Type('i64' if kind=='addressDiff' else 'bool');expression='_heap.address'+{'addressEq':'Equal','addressLt':'Less','addressDiff':'Diff'}[kind]+'('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='addressInvalidate': lines.append(indent+'_heap.addressInvalidate('+v(op['base'])+')');continue
             elif kind=='arrayNew':
                 t=Type('array',element=op['element']);typename(op['element'])
                 expression='_heap.arrayNew('+go_string(op['element'].kind)+', '+v(op['length'])+')'
@@ -282,7 +291,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'type Dynamic struct { tag string; value any }',
            'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{kind:"python.TypeError"}) }; return x.value }',
            'type Obj struct { id int; kind string; owner *Heap; fields map[string]any }', 'type Arr struct { id int; kind string; owner *Heap; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
-           'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
+           'type Addr struct { owner *Heap; base any; field string; offset int64; epoch int }', 'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any; addressCount int; addressEpoch map[any]int; addressDead map[any]bool }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
            'func (h *Heap) objectClass(o *Obj) string { if o==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; return o.kind }',
            'func (h *Heap) allocate(kind string, keys []string, values []any) *Obj { if h.sequence>=10000 { panic("RESOURCE_LIMIT") }; h.sequence++; obj:=&Obj{id:h.sequence,kind:kind,owner:h, fields:map[string]any{}}; for i,k:=range keys { obj.fields[k]=values[i] }; h.log("allocate",obj.id,kind); return obj }',
@@ -300,8 +309,21 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
            'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) } }',
            'func (h *Heap) arrayLoad(a *Arr, i int32) any { h.arrayIndex(a,i); h.log("array_load",a.id,i); return a.values[i] }',
-           'func (h *Heap) arrayAppend(a *Arr,value any) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if len(a.values)>=1000000 || h.elements>=1000000 { panic("RESOURCE_LIMIT") }; h.log("array_append",a.id,len(a.values)); a.values=append(a.values,value); h.elements++ }',
-           'func (h *Heap) arrayPop(a *Arr) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; n:=len(a.values); if n==0 { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) }; h.log("array_pop",a.id,n-1); a.values[n-1]=nil; a.values=a.values[:n-1]; h.elements-- }',
+           'func (h *Heap) addressMint(base any,field string,offset int64) *Addr { if h.addressDead[base] { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if h.addressCount>=10000 { panic("RESOURCE_LIMIT") }; h.addressCount++; return &Addr{owner:h,base:base,field:field,offset:offset,epoch:h.addressEpoch[base]} }',
+           'func (h *Heap) addressCheck(p *Addr) int64 { if p==nil { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if p.owner!=h { panic("invalid address") }; if h.addressDead[p.base] || h.addressEpoch[p.base]!=p.epoch { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; n:=int64(1); if p.field=="" { n=int64(len(p.base.(*Arr).values)) }; if p.offset<0 || p.offset>n { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; return n }',
+           'func (h *Heap) addressArray(a *Arr,i int64) *Addr { if a==nil { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if a.owner!=h { panic("foreign array") }; if i<0 || i>int64(len(a.values)) { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; return h.addressMint(a,"",i) }',
+           'func (h *Heap) addressField(o *Obj,field string) *Addr { if o==nil { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if o.owner!=h { panic("foreign object") }; if _,ok:=o.fields[field]; !ok { panic("invalid field") }; return h.addressMint(o,field,0) }',
+           'func (h *Heap) addressAdd(p *Addr,d int64) *Addr { n:=h.addressCheck(p); if d < -p.offset || d > n-p.offset { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; return h.addressMint(p.base,p.field,p.offset+d) }',
+           'func (h *Heap) addressLoad(p *Addr) any { n:=h.addressCheck(p); if p.offset==n { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if p.field=="" { return h.arrayLoad(p.base.(*Arr),int32(p.offset)) }; return h.load(p.base.(*Obj),p.field) }',
+           'func (h *Heap) addressStore(p *Addr,value any) { n:=h.addressCheck(p); if p.offset==n { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; if p.field=="" { h.arrayStore(p.base.(*Arr),int32(p.offset),value) } else { h.store(p.base.(*Obj),p.field,value) } }',
+           'func (h *Heap) addressPair(a,b *Addr) { h.addressCheck(a); h.addressCheck(b); if a.base!=b.base || a.field!=b.field { panic(vmThrow{kind:"c.UnsupportedPointerComparison"}) } }',
+           'func (h *Heap) addressEqual(a,b *Addr) bool { if a==nil || b==nil { return a==b }; h.addressPair(a,b); return a.offset==b.offset }',
+           'func (h *Heap) addressLess(a,b *Addr) bool { h.addressPair(a,b); return a.offset<b.offset }',
+           'func (h *Heap) addressDiff(a,b *Addr) int64 { h.addressPair(a,b); return a.offset-b.offset }',
+           'func (h *Heap) addressInvalidate(base any) { switch x:=base.(type) { case *Arr: if x==nil || x.owner!=h { panic("invalid address base") }; case *Obj: if x==nil || x.owner!=h { panic("invalid address base") }; default: panic("invalid address base") }; if h.addressDead==nil { h.addressDead=map[any]bool{} }; h.addressDead[base]=true }',
+           'func (h *Heap) addressResize(base any) { if h.addressEpoch==nil { h.addressEpoch=map[any]int{} }; h.addressEpoch[base]++ }',
+           'func (h *Heap) arrayAppend(a *Arr,value any) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; if len(a.values)>=1000000 || h.elements>=1000000 { panic("RESOURCE_LIMIT") }; h.log("array_append",a.id,len(a.values)); a.values=append(a.values,value); h.elements++; h.addressResize(a) }',
+           'func (h *Heap) arrayPop(a *Arr) { if a==nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; n:=len(a.values); if n==0 { panic(vmThrow{kind:"java.lang.ArrayIndexOutOfBoundsException"}) }; h.log("array_pop",a.id,n-1); a.values[n-1]=nil; a.values=a.values[:n-1]; h.elements--; h.addressResize(a) }',
            'func (h *Heap) arrayStore(a *Arr, i int32, value any) { h.arrayIndex(a,i); h.log("array_store",a.id,i); a.values[i]=value }',
            'type Text struct { Units []uint16 }', 'type Unicode struct { Points []int32 }',
            'func _text(s *Text) *Text { if s == nil { panic(vmThrow{kind:"java.lang.NullPointerException"}) }; return s }',
