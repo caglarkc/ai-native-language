@@ -116,6 +116,10 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectSet': lines.append(prefix+'_heap.js_object_set('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='jsObjectDefineData': lines.append(prefix+'_heap.js_object_define_data('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='jsObjectDefineForwardAccessor': lines.append(prefix+'_heap.js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+v(op['field'])+')')
+            elif kind=='jsObjectDefineCallableAccessor':
+                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','callable accessor in shared project state')
+                captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
+                lines.append(prefix+'_heap.js_object_define_callable_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', lambda *args, _fn=_f'+op['callee']+': _fn(*args).value, '+captures+')')
             elif kind=='jsObjectSetPrototype': lines.append(prefix+'_heap.js_object_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')')
             elif kind=='jsObjectKeys': scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_keys_iterator('+v(op['object'])+')')
             elif kind in ('jsIteratorNext','jsIteratorDone'):
@@ -263,5 +267,5 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
         roots=['_in'+str(index) for index,item in enumerate(inputs) if item['type'].kind=='ref' and item['type'].nullable]
         lines.append('    _heap.claim_object_graphs([x for x in ['+', '.join(roots)+'] if x is not None])')
     for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+', '+repr(getattr(classes,'parents',{}).get(name))+')')
-    lines += ['    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
+    lines += ['    _heap._js_callable_active = True', '    try:', '        _result = _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')+')', '    except VMThrow as _error:', '        _result = Completion.throwing(_error.exception_value or _error.type_name)', '    finally:', '        _heap._js_callable_active = False', ('    return _result, _heap.events()[_event_start:], _heap' if global_manifest is not None else '    return _result, _heap.events(), _heap')]
     return '\n'.join(lines)+'\n'
