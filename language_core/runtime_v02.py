@@ -285,6 +285,24 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSymbolIterator':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsToPropertyKeyValue':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript property key value')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind in ('jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol'):
+                record(op,('op','id','object','key'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol property')
+                new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGetSymbol' else 'bool')
+            elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'):
+                record(op,('op','object','key','value'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol property assignment')
+            elif kind=='jsObjectDefineCallableSymbolAccessor':
+                record(op,('op','object','key','mode','callee','captures'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or op['mode'] not in ('get','set') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript symbol accessor')
+                fn=functions[op['callee']];expected=[Type('jsobject')]+([Type('dynamic')] if op['mode']=='set' else [])+[resolve(scope,x) for x in op['captures']]
+                if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if op['mode']=='get' else 'unit'): fail('INVALID_PROGRAM','JavaScript symbol accessor signature')
             elif kind in ('jsCallBuiltin','jsCall'):
                 record(op,('op','id','function','receiver','args'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['receiver'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript builtin call')
@@ -713,6 +731,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
+                elif kind=='jsSymbolIterator': scope[op['id']]=heap.js_symbol_iterator()
+                elif kind=='jsToPropertyKeyValue': scope[op['id']]=heap.js_to_property_key_value(scope[op['value']])
+                elif kind in ('jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol'):
+                    obj,key=scope[op['object']],scope[op['key']]
+                    scope[op['id']]=heap.js_object_get_symbol(obj,key) if kind=='jsObjectGetSymbol' else heap.js_object_has_symbol(obj,key,own=kind=='jsObjectHasOwnSymbol') if kind in ('jsObjectHasSymbol','jsObjectHasOwnSymbol') else heap.js_object_delete_symbol(obj,key)
+                elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'): heap.js_object_set_symbol(scope[op['object']],scope[op['key']],scope[op['value']],define=kind=='jsObjectDefineSymbolData')
                 elif kind=='jsToObject': scope[op['id']]=heap.js_to_object(scope[op['value']])
                 elif kind=='jsPrimitiveGet': scope[op['id']]=heap.js_primitive_get(scope[op['value']],scope[op['key']])
                 elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])
@@ -725,7 +749,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSet': heap.js_object_set(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
-                elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor'):
+                elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineCallableSymbolAccessor'):
                     fn=functions[op['callee']]
                     def make_accessor(fn,call_depth):
                         def callback(*args):
@@ -738,6 +762,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_accessor(fn,depth)
                     if kind=='jsObjectDefineCallableIteratorAccessor': heap.js_object_define_callable_iterator_accessor(scope[op['object']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
+                    elif kind=='jsObjectDefineCallableSymbolAccessor': heap.js_object_define_callable_symbol_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                     else: heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])
                 elif kind=='jsObjectSetPrototype': heap.js_object_set_prototype(scope[op['object']],scope[op['prototype']])

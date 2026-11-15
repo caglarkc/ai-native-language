@@ -79,15 +79,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
         signatures[name]=(ident(),args,returns)
     object_shapes={};object_fields={}
-    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False
+    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False
     while pending_symbols:
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):
+            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
             if candidate.get('type')=='MemberExpression' and candidate.get('object',{}).get('name')=='Symbol' and candidate.get('property',{}).get('name')=='iterator': has_iterator_symbol=True
             if candidate.get('type')=='Property' and candidate.get('computed') and candidate.get('kind') in ('get','set') and candidate.get('key',{}).get('type')=='MemberExpression' and candidate['key'].get('object',{}).get('name')=='Symbol' and candidate['key'].get('property',{}).get('name')=='iterator': has_symbol_accessor=True
             pending_symbols.extend(candidate.values())
         elif isinstance(candidate,list): pending_symbols.extend(candidate)
     def descriptor(kind):
+        if kind=='symbol': return {'kind':'dynamic'}
         if kind=='jsuseriterator': return {'kind':'jsiterator'}
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
         if kind=='text': return {'kind':'text','nullable':False}
@@ -102,7 +104,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if element!='text': return value
         unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('text')});return unboxed
     def dynamic_value(value,kind,region):
-        if kind=='dynamic': return value
+        if kind in ('dynamic','symbol'): return value
         if kind not in ('i32','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
     def property_key_value(value,kind,region):
@@ -148,6 +150,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(part,list): pending.extend((value,in_try) for value in part)
         return False
     def copy_object_data(target,source,region,*,define=False):
+        if has_arbitrary_symbols: fail('UNSUPPORTED_FEATURE','JavaScript symbol-aware object copy')
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
         symbol_snapshot=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':symbol_snapshot,'object':source}) if has_iterator_symbol else None
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
@@ -193,6 +196,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return property_key_value(value,kind,region)
         if prop.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript property key')
         raw=prop['name'].encode('utf-16-le','surrogatepass');value=ident();region.append({'op':'text','id':value,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return value
+    def known_symbol_key(node,region,scope,depth):
+        if not node.get('computed'): return None
+        prop=node.get('property',{})
+        known=prop.get('type')=='Identifier' and prop.get('name') in scope and scope[prop['name']][1]=='symbol'
+        known=known or prop.get('type')=='CallExpression' and prop.get('callee',{}).get('type')=='Identifier' and prop['callee'].get('name')=='Symbol' and unshadowed_builtin('Symbol',scope)
+        if not known: return None
+        value,kind=expression(prop,region,scope,depth+1)
+        if kind!='symbol': fail('INVALID_PROGRAM','JavaScript symbol key')
+        return value
     def unshadowed_builtin(name,scope):
         if name in scope or name in signatures or name in global_bindings: return False
         pending=[fn['body']]+fn['params']
@@ -227,6 +239,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         return value,kind
     def truthy(value,kind,region):
         if kind=='bool': return value
+        if kind=='symbol': result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result
         if kind=='bigint': value=dynamic_value(value,kind,region);kind='dynamic'
         if kind=='dynamic':
             result=ident();region.append({'op':'jsTruthy','id':result,'value':value});return result
@@ -458,6 +471,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value=dynamic_value(value,vt,region) if element=='dynamic' else array_box(value,element,region);index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
             return array,'array:'+element+':'+str(len(values))
         if k=='MemberExpression':
+            if iterator_symbol(node,scope):
+                out=ident();region.append({'op':'jsSymbolIterator','id':out});return out,'symbol'
             base=node.get('object',{});prop=node.get('property',{})
             if node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional member')
             if not node.get('computed') and base.get('type')=='Identifier' and base.get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='prototype':
@@ -478,7 +493,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 result=ident()
                 if node.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':result,'object':value})
                 else:
-                    key=js_property_key(node,region,scope,depth);region.append({'op':'jsObjectGet','id':result,'object':value,'key':key})
+                    key=known_symbol_key(node,region,scope,depth)
+                    if key is not None: region.append({'op':'jsObjectGetSymbol','id':result,'object':value,'key':key})
+                    else: key=js_property_key(node,region,scope,depth);region.append({'op':'jsObjectGet','id':result,'object':value,'key':key})
                 return result,'dynamic'
             array,element,index=array_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'arrayLoad','id':result,'array':array,'index':index});return array_unbox(result,element,region),element
         if k=='UnaryExpression':
@@ -486,7 +503,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,kind=expression(node['argument'],region,scope,depth+1)
                 if kind=='dynamic':
                     out=ident();region.append({'op':'jsTypeof','id':out,'value':value});return out,'text'
-                name={'i32':'number','bigint':'bigint','bool':'boolean','text':'string'}.get(kind)
+                name={'i32':'number','bigint':'bigint','bool':'boolean','text':'string','symbol':'symbol'}.get(kind)
                 if kind=='jsobject' or kind.startswith(('array:','object:')): name='object'
                 if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
                 out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
@@ -508,7 +525,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident()
                 if target.get('computed') and iterator_symbol(target.get('property',{}),scope): region.append({'op':'jsObjectDeleteIteratorSymbol','id':out,'object':obj})
                 else:
-                    key=js_property_key(target,region,scope,depth);region.append({'op':'jsObjectDelete','id':out,'object':obj,'key':key})
+                    key=known_symbol_key(target,region,scope,depth)
+                    if key is not None: region.append({'op':'jsObjectDeleteSymbol','id':out,'object':obj,'key':key})
+                    else: key=js_property_key(target,region,scope,depth);region.append({'op':'jsObjectDelete','id':out,'object':obj,'key':key})
                 return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
             left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
@@ -539,6 +558,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     out=ident();region.append({'op':'jsObjectHasIteratorSymbol','id':out,'object':obj});return out,'bool'
                 key,kt=expression(node['left'],region,scope,depth+1);obj,ot=expression(node['right'],region,scope,depth+1)
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
+                if kt=='symbol':
+                    out=ident();region.append({'op':'jsObjectHasSymbol','id':out,'object':obj,'key':key});return out,'bool'
                 key=property_key_value(key,kt,region)
                 out=ident();region.append({'op':'jsObjectHas','id':out,'object':obj,'key':key});return out,'bool'
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0:
@@ -553,7 +574,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
             if operator in ('===','!==','<','>','<=','>='):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
-                if operator in ('===','!==') and ('dynamic' in (lt,rt) or 'jsobject' in (lt,rt)):
+                if operator in ('===','!==') and ('dynamic' in (lt,rt) or 'jsobject' in (lt,rt) or 'symbol' in (lt,rt)):
                     left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region);out=ident();region.append({'op':'jsStrictEqual','id':out,'left':left,'right':right})
                     if operator=='!==':
                         inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
@@ -592,6 +613,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     out=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':out,'object':obj});return out,'bool'
                 value,vt=expression(arguments[1],region,scope,depth+1)
                 if method=='setPrototypeOf': region.append({'op':'jsObjectSetPrototype','object':obj,'prototype':dynamic_value(value,vt,region)});return obj,'jsobject'
+                if vt=='symbol':
+                    out=ident();region.append({'op':'jsObjectHasOwnSymbol','id':out,'object':obj,'key':value});return out,'bool'
                 value=property_key_value(value,vt,region)
                 out=ident();region.append({'op':'jsObjectHasOwn','id':out,'object':obj,'key':value});return out,'bool'
             if node.get('optional') or callee.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional call')
@@ -607,7 +630,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 function=ident()
                 if callee.get('computed') and iterator_symbol(prop,scope): region.append({'op':'jsObjectGetIteratorSymbol','id':function,'object':base})
                 else:
-                    key=js_property_key(callee,region,scope,depth+1);region.append({'op':'jsObjectGet','id':function,'object':base,'key':key})
+                    key=known_symbol_key(callee,region,scope,depth+1)
+                    if key is not None: region.append({'op':'jsObjectGetSymbol','id':function,'object':base,'key':key})
+                    else: key=js_property_key(callee,region,scope,depth+1);region.append({'op':'jsObjectGet','id':function,'object':base,'key':key})
                 receiver=dynamic_value(base,kind,region)
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript builtin call arguments')
@@ -668,7 +693,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             values=[expression(arg,region,scope,depth+1) for arg in arguments]
             if values: description=dynamic_value(*values[0],region)
             else: description=ident();region.append({'op':'jsUndefined','id':description})
-            out=ident();region.append({'op':'jsSymbolNew','id':out,'description':description});return out,'dynamic'
+            out=ident();region.append({'op':'jsSymbolNew','id':out,'description':description});return out,'symbol'
         if k in ('CallExpression','NewExpression') and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
             arguments=node.get('arguments',[])
             if any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor spread')
@@ -824,8 +849,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         base_node=target.get('object',{});base_value=object_global(*expression(base_node,region,scope),base_node,region,scope)
                         if base_value[1]=='jsobject':
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
-                            symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key=None if symbol else js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
-                            region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':'jsObjectSet','object':base_value[0],'key':key,'value':value});continue
+                            symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);symbol_key=None if symbol else known_symbol_key(target,region,scope,depth);key=None if symbol or symbol_key is not None else js_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                            region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':'jsObjectSetSymbol','object':base_value[0],'key':symbol_key,'value':value} if symbol_key is not None else {'op':'jsObjectSet','object':base_value[0],'key':key,'value':value});continue
                         if base_value[1].startswith('object:'):
                             obj,name,field_type=object_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
