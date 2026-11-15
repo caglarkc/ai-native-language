@@ -2049,3 +2049,5 @@ The limited `Symbol.iterator` object and user-iterator operations now generate J
 Ruby and Dart source generation now includes the same limited Symbol.iterator data-property and user-iterator operations. The captured-state normal-completion example returned true in both runtimes. Other targets and abrupt IteratorClose are still open; no comprehensive conformance tests were run.
 
 Swift source generation now supports the same limited Symbol.iterator data-property and user-iterator operations; a captured-state normal-completion example returned true. The prior Java compiler limitation was due to the system launcher: the existing repository-local JDK compiled and ran that same Java example successfully (true). Swift closure ownership and the broader iterator and symbol semantics remain unproven.
+
+C and C++ now generate the limited Symbol.iterator and user-iterator operations, including dynamic `return` lookup for explicit close; the captured-state example compiled and ran successfully in both. AMD64 assembly generation succeeded for a simple iterator but assembly execution was not checked. Remaining targets and abrupt loop completion remain open.
