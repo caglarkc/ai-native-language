@@ -70,6 +70,9 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' == '+v(op['right'])
+            elif kind=='dynamicBox': t=Type('dynamic');expr='Dynamic.new('+text(repr(scope[op['value']]))+', '+v(op['value'])+').freeze'
+            elif kind=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(op['type']))+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expr='@heap.dict_new'
             elif kind=='dictLength': t=Type('i32');expr='@heap.dict_length('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expr='@heap.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
@@ -138,7 +141,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr)
         return out
     lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type', '  def initialize(type); @type=type; super(type); end', 'end',
-           'class Program',
+           'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
            '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; end',
            '    def log(*e); raise "RESOURCE_LIMIT" if @events.length>=100000; @events << e; end',
@@ -152,12 +155,13 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '    def dict_get(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_get",d.id,k.dup); d.values.fetch(k); end',
            '    def dict_set(d,k,v); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; fresh=!d.values.key?(k); raise "RESOURCE_LIMIT" if fresh && (@elements>=1000000 || @key_units+k.length>1000000); log("dict_set",d.id,k.dup); d.values[k.dup.freeze]=v; if fresh; @elements+=1; @key_units+=k.length; end; end',
            '    def dict_delete(d,k); raise VMThrow.new("java.lang.NullPointerException") if d.nil?; raise VMThrow.new("python.KeyError") unless d.values.key?(k); log("dict_delete",d.id,k.dup); d.values.delete(k); @elements-=1; @key_units-=k.length; end',
-           '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64" || kind=="bigint") ? 0 : kind=="f64" ? FloatValue.new(0) : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,Array.new(n,x)); log("array_new",a.id,n); a; end',
+           '    def array_new(kind,n); raise VMThrow.new("java.lang.NegativeArraySizeException") if n<0; raise "RESOURCE_LIMIT" if n>1000000 || @elements+n>1000000 || @sequence>=10000; x=kind=="bool" ? false : (kind=="i32" || kind=="i64" || kind=="bigint") ? 0 : kind=="f64" ? FloatValue.new(0) : kind=="dynamic" ? Dynamic.new('+text(repr(Type('bool')))+',false).freeze : nil; @sequence+=1; @elements+=n; a=Arr.new(@sequence,Array.new(n,x)); log("array_new",a.id,n); a; end',
            '    def array_length(a); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; log("array_length",a.id); a.values.length; end',
            '    def check(a,i); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise VMThrow.new("java.lang.ArrayIndexOutOfBoundsException") if i<0 || i>=a.values.length; end',
            '    def array_load(a,i); check(a,i); log("array_load",a.id,i); a.values[i]; end',
            '    def array_append(a,v); raise VMThrow.new("java.lang.NullPointerException") if a.nil?; raise "RESOURCE_LIMIT" if a.values.length>=1000000 || @elements>=1000000; log("array_append",a.id,a.values.length); a.values << v; @elements+=1; end',
            '    def array_store(a,i,v); check(a,i); log("array_store",a.id,i); a.values[i]=v; end', '  end',
+           '  def _dynamic_unbox(x,tag); raise VMThrow.new("python.TypeError") unless x.tag==tag; x.value; end',
            '  def _float_value(x); raise ArgumentError unless x.instance_of?(FloatValue); FloatValue.new(x.bits); end',
            '  def _float_number(x); [_float_value(x).bits].pack("Q>").unpack1("G"); end',
            '  def _float_from(x); FloatValue.new([x].pack("G").unpack1("Q>")); end',

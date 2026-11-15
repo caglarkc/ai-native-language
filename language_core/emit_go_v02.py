@@ -27,7 +27,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','dict':'*Dict','dynamic':'Dynamic','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -158,6 +158,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expression='int32(len('+v(op['text'])+'.Points))'
             elif kind=='unicodeAt': t=Type('unicode');expression='_unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expression='_unicodeEqual('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic{tag:'+go_string(repr(scope[op['value']]))+',value:'+v(op['value'])+'}'
+            elif kind=='dynamicIs': t=Type('bool');expression=v(op['value'])+'.tag == '+go_string(repr(op['type']))
+            elif kind=='dynamicUnbox': t=op['type'];expression='_dynamicUnbox('+v(op['value'])+', '+go_string(repr(t))+').('+typename(t)+')'
             elif kind=='dictNew': t=Type('dict',element=op['element']);expression='_heap.dictNew('+go_string(op['element'].kind+('?' if op['element'].nullable else ''))+')'
             elif kind=='dictLength': t=Type('i32');expression='_heap.dictLength('+v(op['dict'])+')'
             elif kind=='dictKeyAt': t=Type('unicode');expression='_heap.dictKeyAt('+v(op['dict'])+', '+v(op['index'])+')'
@@ -195,6 +198,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         return lines
     lines=['package program','', 'type Result struct { Kind string; Value any; Events []any }', 'type vmThrow struct { kind string }', 'type completion struct { value any }',
            'func _matches(thrown, caught string) bool { for thrown!="" { if thrown==caught { return true }; switch thrown { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": thrown="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": thrown="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": thrown="java.lang.RuntimeException"; case "java.lang.RuntimeException": thrown="java.lang.Exception"; case "java.lang.Exception": thrown="java.lang.Throwable"; default: thrown="" } }; return false }',
+           'type Dynamic struct { tag string; value any }',
+           'func _dynamicUnbox(x Dynamic,tag string) any { if x.tag!=tag { panic(vmThrow{"python.TypeError"}) }; return x.value }',
            'type Obj struct { id int; fields map[string]any }', 'type Arr struct { id int; values []any }', 'type Dict struct { id int; kind string; values map[string]any; order []string }',
            'type Heap struct { sequence int; elements int; keyUnits int; events []any; effects map[string]func([]any)any; globals map[string]any }',
            'func (h *Heap) log(event ...any) { if len(h.events)>=100000 { panic("RESOURCE_LIMIT") }; h.events=append(h.events,event) }',
@@ -209,7 +214,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func (h *Heap) dictGet(d *Dict,k *Unicode) any { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; v,ok:=d.values[_dictKey(k)]; if !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_get",d.id,append([]int32{},k.Points...)); return _dictionaryValue(d.kind,v) }',
            'func (h *Heap) dictSet(d *Dict,k *Unicode,v any) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); _,exists:=d.values[key]; if !exists && (h.elements>=1000000 || h.keyUnits+len(k.Points)>1000000) { panic("RESOURCE_LIMIT") }; v=_dictionaryValue(d.kind,v); h.log("dict_set",d.id,append([]int32{},k.Points...)); d.values[key]=v; if !exists { h.elements++; h.keyUnits+=len(k.Points); d.order=append(d.order,key) } }',
            'func (h *Heap) dictDelete(d *Dict,k *Unicode) { if d==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; key:=_dictKey(k); if _,ok:=d.values[key]; !ok { panic(vmThrow{"python.KeyError"}) }; h.log("dict_delete",d.id,append([]int32{},k.Points...)); delete(d.values,key); for i,x:=range d.order { if x==key { d.order=append(d.order[:i],d.order[i+1:]...); break } }; h.elements--; h.keyUnits-=len(k.Points) }',
-           'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil); case "dict": value=(*Dict)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
+           'func (h *Heap) arrayNew(kind string, n int32) *Arr { if n<0 { panic(vmThrow{"java.lang.NegativeArraySizeException"}) }; if n>1000000 || int64(h.elements)+int64(n)>1000000 || h.sequence>=10000 { panic("RESOURCE_LIMIT") }; var value any; switch kind { case "bool": value=false; case "i32": value=int32(0); case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "text": value=(*Text)(nil); case "unicode": value=(*Unicode)(nil); case "ref": value=(*Obj)(nil); case "array": value=(*Arr)(nil); case "dict": value=(*Dict)(nil) }; h.sequence++; a:=&Arr{id:h.sequence, values:make([]any,int(n))}; for i:=range a.values { a.values[i]=value }; h.elements+=int(n); h.log("array_new",a.id,n); return a }',
            'func (h *Heap) arrayLength(a *Arr) int32 { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; h.log("array_length",a.id); return int32(len(a.values)) }',
            'func (h *Heap) arrayIndex(a *Arr, i int32) { if a==nil { panic(vmThrow{"java.lang.NullPointerException"}) }; if i<0 || int64(i)>=int64(len(a.values)) { panic(vmThrow{"java.lang.ArrayIndexOutOfBoundsException"}) } }',
            'func (h *Heap) arrayLoad(a *Arr, i int32) any { h.arrayIndex(a,i); h.log("array_load",a.id,i); return a.values[i] }',
@@ -231,13 +236,13 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
     if has_f64:
         lines.insert(1,'import "math"')
-        lines=[line.replace('case "i64": value=int64(0);', 'case "i64": value=int64(0); case "f64": value=F64(0);') for line in lines]
+        lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "f64": value=F64(0);') for line in lines]
         lines.extend(['type F64 uint64',
           'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64Div": z=x/y; default: panic("INVALID_PROGRAM") }; return F64(math.Float64bits(z)) }',
           'func _f64Compare(a,b F64,k string) bool { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); switch k { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: panic("INVALID_PROGRAM") } }'])
     if has_bigint:
         lines.insert(1,'import "math/big"')
-        lines=[line.replace('case "i64": value=int64(0);', 'case "i64": value=int64(0); case "bigint": value=big.NewInt(0);') for line in lines]
+        lines=[line.replace('case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false};', 'case "i64": value=int64(0); case "dynamic": value=Dynamic{tag:'+go_string(repr(Type('bool')))+',value:false}; case "bigint": value=big.NewInt(0);') for line in lines]
         lines.extend(['func _big(x *big.Int) *big.Int { if x==nil || len(new(big.Int).Abs(x).String())>4096 { panic("RESOURCE_LIMIT") }; return x }',
           'func _bigParse(s string) *big.Int { x,ok:=new(big.Int).SetString(s,10); if !ok { panic("INVALID_PROGRAM") }; return _big(x) }',
           'func _bigDiv(a,b *big.Int,kind string) *big.Int { if b.Sign()==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; q,r:=new(big.Int),new(big.Int); q.QuoRem(a,b,r); if r.Sign()!=0 && a.Sign()!=b.Sign() { q.Sub(q,big.NewInt(1)); r.Add(r,b) }; if kind=="floorDiv" { return _big(q) }; return _big(r) }',
