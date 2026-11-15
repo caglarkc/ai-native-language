@@ -2055,3 +2055,5 @@ C and C++ now generate the limited Symbol.iterator and user-iterator operations,
 Kotlin and C# generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded for a simple example; their compilers are unavailable in this environment, so compilation and execution remain unverified. The other iterator and descriptor limitations above still apply.
 
 PHP and Lua generators now include the limited Symbol.iterator and user-iterator operations. Source generation succeeded; neither runtime is installed, so these generated paths remain unexecuted and unverified. Other iterator and symbol limitations above still apply.
+
+R source generation now includes the limited Symbol.iterator and user-iterator operations. A small source-generation check succeeded; R is unavailable here, so emitted execution remains unverified. General symbols, abrupt IteratorClose and shared project iterator lifetime remain open.
