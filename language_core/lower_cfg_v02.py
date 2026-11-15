@@ -64,7 +64,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                     def refresh(region,local):
                         for name in names:
                             if name in local:
-                                value=ident();region.append({'op':'stateGet','id':value,'slot':slots[name]});local[name]=(value,local[name][1])
+                                value=ident();region.append({'op':'stateGet','id':value,'slot':slots[name]});local[name]=(value,scope[name][1])
                     def expr_fn(node,region,local):
                         refresh(region,local);return expression(node,region,local)
                     def leaf_fn(node,local,level):
