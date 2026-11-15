@@ -72,7 +72,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return expr(children[0],region,depth+1,condition=True)
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename=='bool' and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
-            if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','==','&&','||')):
+            if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||')):
                 operand,t=expr(n,region,depth+1)
                 if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C scalar condition')
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
@@ -102,10 +102,15 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                         {'id':yes,'params':[],'body':rhs if is_and else constant,'term':{'kind':'yield','value':right if is_and else short}},
                         {'id':no,'params':[],'body':constant if is_and else rhs,'term':{'kind':'yield','value':short if is_and else right}}]
                 blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
-            if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','==') and len(children)==2:
+            if kind=='BinaryOperator' and condition and n.get('opcode') in ('<','>','<=','>=','==','!=') and len(children)==2:
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
-                if lt!=rt or n['opcode']=='<' and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
-                value=ident();region.append({'op':'lt' if n['opcode']=='<' else 'eq','id':value,'left':left,'right':right});return value,'bool'
+                operator=n['opcode'];equality=operator in ('==','!=')
+                if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C comparison conversion')
+                if operator in ('>','<='): left,right=right,left
+                value=ident();region.append({'op':'eq' if equality else 'lt','id':value,'left':left,'right':right})
+                if operator in ('!=','<=','>='):
+                    inverse=ident();region.append({'op':'not','id':inverse,'value':value});value=inverse
+                return value,'bool'
             if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
                 test,ct=expr(children[0],region,depth+1,condition=True)
                 if ct!='bool': fail('UNSUPPORTED_FEATURE','C conditional truthiness conversion')
