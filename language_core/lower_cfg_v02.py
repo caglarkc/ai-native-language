@@ -43,6 +43,8 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 block['body'].extend(leaf(item,scope,depth+1));block['term']={'kind':'yieldUnit'};return
             if kind in ('break','continue'):
                 if not loop_stack: fail('INVALID_PROGRAM','Scalar loop control')
+                if kind=='break' and len(loop_stack[-1])>2 and loop_stack[-1][2] is not None:
+                    block['body'].extend(leaf(loop_stack[-1][2],scope,depth+1))
                 target,names=loop_stack[-1][0 if kind=='break' else 1]
                 edge(block,target,scope,names);return
             if kind=='if':
@@ -91,7 +93,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 if t!='bool': fail('INVALID_PROGRAM','Scalar loop condition')
                 args=[hs[n][0] for n in names]
                 header['term']={'kind':'branch','condition':test,'trueTarget':body['id'],'trueArgs':args,'falseTarget':otherwise['id'],'falseArgs':args}
-                stack=loop_stack+[((after,names),(post,names))]
+                stack=loop_stack+[((after,names),(post,names),item.get('breakCleanup'))]
                 compile_items([item['body']],body,bs,(post,names),stack,depth+1)
                 compile_items([item.get('post',{'kind':'sequence','items':[]})],post,ps,(header,names),loop_stack,depth+1)
                 if 'else' in item: compile_items([item['else']],otherwise,else_scope,(after,names),loop_stack,depth+1)

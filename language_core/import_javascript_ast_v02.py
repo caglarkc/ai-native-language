@@ -109,7 +109,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             return False
         kind=node.get('type')
         if kind=='BlockStatement': return all(safe_user_iterator_body(x) for x in node.get('body',[]))
-        if kind=='EmptyStatement': return True
+        if kind in ('EmptyStatement','BreakStatement','ContinueStatement'): return node.get('label') is None
         if kind=='IfStatement': return expression_safe(node.get('test')) and safe_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or safe_user_iterator_body(node['alternate']))
         if kind=='ExpressionStatement':
             e=node.get('expression',{});return e.get('type')=='AssignmentExpression' and e.get('operator')=='=' and e.get('left',{}).get('type')=='Identifier' and expression_safe(e.get('right'))
@@ -862,7 +862,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body'])}
                 value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
-                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post}
+                loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source}}
                 return {'kind':'sequence','items':[init,loop]}
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
@@ -933,6 +933,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if kind=='text': region.append({'op':'codePointAt','id':value,'text':array,'index':index})
                     else: region.append({'op':'arrayLoad','id':value,'array':array,'index':index});value=array_unbox(value,element,region)
                     local[item['binding']]=(value,element);return region
+                if synthetic=='forOfBreakCleanup':
+                    iterator,kind=local[item['array']]
+                    if kind=='jsuseriterator': region.append({'op':'jsIteratorClose','iterator':iterator})
+                    return region
                 if synthetic=='forOfAdvance':
                     index,t=local[item['counter']]
                     if t!='i32': fail('INVALID_PROGRAM','JavaScript for-of index')
