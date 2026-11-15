@@ -1,6 +1,6 @@
 """Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -71,6 +70,10 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='unicodeLength': t=Type('i32');expr=v(op['text'])+'.length'
             elif kind=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' == '+v(op['right'])
+            elif kind=='exceptionNew': t=Type('exception');expr='PException.new('+text(op['name'])+', ['+', '.join(text(x) for x in op['ancestors'])+'], '+v(op['message'])+')'
+            elif kind=='exceptionMessage': t=Type('unicode');expr=v(op['value'])+'.message.dup'
+            elif kind=='exceptionIs': t=Type('bool');expr='_matches('+v(op['value'])+', '+text(op['name'])+')'
+            elif kind=='throwValue': out.append(indent+'raise VMThrow.new('+v(op['value'])+')');continue
             elif kind=='dynamicBox': t=Type('dynamic');expr='Dynamic.new('+text(repr(scope[op['value']]))+', '+v(op['value'])+').freeze'
             elif kind=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif kind=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(op['type']))+')'
@@ -130,18 +133,21 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                 continue
             elif kind=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'begin');out.extend(lower(op['body'],dict(scope),indent+'  '))
-                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
                     out.append(indent+'rescue VMThrow => _error'+uid)
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(_error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
-                        out.append(indent+'  '+('if' if i==0 else 'elsif')+' '+test);out.extend(lower(body,dict(scope),indent+'    '))
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matches(_error'+uid+'.payload || _error'+uid+'.type, '+text(name)+')' if poly else '_error'+uid+'.type == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'elsif')+' '+test);local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    raise "exception payload unavailable" unless _error'+uid+'.payload');out.append(indent+'    '+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
+                        out.extend(lower(body,local,indent+'    '))
                     out.extend([indent+'  else',indent+'    raise',indent+'  end'])
                 out.append(indent+'ensure');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end');continue
             else: fail('UNSUPPORTED_FEATURE','Ruby 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr)
         return out
-    lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type', '  def initialize(type); @type=type; super(type); end', 'end',
+    lines=['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :fields)', '  Arr = Struct.new(:id, :values)', '  Dict = Struct.new(:id, :values)',
            '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; end',
@@ -178,7 +184,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
            '  def _cp_length(s); s=_text(s); i=0; n=0; while i<s.length; i+=_width(s,i); n+=1; end; n; end',
            '  def _cp_at(s,index); s=_text(s); i=0; n=0; while i<s.length; w=_width(s,i); return s[i,w].freeze if n==index; i+=w; n+=1; end; raise VMThrow.new("java.lang.StringIndexOutOfBoundsException"); end',
            '  def _unicode_at(s,i); i+=s.length if i<0; raise VMThrow.new("python.IndexError") if i<0 || i>=s.length; [s[i]].freeze; end',
-           '  def _matches(t,c); parents={"java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"}; while t; return true if t==c; t=parents[t]; end; false; end']
+           '  def _matches(t,c); return t.type==c || t.ancestors.include?(c) if t.is_a?(PException); parents={"java.lang.ArithmeticException"=>"java.lang.RuntimeException", "java.lang.NullPointerException"=>"java.lang.RuntimeException", "java.lang.NegativeArraySizeException"=>"java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"=>"java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"=>"java.lang.RuntimeException", "java.lang.RuntimeException"=>"java.lang.Exception", "java.lang.Exception"=>"java.lang.Throwable"}; while t; return true if t==c; t=parents[t]; end; false; end']
     if effect_manifest is not None:
         lines.insert(0,'require "digest"')
         lines.append('  def _effect_value(x,kind); if kind=="bool"; raise ArgumentError unless x.equal?(true) || x.equal?(false); elsif kind=="bytes"; raise ArgumentError unless x.instance_of?(Array) && x.length<=1000000 && x.all? { |v| v.instance_of?(Integer) && v>=0 && v<=255 }; x=x.dup.freeze; else; bits=kind=="i32" ? 32 : 64; raise ArgumentError unless x.instance_of?(Integer) && x>=-(1 << (bits-1)) && x<(1 << (bits-1)); end; x; end')
@@ -225,5 +231,5 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         lines.append('    raise ArgumentError unless project_state.respond_to?(:contract) && project_state.contract=='+text(contract)+' && project_state.respond_to?(:heap) && project_state.respond_to?(:read) && project_state.respond_to?(:write)')
         lines.append('    @project_state=project_state; @heap=project_state.heap; _event_start=@heap.events.length')
     else: lines.append('    @heap=Heap.new')
-    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:e.type, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:e.type, events:@heap.events}'), '    end', '  end', 'end'])
+    lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'
