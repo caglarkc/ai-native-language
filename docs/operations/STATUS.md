@@ -1073,3 +1073,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# target source generation now represents return from P finally with a private return signal caught at the function boundary, so it can override pending control/exception completions without an illegal C# return inside finally. A source was generated for a break/finally-return example, but no C# compiler/runtime is available; syntax and precedence remain unverified.
 
 - Kotlin Tree-sitter scalar loop CFG accepts try/finally around abrupt control when there are no catches or local mutations. A source-to-P example returned 7 from finally and generated Kotlin source. Kotlin compiler/runtime and broader type/control semantics remain unverified.
+
+- PHP Tree-sitter scalar loop CFG accepts try/finally around abrupt control without catches or local mutations. A source-to-P finally-return example returned 7 and generated PHP source; PHP runtime/compiler, general exception matching and broader type semantics remain unverified.

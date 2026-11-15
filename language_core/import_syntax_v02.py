@@ -440,6 +440,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if depth>64: fail('RESOURCE_LIMIT','source CFG depth')
             kind=item['type'];parts=children(item)
             if kind in ('block','compound_statement'): return {'kind':'sequence','items':[convert(x,depth+1) for x in parts]}
+            if language=='php' and kind=='try_statement':
+                clauses=[x for x in parts if x['type']=='finally_clause']
+                if len(clauses)!=1 or any(x['type'] not in ('compound_statement','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','PHP CFG catch or try form')
+                body=field(item,'body');cleanup=field(clauses[0],'body');pending=[body,cleanup]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate['type'] in ('assignment_expression','augmented_assignment_expression','update_expression'): fail('UNSUPPORTED_FEATURE','PHP CFG try local mutation')
+                    pending.extend(children(candidate))
+                return {'kind':'try','body':convert(body,depth+1),'finally':convert(cleanup,depth+1)}
             if kind in ('else_statement','else_clause'):
                 if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source CFG else')
                 return convert(parts[0],depth+1)
