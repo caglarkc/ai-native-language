@@ -330,10 +330,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if prop.get('type')!='Property' or prop.get('kind') not in ('init','get','set'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic object property form')
                     key_node=prop.get('key',{})
                     symbol=prop.get('computed') and iterator_symbol(key_node,scope)
+                    arbitrary_symbol=False
                     if symbol: key=None
                     elif prop.get('computed'):
                         key,kt=expression(key_node,region,scope,depth+1)
-                        key=property_key_value(key,kt,region)
+                        arbitrary_symbol=kt=='symbol'
+                        if not arbitrary_symbol: key=property_key_value(key,kt,region)
                     else:
                         name=key_node.get('name') if key_node.get('type')=='Identifier' else key_node.get('value') if key_node.get('type')=='Literal' else None
                         if type(name) is int and 0<=name<1<<31: name=str(name)
@@ -369,10 +371,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if not method_terminates(body):
                             undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                         definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
-                        function=ident();region.append({'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]});region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineData','object':obj,'key':key,'value':function})
+                        function=ident();region.append({'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]});region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineSymbolData','object':obj,'key':key,'value':function} if arbitrary_symbol else {'op':'jsObjectDefineData','object':obj,'key':key,'value':function})
                     elif prop['kind'] in ('get','set'):
                         try:
-                            if symbol: fail('UNSUPPORTED_FEATURE','symbol accessor requires callable lowering')
+                            if symbol or arbitrary_symbol: fail('UNSUPPORTED_FEATURE','symbol accessor requires callable lowering')
                             field=forward_accessor_field(prop)
                         except CoreError as error:
                             if error.code!='UNSUPPORTED_FEATURE': raise
@@ -409,7 +411,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                                     else: body.append({'op':'returnUnit'})
                                 definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic' if mode=='get' else 'unit'),'body':body})
-                                region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
+                                region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if arbitrary_symbol else {'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
                             receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
                             shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
                             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
@@ -436,13 +438,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}])
                                 accessor_returns='unit'
                             definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(accessor_returns),'body':body})
-                            region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
+                            region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if arbitrary_symbol else {'op':'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
                         else:
                             raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
                     else:
                         value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
-                        region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':value} if symbol else {'op':'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
+                        region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':value} if symbol else {'op':'jsObjectDefineSymbolData','object':obj,'key':key,'value':value} if arbitrary_symbol else {'op':'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
                 return obj,'jsobject'
             fields={};field_types={}
             for prop in properties:
