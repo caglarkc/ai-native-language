@@ -24,7 +24,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Unit'}
+    names={'bool':'Boolean','i32':'Int','i64':'Long','text':'String?','unicode':'IntArray?','bytes':'IntArray?','bigint':'java.math.BigInteger','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'Unit','jsobject':'JSObj','jsiterator':'JSIter','jsnull':'Any?','jsundefined':'Any?'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Kotlin 0.2 type')
         return names[t.kind]
@@ -132,9 +132,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']) and not (kind=='cfgUnit' and index==len(region)-1 and terminal([op])): fail('UNSUPPORTED_FEATURE','Kotlin CFG without normal exit')
                 for block in op['blocks']:
                     for param in block['params']:
-                        typ=typename(param['type']);out.append(indent+'var '+v(param['id'])+': '+typ+' = '+('false' if typ=='Boolean' else '0L' if typ=='Long' else '0' if typ=='Int' else 'null'))
+                        typ=typename(param['type']);out.append(indent+('lateinit var '+v(param['id'])+': '+typ if param['type'].kind in ('jsobject','jsiterator','dynamic') else 'var '+v(param['id'])+': '+typ+' = '+('false' if typ=='Boolean' else '0L' if typ=='Long' else '0' if typ=='Int' else 'null')))
                 if kind=='cfg':
-                    typ=typename(op['type']);out.append(indent+'var '+v(op['id'])+': '+typ+' = '+('false' if typ=='Boolean' else '0L' if typ=='Long' else '0' if typ=='Int' else 'null'))
+                    typ=typename(op['type']);out.append(indent+('lateinit var '+v(op['id'])+': '+typ if op['type'].kind in ('jsobject','jsiterator','dynamic') else 'var '+v(op['id'])+': '+typ+' = '+('false' if typ=='Boolean' else '0L' if typ=='Long' else '0' if typ=='Int' else 'null')))
                 def edge(target,args,level):
                     params=blocks[target]['params'];out=[]
                     for i,(param,arg) in enumerate(zip(params,args)): out.append(level+'val _edge'+uid+'_'+str(i)+' = '+v(arg))
@@ -215,6 +215,17 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='exceptionMessage': t=Type('unicode');expression=v(op['value'])+'.message()'
             elif kind=='exceptionIs': t=Type('bool');expression='_matchesException('+v(op['value'])+', '+text(op['name'])+')'
             elif kind=='dynamicBox': t=Type('dynamic');expression='Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
+            elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='Dynamic('+text(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', null)'
+            elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.jsObjectNew()'
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual'):
+                t=Type('text' if kind=='jsTypeof' else 'bool');args=v(op['left'])+', '+v(op['right']) if kind=='jsStrictEqual' else v(op['value']);expression='_heap.'+{'jsTruthy':'jsTruthy','jsTypeof':'jsTypeof','jsStrictEqual':'jsStrictEqual'}[kind]+'('+args+')'
+            elif kind in ('jsObjectGet','jsObjectHas','jsObjectHasOwn','jsObjectDelete'):
+                t=Type('dynamic' if kind=='jsObjectGet' else 'bool');method={'jsObjectGet':'jsObjectGet','jsObjectHas':'jsObjectHas','jsObjectHasOwn':'jsObjectHas','jsObjectDelete':'jsObjectDelete'}[kind];expression='_heap.'+method+'('+v(op['object'])+', '+v(op['key'])+'!!'+(', true' if kind=='jsObjectHasOwn' else ', false' if kind=='jsObjectHas' else '')+')'
+            elif kind=='jsObjectSet': out.append(indent+'_heap.jsObjectSet('+v(op['object'])+', '+v(op['key'])+'!!, '+v(op['value'])+')');continue
+            elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.jsSetPrototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
+            elif kind=='jsObjectKeys': t=Type('jsiterator');expression='_heap.jsObjectKeys('+v(op['object'])+')'
+            elif kind in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if kind=='jsIteratorNext' else 'bool');expression='_heap.'+('jsIteratorNext' if kind=='jsIteratorNext' else 'jsIteratorDone')+'('+v(op['iterator'])+')'
+            elif kind=='jsIteratorClose': out.append(indent+'_heap.jsIteratorClose('+v(op['iterator'])+')');continue
             elif kind in ('dynamicRefIs','dynamicRefUnbox'):
                 tags=[repr(Type('ref',cid,nullable)) for cid in classes for nullable in (False,True)];allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
                 arguments=v(op['value'])+', setOf('+', '.join(text(x) for x in tags)+'), setOf('+', '.join(text(x) for x in allowed)+')'
@@ -271,11 +282,30 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '  internal class Addr(val owner:Heap,val base:Any,val field:String?,val offset:Long,val epoch:Int,val kind:String)',
            '  internal class Obj(val id:Int, val kind:String, val owner:Heap, val fields:MutableMap<String,Any?>)', '  internal class Arr(val id:Int, val kind:String, val owner:Heap, val values:MutableList<Any?>)',
            '  internal class Dynamic(val tag:String,val value:Any?)',
+           '  internal class JSObj(val id:Int,val owner:Heap) { var prototype:JSObj?=null; val properties=linkedMapOf<String,Dynamic>() }',
+           '  internal class JSIter(val id:Int,val owner:Heap,val keys:List<String>) { var index=0; var done=false }',
            '  private fun _dynamicRefIs(x:Dynamic,tags:Set<String>,allowed:Set<String>):Boolean = tags.contains(x.tag) && x.value is Obj && allowed.contains(x.value.kind)',
            '  private fun _dynamicRefUnbox(x:Dynamic,tags:Set<String>,allowed:Set<String>):Obj { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj }',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val kind:String, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
            '  internal class Heap {',
+           '    private var jsIteratorUnits=0',
+           '    private fun jsKind(d:Dynamic):String { '+''.join('if(d.tag=='+text(repr(Type(kind)))+') { '+('val o=d.value as? JSObj ?: error("invalid object"); require(o.owner===this); ' if kind=='jsobject' else '')+'return '+text(kind)+' }; ' for kind in ('jsundefined','jsnull','jsobject','bool','i32','f64','bigint','text'))+'error("unsupported JavaScript value") }',
+           '    fun jsTruthy(d:Dynamic):Boolean = when(jsKind(d)) { "jsundefined", "jsnull" -> false; "jsobject" -> true; "bool" -> d.value as Boolean; "i32" -> (d.value as Int)!=0; "f64" -> { val n=Double.fromBits((d.value as F64).bits); n!=0.0 && !n.isNaN() }; "bigint" -> (d.value as java.math.BigInteger).signum()!=0; "text" -> (d.value as String).isNotEmpty(); else -> error("invalid value") }',
+           '    fun jsTypeof(d:Dynamic):String = when(jsKind(d)) { "jsundefined" -> "undefined"; "jsnull", "jsobject" -> "object"; "bool" -> "boolean"; "i32", "f64" -> "number"; "bigint" -> "bigint"; "text" -> "string"; else -> error("invalid value") }',
+           '    fun jsStrictEqual(a:Dynamic,b:Dynamic):Boolean { val ak=jsKind(a); val bk=jsKind(b); if(ak in setOf("i32","f64") && bk in setOf("i32","f64")) { val x=if(ak=="i32") (a.value as Int).toDouble() else Double.fromBits((a.value as F64).bits); val y=if(bk=="i32") (b.value as Int).toDouble() else Double.fromBits((b.value as F64).bits); return x==y }; if(ak!=bk) return false; if(ak=="jsundefined" || ak=="jsnull") return true; return if(ak=="jsobject") a.value===b.value else a.value==b.value }',
+           '    fun jsObjectNew():JSObj { if(sequence>=10000) error("RESOURCE_LIMIT"); val o=JSObj(++sequence,this); log("js_object_new",o.id); return o }',
+           '    private fun jsCheck(o:JSObj) { require(o.owner===this) }',
+           '    fun jsSetPrototype(o:JSObj,v:Dynamic) { jsCheck(o); val k=jsKind(v); val p=if(k=="jsnull") null else if(k=="jsobject") v.value as JSObj else throw VMThrow("javascript.TypeError"); var x=p; while(x!=null) { if(x===o) throw VMThrow("javascript.TypeError"); x=x.prototype }; log("js_prototype_set",o.id); o.prototype=p }',
+           '    fun jsObjectGet(o:JSObj,key:String):Dynamic { jsCheck(o); var x:JSObj?=o; while(x!=null) { val v=x.properties[key]; if(v!=null) { log("js_property_get",o.id); return v }; x=x.prototype }; log("js_property_get",o.id); return Dynamic('+text(repr(Type('jsundefined')))+',null) }',
+           '    fun jsObjectHas(o:JSObj,key:String,own:Boolean):Boolean { jsCheck(o); var x:JSObj?=o; var found=false; while(x!=null) { if(x.properties.containsKey(key)) { found=true; break }; x=if(own) null else x.prototype }; log("js_property_has",o.id); return found }',
+           '    fun jsObjectSet(o:JSObj,key:String,v:Dynamic) { jsCheck(o); val fresh=!o.properties.containsKey(key); if(fresh && (o.properties.size>=1000000 || keyUnits+key.length>1000000)) error("RESOURCE_LIMIT"); log("js_property_set",o.id); o.properties[key]=v; if(fresh) keyUnits+=key.length }',
+           '    fun jsObjectDelete(o:JSObj,key:String):Boolean { jsCheck(o); log("js_property_delete",o.id); if(o.properties.remove(key)!=null) keyUnits-=key.length; return true }',
+           '    private fun jsIndex(k:String):Long? { if(k.isEmpty() || k.length>10 || k.length>1 && k[0]==\'0\' || k.any { it<\'0\' || it>\'9\' }) return null; val n=k.toLong(); return if(n<4294967295L) n else null }',
+           '    fun jsObjectKeys(o:JSObj):JSIter { jsCheck(o); val keys=o.properties.keys.toList(); val units=keys.sumOf { it.length+1 }; if(sequence>=10000 || jsIteratorUnits+units>1000000) error("RESOURCE_LIMIT"); val ordered=keys.filter { jsIndex(it)!=null }.sortedBy { jsIndex(it) }+keys.filter { jsIndex(it)==null }; val it=JSIter(++sequence,this,ordered); jsIteratorUnits+=units; log("js_keys_iterator",o.id); return it }',
+           '    fun jsIteratorNext(it:JSIter):Dynamic { require(it.owner===this); log("js_iterator_next",it.id); if(it.done || it.index>=it.keys.size) { it.done=true; return Dynamic('+text(repr(Type('jsundefined')))+',null) }; return Dynamic('+text(repr(Type('text')))+',it.keys[it.index++]) }',
+           '    fun jsIteratorDone(it:JSIter):Boolean { require(it.owner===this); return it.done }',
+           '    fun jsIteratorClose(it:JSIter) { require(it.owner===this); log("js_iterator_close",it.id); it.done=true }',
            '    private var addressCount=0; private val addressEpoch=java.util.IdentityHashMap<Any,Int>(); private val addressDead=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any,Boolean>()); private val addresses=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Addr,Boolean>())',
            '    private val ownedRoots=java.util.IdentityHashMap<Obj,Obj>(); private val ownedGraphs=java.util.IdentityHashMap<Obj,Set<Obj>>(); private val ownedEdges=java.util.IdentityHashMap<Obj,MutableSet<String>>()',
            '    fun checkOwnedAlive(o:Obj) { if(ownedRoots.containsKey(o) && addressDead.contains(o)) throw VMThrow("c.UndefinedBehavior") }',
@@ -319,7 +349,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements--; addressEpoch[a]=epoch(a)+1 }',
            '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); log("array_store",x.id,i); x.values[i]=v }',
            '  }',
-           '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',
+           '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "javascript.TypeError" -> "javascript.Error"; "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',
            '  private fun _text(s:String?):String = s ?: throw VMThrow("java.lang.NullPointerException")',
            '  private fun _unicode(s:IntArray?):IntArray = s ?: error("INVALID_PROGRAM")',
            '  private fun _concat(a:String?,b:String?):String { val x=_text(a); val y=_text(b); if(x.length.toLong()+y.length>1000000) error("RESOURCE_LIMIT"); return x+y }',
