@@ -60,13 +60,15 @@ def import_python_graph(manifest,sources,*,program_id=None):
     if manifest['entryModule'] not in trees: fail('UNRESOLVED_BINDING','Python entry module')
     initialize_order(manifest['entryModule']);reachable=set(visited)
     for module in trees: initialize_order(module)
-    cross_effects=any(isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) for tree in trees.values() for node in tree.body)
+    def cross_write(node):
+        return isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute) or isinstance(node,ast.If) and any(cross_write(child) for child in node.body+node.orelse)
+    cross_effects=any(cross_write(node) for tree in trees.values() for node in tree.body)
     if cross_effects and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','Python initializer effects require reachable source graph')
     if cross_effects:
         for tree in trees.values():
             wrote=False
             for node in tree.body:
-                if isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Attribute): wrote=True
+                if cross_write(node): wrote=True
                 elif wrote and isinstance(node,(ast.Import,ast.ImportFrom)) and getattr(node,'module',None)!='__future__': fail('UNSUPPORTED_FEATURE','Python import after initializer side effect')
     functions={};classes={};imports={};bindings={};module_aliases={};globals_by_module={};initial_values={}
     def initializer(node,module,depth=0):
@@ -144,7 +146,20 @@ def import_python_graph(manifest,sources,*,program_id=None):
         key=module+'::'+name;globals_by_module[module][name]={'name':key,'kind':kind};initial_values[key]=value
     for module in order:
         tree=trees[module];imports[module]=set();bindings[module]={};module_aliases[module]={};globals_by_module[module]={};local=set()
-        for node in tree.body:
+        from collections import deque
+        pending=deque(tree.body)
+        while pending:
+            node=pending.popleft()
+            if isinstance(node,ast.If):
+                def safe_branch(items,depth=0):
+                    if depth>64: fail('RESOURCE_LIMIT','Python initializer branch depth')
+                    return all(isinstance(item,(ast.Assign,ast.Pass)) or isinstance(item,ast.If) and safe_branch(item.body,depth+1) and safe_branch(item.orelse,depth+1) for item in items)
+                if not safe_branch(node.body) or not safe_branch(node.orelse): fail('UNSUPPORTED_FEATURE','Python initializer branch statements')
+                condition=initializer(node.test,module)
+                if type(condition) is not bool: fail('UNSUPPORTED_FEATURE','Python initializer condition type')
+                pending.extendleft(reversed(node.body if condition else node.orelse))
+                continue
+            if isinstance(node,ast.Pass): continue
             if isinstance(node,ast.FunctionDef):
                 if node.name in local: fail('CONFLICT','duplicate Python function')
                 local.add(node.name);functions[(module,node.name)]=node
