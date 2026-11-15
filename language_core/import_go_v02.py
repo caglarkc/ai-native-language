@@ -37,7 +37,7 @@ def import_go(source,*,entry_name=None,program_id=None,go=None,timeout=30,byte_s
     if not executable: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
     root=Path(__file__).resolve().parent.parent;cache=root/'.agent-local'/'go-import-cache';cache.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy();env.update({'GOCACHE':str(cache),'GOTOOLCHAIN':'local','GOWORK':'off','GO111MODULE':'off','GOPROXY':'off'})
-    try: result=subprocess.run([executable,'run',str(Path(__file__).parent/'go'/'extract.go')]+mode,input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,env=env)
+    try: result=subprocess.run([executable,'run',str(Path(__file__).parent/'go'/'extract.go'),str(Path(__file__).parent/'go'/'graph.go')]+mode,input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False,env=env)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','Go parser deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','Go toolchain unavailable')
     if result.returncode: fail('UNSUPPORTED_FEATURE','Go syntax, types or subset unsupported')

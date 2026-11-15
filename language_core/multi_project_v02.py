@@ -30,9 +30,12 @@ def validate_collection(collection):
     if not isinstance(modules,list) or not 1<=len(modules)<=1000: fail('RESOURCE_LIMIT','module count')
     names=[];ids=set()
     for module in modules:
-        if not isinstance(module,dict) or set(module)!={'name','exports','dependencies','effects'}: fail('INVALID_FORMAT','module fields')
+        if not isinstance(module,dict) or set(module) not in ({'name','exports','dependencies','effects'},{'name','exports','dependencies','effects','sourceImports'}): fail('INVALID_FORMAT','module fields')
         names.append(_name(module['name']))
         if module['dependencies']!=[] or module['effects']!=[]: fail('UNSUPPORTED_FEATURE','external dependency or effect binding')
+        if 'sourceImports' in module:
+            imports=module['sourceImports']
+            if not isinstance(imports,list) or any(not isinstance(x,str) or not x for x in imports) or imports!=sorted(set(imports)): fail('INVALID_FORMAT','source import graph')
         exports=module['exports']
         if not isinstance(exports,list) or not 1<=len(exports)<=1000: fail('RESOURCE_LIMIT','export count')
         public=[]
@@ -117,7 +120,11 @@ class MultiProject:
         from .source_project import validate_manifest
         entry=self._entry(module,name)
         if 'sourceManifest' not in entry: fail('UNRESOLVED_BINDING','source manifest unavailable')
-        if validate_manifest(entry['sourceManifest'],sources)!=entry['sourceManifestHash']: fail('INTEGRITY_FAILURE','source manifest hash')
+        manifest=entry['sourceManifest']
+        if set(manifest)=={'format','entryPackage','entry','byteStrings','sources'}:
+            from .import_go_graph_v02 import verify_go_graph_sources
+            verify_go_graph_sources(manifest,sources)
+        elif validate_manifest(manifest,sources)!=entry['sourceManifestHash']: fail('INTEGRITY_FAILURE','source manifest hash')
         return True
     def emit(self,module,name,target,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')

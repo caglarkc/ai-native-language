@@ -39,7 +39,14 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         op,ok:=ops[n.Op]; if !ok { reject() }; a,b:=e.expr(n.X,depth+1),e.expr(n.Y,depth+1); if a["type"]!=b["type"] { reject() }
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
-        name,ok:=n.Fun.(*ast.Ident); if !ok || n.Ellipsis.IsValid() { reject() }
+        if n.Ellipsis.IsValid() { reject() }
+        name,isIdent:=n.Fun.(*ast.Ident)
+        if selector,ok:=n.Fun.(*ast.SelectorExpr); ok {
+            obj:=e.info.Uses[selector.Sel]; callee,ok:=e.functions[obj]; if !ok { reject() }
+            args:=[]map[string]any{}; for _,arg:=range n.Args { args=append(args,e.expr(arg,depth+1)) }
+            return map[string]any{"kind":"call","type":t,"callee":callee,"args":args}
+        }
+        if !isIdent { reject() }
         if _,ok:=e.info.Uses[name].(*types.TypeName); ok && t=="i32" && len(n.Args)==1 {
             call,ok:=n.Args[0].(*ast.CallExpr); if !ok || len(call.Args)!=1 { reject() }
             builtin,ok:=call.Fun.(*ast.Ident); if !ok { reject() }; object,ok:=e.info.Uses[builtin].(*types.Builtin)
@@ -99,6 +106,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
 }
 func main() {
     defer func(){ if recover()!=nil { fmt.Fprintln(os.Stderr,"unsupported Go source");os.Exit(2) } }()
+    if len(os.Args)==2 && os.Args[1]=="graph" { extractGraph(); return }
     source,err:=io.ReadAll(io.LimitReader(os.Stdin,33554433));if err!=nil || len(source)>33554432 { reject() }
     type inputFile struct { Path string `json:"path"`; Source string `json:"source"` }; inputs:=[]inputFile{}
     if len(os.Args)==2 && os.Args[1]=="multi" { if json.Unmarshal(source,&inputs)!=nil || len(inputs)<1 || len(inputs)>100 { reject() } } else { if len(os.Args)!=1 || len(source)>1048576 { reject() }; inputs=[]inputFile{{"source.go",string(source)}} }
