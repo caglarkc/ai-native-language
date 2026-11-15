@@ -103,7 +103,15 @@ class MultiProject:
         fail('UNRESOLVED_BINDING','public entry')
     def apply(self,module,name,txid,expected_collection,expected_program,edits):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
-        entry=self._entry(module,name);updated=self._projects[(module,name)].apply(txid,expected_program,edits)
+        entry=self._entry(module,name)
+        probe=MemoryProject(entry['program']);candidate=probe.apply(txid,expected_program,edits)
+        staged=self.snapshot()
+        for staged_module in staged['modules']:
+            if staged_module['name']==module:
+                for staged_entry in staged_module['exports']:
+                    if staged_entry['name']==name: staged_entry['program']=candidate
+        validate_collection(staged)
+        updated=self._projects[(module,name)].apply(txid,expected_program,edits)
         entry['program']=updated;self._state['revision']=_revision();return self.snapshot()
     def verify_sources(self,module,name,sources):
         from .source_project import validate_manifest

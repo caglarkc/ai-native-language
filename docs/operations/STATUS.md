@@ -384,3 +384,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Go importer statik olarak çözümlenen fonksiyon adlarını, public bayrağını, kaynak dosyasını ve P kimliğini koleksiyonda saklar; modül graph stub'u `@name:...`, hedef public giriş `@entry` ile bağlanabilir. İki Go modülünde isimle bağlanmış P sonucu 8 temel smoke geçti. İlk denemede kaldırılan stub'un sembol kaydı bağlı çıktıda kalınca doğrulama reddetti; türetilmiş çıktıda kaldırıldı, kaynak graph kaydı korunur. Bu kullanıcı tanımlı binding'dir: Go import graph'ının otomatik çıkarımı, çok paket/build çözümlemesi ve genel semantik açık.
 
 - R/gmp+openssl effect kaynak üretimi açık manifestle eklendi; izin, raw adapter byte SHA-256 ve tip sınır kontrol kodu üretilir. Yalnız kaynak üretimi smoke yapıldı; R/openssl/gmp ortamı olmadığından sözdizimi, çalışma ve hash API davranışı doğrulanmadı. Paket bağı ve callback/artifact kod bağı da açık.
+
+- Çoklu koleksiyon düzenlemesi aday P ve kaynak sembol bağlarını commit öncesi birlikte doğrular; geçersiz sembol tablosunu oluşturan değişiklik kabul edilmez. Process-local ledger, yarış ve crash garantileri hâlâ açık.
