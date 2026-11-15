@@ -357,11 +357,27 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 else: local[name]=(copy_struct(value,t,region),t)
                 return region
             if kind in ('CompoundAssignOperator','UnaryOperator') and n.get('opcode') in ('+=','-=','*=','/=','%=','++','--'):
-                target=children[0] if children else {};ref=target.get('referencedDecl',{}).get('id')
-                if target.get('kind')!='DeclRefExpr' or ref not in local: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
-                original,stored_kind=local[ref];t=stored_kind[5:] if stored_kind.startswith('cell:') else stored_kind
+                target=children[0] if children else {}
+                while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
+                ref=target.get('referencedDecl',{}).get('id')
+                sink=None
+                if target.get('kind')=='DeclRefExpr' and ref in local:
+                    original,stored_kind=local[ref];t=stored_kind[5:] if stored_kind.startswith('cell:') else stored_kind
+                    if stored_kind.startswith('cell:'): sink=(original,'value')
+                elif target.get('kind')=='UnaryOperator' and target.get('opcode')=='*' and len(target.get('inner',[]))==1:
+                    obj,pt=expr(target['inner'][0],region)
+                    if not pt.startswith('scalarptr:'): fail('UNSUPPORTED_FEATURE','C arithmetic pointer target')
+                    guard_pointer(obj,pt,region);t=pt[10:];sink=(obj,'value')
+                elif target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
+                    obj,pt=expr(target['inner'][0],region)
+                    fields=structs[pt.split(':',1)[1]][1] if pt.startswith('ptr:' if target.get('isArrow') else 'struct:') else []
+                    if target.get('isArrow') and pt.startswith('ptr:'): guard_pointer(obj,pt,region)
+                    matches=[item for item in fields if item[2]==target.get('referencedMemberDecl') and item[0]==target.get('name')]
+                    if len(matches)!=1: fail('UNSUPPORTED_FEATURE','C arithmetic field target')
+                    t=matches[0][1];sink=(obj,matches[0][0])
+                else: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
                 if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
-                if stored_kind.startswith('cell:'): left=ident();region.append({'op':'load','id':left,'object':original,'field':'value'})
+                if sink is not None: left=ident();region.append({'op':'load','id':left,'object':sink[0],'field':sink[1]})
                 else: left=original
                 operator='+' if n['opcode']=='++' else '-' if n['opcode']=='--' else n['opcode'][0]
                 if n['opcode'] in ('++','--'):
@@ -372,7 +388,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     right,rt=expr(children[1],region)
                     if rt!=t or n.get('computeResultType',{}).get('qualType')!=target.get('type',{}).get('qualType'): fail('UNSUPPORTED_FEATURE','C compound assignment conversion')
                 value,_=(checked_signed if operator in ('+','-') else checked_product_or_division)(left,right,t,operator,region)
-                if stored_kind.startswith('cell:'): region.append({'op':'store','object':original,'field':'value','value':value})
+                if sink is not None: region.append({'op':'store','object':sink[0],'field':sink[1],'value':value})
                 else: local[ref]=(value,t)
                 return region
             if kind=='CXXOperatorCallExpr' and len(children)==3:
@@ -385,7 +401,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if t!=local[ref][1]: fail('UNSUPPORTED_FEATURE','C++ struct assignment type')
                 assign_struct(local[ref][0],value,t,region);return region
             if kind=='BinaryOperator' and n.get('opcode')=='=' and len(children)==2:
-                target=children[0];ref=target.get('referencedDecl',{}).get('id')
+                target=children[0]
+                while target.get('kind')=='ParenExpr' and len(target.get('inner',[]))==1: target=target['inner'][0]
+                ref=target.get('referencedDecl',{}).get('id')
                 if target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
                     obj,t=expr(target['inner'][0],region);fields=structs[t.split(':',1)[1]][1] if t.startswith('ptr:' if target.get('isArrow') else 'struct:') else []
                     if target.get('isArrow') and t.startswith('ptr:'): guard_pointer(obj,t,region)
