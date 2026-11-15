@@ -194,10 +194,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 result.append(('struct',kind[7:]));result.extend(public_subobjects(kind[7:]))
         return result
     roots=[t.split(':',1)[1] for t in entry_signature[1] if t.startswith(('ptr:','struct:'))]
-    if len(roots)>1 and any(public_layout(name) for name in roots): fail('UNSUPPORTED_FEATURE','C public aggregate ownership across inputs')
-    for name in public_pointer_structs | public_value_structs:
-        subobjects=public_subobjects(name)
-        if len(subobjects)!=len(set(subobjects)): fail('UNSUPPORTED_FEATURE','C public aggregate repeated subobject type')
+    # Without the explicit ownership profile, retain the conservative limits.
+    # The shared-project runtimes can validate object identity across multiple
+    # roots, including distinct subobjects with the same nominal type.
+    if not aggregate_ownership:
+        if len(roots)>1 and any(public_layout(name) for name in roots): fail('UNSUPPORTED_FEATURE','C public aggregate ownership across inputs')
+        for name in public_pointer_structs | public_value_structs:
+            subobjects=public_subobjects(name)
+            if len(subobjects)!=len(set(subobjects)): fail('UNSUPPORTED_FEATURE','C public aggregate repeated subobject type')
     def probe_public(name,obj,region):
         probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':public_anchors[name]})
         for field,kind,_,boxed in structs[name][1]:
