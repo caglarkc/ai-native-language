@@ -37,10 +37,12 @@ def validate_collection(collection):
         if not isinstance(exports,list) or not 1<=len(exports)<=1000: fail('RESOURCE_LIMIT','export count')
         public=[]
         for entry in exports:
-            if not isinstance(entry,dict) or set(entry)!={'name','sourceManifestHash','program'}: fail('INVALID_FORMAT','export fields')
+            if not isinstance(entry,dict) or set(entry) not in ({'name','sourceManifestHash','program'},{'name','sourceManifestHash','sourceManifest','program'}): fail('INVALID_FORMAT','export fields')
             public.append(_name(entry['name']))
             h=entry['sourceManifestHash']
             if not isinstance(h,str) or len(h)!=64 or any(c not in '0123456789abcdef' for c in h): fail('INVALID_FORMAT','source hash')
+            if 'sourceManifest' in entry:
+                if not isinstance(entry['sourceManifest'],dict) or hashlib.sha256(canonical(entry['sourceManifest'])).hexdigest()!=h: fail('INTEGRITY_FAILURE','source manifest hash')
             validate(entry['program']);pid=entry['program']['programId']
             if pid in ids: fail('CONFLICT','duplicate program identity')
             ids.add(pid)
@@ -63,7 +65,7 @@ def import_collection(specs,sources):
             except (KeyError,TypeError): fail('UNRESOLVED_BINDING','source artifact missing')
             result=import_project(manifest,selected)
             if result['semantic']!='0.2': fail('UNSUPPORTED_FEATURE','collection semantic')
-            exports.append({'name':_name(item['name']),'sourceManifestHash':result['sourceManifestHash'],'program':result['program']})
+            exports.append({'name':_name(item['name']),'sourceManifestHash':result['sourceManifestHash'],'sourceManifest':copy.deepcopy(manifest),'program':result['program']})
         exports.sort(key=lambda x:x['name'])
         modules.append({'name':_name(spec['name']),'exports':exports,'dependencies':[],'effects':[]})
     modules.sort(key=lambda x:x['name'])
@@ -97,6 +99,12 @@ class MultiProject:
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         entry=self._entry(module,name);updated=self._projects[(module,name)].apply(txid,expected_program,edits)
         entry['program']=updated;self._state['revision']=_revision();return self.snapshot()
+    def verify_sources(self,module,name,sources):
+        from .source_project import validate_manifest
+        entry=self._entry(module,name)
+        if 'sourceManifest' not in entry: fail('UNRESOLVED_BINDING','source manifest unavailable')
+        if validate_manifest(entry['sourceManifest'],sources)!=entry['sourceManifestHash']: fail('INTEGRITY_FAILURE','source manifest hash')
+        return True
     def emit(self,module,name,target,*,expected_collection):
         if expected_collection!=self._state['revision']: fail('STALE_REVISION','collection revision changed')
         return emit_source(self._entry(module,name)['program'],target)
