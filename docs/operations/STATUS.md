@@ -1017,3 +1017,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - A Go shared-CFG loop smoke returned 42 from inside a branch and 7 when the loop completed normally. This checks one return path; return across try/finally and broad target behavior are not established.
 
 - Clang-resolved C/C++ scalar sources now use shared CFG lowering for supported local declarations/assignments, while/for, nested if, unlabeled break/continue and return. Signed arithmetic remains rejected where overflow semantics are unmodeled; only existing exact-type expression/call forms are accepted. C and C++ source-to-P for-loop smokes each returned 4. General C/C++ syntax, pointers, undefined behavior, build dependencies and cross-target verification remain open.
+
+- Swift 6.3 compiler-typed scalar function while/if paths now use shared CFG lowering with uniquely named local bindings, assignments, nested unlabeled break/continue and return. A wrapping-arithmetic Swift source-to-P smoke returned 34. Shadowed locals and labeled control are rejected; general Swift iteration, effects, object semantics and target-wide verification remain open.

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from .codec import fail
 from .schema_v02 import validate
+from .lower_cfg_v02 import lower_cfg
 
 _TYPES={'$ss5Int32VD':'i32','$ss5Int64VD':'i64','$sSbD':'bool'}
 _OPS={
@@ -67,6 +68,10 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
     def expr(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Swift expression depth')
         k=node.get('_kind');t=typ(node.get('type'))
+        if k=='load_expr':
+            value,kind=expr(node['sub_expr'],region,scope,depth+1)
+            if kind!=t: fail('INVALID_PROGRAM','Swift load type')
+            return value,kind
         if k=='declref_expr':
             decl=node.get('decl',{});name=decl.get('base_name')
             if decl.get('decl_usr') or name not in scope: fail('UNRESOLVED_BINDING','Swift local')
@@ -143,7 +148,66 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             fid,kinds,returns,_=signatures[fn['usr']];scope={};params=[]
             for p,t in zip(fn['params'].get('params',[]),kinds):
                 name=p['name']['base_name']['name'];value=ident();scope[name]=(value,t);params.append({'id':value,'type':{'kind':t}})
-            functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':statement(fn['body'],scope,returns)})
+            pending=[fn['body']];has_loop=False;local_names=set(scope)
+            while pending:
+                item=pending.pop()
+                if isinstance(item,dict):
+                    if item.get('_kind')=='while_stmt': has_loop=True
+                    if item.get('_kind')=='var_decl':
+                        name=item.get('name',{}).get('base_name',{}).get('name')
+                        if not isinstance(name,str) or name in local_names: fail('UNSUPPORTED_FEATURE','Swift local shadowing')
+                        local_names.add(name)
+                    pending.extend(item.values())
+                elif isinstance(item,list): pending.extend(item)
+            def cfg_record(item,depth=0):
+                if depth>64: fail('RESOURCE_LIMIT','Swift CFG depth')
+                kind=item.get('_kind')
+                if kind=='brace_stmt':
+                    elements=item.get('elements',[]);out=[];index=0
+                    while index<len(elements):
+                        part=elements[index]
+                        if part.get('_kind')=='pattern_binding_decl':
+                            if index+1>=len(elements) or elements[index+1].get('_kind')!='var_decl': fail('UNSUPPORTED_FEATURE','Swift local declaration')
+                            out.append({'kind':'local','binding':part,'variable':elements[index+1]});index+=2;continue
+                        out.append(cfg_record(part,depth+1));index+=1
+                    return {'kind':'sequence','items':out}
+                if kind=='while_stmt':
+                    conditions=item.get('conditions',[])
+                    if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift loop condition')
+                    return {'kind':'loop','condition':conditions[0],'body':cfg_record(item['body'],depth+1)}
+                if kind=='if_stmt':
+                    conditions=item.get('conditions',[])
+                    if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift branch condition')
+                    return {'kind':'if','condition':conditions[0],'then':cfg_record(item['then_stmt'],depth+1),'else':cfg_record(item['else_stmt'],depth+1) if item.get('else_stmt') else {'kind':'sequence','items':[]}}
+                if kind in ('break_stmt','continue_stmt'):
+                    location=item.get('range',{})
+                    if not isinstance(location.get('start'),int) or location.get('start')!=location.get('end'): fail('UNSUPPORTED_FEATURE','Swift labeled control')
+                    return {'kind':'break' if kind=='break_stmt' else 'continue'}
+                if kind=='return_stmt': return {'kind':'return','source':item}
+                if kind=='assign_expr': return {'kind':'local','source':item}
+                fail('UNSUPPORTED_FEATURE','Swift CFG statement')
+            def cfg_leaf(item,local,depth):
+                if 'binding' in item:
+                    binding=item['binding'];variable=item['variable'];entries=binding.get('pattern_entries',[])
+                    if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Swift local binding')
+                    entry=entries[0];pattern=entry.get('pattern',{})
+                    if pattern.get('_kind')=='pattern_typed': pattern=pattern.get('sub_pattern',{})
+                    name=pattern.get('name',{}).get('base_name',{}).get('name')
+                    if pattern.get('_kind')!='pattern_named' or name!=variable.get('name',{}).get('base_name',{}).get('name') or name in local: fail('UNSUPPORTED_FEATURE','Swift local binding')
+                    initial=entry.get('processed_init')
+                    if not isinstance(initial,dict): fail('UNSUPPORTED_FEATURE','Swift local initializer')
+                    region=[];value,t=expr(initial,region,local,depth)
+                    if t!=typ(variable.get('interface_type')): fail('UNSUPPORTED_FEATURE','Swift local type')
+                    local[name]=(value,t);return region
+                source=item['source']
+                if source['_kind']=='return_stmt': return statement(source,local,returns,depth)
+                target=source.get('dest',{});name=target.get('decl',{}).get('base_name')
+                if target.get('_kind')!='declref_expr' or target.get('decl',{}).get('decl_usr') or name not in local: fail('UNSUPPORTED_FEATURE','Swift local assignment')
+                region=[];value,t=expr(source['src'],region,local,depth)
+                if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','Swift assignment type')
+                local[name]=(value,t);return region
+            body=lower_cfg(cfg_record(fn['body']),scope,ident=ident,expression=expr,leaf=cfg_leaf) if has_loop else statement(fn['body'],scope,returns)
+            functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
         selected=entries[0];fid,kinds,returns,name=signatures[selected['usr']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
         return validate({'programId':program_id,'revision':revision,'entryName':name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
     except (KeyError,TypeError,IndexError,AttributeError,RecursionError): fail('INVALID_FORMAT','Swift AST structure')
