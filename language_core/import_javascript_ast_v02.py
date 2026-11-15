@@ -12,6 +12,7 @@ from pathlib import Path
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
+from .collection_lower_v02 import normalize_bound, ordered_end, copy_range
 
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None):
@@ -226,11 +227,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript array method receiver')
             arguments=node.get('arguments',[])
             if method=='slice':
-                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array slice bounds')
-                element=kind.split(':')[1];length=ident();result=ident();zero=ident();one=ident();index=ident();final=ident();test=ident();value=ident();next_index=ident()
-                region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'arrayNew','id':result,'element':{'kind':'dynamic' if element=='text' else element},'length':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':index,'right':length}],'test':test,'body':[{'op':'arrayLoad','id':value,'array':array,'index':index},{'op':'arrayStore','array':result,'index':index,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]}]);return result,kind
+                if len(arguments)>2 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript array slice bounds')
+                bounds=[expression(arg,region,scope,depth+1) for arg in arguments]
+                if any(t!='i32' for _,t in bounds): fail('UNSUPPORTED_FEATURE','JavaScript array slice bound type')
+                element=kind.split(':')[1];length=ident();zero=ident();region.extend([{'op':'arrayLength','id':length,'array':array},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'}])
+                start=normalize_bound(region,ident,bounds[0][0],'i32',length) if bounds else zero
+                end=normalize_bound(region,ident,bounds[1][0],'i32',length) if len(bounds)>1 else length;end=ordered_end(region,ident,start,end)
+                result,_=copy_range(region,ident,array,{'kind':'dynamic' if element=='text' else element},start,end)
+                return result,kind if not bounds else 'array:'+element+':0'
             if method in ('pop','shift'):
-                if arguments: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments')
+                if arguments or int(kind.split(':')[2])<1: fail('UNSUPPORTED_FEATURE','JavaScript array removal arguments or empty result')
                 pending=[fn['body']];pops=0
                 while pending:
                     item=pending.pop()
