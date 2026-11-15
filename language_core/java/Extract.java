@@ -141,6 +141,15 @@ class Extract {
     if(t instanceof BinaryTree b && Set.of(Tree.Kind.PLUS,Tree.Kind.MINUS,Tree.Kind.MULTIPLY,Tree.Kind.DIVIDE,Tree.Kind.EQUAL_TO,Tree.Kind.LESS_THAN,Tree.Kind.CONDITIONAL_AND,Tree.Kind.CONDITIONAL_OR).contains(t.getKind())) return constructorExpression(new TreePath(path,b.getLeftOperand()),depth+1) && constructorExpression(new TreePath(path,b.getRightOperand()),depth+1);
     return false;
   }
+  static boolean superArgument(TreePath path,int depth) {
+    if(depth>64) return false;Tree t=path.getLeaf();
+    if(t instanceof LiteralTree) return true;
+    if(t instanceof IdentifierTree) return visibleVariables.contains(trees.getElement(path));
+    if(t instanceof ParenthesizedTree p) return superArgument(new TreePath(path,p.getExpression()),depth+1);
+    if(t instanceof UnaryTree u && (u.getKind()==Tree.Kind.LOGICAL_COMPLEMENT || u.getKind()==Tree.Kind.UNARY_MINUS)) return superArgument(new TreePath(path,u.getExpression()),depth+1);
+    if(t instanceof BinaryTree b && Set.of(Tree.Kind.PLUS,Tree.Kind.MINUS,Tree.Kind.MULTIPLY,Tree.Kind.DIVIDE,Tree.Kind.EQUAL_TO,Tree.Kind.LESS_THAN,Tree.Kind.CONDITIONAL_AND,Tree.Kind.CONDITIONAL_OR).contains(t.getKind())) return superArgument(new TreePath(path,b.getLeftOperand()),depth+1) && superArgument(new TreePath(path,b.getRightOperand()),depth+1);
+    return false;
+  }
   static String expression(TreePath path, int depth) {
     if(depth>64) throw new IllegalArgumentException("expression depth");
     Tree t=path.getLeaf(); String ty=type(path);
@@ -509,7 +518,6 @@ class Extract {
       Set<String> hierarchy=new HashSet<>(inheritance.keySet());hierarchy.addAll(inheritance.values());
       for(String name:hierarchy) {
         ClassTree clsNode=nestedClasses.get(name);
-        if(constructors.containsKey(clsNode) && !constructors.get(clsNode).getParameters().isEmpty()) throw new IllegalArgumentException("Java inheritance constructor parameters");
         for(Tree member:clsNode.getMembers()) {
           if(member instanceof MethodTree method && !method.getName().contentEquals("<init>") && !method.getModifiers().getFlags().contains(Modifier.STATIC) && !method.getModifiers().getFlags().contains(Modifier.PUBLIC)) throw new IllegalArgumentException("Java inheritance method visibility");
         }
@@ -526,7 +534,7 @@ class Extract {
           fields.add("{\"name\":"+q(element.getSimpleName().toString())+",\"type\":"+q(ft)+"}");
         }
         StringJoiner initializers=new StringJoiner(",","[","]");
-        StringJoiner constructorParams=new StringJoiner(",","[","]");
+        StringJoiner constructorParams=new StringJoiner(",","[","]");StringJoiner superArgs=new StringJoiner(",","[","]");
         visibleVariables=new HashSet<>();
         for(Tree member:nested.getMembers()) {
           if(member instanceof VariableTree field && !field.getModifiers().getFlags().contains(Modifier.STATIC) && field.getInitializer()!=null) {
@@ -555,7 +563,16 @@ class Extract {
           }
           int constructorIndex=0;
           for(StatementTree line:constructorStatements.get(nested)) {
-            if(hierarchy.contains(entry.getKey()) && constructorIndex++==0 && line instanceof ExpressionStatementTree superLine && superLine.getExpression() instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree name && name.getName().contentEquals("super") && call.getArguments().isEmpty() && call.getTypeArguments().isEmpty()) continue;
+            if(constructorIndex++==0 && line instanceof ExpressionStatementTree superLine && superLine.getExpression() instanceof MethodInvocationTree call && call.getMethodSelect() instanceof IdentifierTree name && name.getName().contentEquals("super") && call.getTypeArguments().isEmpty()) {
+              TreePath ep=new TreePath(bp,superLine);TreePath cp2=new TreePath(ep,call);Element target=trees.getElement(cp2);
+              if(!(target instanceof ExecutableElement method) || !method.getEnclosingElement().toString().equals(instanceOwner.getSuperclass().toString()) || call.getArguments().size()!=method.getParameters().size()) throw new IllegalArgumentException("super constructor binding");
+              for(int i=0;i<call.getArguments().size();i++) {
+                TreePath arg=new TreePath(cp2,call.getArguments().get(i));
+                if(!superArgument(arg,0) || !type(arg).equals(method.getParameters().get(i).asType().toString())) throw new IllegalArgumentException("super constructor argument");
+                superArgs.add(expression(arg,0));
+              }
+              continue;
+            }
             if(!(line instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree assignment)) throw new IllegalArgumentException("constructor statement");
             ExpressionTree field=assignment.getVariable();
             if(!(field instanceof IdentifierTree) && !(field instanceof MemberSelectTree select && select.getExpression() instanceof IdentifierTree receiver && receiver.getName().contentEquals("this"))) throw new IllegalArgumentException("constructor field receiver");
@@ -564,7 +581,7 @@ class Extract {
             initializers.add("{\"field\":"+q(variable.getSimpleName().toString())+",\"expression\":"+expression(value,0)+"}");
           }
         }
-        classes.add("{\"name\":"+q(entry.getKey())+",\"parent\":"+(inheritance.containsKey(entry.getKey())?q(inheritance.get(entry.getKey())):"null")+",\"fields\":"+fields+",\"constructorParams\":"+constructorParams+",\"initializers\":"+initializers+"}");
+        classes.add("{\"name\":"+q(entry.getKey())+",\"parent\":"+(inheritance.containsKey(entry.getKey())?q(inheritance.get(entry.getKey())):"null")+",\"fields\":"+fields+",\"constructorParams\":"+constructorParams+",\"superArgs\":"+superArgs+",\"initializers\":"+initializers+"}");
       }
       instanceOwner=null; owner=entryOwner;
       StringJoiner methods=new StringJoiner(",","[","]");

@@ -76,7 +76,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='text': return {'kind':'text','nullable':True}
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
         return {'kind':kind}
-    classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])};class_constructor_params={item['name']:item.get('constructorParams',[]) for item in parsed.get('classes',[])}
+    classes=[];class_fields={};class_initializers={item['name']:item['initializers'] for item in parsed.get('classes',[])};class_constructor_params={item['name']:item.get('constructorParams',[]) for item in parsed.get('classes',[])};class_super_args={item['name']:item.get('superArgs',[]) for item in parsed.get('classes',[])}
     class_parents={item['name']:item.get('parent') for item in parsed.get('classes',[])}
     def is_subclass(child,parent):
         seen=set()
@@ -96,7 +96,6 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         active.add(name);item=records[name];parent=item.get('parent');fields={}
         if parent:
             build_layout(parent,active);fields.update(class_fields[parent])
-            class_initializers[name]=class_initializers[parent]+class_initializers[name]
         for field in item['fields']:
             if field['name'] in fields: fail('UNSUPPORTED_FEATURE','Java inherited field shadowing')
             fields[field['name']]=mapping[field['type']]
@@ -184,8 +183,18 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 value=ident();default=False if t=='bool' else None if t=='text' or t.startswith(('ref:','array:')) else '0'
                 region.append({'op':'const','id':value,'type':descriptor(t),'value':default});fields[name]=value
             result=ident();region.append({'op':'alloc','id':result,'class':class_ids[x['type']],'fields':fields});nonnull_ids.add(result);constructor_scope['@this']=(result,typ)
-            for initializer in class_initializers[x['type']]:
-                value,_=expression(initializer['expression'],region,constructor_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
+            def initialize_class(name,current_scope,level=0):
+                if level>64: fail('RESOURCE_LIMIT','Java constructor depth')
+                parent=class_parents.get(name)
+                if parent:
+                    values=[expression(arg,region,current_scope,depth+1) for arg in class_super_args[name]];parameters=class_constructor_params[parent]
+                    if len(values)!=len(parameters) or any(t!=mapping[p['type']] for (_,t),p in zip(values,parameters)): fail('INVALID_PROGRAM','Java super constructor arguments')
+                    parent_scope=dict(scope);parent_scope['@this']=(result,typ);parent_scope.update({p['name']:value for p,value in zip(parameters,values)})
+                    initialize_class(parent,parent_scope,level+1)
+                elif class_super_args[name]: fail('UNSUPPORTED_FEATURE','external Java super constructor arguments')
+                for initializer in class_initializers[name]:
+                    value,_=expression(initializer['expression'],region,current_scope,depth+1);region.append({'op':'store','object':result,'field':initializer['field'],'value':value})
+            initialize_class(x['type'],constructor_scope)
             return result,typ
         if kind=='load':
             obj,obj_type=expression(x['object'],region,scope,depth+1)
