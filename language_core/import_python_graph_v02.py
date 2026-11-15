@@ -97,9 +97,22 @@ def import_python_graph(manifest,sources,*,program_id=None):
     if entry not in functions or entry[1].startswith('_'): fail('UNRESOLVED_BINDING','Python public entry')
     global_encoded={(module,name):'g_'+hashlib.sha256((module+'\0'+name).encode('utf-8')).hexdigest() for module,items in globals_by_module.items() for name in items}
     global_bindings={global_encoded[(module,name)]:binding for module,items in globals_by_module.items() for name,binding in items.items()}
-    rewritten=[]
-    for key,original in sorted(classes.items()):
-        cls=copy.deepcopy(original);cls.name=class_encoded[key];rewritten.append(cls)
+    rewritten=[];class_visiting=set();class_done=set()
+    def add_class(key):
+        if key in class_done: return
+        if key in class_visiting: fail('UNSUPPORTED_FEATURE','Python class inheritance cycle')
+        class_visiting.add(key);module,name=key;original=classes[key];cls=copy.deepcopy(original);cls.name=class_encoded[key]
+        if cls.bases:
+            if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name): fail('UNSUPPORTED_FEATURE','Python base class binding')
+            alias=cls.bases[0].id;base=bindings[module].get(alias,(module,alias))
+            if base not in classes: fail('UNRESOLVED_BINDING','Python base class')
+            prior=trees[module].body[:trees[module].body.index(original)]
+            if base[0]==module:
+                if classes[base] not in prior: fail('UNRESOLVED_BINDING','Python base initialized later')
+            elif not any(isinstance(item,ast.ImportFrom) and item.module==base[0] and any((a.asname or a.name)==alias and a.name==base[1] for a in item.names) for item in prior): fail('UNRESOLVED_BINDING','Python base imported later')
+            add_class(base);cls.bases=[ast.Name(id=class_encoded[base],ctx=ast.Load())]
+        rewritten.append(cls);class_visiting.remove(key);class_done.add(key)
+    for key in sorted(classes): add_class(key)
     for (module,name),original in sorted(functions.items()):
         fn=copy.deepcopy(original);local={a.arg for a in fn.args.args};declared=set()
         for node in ast.walk(fn):

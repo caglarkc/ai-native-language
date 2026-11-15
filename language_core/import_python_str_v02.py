@@ -42,7 +42,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if kind.startswith('list:'): return {'kind':'array','element':descriptor(kind[5:]),'nullable':False}
         return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     for cls in class_nodes:
-        if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.bases or cls.keywords or cls.decorator_list or not cls.body or any(not isinstance(x,ast.FunctionDef) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python class form')
+        if cls.name in class_specs or cls.name in ('len','str','int','bool','float') or cls.keywords or cls.decorator_list: fail('UNSUPPORTED_FEATURE','Python class form')
+        if cls.bases:
+            if len(cls.bases)!=1 or not isinstance(cls.bases[0],ast.Name) or cls.bases[0].id not in class_specs or len(cls.body)!=1 or not isinstance(cls.body[0],ast.Pass): fail('UNSUPPORTED_FEATURE','Python inheritance form')
+            parent=class_specs[cls.bases[0].id];methods={}
+            for method in parent['method_sources']:
+                generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
+            class_specs[cls.name]={'id':ident(),'params':parent['params'],'fields':parent['fields'],'methods':methods,'method_sources':parent['method_sources']}
+            continue
+        if not cls.body or any(not isinstance(x,ast.FunctionDef) for x in cls.body): fail('UNSUPPORTED_FEATURE','Python class form')
         constructors=[x for x in cls.body if x.name=='__init__']
         if len(constructors)!=1: fail('UNSUPPORTED_FEATURE','Python constructor required')
         init=constructors[0];args=init.args
@@ -59,7 +67,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if method is init: continue
             if method.name.startswith('__') or method.name in methods or method.name in fields or not method.args.args or method.args.args[0].arg!='self' or method.args.args[0].annotation is not None: fail('UNSUPPORTED_FEATURE','Python method form')
             generated='_p_method_'+ident();methods[method.name]=generated;method_owners[generated]=cls.name;fn=copy.deepcopy(method);fn.name=generated;nodes.append(fn)
-        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'methods':methods}
+        class_specs[cls.name]={'id':ident(),'params':[(x.arg,param_types[x.arg]) for x in params],'fields':fields,'methods':methods,'method_sources':[x for x in cls.body if x is not init]}
     exception_names={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError'}
     if (exception_names | set(class_specs)).intersection(global_bindings) or exception_names.intersection(class_specs): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
     signatures={};names=set()
