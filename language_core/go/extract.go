@@ -60,24 +60,10 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         return map[string]any{"kind":"call","type":t,"callee":callee,"args":args}
     }; reject();return nil
 }
-func returns(s ast.Stmt) bool {
-    switch n:=s.(type) {
-    case *ast.ReturnStmt: return true
-    case *ast.BlockStmt: return len(n.List)>0 && returns(n.List[len(n.List)-1])
-    case *ast.IfStmt: return n.Else!=nil && returns(n.Body) && returns(n.Else)
-    }; return false
-}
 func (e *extractor) sequence(items []ast.Stmt,depth int) map[string]any {
     if depth>64 { reject() }
     out:=[]map[string]any{}
-    for i,item:=range items {
-        if branch,ok:=item.(*ast.IfStmt); ok && branch.Else==nil {
-            if branch.Init!=nil || !returns(branch.Body) || i+1>=len(items) { reject() }
-            out=append(out,map[string]any{"kind":"if","condition":e.expr(branch.Cond,0),"then":e.stmt(branch.Body,depth+1),"else":e.sequence(items[i+1:],depth+1)})
-            return map[string]any{"kind":"sequence","items":out}
-        }
-        out=append(out,e.stmt(item,depth+1))
-    }
+    for _,item:=range items { out=append(out,e.stmt(item,depth+1)) }
     return map[string]any{"kind":"sequence","items":out}
 }
 func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
@@ -88,7 +74,8 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
     case *ast.ReturnStmt:
         if len(n.Results)!=1 { reject() };return map[string]any{"kind":"return","value":e.expr(n.Results[0],0)}
     case *ast.IfStmt:
-        if n.Init!=nil || n.Else==nil { reject() };return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":e.stmt(n.Else,depth+1)}
+        if n.Init!=nil { reject() };otherwise:=map[string]any{"kind":"sequence","items":[]map[string]any{}};if n.Else!=nil { otherwise=e.stmt(n.Else,depth+1) }
+        return map[string]any{"kind":"if","condition":e.expr(n.Cond,0),"then":e.stmt(n.Body,depth+1),"else":otherwise}
     case *ast.DeclStmt:
         decl,ok:=n.Decl.(*ast.GenDecl); if !ok || decl.Tok!=token.VAR || len(decl.Specs)!=1 { reject() }
         spec,ok:=decl.Specs[0].(*ast.ValueSpec); if !ok || len(spec.Names)!=1 || len(spec.Values)!=1 || spec.Names[0].Name=="_" { reject() }
