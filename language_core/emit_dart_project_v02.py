@@ -44,16 +44,19 @@ def emit_dart_project(collection):
     for module in collection['modules']:
         for entry in module['exports']:
             own,_=materialize(entry['program']);classes.update(own)
-    api=['Object? _objectFieldValue(String kind,Object? value) { if(kind=="bool" && value is bool) return value; if(kind=="i32" && value is int && value>=-2147483648 && value<=2147483647) return value; if(kind=="i64" && value is int) return value; if(kind=="bigint" && value is BigInt) return _big(value); if(kind=="f64" && value is F64) return value; if(kind=="unicode" && value is List<int> && value.length<=1000000 && value.every((x)=>x>=0 && x<=1114111)) return List<int>.unmodifiable(value); throw ArgumentError("invalid object field"); }', 'ObjectHandle newObject(ProjectState state,String kind,Map<String,Object?> fields) {']
+    tags=', '.join(dart(repr(Type(k)))+': '+dart(k) for k in ('bool','i32','i64','bigint','f64','unicode'))
+    kinds=', '.join(dart(k)+': '+dart(repr(Type(k))) for k in ('bool','i32','i64','bigint','f64','unicode'))
+    api=['Object? _objectFieldValue(String kind,Object? value) { if(kind=="dynamic") { final tags=<String,String>{'+tags+'}; if(value is! Dynamic || !tags.containsKey(value.tag)) throw ArgumentError("invalid dynamic value"); return Dynamic(value.tag,_objectFieldValue(tags[value.tag]!,value.value)); } if(kind=="bool" && value is bool) return value; if(kind=="i32" && value is int && value>=-2147483648 && value<=2147483647) return value; if(kind=="i64" && value is int) return value; if(kind=="bigint" && value is BigInt) return _big(value); if(kind=="f64" && value is F64) return value; if(kind=="unicode" && value is List<int> && value.length<=1000000 && value.every((x)=>x>=0 && x<=1114111)) return List<int>.unmodifiable(value); throw ArgumentError("invalid object field"); }', 'ObjectHandle newObject(ProjectState state,String kind,Map<String,Object?> fields) {']
     for cid,fields in sorted(classes.items()):
         if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
         keys=', '.join(dart(name) for name in fields);checks=', '.join(dart(name)+': _objectFieldValue('+dart(t.kind)+',fields['+dart(name)+'])' for name,t in fields.items())
         api.append('  if(kind=='+dart(cid)+') { if(fields.length!='+str(len(fields))+' || !fields.keys.toSet().containsAll(<String>{'+keys+'})) throw ArgumentError("invalid object fields"); return ObjectHandle._(state.heap,state.heap.allocate(kind,<String,Object?>{'+checks+'})); }')
     api.extend(['  throw ArgumentError("unsupported object class");','}', 'Map<String,Object?> objectFields(ProjectState state,ObjectHandle handle) { if(!identical(state.heap,handle._owner)) throw ArgumentError("invalid object handle"); return Map.unmodifiable(handle._value.fields); }'])
+    api.append('Dynamic dynamicValue(String kind,Object? value) { final tags=<String,String>{'+kinds+'}; if(!tags.containsKey(kind)) throw ArgumentError("invalid dynamic kind"); return Dynamic(tags[kind]!,_objectFieldValue(kind,value)); }')
     api.append('String _listKind(String kind) {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
-        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64') or length!=Type('i32'): continue
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
         api.append('  if(kind=='+dart(cid)+') return '+dart(data.element.kind)+';')
     api.extend(['  throw ArgumentError("unsupported list class");','}',
       'ObjectHandle newList(ProjectState state,String kind,List<Object?> items) { final element=_listKind(kind); final checked=items.map((v)=>_objectFieldValue(element,v)).toList(); final h=state.heap; if(h.sequence+2>10000 || h.elements+checked.length>1000000 || h.events.length+checked.length+2>100000) throw StateError("RESOURCE_LIMIT"); final data=h.arrayNew(element,checked.length); for(var i=0;i<checked.length;i++) { h.arrayStore(data,i,checked[i]); } return ObjectHandle._(h,h.allocate(kind,{"data":data,"length":checked.length})); }',
