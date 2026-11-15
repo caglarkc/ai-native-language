@@ -1,5 +1,6 @@
 """Experimental Lua multi-entry source using one shared project heap."""
 import hashlib
+import copy
 from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -11,12 +12,21 @@ from .values_v02 import Type
 def emit_lua_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
+    merged={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            for cls in entry['program']['classes']:
+                old=merged.get(cls['id'])
+                if old is not None and old!=cls: fail('INCOMPATIBLE_BUNDLE','shared class representation')
+                merged[cls['id']]=copy.deepcopy(cls)
+    shared_classes=[merged[key] for key in sorted(merged)]
     manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
             if public in names.values(): fail('CONFLICT','public entry name collision')
-            source=emit_lua(entry['program'],global_manifest=manifest);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
+            source=emit_lua(program,global_manifest=manifest);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -58,10 +68,16 @@ def emit_lua_project(collection):
       'local function dictionaryItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.dictionaries[handle.value] then error("invalid handle") end; local d=handle.value; local out={}; for i=0,d.n-1 do local key=state.heap:dict_key_at(d,i); local value=state.heap:dict_get(d,key); if state.heap.objects[value] then value={owner=state.heap,value=value} else value=_owned_project_value(state,d.kind,value) end; out[#out+1]={key,value} end; return out end'])
     api.extend(['local function newArray(state,kind,items) if not ({bool=true,i32=true,i64=true,f64=true,dynamic=true})[kind] or type(items)~="table" or #items>1000000 then error("invalid array") end; local count=0; for k in pairs(items) do if math.type(k)~="integer" or k<1 or k>#items then error("invalid array") end; count=count+1 end; if count~=#items then error("invalid array") end; local checked={}; for i=1,#items do checked[i]=_owned_project_value(state,kind,items[i]) end; local h=state.heap; if h.sequence+1>10000 or h.elements+#checked>1000000 or #h.events+#checked+1>100000 then error("RESOURCE_LIMIT") end; local a=h:array_new(kind,#checked); for i,v in ipairs(checked) do h:array_store(a,i-1,v) end; return {owner=h,value=a} end',
       'local function arrayItems(state,handle) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.arrays[handle.value] then error("invalid array handle") end; local a=handle.value; local out={}; for i=1,a.n do out[i]=_owned_project_value(state,a.kind,a.values[i]) end; return out end'])
+    api.extend(['local function arrayAddress(state,handle,kind,offset) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.arrays[handle.value] or handle.value.kind~=kind or not ({bool=true,i32=true,i64=true})[kind] or math.type(offset)~="integer" then error("invalid address input") end; return {owner=state.heap,value=state.heap:address_array(handle.value,offset)} end',
+      'local function fieldAddress(state,handle,field) if type(handle)~="table" or handle.owner~=state.heap or not state.heap.objects[handle.value] then error("invalid object handle") end; return {owner=state.heap,value=state.heap:address_field(handle.value,field)} end',
+      'local function addressRead(state,handle,kind) if type(handle)~="table" or handle.owner~=state.heap or not state.heap:address_is(handle.value,kind) then error("invalid address handle") end; return state.heap:address_load(handle.value) end',
+      'local function addressWrite(state,handle,kind,value) if type(handle)~="table" or handle.owner~=state.heap or not state.heap:address_is(handle.value,kind) then error("invalid address handle") end; state.heap:address_store(handle.value,_project_value(kind,value)) end',
+      'local function addressAdvance(state,handle,kind,delta) if type(handle)~="table" or handle.owner~=state.heap or not state.heap:address_is(handle.value,kind) or math.type(delta)~="integer" then error("invalid address handle") end; return {owner=state.heap,value=state.heap:address_add(handle.value,delta)} end',
+      'local function invalidateAddress(state,handle,kind) if type(handle)~="table" or handle.owner~=state.heap or not state.heap:address_is(handle.value,kind) then error("invalid address handle") end; local a=state.heap:address_check(handle.value); state.heap:address_invalidate(a.base) end'])
     startup=[]
     for step in collection.get('initializers',[]):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
         startup.append('local r=_entry_'+entry+'.run(p); if r.kind~="return" then if type(r.value)=="table" then error({kind=r.value.type,payload=r.value},0) else error({kind=r.value},0) end end;')
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() local p=_entry_'+first+'.newProject({'+', '.join(values)+'}); '+ ' '.join(startup)+' return p end','newArray=newArray','arrayItems=arrayItems','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() local p=_entry_'+first+'.newProject({'+', '.join(values)+'}); '+ ' '.join(startup)+' return p end','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=_entry_'+public.removeprefix('run_')+'.run')
     return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':names,'status':'unverified'}
