@@ -17,7 +17,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None)
+    if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
+    if any(op['op']=='input' and op['type'].kind in ('ref','dict') and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','R nullable handle input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '.v'+key
@@ -94,7 +96,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='dynamicBox': t=Type('dynamic');expr='list(tag='+text(repr(scope[op['value']]))+', value='+v(op['value'])+')'
             elif k=='dynamicIs': t=Type('bool');expr='identical('+v(op['value'])+'$tag, '+text(repr(op['type']))+')'
             elif k=='dynamicUnbox': t=op['type'];expr='.dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
-            elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new()'
+            elif k=='dictNew': t=Type('dict',element=op['element']);expr='.dict_new('+text(op['element'].kind)+')'
             elif k=='dictLength': t=Type('i32');expr='.dict_length('+v(op['dict'])+')'
             elif k=='dictKeyAt': t=Type('unicode');expr='.dict_key_at('+v(op['dict'])+', '+v(op['index'])+')'
             elif k=='dictContains': t=Type('bool');expr='.dict_contains('+v(op['dict'])+', '+v(op['key'])+')'
@@ -202,7 +204,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             else:
                 upper=255 if kind=='bytes' else 65535 if kind=='text' else 1114111;condition='!is.integer(value) || length(value)>1000000L || anyNA(value) || any(value<0L | value>'+str(upper)+'L)'
             lines.extend(['      if('+condition+') stop("invalid global"); return(value)','    }'])
-        lines.extend(['    stop("unknown global")','  }', '  .new_project <- function(initial) { if(!is.list(initial) || length(initial)!='+str(len(global_manifest['globals']))+'L) stop("invalid globals"); p <- new.env(parent=emptyenv()); p$contract <- '+text(contract)+'; p$globals <- new.env(parent=emptyenv()); p$heap <- new.env(parent=emptyenv()); p$heap$sequence <- 0L; p$heap$elements <- 0L; p$heap$key_units <- 0L; p$heap$events <- list()'])
+        lines.extend(['    stop("unknown global")','  }', '  .new_project <- function(initial) { if(!is.list(initial) || length(initial)!='+str(len(global_manifest['globals']))+'L) stop("invalid globals"); p <- new.env(parent=emptyenv()); p$contract <- '+text(contract)+'; p$globals <- new.env(parent=emptyenv()); p$heap <- new.env(parent=emptyenv()); p$heap$sequence <- 0L; p$heap$elements <- 0L; p$heap$key_units <- 0L; p$heap$events <- list(); p$heap$objects <- list(); p$heap$dictionaries <- list()'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    if(!('+name+' %in% names(initial))) stop("missing global"); assign('+name+',.global_check('+name+',initial[['+name+']]),envir=p$globals)')
         lines.extend(['    p','  }'])
@@ -217,6 +219,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             lines.append('    if(!('+permission+' %in% .effect_permissions) || !is.raw(.effect_artifacts[['+symbol+']]) || as.character(openssl::sha256(.effect_artifacts[['+symbol+']]))!='+digest+' || !is.function(.effect_adapters[['+symbol+']])) stop("invalid effect binding"); .effects[['+symbol+']] <- .effect_adapters[['+symbol+']]')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
+        if t.kind in ('ref','dict'): continue
         if t.kind=='f64': condition='!is.raw('+arg+') || length('+arg+')!=8L'
         elif t.kind=='bigint': condition='!inherits('+arg+', "bigz") || length('+arg+')!=1L || nchar(as.character(abs('+arg+')),type="bytes")>4096L'
         elif t.kind=='bool': condition='!is.logical('+arg+') || length('+arg+')!=1L || is.na('+arg+')'
@@ -228,15 +231,22 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         lines.append('    if ('+condition+') stop("invalid input")')
     if global_manifest is not None:
         lines.append('    if(!is.environment(.project) || !identical(.project$contract,'+text(contract)+')) stop("invalid project"); .heap <- .project$heap; .event_start <- length(.heap$events)')
-    else: lines.append('    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$key_units <- 0L; .heap$events <- list()')
+    else: lines.append('    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$key_units <- 0L; .heap$events <- list(); .heap$objects <- list(); .heap$dictionaries <- list()')
+    for i,op in enumerate(inputs):
+        t=op['type'];arg=args[i]
+        if t.kind=='ref':
+            allowed=[cid for cid in classes if t.nominal in classes.mro[cid]]
+            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$objects[[as.character('+arg+'$value$id)]],'+arg+'$value) || !('+arg+'$value$kind %in% c('+', '.join(text(cid) for cid in allowed)+'))) stop("invalid object handle"); '+arg+' <- '+arg+'$value')
+        elif t.kind=='dict':
+            lines.append('    if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$dictionaries[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(t.element.kind)+')) stop("invalid dictionary handle"); '+arg+' <- '+arg+'$value')
     lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    .object_class <- function(o) { if(is.null(o)) .throw("java.lang.NullPointerException"); o$kind }',
-           '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; o$kind <- kind; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
+           '    .allocate <- function(kind,keys,values) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- .heap$sequence; .heap$objects[[as.character(o$id)]] <- o; o$kind <- kind; o$fields <- new.env(parent=emptyenv()); for(i in seq_along(keys)) assign(keys[[i]],values[[i]],envir=o$fields); .log(list("allocate",o$id,kind)); o }',
            '    .load <- function(o,f) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("load",o$id,f)); get(f,envir=o$fields,inherits=FALSE) }',
            '    .store <- function(o,f,v) { if(is.null(o)) .throw("java.lang.NullPointerException"); .log(list("store",o$id,f)); assign(f,v,envir=o$fields); invisible(NULL) }',
            '    .dict_key <- function(k) paste0("k",paste(k,collapse=","))',
-           '    .dict_new <- function() { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; d <- new.env(parent=emptyenv()); d$id <- .heap$sequence; d$values <- new.env(parent=emptyenv()); d$order <- character(0); d$n <- 0L; .log(list("dict_new",d$id)); d }',
+           '    .dict_new <- function(kind) { if(.heap$sequence>=10000L) stop("RESOURCE_LIMIT"); .heap$sequence <- .heap$sequence+1L; d <- new.env(parent=emptyenv()); d$id <- .heap$sequence; d$kind <- kind; .heap$dictionaries[[as.character(d$id)]] <- d; d$values <- new.env(parent=emptyenv()); d$order <- character(0); d$n <- 0L; .log(list("dict_new",d$id)); d }',
            '    .dict_length <- function(d) { if(is.null(d)) .throw("java.lang.NullPointerException"); .log(list("dict_length",d$id)); gmp::as.bigz(d$n) }',
            '    .dict_key_at <- function(d,i) { if(is.null(d)) .throw("java.lang.NullPointerException"); if(i<0 || i>=d$n) .throw("python.IndexError"); j <- as.integer(i)+1L; .log(list("dict_key_at",d$id,j-1L)); key <- substring(d$order[[j]],2L); if(!nzchar(key)) integer(0) else as.integer(strsplit(key,",",fixed=TRUE)[[1L]]) }',
            '    .dict_contains <- function(d,k) { if(is.null(d)) .throw("java.lang.NullPointerException"); .log(list("dict_contains",d$id,k)); exists(.dict_key(k),envir=d$values,inherits=FALSE) }',
@@ -256,7 +266,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'      '));lines.append('      NULL');lines.append('    }')
     lines.append('    .execute <- function() {');lines.extend(lower(instructions,{},'      '));lines.append('      NULL');lines.append('    }')
-    lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=if(is.null(e$payload)) e$kind else e$payload))', '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
+    lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=if(is.null(e$payload)) e$kind else e$payload))', ('    if(result$kind=="return" && is.environment(result$value) && ((!is.null(result$value$id) && identical(.heap$objects[[as.character(result$value$id)]],result$value)) || (!is.null(result$value$id) && identical(.heap$dictionaries[[as.character(result$value$id)]],result$value)))) result$value <- list(owner=.heap,value=result$value)' if global_manifest is not None else '    # no project handles'), '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
     if global_manifest is not None:
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project)') for line in lines]
     import re

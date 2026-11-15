@@ -4,6 +4,8 @@ from .codec import fail
 from .multi_project_v02 import validate_collection,validate_shared_classes
 from .shared_project_v02 import decode_initial_state
 from .emit_r_v02 import emit_r
+from .schema_v02 import materialize
+from .values_v02 import Type
 
 
 def emit_r_project(collection):
@@ -25,6 +27,31 @@ def emit_r_project(collection):
         elif kind in ('i32','i64','bigint'): expression='gmp::as.bigz("'+str(value)+'")'
         else: fail('UNSUPPORTED_FEATURE','R project global initializer')
         values.append(expression)
-    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+')))']
+    def r(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
+    classes={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            own,_=materialize(entry['program']);classes.update(own)
+    kinds=('bool','i32','i64','bigint','f64','unicode');tagkeys=', '.join(r(repr(Type(k))) for k in kinds);tagvalues=', '.join(r(k) for k in kinds)
+    api=['  .project_value <- function(kind,value) { if(kind=="dynamic") { tags <- setNames(c('+tagvalues+'),c('+tagkeys+')); if(!is.list(value) || is.null(value$tag) || is.null(tags[[value$tag]])) stop("invalid dynamic"); return(list(tag=value$tag,value=.project_value(tags[[value$tag]],value$value))) }; if(kind=="bool") { if(!is.logical(value) || length(value)!=1L || is.na(value)) stop("invalid value") } else if(kind=="i32" || kind=="i64" || kind=="bigint") { if(!inherits(value,"bigz") || length(value)!=1L) stop("invalid value"); if(kind=="bigint" && nchar(as.character(abs(value)),type="bytes")>4096L) stop("RESOURCE_LIMIT"); if(kind!="bigint") { bits <- if(kind=="i32") 32L else 64L; if(value < -(gmp::as.bigz(2)^(bits-1L)) || value >= gmp::as.bigz(2)^(bits-1L)) stop("invalid value") } } else if(kind=="f64") { if(!is.raw(value) || length(value)!=8L) stop("invalid value") } else if(kind=="unicode") { if(!is.integer(value) || length(value)>1000000L || anyNA(value) || any(value<0L | value>1114111L)) stop("invalid value") } else stop("unsupported value kind"); value }',
+      '  dynamicValue <- function(kind,value) { tags <- setNames(c('+tagkeys+'),c('+tagvalues+')); if(is.null(tags[[kind]])) stop("invalid dynamic kind"); list(tag=tags[[kind]],value=.project_value(kind,value)) }',
+      '  .project_log <- function(h,event) { if(length(h$events)>=100000L) stop("RESOURCE_LIMIT"); h$events[[length(h$events)+1L]] <- event }',
+      '  .project_alloc <- function(h,kind,fields) { if(h$sequence>=10000L) stop("RESOURCE_LIMIT"); h$sequence <- h$sequence+1L; o <- new.env(parent=emptyenv()); o$id <- h$sequence; o$kind <- kind; o$fields <- new.env(parent=emptyenv()); for(k in names(fields)) assign(k,fields[[k]],envir=o$fields); h$objects[[as.character(o$id)]] <- o; .project_log(h,list("allocate",o$id,kind)); list(owner=h,value=o) }',
+      '  newObject <- function(state,kind,fields) { if(!is.environment(state) || !is.list(fields)) stop("invalid object")']
+    for cid,fields in sorted(classes.items()):
+        if any(t.kind not in kinds or t.nullable for t in fields.values()): continue
+        keys=', '.join(r(name) for name in fields);checks='; '.join('out[['+r(name)+']] <- .project_value('+r(t.kind)+',fields[['+r(name)+']])' for name,t in fields.items())
+        api.append('    if(identical(kind,'+r(cid)+')) { if(length(fields)!='+str(len(fields))+'L || !setequal(names(fields),c('+keys+'))) stop("invalid fields"); out <- list(); '+(checks+'; ' if checks else '')+'return(.project_alloc(state$heap,kind,out)) }')
+    api.extend(['    stop("unsupported object class")','  }', '  objectFields <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$objects[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); as.list(handle$value$fields,all.names=TRUE) }', '  .list_kind <- function(kind) {'])
+    for cid,fields in sorted(classes.items()):
+        data=fields.get('data');length=fields.get('length')
+        if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
+        api.append('    if(identical(kind,'+r(cid)+')) return('+r(data.element.kind)+')')
+    api.extend(['    stop("unsupported list class")','  }',
+      '  newList <- function(state,kind,items) { element <- .list_kind(kind); if(!is.list(items)) stop("invalid list"); checked <- lapply(items,function(v) .project_value(element,v)); h <- state$heap; n <- length(checked); if(h$sequence+2L>10000L || h$elements+n>1000000L || length(h$events)+n+2L>100000L) stop("RESOURCE_LIMIT"); h$sequence <- h$sequence+1L; a <- new.env(parent=emptyenv()); a$id <- h$sequence; a$values <- checked; h$elements <- h$elements+n; .project_log(h,list("array_new",a$id,n)); for(i in seq_along(checked)) .project_log(h,list("array_store",a$id,i-1L)); .project_alloc(h,kind,list(data=a,length=gmp::as.bigz(n))) }',
+      '  listItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$objects[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); o <- handle$value; .list_kind(o$kind); data <- get("data",o$fields); n <- get("length",o$fields); if(!is.environment(data) || n!=length(data$values)) stop("invalid list"); data$values }',
+      '  newDictionary <- function(state,kind,entries) { if(!(kind %in% c("bool","i32","i64","bigint","f64","unicode","dynamic")) || !is.list(entries)) stop("invalid dictionary"); checked <- lapply(entries,function(pair) { if(!is.list(pair) || length(pair)!=2L) stop("invalid entry"); list(.project_value("unicode",pair[[1L]]),.project_value(kind,pair[[2L]])) }); units <- sum(vapply(checked,function(pair) length(pair[[1L]]),integer(1))); h <- state$heap; n <- length(checked); if(h$sequence+1L>10000L || h$elements+n>1000000L || h$key_units+units>1000000L || length(h$events)+n+1L>100000L) stop("RESOURCE_LIMIT"); h$sequence <- h$sequence+1L; d <- new.env(parent=emptyenv()); d$id <- h$sequence; d$kind <- kind; d$values <- new.env(parent=emptyenv()); d$order <- character(0); d$n <- 0L; h$dictionaries[[as.character(d$id)]] <- d; .project_log(h,list("dict_new",d$id)); for(pair in checked) { key <- paste0("k",paste(pair[[1L]],collapse=",")); fresh <- !exists(key,d$values,inherits=FALSE); .project_log(h,list("dict_set",d$id,pair[[1L]])); assign(key,pair[[2L]],d$values); if(fresh) { d$order <- c(d$order,key); d$n <- d$n+1L; h$elements <- h$elements+1L; h$key_units <- h$key_units+length(pair[[1L]]) } }; list(owner=h,value=d) }',
+      '  dictionaryItems <- function(state,handle) { h <- state$heap; if(!is.list(handle) || !identical(handle$owner,h) || !is.environment(handle$value) || !identical(h$dictionaries[[as.character(handle$value$id)]],handle$value)) stop("invalid handle"); d <- handle$value; lapply(d$order,function(key) { raw <- substring(key,2L); points <- if(nzchar(raw)) as.integer(strsplit(raw,",",fixed=TRUE)[[1L]]) else integer(0); list(points,.project_value(d$kind,get(key,d$values,inherits=FALSE))) }) }'])
+    first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+')))','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
     for public in names.values(): fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
-    return {'source':'local({\n'+'\n'.join(parts)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
+    return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
