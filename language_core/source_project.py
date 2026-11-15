@@ -21,9 +21,15 @@ from .import_go_v02 import import_go
 from .import_ruby_v02 import import_ruby
 from .import_swift_v02 import import_swift
 from .import_dart_v02 import import_dart
+from .import_syntax_v02 import import_syntax
 
 _HASH=re.compile(r'[0-9a-f]{64}\Z')
 _PROFILES={
+    ('csharp','0.2','csharp-scalar-syntax'): 'C# syntactic primitive subset',
+    ('kotlin','0.2','kotlin-scalar-syntax'): 'Kotlin syntactic primitive subset',
+    ('rust','0.2','rust-scalar-syntax'): 'Rust syntactic primitive subset',
+    ('php','0.2','php-scalar-syntax'): 'PHP 64-bit syntactic primitive subset',
+    ('lua','0.2','lua-scalar-syntax'): 'Lua 64-bit syntactic primitive subset',
     ('dart','0.2','dart-vm-scalar'): 'Dart VM analyzer-bound scalar subset',
     ('swift','0.2','swift-scalar'): 'Swift typed AST scalar subset',
     ('ruby','0.2','ruby-i32'): 'Ripper-bound closed-world Ruby i32/boolean subset',
@@ -60,8 +66,8 @@ def validate_manifest(manifest, sources):
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
     if (language,semantic,profile) not in _PROFILES: fail('UNSUPPORTED_FEATURE','source profile unavailable')
     if entry is not None and (not isinstance(entry,str) or not entry or _size(entry)>4096): fail('INVALID_FORMAT','source entry')
-    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
-    if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('ruby','0.2','ruby-i32')):
+    if entry is not None and (language,semantic,profile) not in (('java','0.2','java-region'),('python','0.2','python-unicode'),('javascript','0.2','javascript-i32'),('typescript','0.2','typescript-i32'),('c','0.2','c-region'),('cpp','0.2','cpp-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax')): fail('UNSUPPORTED_FEATURE','entry selection for profile')
+    if (language,semantic,profile) in (('javascript','0.2','javascript-i32'),('ruby','0.2','ruby-i32'),('lua','0.2','lua-scalar-syntax')):
         if 'signature' not in manifest: fail('INVALID_FORMAT','source signature required')
     elif 'signature' in manifest: fail('UNSUPPORTED_FEATURE','source signature for profile')
     records=manifest['sources']
@@ -84,7 +90,7 @@ def validate_manifest(manifest, sources):
     entry_source=manifest.get('entrySource')
     if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
     if len(records)>1:
-        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar')): fail('UNSUPPORTED_FEATURE','multi-file source project')
+        if (language,semantic,profile) not in (('java','0.2','java-region'),('go','0.2','go-scalar'),('go','0.2','go-byte-string'),('ruby','0.2','ruby-i32'),('swift','0.2','swift-scalar'),('dart','0.2','dart-vm-scalar'),('csharp','0.2','csharp-scalar-syntax'),('kotlin','0.2','kotlin-scalar-syntax'),('rust','0.2','rust-scalar-syntax'),('php','0.2','php-scalar-syntax'),('lua','0.2','lua-scalar-syntax')): fail('UNSUPPORTED_FEATURE','multi-file source project')
         if len(records)>100: fail('RESOURCE_LIMIT','source count')
         if entry_source is None: fail('INVALID_FORMAT','entry source required')
         if language=='java':
@@ -100,7 +106,8 @@ def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
-    if (language,semantic,profile)==('dart','0.2','dart-vm-scalar'): program=import_dart(source,program_id=program_id,entry_name=manifest['entry'])
+    if semantic=='0.2' and profile==language+'-scalar-syntax' and language in ('csharp','kotlin','rust','php','lua'): program=import_syntax(source,language=language,program_id=program_id,entry_name=manifest['entry'],signature=manifest.get('signature'))
+    elif (language,semantic,profile)==('dart','0.2','dart-vm-scalar'): program=import_dart(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('swift','0.2','swift-scalar'): program=import_swift(source,program_id=program_id,entry_name=manifest['entry'])
     elif (language,semantic,profile)==('ruby','0.2','ruby-i32'): program=import_ruby(source,signature=manifest['signature'],program_id=program_id,entry_name=manifest['entry'])
     elif language=='go' and semantic=='0.2' and profile in ('go-scalar','go-byte-string'):

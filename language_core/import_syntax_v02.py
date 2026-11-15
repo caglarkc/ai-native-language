@@ -1,0 +1,235 @@
+"""Tree-sitter bound closed scalar source profiles, not a type checker.
+
+Only simple same-file static functions with exact primitive types and no
+side effects are admitted. Unsupported syntax fails closed; language runtimes,
+external linkage and dependency artifacts remain unverified.
+"""
+import json
+import re
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+from .codec import fail
+from .schema_v02 import validate
+
+_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool'},'lua':{}}
+
+
+def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20):
+    if language not in _PROFILES: fail('UNSUPPORTED_FEATURE','source language')
+    if not isinstance(source,str): fail('INVALID_FORMAT','source')
+    try: raw=source.encode('utf-8')
+    except UnicodeError: fail('INVALID_FORMAT','source Unicode')
+    if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
+    helper=Path(__file__).parent/'tree_sitter'/'parse.py';dependencies=Path(__file__).resolve().parent.parent/'.agent-local'/'tree-sitter'
+    if not dependencies.is_dir(): fail('UNSUPPORTED_FEATURE','Tree-sitter dependencies unavailable')
+    request=json.dumps({'language':language,'source':source},ensure_ascii=False,separators=(',',':')).encode('utf-8')
+    try: result=subprocess.run([sys.executable,'-I',str(helper)],input=request,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','source parser deadline')
+    except OSError: fail('UNSUPPORTED_FEATURE','source parser unavailable')
+    if result.returncode: fail('UNSUPPORTED_FEATURE','source parser or grammar')
+    if len(result.stdout)>8*1024*1024: fail('RESOURCE_LIMIT','source AST size')
+    try: root=json.loads(result.stdout)
+    except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','source AST')
+    def children(n): return [x['node'] for x in n['children']]
+    def field(n,name):
+        values=[x['node'] for x in n['children'] if x['field']==name]
+        if len(values)!=1: fail('UNSUPPORTED_FEATURE','source AST field')
+        return values[0]
+    def text(n):
+        try: return raw[n['start']:n['end']].decode('utf-8')
+        except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
+    def check_type(node):
+        name=text(node);kind=_PROFILES[language].get(name)
+        if kind is None: fail('UNSUPPORTED_FEATURE','source primitive type')
+        return kind
+    units=children(root)
+    if language=='csharp':
+        if len(units)!=1 or units[0]['type']!='class_declaration': fail('UNSUPPORTED_FEATURE','C# static class')
+        cls=units[0];mods=[text(x) for x in children(cls) if x['type']=='modifier']
+        if 'static' not in mods or any(x not in ('static','public','internal') for x in mods): fail('UNSUPPORTED_FEATURE','C# class modifiers')
+        if any(x['type'] not in ('modifier','identifier','declaration_list') for x in children(cls)): fail('UNSUPPORTED_FEATURE','C# class form')
+        units=children(field(cls,'body'))
+    if language=='php':
+        if not units or units[0]['type']!='php_tag' or text(units[0])!='<?php': fail('UNSUPPORTED_FEATURE','PHP source tag')
+        units=units[1:]
+    expected={'csharp':'method_declaration','kotlin':'function_declaration','rust':'function_item','php':'function_definition','lua':'function_declaration'}[language]
+    if not units or len(units)>1000 or any(n['type']!=expected for n in units): fail('UNSUPPORTED_FEATURE','source top-level functions')
+    if language=='lua':
+        if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','Lua signature')
+        def read_signature(value):
+            if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or any(x not in ('i64','bool') for x in value['params']) or value['returns'] not in ('i64','bool'): fail('INVALID_FORMAT','Lua signature')
+            return value['params'],value['returns']
+        main_sig=read_signature({'params':signature['params'],'returns':signature['returns']});helpers=signature.get('helpers',{})
+        if not isinstance(helpers,dict): fail('INVALID_FORMAT','Lua helper signatures')
+    elif signature is not None: fail('INVALID_FORMAT','unexpected source signature')
+    records=[];names=set()
+    for node in units:
+        name_node=field(node,'name');name=text(name_node)
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name): fail('UNSUPPORTED_FEATURE','source function name')
+        key=name.lower() if language=='php' else name
+        if key in names: fail('INVALID_PROGRAM','duplicate source function')
+        names.add(key)
+        if language=='csharp':
+            mods=[text(x) for x in children(node) if x['type']=='modifier']
+            if 'static' not in mods or any(x not in ('static','public','private','internal') for x in mods): fail('UNSUPPORTED_FEATURE','C# method modifiers')
+            if any(x['type'] not in ('modifier','predefined_type','identifier','parameter_list','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','C# method form')
+            parameters=field(node,'parameters');return_kind=check_type(field(node,'returns'));body=field(node,'body')
+        elif language=='kotlin':
+            parts=children(node)
+            if len(parts)!=4 or [x['type'] for x in parts]!=['identifier','function_value_parameters','user_type','function_body']: fail('UNSUPPORTED_FEATURE','Kotlin function form')
+            parameters=parts[1];return_kind=check_type(parts[2]);body=parts[3]
+        elif language=='rust':
+            if any(x['type'] not in ('visibility_modifier','identifier','parameters','primitive_type','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Rust function form')
+            if any(text(x)!='pub' for x in children(node) if x['type']=='visibility_modifier'): fail('UNSUPPORTED_FEATURE','Rust visibility')
+            parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
+        elif language=='php':
+            if not re.fullmatch(r'function[ \t\r\n]+',raw[node['start']:name_node['start']].decode('utf-8')): fail('UNSUPPORTED_FEATURE','PHP function form')
+            if any(x['type'] not in ('name','formal_parameters','primitive_type','compound_statement') for x in children(node)): fail('UNSUPPORTED_FEATURE','PHP function form')
+            parameters=field(node,'parameters');return_kind=check_type(field(node,'return_type'));body=field(node,'body')
+        else:
+            if any(x['type'] not in ('identifier','parameters','block') for x in children(node)): fail('UNSUPPORTED_FEATURE','Lua function form')
+            parameters=field(node,'parameters');return_kind=None;body=field(node,'body')
+        params=[]
+        for param in children(parameters):
+            if language=='lua':
+                if param['type']!='identifier': fail('UNSUPPORTED_FEATURE','Lua parameter')
+                var=text(param);kind=None
+            elif language=='kotlin':
+                parts=children(param)
+                if param['type']!='parameter' or len(parts)!=2 or [x['type'] for x in parts]!=['identifier','user_type']: fail('UNSUPPORTED_FEATURE','Kotlin parameter')
+                var=text(parts[0]);kind=check_type(parts[1])
+                if not re.fullmatch(re.escape(var)+r'[ \t]*:[ \t]*'+re.escape(text(parts[1])),text(param)): fail('UNSUPPORTED_FEATURE','Kotlin parameter modifiers')
+            else:
+                if param['type'] not in ('parameter','simple_parameter'): fail('UNSUPPORTED_FEATURE','source parameter')
+                var=text(field(param,'pattern' if language=='rust' else 'name'));type_node=field(param,'type');kind=check_type(type_node)
+                if language=='php':
+                    if not re.fullmatch(re.escape(text(type_node))+r'[ \t]+\$[A-Za-z_][A-Za-z0-9_]*',text(param)): fail('UNSUPPORTED_FEATURE','PHP parameter form')
+                elif language=='rust':
+                    if not re.fullmatch(re.escape(var)+r'[ \t]*:[ \t]*'+re.escape(text(type_node)),text(param)): fail('UNSUPPORTED_FEATURE','Rust parameter form')
+                else:
+                    if not re.fullmatch(re.escape(text(type_node))+r'[ \t]+'+re.escape(var),text(param)): fail('UNSUPPORTED_FEATURE','C# parameter form')
+            if not re.fullmatch(r'\$?[A-Za-z_][A-Za-z0-9_]*',var): fail('UNSUPPORTED_FEATURE','source parameter name')
+            params.append((var,kind))
+        if len(params)>64 or len({x for x,_ in params})!=len(params): fail('INVALID_PROGRAM','source parameters')
+        records.append({'name':name,'key':key,'params':params,'returns':return_kind,'body':body})
+    if entry_name is None:
+        if len(records)!=1: fail('UNSUPPORTED_FEATURE','source entry selection')
+        entry_name=records[0]['name']
+    selected=[x for x in records if x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
+    if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
+    if language=='lua':
+        if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
+        for record in records:
+            kinds,ret=main_sig if record is selected[0] else read_signature(helpers[record['name']])
+            if len(kinds)!=len(record['params']): fail('INVALID_PROGRAM','Lua signature arity')
+            record['params']=[(name,t) for (name,_),t in zip(record['params'],kinds)];record['returns']=ret
+    issued=set()
+    def ident():
+        while True:
+            value=secrets.token_hex(16)
+            if value!='0'*32 and value not in issued: issued.add(value);return value
+    if program_id is None: program_id=ident()
+    elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
+    else: issued.add(program_id)
+    revision=ident();functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
+    default='i64' if language in ('php','lua') else 'i32'
+    def expression(node,region,scope,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','source expression depth')
+        kind=node['type'];value=text(node)
+        if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if kind in ('identifier','variable_name'):
+            if value not in scope: fail('UNRESOLVED_BINDING','source variable')
+            return scope[value]
+        if kind in ('integer_literal','number_literal','integer','number'):
+            if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>19: fail('UNSUPPORTED_FEATURE','source integer literal')
+            n=int(value);bits=32 if default=='i32' else 64
+            if n>=1<<(bits-1): fail('UNSUPPORTED_FEATURE','source integer range')
+            out=ident();region.append({'op':'const','id':out,'type':{'kind':default},'value':str(n)});return out,default
+        if kind in ('parenthesized_expression',):
+            parts=children(node)
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source parentheses')
+            return expression(parts[0],region,scope,depth+1)
+        if kind in ('unary_expression','prefix_unary_expression','unary_op_expression'):
+            parts=children(node)
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source unary expression')
+            prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
+            if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
+                literal=text(parts[0]);bits=32 if default=='i32' else 64
+                if not re.fullmatch(r'(?:0|[1-9][0-9]*)',literal) or len(literal)>19 or int(literal)>1<<(bits-1) or language in ('php','lua') and int(literal)==1<<(bits-1): fail('UNSUPPORTED_FEATURE','source integer range')
+                out=ident();region.append({'op':'const','id':out,'type':{'kind':default},'value':str(-int(literal))});return out,default
+            if prefix in ('!','not'):
+                value_id,t=expression(parts[0],region,scope,depth+1)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
+                out=ident();region.append({'op':'not','id':out,'value':value_id});return out,'bool'
+            fail('UNSUPPORTED_FEATURE','source unary operator')
+        if kind=='binary_expression':
+            left_node=field(node,'left');right_node=field(node,'right')
+            operator=raw[left_node['end']:right_node['start']].decode('utf-8').strip()
+            allowed=('===','!==','<','>','<=','>=') if language=='php' else ('==','!=','<','>','<=','>=')
+            if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
+            left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+            equality=operator in ('==','!=','===','!==')
+            if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
+            if operator in ('>','<='): left,right=right,left
+            out=ident();region.append({'op':'eq' if equality else 'lt','id':out,'left':left,'right':right})
+            if operator in ('!=','!==','<=','>='):
+                inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+            return out,'bool'
+        call_types={'csharp':'invocation_expression','kotlin':'call_expression','rust':'call_expression','php':'function_call_expression','lua':'function_call'}
+        if kind==call_types[language]:
+            if language=='kotlin':
+                parts=children(node)
+                if len(parts)!=2 or parts[0]['type']!='identifier' or parts[1]['type']!='value_arguments': fail('UNSUPPORTED_FEATURE','Kotlin call')
+                target=parts[0];arguments=parts[1]
+            else:
+                target=field(node,'name' if language=='lua' else 'function');arguments=field(node,'arguments')
+            if target['type'] not in ('identifier','name'): fail('UNSUPPORTED_FEATURE','dynamic call')
+            name=text(target);key=name.lower() if language=='php' else name
+            if name in scope or key not in functions: fail('UNRESOLVED_BINDING','source call target')
+            parts=[]
+            for arg in children(arguments):
+                if arg['type'] in ('argument','value_argument'):
+                    nested=children(arg)
+                    if len(nested)!=1 or text(arg).strip()!=text(nested[0]).strip(): fail('UNSUPPORTED_FEATURE','source call argument form')
+                    arg=nested[0]
+                parts.append(expression(arg,region,scope,depth+1))
+            fid,expected,returns=functions[key]
+            if [t for _,t in parts]!=expected: fail('INVALID_PROGRAM','source call signature')
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in parts]});return out,returns
+        fail('UNSUPPORTED_FEATURE','source expression')
+    def return_region(node,scope,returns,depth=0,*,explicit=False,implicit=False):
+        if depth>64: fail('RESOURCE_LIMIT','source control depth')
+        k=node['type'];parts=children(node)
+        if k in ('function_body','block','compound_statement','else_clause','else_statement','expression_statement','expression_list'):
+            if k=='expression_statement' and language=='rust' and text(node).rstrip().endswith(';') and (not parts or parts[0]['type']!='return_expression'): fail('UNSUPPORTED_FEATURE','Rust discarded expression')
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source body form')
+            if k=='function_body' and language=='kotlin' and text(node).lstrip().startswith('='): implicit=True
+            return return_region(parts[0],scope,returns,depth+1,explicit=explicit,implicit=implicit)
+        if k in ('return_statement','return_expression'):
+            if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source return form')
+            return return_region(parts[0],scope,returns,depth+1,explicit=True,implicit=implicit)
+        if k in ('if_statement','if_expression'):
+            condition=field(node,'condition');region=[];value,t=expression(condition,region,scope)
+            if t!='bool': fail('UNSUPPORTED_FEATURE','source truthiness')
+            if language=='kotlin':
+                bodies=[x for x in parts if x is not condition]
+                if len(bodies)!=2: fail('UNSUPPORTED_FEATURE','Kotlin conditional')
+                yes,no=bodies
+            else:
+                yes=field(node,'body' if language=='php' else 'consequence');no=field(node,'alternative')
+            region.append({'op':'if','condition':value,'then':return_region(yes,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit),'else':return_region(no,dict(scope),returns,depth+1,explicit=explicit,implicit=implicit)});return region
+        if not explicit and not implicit and language!='rust': fail('UNSUPPORTED_FEATURE','explicit source return required')
+        region=[];value,t=expression(node,region,scope)
+        if t!=returns: fail('INVALID_PROGRAM','source return type')
+        region.append({'op':'return','value':value});return region
+    definitions=[]
+    for record in records:
+        fid,kinds,returns=functions[record['key']];scope={};params=[]
+        for (name,_),kind in zip(record['params'],kinds):
+            value=ident();scope[name]=(value,kind);params.append({'id':value,'type':{'kind':kind}})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':return_region(record['body'],scope,returns)})
+    entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':[],'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
