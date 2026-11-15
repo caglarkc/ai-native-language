@@ -1959,3 +1959,5 @@ Java and Go generation now support the same partial default Object.prototype mod
 Ruby and Dart generation now supports the partial Object.prototype model. Small inherited identity/membership and reassigned non-enumerable builtin enumeration examples ran in both. Builtin function calls, symbols, full descriptors, plain static-literal coverage and remaining targets remain open.
 
 Swift generation now supports the partial default prototype model; one inherited identity/membership example ran. Unimplemented builtin function values surface an explicit unsupported outcome. Full builtins, symbols, descriptors and remaining targets remain open.
+
+C/C++ and the AMD64-via-C path now emit the partial default prototype model. Identity/membership and reassigned-builtin enumeration examples compiled and ran under C and C++; AMD64 assembly was generated without execution. Builtin function values and general property attributes remain unsupported.
