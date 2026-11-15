@@ -48,7 +48,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def text(n):
         try: return raw[n['start']:n['end']].decode('utf-8')
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
-    class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={};rust_copy_classes=set()
+    class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={};rust_copy_classes=set();rust_clone_classes=set()
     def check_type(node):
         name=text(node)
         if language=='rust' and node['type']=='reference_type':
@@ -86,8 +86,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         result=[];pending_derive=False;impls=[];struct_records=[];struct_names=set()
         for node in units:
             if node['type']=='attribute_item':
-                if pending_derive or not re.fullmatch(r'#\[\s*derive\s*\(\s*(?:Copy\s*,\s*Clone|Clone\s*,\s*Copy)\s*\)\s*\]',text(node)): fail('UNSUPPORTED_FEATURE','Rust struct derive')
-                pending_derive=True;continue
+                if pending_derive: fail('UNSUPPORTED_FEATURE','Rust struct derive')
+                if re.fullmatch(r'#\[\s*derive\s*\(\s*(?:Copy\s*,\s*Clone|Clone\s*,\s*Copy)\s*\)\s*\]',text(node)): pending_derive='copy'
+                elif re.fullmatch(r'#\[\s*derive\s*\(\s*Clone\s*\)\s*\]',text(node)): pending_derive='clone'
+                else: fail('UNSUPPORTED_FEATURE','Rust struct derive')
+                continue
             if node['type']=='struct_item':
                 name=text(field(node,'name'));parts=children(node)
                 if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in struct_names or [x['type'] for x in parts]!=['type_identifier','field_declaration_list']: fail('UNSUPPORTED_FEATURE','Rust struct form')
@@ -111,7 +114,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if any(field_type in struct_names and field_type not in class_specs for _,field_type in fields): continue
                 if any(field_type in struct_names and field_type not in rust_copy_classes for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust nested non-Copy field')
                 class_specs[name]=[(field_name,_PROFILES['rust'].get(field_type,'class:'+field_type),True) for field_name,field_type in fields]
-                if copyable: rust_copy_classes.add(name)
+                if copyable=='copy': rust_copy_classes.add(name)
+                if copyable in ('copy','clone'): rust_clone_classes.add(name)
                 remaining.remove((name,fields,copyable));progress=True
             if not progress: fail('UNSUPPORTED_FEATURE','Rust recursive value struct')
         for node in impls:
@@ -885,6 +889,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 obj,obj_type=expression(receiver,region,scope,depth+1)
                 if rust_nominal(obj_type) is None: fail('UNRESOLVED_BINDING','Rust method receiver')
                 key=rust_nominal(obj_type)+'.'+name
+                if name=='clone' and key not in functions and rust_nominal(obj_type) in rust_clone_classes:
+                    if children(field(node,'arguments')): fail('UNSUPPORTED_FEATURE','Rust clone arguments')
+                    result_kind='class:'+rust_nominal(obj_type);return rust_clone(obj,result_kind,region),result_kind
                 if key not in functions: fail('UNRESOLVED_BINDING','Rust instance method')
                 if rust_mutable_methods[key] and obj not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust mutable receiver')
                 values=[(obj,('borrow_mut:' if rust_mutable_methods[key] else 'borrow:')+rust_nominal(obj_type))]
@@ -1214,6 +1221,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 region.append({'op':'return','value':value})
             else: fail('UNSUPPORTED_FEATURE','Kotlin statement')
         return region
+    def rust_clone(value,kind,region):
+        fields={}
+        for name,field_type,_ in class_specs[kind[6:]]:
+            loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name})
+            if field_type.startswith('class:'): loaded=rust_copy(loaded,field_type,region)
+            fields[name]=loaded
+        out=ident();region.append({'op':'alloc','id':out,'class':class_ids[kind[6:]],'fields':fields});return out
     def rust_copy(value,kind,region):
         if not kind.startswith('class:'): return value
         if kind[6:] not in rust_copy_classes:
@@ -1223,12 +1237,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 wrapper=ident();arg=ident();move_wrappers[kind]=wrapper
                 move_definitions.append({'op':'function','id':wrapper,'params':[{'id':arg,'type':descriptor(kind)}],'returns':descriptor(kind),'body':[{'op':'return','value':arg}]})
             out=ident();region.append({'op':'call','id':out,'callee':move_wrappers[kind],'args':[value]});return out
-        fields={}
-        for name,field_type,_ in class_specs[kind[6:]]:
-            loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name})
-            if field_type.startswith('class:'): loaded=rust_copy(loaded,field_type,region)
-            fields[name]=loaded
-        out=ident();region.append({'op':'alloc','id':out,'class':class_ids[kind[6:]],'fields':fields});return out
+        return rust_clone(value,kind,region)
     def rust_block(node,scope,mutable,returns,depth=0,*,loop=False):
         if depth>64 or node['type']!='block': fail('UNSUPPORTED_FEATURE','Rust block form')
         region=[];items=children(node)
