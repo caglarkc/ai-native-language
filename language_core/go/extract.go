@@ -15,7 +15,7 @@ import (
     "strings"
 )
 
-type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; upperBounds map[types.Object]int; lowerBounds map[types.Object]int; capacities map[types.Object]int; rangeIndexes map[types.Object]int; rangeUppers map[types.Object]int; rangeSources map[types.Object]types.Object; frozen map[types.Object]bool; branchDepth int; loopDepth int; nextVar int }
+type extractor struct { info *types.Info; functions map[types.Object]string; vars map[types.Object]string; globals map[types.Object]string; bounds map[types.Object]int; upperBounds map[types.Object]int; lowerBounds map[types.Object]int; capacities map[types.Object]int; rangeIndexes map[types.Object]int; rangeUppers map[types.Object]int; rangeSources map[types.Object]types.Object; frozen map[types.Object]bool; branchDepth int; loopDepth int; loopAppendAllowed map[types.Object]bool; nextVar int }
 func reject() { panic("unsupported Go source") }
 // Until build contexts are modeled, reject names that may select a platform,
 // architecture or test build. This also conservatively rejects other underscores.
@@ -36,6 +36,22 @@ func kind(t types.Type) string {
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
 // Address-taken struct locals keep a stable P heap cell across assignments.
+func (e *extractor) selfAppend(obj types.Object,x ast.Expr) int {
+    call,ok:=x.(*ast.CallExpr);if !ok || call.Ellipsis.IsValid() || len(call.Args)<2 { return 0 };fn,ok:=call.Fun.(*ast.Ident);if !ok { return 0 };builtin,ok:=e.info.Uses[fn].(*types.Builtin);if !ok || builtin.Name()!="append" { return 0 };id,ok:=call.Args[0].(*ast.Ident);if !ok || e.info.Uses[id]!=obj { return 0 };return len(call.Args)-1
+}
+func (e *extractor) rangeAppendBudgets(body *ast.BlockStmt,iterations int) map[types.Object]int {
+    counts:=map[types.Object]int{};invalid:=map[types.Object]bool{};nested:=false
+    ast.Inspect(body,func(n ast.Node) bool {
+        switch node:=n.(type) {
+        case *ast.ForStmt,*ast.RangeStmt: nested=true;return false
+        case *ast.AssignStmt:
+            for _,target:=range node.Lhs { id,ok:=target.(*ast.Ident);if !ok { continue };obj:=e.info.Uses[id];if _,ok:=e.bounds[obj];!ok { continue };if node.Tok!=token.ASSIGN || len(node.Lhs)!=1 || len(node.Rhs)!=1 { invalid[obj]=true;continue };count:=e.selfAppend(obj,node.Rhs[0]);if count==0 { invalid[obj]=true } else { counts[obj]+=count } }
+        };return true
+    })
+    allowed:=map[types.Object]int{};if nested || iterations<0 { return allowed }
+    for obj,count:=range counts { capacity:=e.capacities[obj];upper:=e.upperBounds[obj];if !invalid[obj] && capacity>=0 && count<=1000000 && iterations<=1000000 && upper+count*iterations<=capacity { allowed[obj]=count*iterations } }
+    return allowed
+}
 func (e *extractor) freezeAddressed(body *ast.BlockStmt) {
     e.frozen=map[types.Object]bool{}
     ast.Inspect(body,func(n ast.Node) bool { if u,ok:=n.(*ast.UnaryExpr);ok && u.Op==token.AND { if id,ok:=u.X.(*ast.Ident);ok { obj:=e.info.Uses[id];if obj!=nil { e.frozen[obj]=true } } };return true })
@@ -281,7 +297,7 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         }
         id,ok:=n.Lhs[0].(*ast.Ident); if !ok || id.Name=="_" { reject() }
         var obj types.Object
-        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]);e.upperBounds[obj]=e.sliceUpper(n.Rhs[0]);e.lowerBounds[obj]=e.sliceLower(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.sliceValue(n.Rhs[0],kind(obj.Type()),0);length,capacity:=e.sliceLimits(n.Rhs[0]);upper:=e.sliceUpper(n.Rhs[0]);lower:=e.sliceLower(n.Rhs[0]);if depth!=2 && (e.loopDepth>0 || e.branchDepth==0) && (e.bounds[obj]!=length || e.capacities[obj]!=capacity || e.upperBounds[obj]!=upper || e.lowerBounds[obj]!=lower) { reject() };e.bounds[obj]=length;e.upperBounds[obj]=upper;e.lowerBounds[obj]=lower;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
+        if n.Tok==token.DEFINE { obj=e.info.Defs[id]; if obj==nil { reject() }; if strings.HasPrefix(kind(obj.Type()),"slice:") { e.bounds[obj],e.capacities[obj]=e.sliceLimits(n.Rhs[0]);e.upperBounds[obj]=e.sliceUpper(n.Rhs[0]);e.lowerBounds[obj]=e.sliceLower(n.Rhs[0]) };e.nextVar++; e.vars[obj]=fmt.Sprintf("l%d",e.nextVar) } else { obj=e.info.Uses[id];if obj!=nil && strings.HasPrefix(kind(obj.Type()),"slice:") { name,ok:=e.vars[obj];if !ok { reject() };value:=e.sliceValue(n.Rhs[0],kind(obj.Type()),0);length,capacity:=e.sliceLimits(n.Rhs[0]);upper:=e.sliceUpper(n.Rhs[0]);lower:=e.sliceLower(n.Rhs[0]);if depth!=2 && (e.loopDepth>0 || e.branchDepth==0) && (e.bounds[obj]!=length || e.capacities[obj]!=capacity || e.upperBounds[obj]!=upper || e.lowerBounds[obj]!=lower) && !(e.loopDepth>0 && e.loopAppendAllowed[obj] && e.selfAppend(obj,n.Rhs[0])>0) { reject() };e.bounds[obj]=length;e.upperBounds[obj]=upper;e.lowerBounds[obj]=lower;e.capacities[obj]=capacity;return map[string]any{"kind":"local","name":name,"type":kind(obj.Type()),"new":false,"value":value} } }
         name,ok:=e.vars[obj]; if !ok { if global,exists:=e.globals[obj]; exists && n.Tok==token.ASSIGN { return map[string]any{"kind":"globalSet","name":global,"type":kind(obj.Type()),"value":e.expr(n.Rhs[0],0)} }; reject() }
         return map[string]any{"kind":"local", "name":name,"type":kind(obj.Type()),"new":n.Tok==token.DEFINE,"value":e.expr(n.Rhs[0],0)}
     case *ast.IncDecStmt:
@@ -325,7 +341,10 @@ func (e *extractor) stmt(s ast.Stmt,depth int) map[string]any {
         condition:=map[string]any{"kind":"binary","type":"bool","op":"lt","left":counterValue,"right":limit}
         bodyItems:=[]map[string]any{};if indexName!="" { bodyItems=append(bodyItems,map[string]any{"kind":"local","name":indexName,"type":"i32","new":false,"value":counterValue}) }
         if valueName!="" { array:=map[string]any{"kind":"variable","type":sliceType,"name":captured};load:=map[string]any{"kind":"sliceRangeLoad","type":element,"array":array,"index":counterValue};bodyItems=append(bodyItems,map[string]any{"kind":"local","name":valueName,"type":element,"new":false,"value":load}) }
-        e.loopDepth++;loopBody:=e.stmt(n.Body,depth+1);e.loopDepth--;bodyItems=append(bodyItems,loopBody);body:=map[string]any{"kind":"sequence","items":bodyItems}
+        budgets:=e.rangeAppendBudgets(n.Body,e.upperBounds[sourceObject]);beforeLengths:=map[types.Object]int{};beforeUppers:=map[types.Object]int{};beforeLowers:=map[types.Object]int{};beforeCaps:=map[types.Object]int{};for obj:=range budgets { beforeLengths[obj]=e.bounds[obj];beforeUppers[obj]=e.upperBounds[obj];beforeLowers[obj]=e.lowerBounds[obj];beforeCaps[obj]=e.capacities[obj] }
+        savedAllowed:=e.loopAppendAllowed;e.loopAppendAllowed=map[types.Object]bool{};if e.loopDepth==0 { for obj:=range budgets { e.loopAppendAllowed[obj]=true } };e.loopDepth++;loopBody:=e.stmt(n.Body,depth+1);e.loopDepth--;e.loopAppendAllowed=savedAllowed
+        for obj,extra:=range budgets { if extra==0 { e.bounds[obj]=beforeLengths[obj] } else { e.bounds[obj]=-1 };e.upperBounds[obj]=beforeUppers[obj]+extra;e.lowerBounds[obj]=beforeLowers[obj];e.capacities[obj]=beforeCaps[obj] }
+        bodyItems=append(bodyItems,loopBody);body:=map[string]any{"kind":"sequence","items":bodyItems}
         post:=map[string]any{"kind":"local","name":counter,"type":"i32","new":false,"value":map[string]any{"kind":"binary","type":"i32","op":"add","left":counterValue,"right":one}}
         items=append(items,map[string]any{"kind":"loop","condition":condition,"body":body,"post":post});return map[string]any{"kind":"sequence","items":items}
     case *ast.ForStmt:
