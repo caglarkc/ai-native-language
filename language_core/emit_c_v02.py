@@ -8,7 +8,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -20,7 +20,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     import json
     pending=[program];has_js=False
@@ -38,6 +38,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
+    if global_manifest is not None:
+        import hashlib
+        from .codec import canonical
+        graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     accessor_functions={};user_functions={};has_iterator_guard=False;ambiguous_iterator_errors=False
     pending=[instructions]
     while pending:
@@ -53,7 +57,6 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     if has_iterator_guard and ambiguous_iterator_errors: fail('UNSUPPORTED_FEATURE','C iterator guard cannot classify arbitrary external error payloads')
-    if (accessor_functions or user_functions) and global_manifest is not None: fail('UNSUPPORTED_FEATURE','JavaScript callbacks in shared project state')
     inputs=[op for op in instructions if op['op']=='input']
     names={'bool':'bool','i32':'int32_t','i64':'int64_t','text':'const Text *','unicode':'const Text *','bytes':'const Text *','bigint':'const BigInt *','f64':'uint64_t','ref':'Obj *','array':'Arr *','dict':'Dict *','address':'Addr *','dynamic':'Dynamic *','exception':'PException *','unit':'void','jsobject':'JSObj *','jsiterator':'JSIter *','jsundefined':'void *','jsnull':'void *'}
     def typename(t):
@@ -323,7 +326,6 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='dynamicBox': t=Type('dynamic');source=scope[op['value']];expression='_dynamic_box(_ctx, '+c_string(repr(source))+', _value_'+variant(source)+'('+v(op['value'])+'))'
             elif kind in ('jsUndefined','jsNull'): t=Type('dynamic');expression='_dynamic_box(_ctx, '+c_string(repr(Type('jsundefined' if kind=='jsUndefined' else 'jsnull')))+', _zero())'
             elif kind=='jsFunctionNew':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user function in shared project state')
                 sequence+=1;name='_functionCapture'+str(sequence);captures=op['captures'];out.append(indent+'Value *'+name+' = (Value*)_alloc(_ctx, '+str(max(1,len(captures)))+' * sizeof(Value));')
                 for i,key in enumerate(captures): out.append(indent+name+'['+str(i)+'] = _value_'+variant(scope[key])+'('+v(key)+');')
                 t=Type('dynamic');expression='_js_function_new(_ctx, '+str(op['arity'])+', _jsf'+op['callee']+', '+name+', '+str(len(captures))+')';checked=True
@@ -337,7 +339,6 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='jsObjectDefineIteratorSymbol': out.extend([indent+'_js_object_define_iterator_symbol(_ctx, '+v(op['object'])+', '+v(op['value'])+');',guard(indent)]);continue
             elif kind=='jsRequireObject': t=Type('jsobject');expression='_js_require_object(_ctx, '+v(op['value'])+')';checked=True
             elif kind=='jsIteratorFromObject':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 t=Type('jsiterator');expression='_js_iterator_from_object(_ctx, '+v(op['object'])+')';checked=True
             elif kind=='jsObjectDefaultPrototype': t=Type('jsobject');expression='_js_object_default_prototype(_ctx)';checked=True
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
@@ -355,7 +356,6 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             elif kind=='jsObjectSetPrototype': out.extend([indent+'_js_set_prototype(_ctx, '+v(op['object'])+', '+v(op['prototype'])+');',guard(indent)]);continue
             elif kind=='jsObjectSetLiteralPrototype': out.extend([indent+'_js_set_literal_prototype(_ctx, '+v(op['object'])+', '+v(op['prototype'])+');',guard(indent)]);continue
             elif kind=='jsIteratorNewUser':
-                if global_manifest is not None: fail('UNSUPPORTED_FEATURE','user iterator in shared project state')
                 sequence+=1;name='_iteratorCapture'+str(sequence);captures=op['captures']
                 out.append(indent+'Value *'+name+' = (Value*)_alloc(_ctx, '+str(max(1,len(captures)))+' * sizeof(Value));')
                 for i,key in enumerate(captures): out.append(indent+name+'['+str(i)+'] = _value_'+variant(scope[key])+'('+v(key)+');')
@@ -438,7 +438,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
            'typedef struct { const Text *key; Value value; } DictEntry; struct Dict { size_t id, size, capacity; int tag; const char *nominal; DictEntry *entries; Dict *next; };',
            'struct Obj { size_t id; size_t size; bool address_dead; size_t address_epoch; const char *kind; Value *fields; Obj *next; Obj *owned_root; }; struct Arr { size_t id; size_t size; bool address_dead; size_t address_epoch; size_t capacity; int tag; Value *values; Arr *next; };',
            'typedef struct { const char *kind; size_t object_id; const char *detail; int64_t index; } Event;',
-           'struct Context { const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; Dict *dictionaries; Arr *arrays; Addr *addresses; size_t sequence, elements, key_units, js_iterator_units, js_accessor_units, js_function_units, event_count, event_capacity, address_count; Event *events; const EffectBinding *effects; size_t effect_count; void *project; JSObj *js_default_prototype; };',
+           'struct Context { const char *callback_graph; const char *error; PException *exception; Allocation *allocations; Obj *objects; Dynamic *dynamics; Dict *dictionaries; Arr *arrays; Addr *addresses; size_t sequence, elements, key_units, js_iterator_units, js_accessor_units, js_function_units, event_count, event_capacity, address_count; Event *events; const EffectBinding *effects; size_t effect_count; void *project; JSObj *js_default_prototype; };',
            'struct Addr { Context *owner; void *base; bool array; size_t field; const char *name; int64_t offset; size_t epoch; int tag; Addr *next; };',
            'typedef struct { const char *error; Value value; Allocation *allocations; size_t event_count; const Event *events; } Result;', 'static Value _zero(void) { Value v; memset(&v,0,sizeof v); return v; }', 'static Value _value_b(bool x) { Value v=_zero(); v.tag=1; v.data.b=x; return v; }', 'static Value _value_i(int32_t x) { Value v=_zero(); v.tag=2; v.data.i=x; return v; }', 'static Value _value_l(int64_t x) { Value v=_zero(); v.tag=3; v.data.l=x; return v; }',
            'static Value _value_t(const Text *x) { Value v=_zero(); v.tag=4; v.data.t=x; return v; }', 'static Value _value_u(const Text *x) { Value v=_zero(); v.tag=5; v.data.u=x; return v; }',
@@ -544,20 +544,21 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         count=len(global_manifest['globals']);lines.append('typedef struct { Context ctx; Value slots['+str(max(1,count))+']; } Project;')
         lines.append('static int _globalIndex(const char *name) {')
         for index,declaration in enumerate(global_manifest['globals']): lines.append('  if(strcmp(name,'+c_string(declaration['name'])+')==0) return '+str(index)+';')
-        lines.extend(['  return -1;','}', 'static bool _globalValid(int index,Value value) { switch(index) {'])
+        lines.extend(['  return -1;','}', 'static bool _globalValid(Context *ctx,int index,Value value) { switch(index) {'])
         for index,declaration in enumerate(global_manifest['globals']):
-            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5}[kind]
-            if kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
+            t=declaration['type'];kind=t['kind'];tag={'bool':1,'i32':2,'i64':3,'bigint':8,'f64':9,'text':4,'unicode':5,'bytes':5,'dynamic':11}[kind]
+            if kind=='dynamic': lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) return true; return false;')
+            elif kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
             elif kind in ('text','unicode','bytes'):
                 field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)
                 lines.append('  case '+str(index)+': { if(value.tag!='+str(tag)+') return false; const Text *v=value.data.'+field+'; if(!v) return '+('true' if nullable else 'false')+'; if(v->size>1000000 || (v->size && !v->units)) return false; for(size_t i=0;i<v->size;i++) if(v->units[i]>'+str(maximum)+'u) return false; return true; }')
             else: lines.append('  case '+str(index)+': return value.tag=='+str(tag)+';')
         lines.extend(['  default: return false; } }',
-          'static Value _globalCopy(Context *c,int index,Value value) { (void)index; if((value.tag==4 && value.data.t) || (value.tag==5 && value.data.u)) { const Text *v=value.tag==4 ? value.data.t : value.data.u; const Text *copy=_new_text(c,v->units,v->size); if(value.tag==4) value.data.t=copy; else value.data.u=copy; } return value; }',
+          'static Value _globalCopy(Context *c,int index,Value value) { (void)index; if(value.tag==20 || value.tag==21) return _value_y(_dynamic_box(c,value.tag==20 ? '+c_string(repr(Type('jsnull')))+' : '+c_string(repr(Type('jsundefined')))+',_zero())); if((value.tag==4 && value.data.t) || (value.tag==5 && value.data.u)) { const Text *v=value.tag==4 ? value.data.t : value.data.u; const Text *copy=_new_text(c,v->units,v->size); if(value.tag==4) value.data.t=copy; else value.data.u=copy; } return value; }',
           'static Value _globalRead(Context *c,const char *name) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0) { c->error="INVALID_GLOBAL"; return _zero(); } _log(c,"global_load",0,name,0); return p->slots[i]; }',
-          'static void _globalWrite(Context *c,const char *name,Value value) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0 || !_globalValid(i,value)) { c->error="INVALID_GLOBAL"; return; } value=_globalCopy(c,i,value); _log(c,"global_store",0,name,0); p->slots[i]=value; }',
+          'static void _globalWrite(Context *c,const char *name,Value value) { Project *p=(Project*)c->project; int i=_globalIndex(name); if(!p || i<0 || !_globalValid(c,i,value)) { c->error="INVALID_GLOBAL"; return; } value=_globalCopy(c,i,value); _log(c,"global_store",0,name,0); p->slots[i]=value; }',
           ('extern "C" ' if cpp else '')+('void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->info.next; if(a->info.cleanup) a->info.cleanup(a+1); free(a); a=next; } free(p); }' if has_bigint else 'void project_release(Project *p) { if(!p) return; Allocation *a=p->ctx.allocations; while(a) { Allocation *next=a->next; free(a); a=next; } free(p); }'),
-          ('extern "C" ' if cpp else '')+'Project *newProject(const Value *initial,size_t n) { if(n!='+str(count)+' || (n && !initial)) return NULL; Project *p=(Project*)calloc(1,sizeof(Project)); if(!p) abort(); p->ctx.project=p; for(size_t i=0;i<n;i++) { if(!_globalValid((int)i,initial[i])) { project_release(p); return NULL; } p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); } return p; }'])
+          ('extern "C" ' if cpp else '')+'Project *newProject(const Value *initial,size_t n) { if(n!='+str(count)+' || (n && !initial)) return NULL; Project *p=(Project*)calloc(1,sizeof(Project)); if(!p) abort(); p->ctx.project=p; for(size_t i=0;i<n;i++) { if(!_globalValid(&p->ctx,(int)i,initial[i])) { project_release(p); return NULL; } p->slots[i]=_globalCopy(&p->ctx,(int)i,initial[i]); } return p; }'])
     if global_manifest is not None and has_bigint: lines=[line.replace('(void)index; if((value.tag==4', '(void)index; if(value.tag==8) { value.data.z=_bigCopy(c,value.data.z); return value; } if((value.tag==4') for line in lines]
     if effect_manifest is not None:
         lines.append(('extern "C" ' if cpp else 'extern ')+'unsigned char *SHA256(const unsigned char *,size_t,unsigned char *);')
@@ -622,16 +623,18 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     for fn in functions.values():
         params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+');')
+    callback_guard='' if global_manifest is None else 'if(!_ctx->callback_graph || strcmp(_ctx->callback_graph, '+c_string(graph_id)+')!=0) { _ctx->error="UNSUPPORTED_FEATURE"; return NULL; } ' 
+    callback_guard_void='' if global_manifest is None else 'if(!_ctx->callback_graph || strcmp(_ctx->callback_graph, '+c_string(graph_id)+')!=0) { _ctx->error="UNSUPPORTED_FEATURE"; return; } '
     for fid,mode in accessor_functions.items():
         fn=functions[fid]; start=1 if mode=='get' else 2
         captures=[f'_captures[{i}].data.{variant(p["type"])}' for i,p in enumerate(fn['params'][start:])]
         args=['_ctx','_receiver']+(['_value'] if mode=='set' else [])+captures
-        if mode=='get': lines.append('static Dynamic *_jsg'+fid+'(Context *_ctx,JSObj *_receiver,Value *_captures) { return _f'+fid+'('+', '.join(args)+'); }')
-        else: lines.append('static void _jss'+fid+'(Context *_ctx,JSObj *_receiver,Dynamic *_value,Value *_captures) { _f'+fid+'('+', '.join(args)+'); }')
+        if mode=='get': lines.append('static Dynamic *_jsg'+fid+'(Context *_ctx,JSObj *_receiver,Value *_captures) { '+callback_guard+'return _f'+fid+'('+', '.join(args)+'); }')
+        else: lines.append('static void _jss'+fid+'(Context *_ctx,JSObj *_receiver,Dynamic *_value,Value *_captures) { '+callback_guard_void+'_f'+fid+'('+', '.join(args)+'); }')
     for fid,arity in user_functions.items():
         fn=functions[fid];captures=[f'_captures[{i}].data.{variant(p["type"])}' for i,p in enumerate(fn['params'][1+arity:])]
         args=['_ctx','_receiver']+['_args['+str(i)+']' for i in range(arity)]+captures
-        lines.append('static Dynamic *_jsf'+fid+'(Context *_ctx,JSObj *_receiver,Dynamic **_args,Value *_captures) { return _f'+fid+'('+', '.join(args)+'); }')
+        lines.append('static Dynamic *_jsf'+fid+'(Context *_ctx,JSObj *_receiver,Dynamic **_args,Value *_captures) { '+callback_guard+'return _f'+fid+'('+', '.join(args)+'); }')
     if has_jump: lines.append('typedef struct { const char *target; size_t depth; Value args['+str(max(1,max_jump_args))+']; Value *refs['+str(max(1,max_jump_args))+']; } JumpState;')
     def frame(region):
         if not has_jump: return []
@@ -680,7 +683,8 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         roots=[v(op['id']) for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  { Obj *roots[]={'+(', '.join(roots) if roots else 'NULL')+'}; if(!_claim_owned(ctxp,roots,'+str(len(roots))+')) { Result bad={ctxp->error, _zero(), NULL, 0, NULL, false}; return bad; } }')
     if global_manifest is not None:
-        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
+        lines.append('  const char *previousGraph=ctxp->callback_graph; ctxp->callback_graph='+c_string(graph_id)+';')
+        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  ctxp->callback_graph=previousGraph; if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
     else: lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'

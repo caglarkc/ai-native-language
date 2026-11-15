@@ -2,7 +2,7 @@
 import hashlib
 import copy
 import re
-from .codec import fail
+from .codec import fail, canonical
 from .multi_project_v02 import shared_class_declarations
 from .multi_project_v02 import validate_collection, validate_shared_classes
 from .shared_project_v02 import decode_initial_state
@@ -31,14 +31,14 @@ def emit_c_project(collection,*,cpp=False):
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
+            source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
             elif prefix!=head: fail('INCOMPATIBLE_BUNDLE','C runtime mismatch')
-            ids=set(re.findall(r' (_f[0-9a-f]{32})\(',tail))
-            if ids & function_ids: fail('CONFLICT','function identity collision')
-            function_ids.update(ids);tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('Result run(', 'Result '+public+'(')
+            tail=re.sub(r'\b(_(?:f|jsg|jss|jsf))([0-9a-f]{32})\b',lambda m:m.group(1)+m.group(2)+'_'+suffix,tail)
+            tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('Result run(', 'Result '+public+'(')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     declarations=[];values=[];cleanup=[]
     for index,declaration in enumerate(manifest['globals']):
@@ -46,6 +46,7 @@ def emit_c_project(collection,*,cpp=False):
         if kind=='bool': expression='_value_b('+('true' if value else 'false')+')'
         elif kind=='i32': expression='_value_i('+('INT32_MIN' if value==-(1<<31) else str(value))+')'
         elif kind=='i64': expression='_value_l('+('INT64_MIN' if value==-(1<<63) else str(value)+'LL')+')'
+        elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='_initial_dynamic_marker('+('20' if value.type.kind=='jsnull' else '21')+')'
         elif kind=='f64': expression='_value_d(UINT64_C(0x'+format(value.bits,'016x')+'))'
         elif kind=='bigint':
             name='_initial'+str(index);declarations.append('  BigInt '+name+'; mpz_init('+name+'.value); if(mpz_set_str('+name+'.value, "'+str(value)+'",10)!=0) abort();');cleanup.append('  mpz_clear('+name+'.value);');expression='_value_z(&'+name+')'
@@ -55,7 +56,9 @@ def emit_c_project(collection,*,cpp=False):
             declarations.append('  Text '+name+'_text={'+str(len(units))+', '+name+'};');expression='_value_u(&'+name+'_text)'
         else: fail('UNSUPPORTED_FEATURE','C project global initializer')
         values.append(expression)
+    if any(d['type']['kind']=='dynamic' for d in manifest['globals']): declarations.insert(0,'  /* nullish dynamic markers are converted into project-owned values */')
     link='extern "C" ' if cpp else ''
+    if any(d['type']['kind']=='dynamic' for d in manifest['globals']): parts.append('static Value _initial_dynamic_marker(int tag) { Value value=_zero(); value.tag=tag; return value; }\n')
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
