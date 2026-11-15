@@ -1111,3 +1111,5 @@ Java methods with local assignments inside try now select the shared CFG path ev
 JavaScript/TypeScript functions containing try/finally now use the CFG path even without a loop. A bounded JavaScript int example with local cleanup mutation returned 42 in P and Node. Catch and the other source profile restrictions remain unsupported.
 
 Ruby, PHP, C# and Kotlin bounded source paths now also select the CFG lowering for try/ensure/finally without a loop. One no-loop local assignment/finally example per source returned 42 in P. Target runtime coverage and full language semantics remain outstanding.
+
+The Dart analyzer-backed source path now uses cleanup state cells for assignments to existing locals in try/finally, while declarations within those regions and catch clauses remain rejected. A no-loop Dart source example returned 42 in P and generated Dart. Broader Dart semantics and completion cases remain unverified.

@@ -92,13 +92,13 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
   if(stmt is TryStatement) {
     if(stmt.catchClauses.isNotEmpty || stmt.finallyBlock==null) reject();
     final body=statement(stmt.body,vars,functions,depth+1),cleanup=statement(stmt.finallyBlock!,vars,functions,depth+1);
-    final pending=<Object?>[body,cleanup];
+    final pending=<Object?>[body,cleanup]; var stateful=false;
     while(pending.isNotEmpty) {
       final item=pending.removeLast();
-      if(item is Map) { if(item['kind']=='local') reject(); pending.addAll(item.values); }
+      if(item is Map) { if(item['kind']=='local') { if(item['new']==true) reject(); stateful=true; } pending.addAll(item.values); }
       else if(item is List) pending.addAll(item);
     }
-    return {'kind':'try','body':body,'finally':cleanup};
+    return {'kind':'try','stateful':stateful,'body':body,'finally':cleanup};
   }
   if(stmt is ExpressionStatement) return assignment(stmt.expression,vars,functions,depth+1);
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
