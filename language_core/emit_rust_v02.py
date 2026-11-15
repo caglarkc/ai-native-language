@@ -36,6 +36,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
     def terminal(region):
         if not region: return False
         op=region[-1]
+        if op['op']=='stateScope': return terminal(op['body'])
         if op['op']=='cfgUnit':
             return all(block['term']['kind']!='yieldUnit' or terminal(block['body']) for block in op['blocks'])
         return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
@@ -43,6 +44,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
         for op in region:
             k=op['op']
             if k in ('return','returnUnit'): return True
+            if k=='stateScope' and contains_return(op['body']): return True
             if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
             if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
             if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
@@ -51,7 +53,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                 if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
         return False
     def rust_string(s): return 'String::from_utf8(vec!['+', '.join(str(x) for x in s.encode('utf-8'))+']).unwrap()'
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
         out=[]
@@ -68,6 +70,15 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None):
                     if top: value='Value::'+{'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','dynamic':'Dynamic','exception':'Exception'}[t.kind]+'('+value+'.clone())'
                 else: value='Value::Unit' if top else '()'
                 out.append(indent+'return Ok('+value+');');continue
+            if kind=='stateScope':
+                out.append(indent+'{')
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'    let _s'+slot['id']+' = std::rc::Rc::new(std::cell::RefCell::new('+v(slot['initial'])+'.clone()));')
+                out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'}');continue
+            if kind=='stateGet':
+                t=slot_types[op['slot']];scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = _s'+op['slot']+'.borrow().clone();');continue
+            if kind=='stateSet':
+                out.append(indent+'*_s'+op['slot']+'.borrow_mut() = '+v(op['value'])+'.clone();');continue
             if kind=='throwValue':
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Rust nonterminal throw')
                 out.append(indent+'return Err(PError::Object('+v(op['value'])+'.clone()));');continue

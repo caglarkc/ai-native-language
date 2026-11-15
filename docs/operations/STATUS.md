@@ -1113,3 +1113,5 @@ JavaScript/TypeScript functions containing try/finally now use the CFG path even
 Ruby, PHP, C# and Kotlin bounded source paths now also select the CFG lowering for try/ensure/finally without a loop. One no-loop local assignment/finally example per source returned 42 in P. Target runtime coverage and full language semantics remain outstanding.
 
 The Dart analyzer-backed source path now uses cleanup state cells for assignments to existing locals in try/finally, while declarations within those regions and catch clauses remain rejected. A no-loop Dart source example returned 42 in P and generated Dart. Broader Dart semantics and completion cases remain unverified.
+
+Rust source generation now supports lexical state cells in regions that do not need a CFG jump. Abrupt CFG jump and return through try remain explicitly unsupported; nested state scopes are included when detecting the latter. A hand-built P state-scope example evaluated to 42 and Rust source was generated; rustc is unavailable, so the generated code is unverified.
