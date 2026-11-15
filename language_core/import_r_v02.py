@@ -307,9 +307,10 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
     def list_block(node,scope,returns,*,implicit=True):
         parts=children(node);region=[]
         for index,item in enumerate(parts):
-            if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function'))=='rm':
+            if item['type']=='call' and field(item,'function')['type']=='identifier' and text(field(item,'function')) in ('rm','remove'):
                 if warning_symbol is None: fail('UNSUPPORTED_FEATURE','R rm warning effect not configured')
-                if implicit and index==len(parts)-1 or 'rm' in scope or 'rm' in functions: fail('UNSUPPORTED_FEATURE','R rm result or masking')
+                operation=text(field(item,'function'))
+                if implicit and index==len(parts)-1 or operation in scope or operation in functions: fail('UNSUPPORTED_FEATURE','R rm result or masking')
                 args=[arg for arg in children(field(item,'arguments')) if arg['type']!='comma']
                 if len(args)!=3 or any(arg['type']!='argument' or len(children(arg))!=2 for arg in args) or [text(field(arg,'name')) for arg in args]!=['list','envir','inherits'] or field(args[2],'value')['type'] not in ('true','false'): fail('UNSUPPORTED_FEATURE','R rm arguments')
                 name_node=field(args[0],'value');name_nodes=[name_node]
@@ -395,7 +396,7 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 return {'kind':'if','condition':field(n,'condition'),'then':cfg_record(field(n,'consequence'),depth+1),'else':cfg_record(alternatives[0],depth+1) if alternatives else {'kind':'sequence','items':[]}}
             if kind in ('break','next'): return {'kind':'break' if kind=='break' else 'continue'}
             if kind=='binary_operator' and n.get('operator')=='<-': return {'kind':'local','source':n}
-            if kind=='call' and field(n,'function')['type']=='identifier' and text(field(n,'function')) in ('assign','rm'): return {'kind':'local','source':n}
+            if kind=='call' and field(n,'function')['type']=='identifier' and text(field(n,'function')) in ('assign','rm','remove'): return {'kind':'local','source':n}
             if kind=='call' and text(field(n,'function'))=='return' or implicit: return {'kind':'return','source':n}
             fail('UNSUPPORTED_FEATURE','R CFG statement')
         def cfg_leaf(item,local,depth):
