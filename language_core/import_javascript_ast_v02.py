@@ -222,14 +222,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.append({'op':'if','condition':condition,'then':statements(yes+tail,dict(scope),dict(mutable),depth+1),'else':statements(no+tail,dict(scope),dict(mutable),depth+1)})
                         return region
                     region.append({'op':'if','condition':condition,'then':statements(yes,dict(scope),dict(mutable),depth+1,branch=True,loop=loop),'else':statements(no,dict(scope),dict(mutable),depth+1,branch=True,loop=loop)})
-                elif k=='WhileStatement':
+                elif k in ('WhileStatement','ForStatement'):
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop in branch')
+                    body_items=body_list(item['body'])
+                    if k=='ForStatement':
+                        init=item.get('init');update=item.get('update')
+                        if item.get('test') is None: fail('UNSUPPORTED_FEATURE','JavaScript for condition')
+                        if init is not None:
+                            if init.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
+                            region.extend(statements([{'type':'ExpressionStatement','expression':init}],scope,mutable,depth+1,loop=loop))
+                        if update is not None:
+                            if update.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for update')
+                            body_items=body_items+[{'type':'ExpressionStatement','expression':update}]
                     names=list(scope);state=[];inner={}
                     for variable in names:
                         initial,t=scope[variable];slot=ident();done=ident();state.append({'id':slot,'initial':initial,'result':done});inner[variable]=(slot,t)
                     condition=[];test,t=expression(item['test'],condition,inner)
                     if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
-                    body_scope=dict(inner);body=statements(body_list(item['body']),body_scope,dict(mutable),depth+1,loop=True)
+                    body_scope=dict(inner);body=statements(body_items,body_scope,dict(mutable),depth+1,loop=True)
                     region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[x][0] for x in names]})
                     for variable,state_item in zip(names,state): scope[variable]=(state_item['result'],scope[variable][1])
                 else: fail('UNSUPPORTED_FEATURE','JavaScript statement')
