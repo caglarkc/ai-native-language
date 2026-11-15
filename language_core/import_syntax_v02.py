@@ -15,8 +15,9 @@ from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
 from .php_string_v02 import php_quoted_string
+from .kotlin_string_v02 import kotlin_quoted_string
 
-_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
+_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
 def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False):
@@ -291,7 +292,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     else: issued.add(program_id)
     revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[]
     def descriptor(kind):
-        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':kind}
+        return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':False} if kind=='text' else {'kind':kind}
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
@@ -376,6 +377,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         kind=node['type'];value=text(node)
         if value in ('true','false') and kind in ('boolean_literal','boolean','true','false','identifier'):
             out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':value=='true'});return out,'bool'
+        if language=='kotlin' and kind=='string_literal':
+            if any(part['type']!='string_content' for part in children(node)): fail('UNSUPPORTED_FEATURE','Kotlin string interpolation')
+            out=ident();region.append({'op':'text','id':out,'units':kotlin_quoted_string(value)});return out,'text'
         if language=='php' and kind in ('string','encapsed_string'):
             if any(part['type'] not in ('string_content','escape_sequence') for part in children(node)): fail('UNSUPPORTED_FEATURE','PHP string interpolation')
             out=ident();region.append({'op':'bytes','id':out,'units':list(php_quoted_string(value))});return out,'bytes'
@@ -493,6 +497,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             parts=children(node)
             if len(parts)!=2 or parts[1]['type']!='identifier' or raw[parts[0]['end']:parts[1]['start']].decode('utf-8')!='.': fail('UNSUPPORTED_FEATURE','Kotlin property access')
             receiver,t=expression(parts[0],region,scope,depth+1);name=text(parts[1]);fields=class_specs.get(t[6:],[]) if t.startswith('class:') else []
+            if t=='text' and name=='length':
+                out=ident();region.append({'op':'length','id':out,'text':receiver});return out,'i32'
             match=[item for item in fields if item[0]==name]
             if not match: fail('UNRESOLVED_BINDING','Kotlin class field')
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
@@ -594,6 +600,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 out=ident();region.append({'op':'bytesConcat','id':out,'left':left,'right':right});return out,'bytes'
             if language=='kotlin' and operator in ('+','-','*'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
+                if operator=='+' and lt==rt=='text':
+                    out=ident();region.append({'op':'concat','id':out,'left':left,'right':right});return out,'text'
                 if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin arithmetic type')
                 out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,lt
             if language=='lua' and operator in ('==','~=') and (left_node['type']=='nil' or right_node['type']=='nil'):
