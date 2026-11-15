@@ -4,7 +4,12 @@ from .schema_v02 import materialize
 from .values_v02 import Type
 
 
-def emit_swift(program):
+def emit_swift(program, *, effect_manifest=None):
+    if effect_manifest is not None:
+        from .effects_v02 import validate_effect_manifest
+        from .codec import canonical, parse
+        validate_effect_manifest(program,effect_manifest)
+        effect_manifest=parse(canonical(effect_manifest))
     classes,instructions=materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -109,7 +114,11 @@ def emit_swift(program):
                 out.extend([indent+'    default: fatalError("invalid CFG program counter")',indent+'    }',indent+'}'])
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
-            if kind=='const':
+            if kind=='effectCall':
+                if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
+                t=op['type'];args=['.'+variant(param)+'('+v(arg)+')' for arg,param in zip(op['args'],op['params'])]
+                expression='_as_'+t.kind+'(try _checkedEffectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+'))'
+            elif kind=='const':
                 t=op['type'];typename(t);value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
             elif kind=='text': t=Type('text');expression='['+', '.join(str(x) for x in op['units'])+']'
             elif kind=='bytes': t=Type('bytes');expression='['+', '.join(str(x) for x in op['units'])+']'
@@ -159,6 +168,7 @@ def emit_swift(program):
            'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
            'private final class Heap {',
            '    var sequence=0; var elements=0; var events:[Event]=[]',
+           '    var effects:[String:([Value]) throws -> Value]=[:]',
            '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
            '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,fields); log("allocate",o.id,kind); return o }',
            '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
@@ -183,6 +193,14 @@ def emit_swift(program):
            'private func _div64(_ a:Int64,_ b:Int64) throws -> Int64 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int64.min && b == -1 { return Int64.min }; return a/b }']
     for kind in ('bool','i32','i64','text','unicode','bytes','ref','array'):
         lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')
+    if effect_manifest is not None:
+        lines.insert(0,'import CryptoKit');lines.insert(0,'import Foundation')
+        lines.append('private func _checkedEffectValue(_ x: @autoclosure () throws -> Value,_ kind:String) throws -> Value { let value=try x(); switch (kind,value) { case ("bool",.bool), ("i32",.i32), ("i64",.i64): return value; case ("bytes",.bytes(let b)) where b.count <= 1000000: return value; default: throw VMError.thrown("INVALID_EFFECT_RESULT") } }')
+        lines.append('private func _bindEffects(_ artifacts:[String:Data],_ adapters:[String:([Value]) throws -> Value],_ permissions:Set<String>) -> [String:([Value]) throws -> Value]? { if artifacts.count != '+str(len(effect_manifest['effects']))+' || adapters.count != '+str(len(effect_manifest['effects']))+' { return nil }; var result:[String:([Value]) throws -> Value]=[:]')
+        for effect in effect_manifest['effects']:
+            symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
+            lines.append('    do { guard permissions.contains('+permission+'), let data=artifacts['+symbol+'], let adapter=adapters['+symbol+'] else { return nil }; if SHA256.hash(data:data).map({ String(format:"%02x",$0) }).joined() != '+digest+' { return nil }; result['+symbol+']=adapter }')
+        lines.extend(['    return result','}'])
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
@@ -190,6 +208,7 @@ def emit_swift(program):
     args=['_ '+v(op['id'])+': '+typename(op['type']) for op in inputs]
     lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
     values=', '.join(v(op['id']) for op in inputs)
+    if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
     lines.append('public func run('+', '.join(args)+') -> Outcome {')
     for op in inputs:
         kind=op['type'].kind;arg=v(op['id'])
@@ -197,5 +216,7 @@ def emit_swift(program):
         if kind in ('text','unicode'):
             if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
             lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
-    lines.extend(['    let heap=Heap()', '    do { let result=try _execute(heap'+(' , '+values if values else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
+    lines.append('    let heap=Heap()')
+    if effect_manifest is not None: lines.append('    guard let effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions) else { return Outcome(result:.failure(.thrown("INVALID_EFFECT_BINDING")),events:[]) }; heap.effects=effects')
+    lines.extend([ '    do { let result=try _execute(heap'+(' , '+values if values else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     return '\n'.join(lines)+'\n'

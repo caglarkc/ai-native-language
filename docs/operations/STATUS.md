@@ -376,3 +376,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C# effect kaynak üretimi açık manifestle eklendi; SHA-256/izin/adapter kontrolleri ve primitive/int[] byte sonucu sınırı üretilir. Yalnız kaynak üretimi smoke yapıldı; C# derleyicisi bulunmadığı için derleme/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
 
 - Kotlin effect kaynak üretimi açık manifestle eklendi; JVM SHA-256/izin/adapter kontrolleri ve primitive/IntArray byte sınırı üretilir. Yalnız kaynak üretimi smoke yapıldı; Kotlin derleyicisi yok, derleme/çalıştırma ve kapsamlı doğrulama yapılmadı. Callback/artifact kod bağı ve determinism açık.
+
+- Swift/CryptoKit effect kaynak üretimi açık manifestle eklendi; izin, SHA-256, callback ve Value sonucu denetlenir. İlk derleme Swift `!=` token boşluğu nedeniyle başarısız oldu; düzeltildikten sonra yetkili 8/izinsiz ret temel smoke geçti. CryptoKit bağı, callback/artifact kod bağı ve determinism açık; kapsamlı doğrulama yok.
