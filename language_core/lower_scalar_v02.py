@@ -18,7 +18,9 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
     revision=ident()
-    def descriptor(kind): return {'kind':kind}
+    def descriptor(kind):
+        if kind.startswith('slice:'): return {'kind':'array','element':{'kind':kind[6:]},'nullable':False}
+        return {'kind':kind}
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
@@ -30,10 +32,23 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             return scope[node['name']]
         if k=='literal':
             out=ident();region.append({'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='sliceNew':
+            element=t[6:] if t.startswith('slice:') else None
+            if element not in ('i32','i64','bool'): fail('INVALID_PROGRAM','Scalar slice element')
+            values=[expression(item,region,scope,depth+1) for item in node['values']]
+            if any(kind!=element for _,kind in values): fail('INVALID_PROGRAM','Scalar slice value')
+            length=ident();array=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(values))},{'op':'arrayNew','id':array,'element':{'kind':element},'length':length}])
+            for i,(value,_) in enumerate(values):
+                index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(i)},{'op':'arrayStore','array':array,'index':index,'value':value}])
+            return array,t
+        if k=='sliceIndex':
+            array,kind=expression(node['array'],region,scope,depth+1)
+            if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice index type')
+            index=ident();out=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayLoad','id':out,'array':array,'index':index}]);return out,t
         if k=='length':
             value,kind=expression(node['value'],region,scope,depth+1)
-            if kind!='bytes': fail('INVALID_PROGRAM','Scalar string length')
-            out=ident();region.append({'op':'bytesLength','id':out,'text':value});return out,'i32'
+            if kind!='bytes' and not kind.startswith('slice:'): fail('INVALID_PROGRAM','Scalar length operand')
+            out=ident();region.append({'op':'arrayLength','id':out,'array':value} if kind.startswith('slice:') else {'op':'bytesLength','id':out,'text':value});return out,'i32'
         if k=='not':
             value,kind=expression(node['value'],region,scope,depth+1)
             if kind!='bool': fail('INVALID_PROGRAM','Scalar boolean operand')
@@ -130,6 +145,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             body_scope=dict(inner);body=statements(node['body'],body_scope,returns,depth+1,loop=True)
             region.append({'op':'loop','state':state,'condition':condition,'test':test,'body':body,'next':[body_scope[n][0] for n in names]})
             for name,item in zip(names,state): scope[name]=(item['result'],scope[name][1])
+        elif k=='arraySet':
+            array,kind=expression(node['array'],region,scope,depth+1);value,t=expression(node['value'],region,scope,depth+1)
+            if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
+            index=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':str(node['index'])},{'op':'arrayStore','array':array,'index':index,'value':value}])
         elif k=='globalSet':
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
@@ -172,7 +191,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             value=ident();scope[p['name']]=(value,t);params.append({'id':value,'type':descriptor(t)})
         # Go and Dart records can use the same CFG machinery, including nested
         # branches and all live locals; post executes on continue but not break.
-        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lower_cfg(n['body'],scope,ident=ident,expression=expression,leaf=lambda item,local,depth:statements(item,local,returns,depth))})
+        functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lower_cfg(n['body'],scope,ident=ident,expression=expression,descriptor=descriptor,leaf=lambda item,local,depth:statements(item,local,returns,depth))})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')
         symbol_metadata.update({n['name']:{'id':signatures[n['name']][0],'public':n.get('public',True),'source':n.get('source','')} for n in nodes})
