@@ -30,6 +30,7 @@ def emit_rust_project(collection):
         if kind=='bool': expression='Value::Bool('+('true' if value else 'false')+')'
         elif kind=='bytes': expression='Value::Bytes(Some(Rc::new(vec!['+', '.join(str(x)+'i32' for x in value.units)+'])))'
         elif kind=='unicode': expression='Value::Unicode(Some(Rc::new(vec!['+', '.join(str(x)+'i32' for x in value.points)+'])))'
+        elif kind=='bigint': expression='Value::Bigint(num_bigint::BigInt::parse_bytes(b"'+str(value)+'",10).unwrap())'
         elif kind=='i32': expression='Value::I32('+('i32::MIN' if value==-(1<<31) else str(value)+'i32')+')'
         elif kind=='i64': expression='Value::I64('+('i64::MIN' if value==-(1<<63) else str(value)+'i64')+')'
         else: fail('UNSUPPORTED_FEATURE','Rust project global initializer')

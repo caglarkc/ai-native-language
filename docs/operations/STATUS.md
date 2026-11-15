@@ -460,3 +460,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - C#/System.Numerics.BigInteger bigint kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. Yalnız kaynak üretimi smoke; C# derleyicisi yok, derleme/çalışma ve kapsamlı oracle doğrulanmadı.
 
 - C/C++ GMP bigint lowering 4096 basamak, Python floor/modulo, büyük Unicode index, GMP nesnelerinin result/project ömründe temizlenmesi ve shared global ile eklendi. Python→C/C++ 80 basamak negatif floor ve çoklu public büyük global libgmp compile/run smoke geçti. AMD64 SysV GMP ABI varsayımıyla yalnız cross-assembly üretildi; ilk deneme prelude'da `strlen` eksikliğinden başarısız oldu, düzeltilip tekrarlandı. GMP binary/ABI bağı, C bellek/alias ömürleri, abort/resource davranışı ve kapsamlı oracle açık.
+
+- Rust `num-bigint` kaynak üretimi, 4096 basamak, Python floor/modulo ve shared global üretimi eklendi. İlk üretim denemesinde Python generator string hatası düzeltildi; yalnız kaynak üretimi smoke, rustc ve pinlenmiş num-bigint hedef bağı yok. Derleme/çalışma ve kapsamlı oracle doğrulanmadı.
