@@ -1715,16 +1715,25 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pattern=field(item,'pattern');source=field(item,'value');body=field(item,'body');reverse=False
                 if source['type']=='call_expression':
                     target=field(source,'function');arguments=children(field(source,'arguments'))
-                    if target['type']!='field_expression' or text(field(target,'field'))!='rev' or arguments: fail('UNSUPPORTED_FEATURE','Rust range iterator')
-                    source=field(target,'value');reverse=True
-                    if source['type']=='parenthesized_expression' and len(children(source))==1: source=children(source)[0]
+                    if target['type']=='field_expression' and text(field(target,'field'))=='rev' and not arguments:
+                        source=field(target,'value');reverse=True
+                        if source['type']=='parenthesized_expression' and len(children(source))==1: source=children(source)[0]
                 bounds=children(source)
                 pattern_mutable=False
                 if pattern['type']=='mut_pattern':
                     pieces=children(pattern)
                     if len(pieces)!=2 or pieces[0]['type']!='mutable_specifier' or pieces[1]['type']!='identifier': fail('UNSUPPORTED_FEATURE','Rust range pattern')
                     pattern=pieces[1];pattern_mutable=True
-                if pattern['type']!='identifier' or source['type']!='range_expression' or body['type']!='block' or len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
+                if pattern['type']!='identifier' or body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust loop pattern')
+                if source['type']!='range_expression':
+                    if reverse: fail('UNSUPPORTED_FEATURE','Rust reversed iterator')
+                    uid=ident();meta={'name':text(pattern),'counter':'@rust_array_for_counter_'+uid,'array':'@rust_array_for_array_'+uid,'limit':'@rust_array_for_limit_'+uid,'source':source,'mutable':pattern_mutable}
+                    init={'kind':'local','source':{'synthetic':'rustArrayForInit','meta':meta}}
+                    sync={'kind':'local','source':{'synthetic':'rustArrayForSync','meta':meta}}
+                    update={'kind':'local','source':{'synthetic':'rustArrayForUpdate','meta':meta}}
+                    cleanup={'kind':'local','source':{'synthetic':'rustArrayForCleanup','meta':meta}}
+                    return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'rustArrayForCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1,True)]},'post':update},cleanup]}
+                if len(bounds)!=2: fail('UNSUPPORTED_FEATURE','Rust range loop')
                 operator=raw[bounds[0]['end']:bounds[1]['start']].decode('utf-8').strip()
                 if operator not in ('..','..='): fail('UNSUPPORTED_FEATURE','Rust range loop')
                 uid=ident();meta={'name':text(pattern),'counter':'@rust_for_counter_'+uid,'limit':'@rust_for_limit_'+uid,'done':'@rust_for_done_'+uid,'start':bounds[0],'end':bounds[1],'inclusive':operator=='..=','mutable':pattern_mutable,'reverse':reverse}
@@ -1759,6 +1768,22 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if kind.startswith('borrow_mut:') or mutable.get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
         def leaf(item,local,depth):
             source=item['source']
+            if source.get('synthetic','').startswith('rustArrayFor'):
+                meta=source['meta'];kind=source['synthetic'];region=[]
+                if kind=='rustArrayForInit':
+                    if meta['name'] in local or meta['name'] in functions: fail('UNSUPPORTED_FEATURE','Rust array loop shadowing')
+                    array,t=expression(meta['source'],region,local)
+                    if not t.startswith('rustarray:'): fail('UNSUPPORTED_FEATURE','Rust array loop source')
+                    array=rust_copy(array,t,region);_,element,length=t.split(':');zero=ident();limit=ident();initial=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'i32'},'value':length},{'op':'const','id':initial,'type':descriptor(element),'value':False if element=='bool' else '0'}]);local[meta['name']]=(initial,element);local[meta['counter']]=(zero,'i32');local[meta['limit']]=(limit,'i32');local[meta['array']]=(array,t);mutable[meta['name']]=meta['mutable']
+                elif kind=='rustArrayForSync':
+                    array,t=local[meta['array']];element=t.split(':')[1];value=ident();region.append({'op':'arrayLoad','id':value,'array':array,'index':local[meta['counter']][0]});local[meta['name']]=(value,element)
+                elif kind=='rustArrayForUpdate':
+                    one=ident();value=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':value,'left':local[meta['counter']][0],'right':one}]);local[meta['counter']]=(value,'i32')
+                elif kind=='rustArrayForCleanup':
+                    for name in ('name','counter','limit','array'): local.pop(meta[name],None)
+                    mutable.pop(meta['name'],None)
+                else: fail('UNSUPPORTED_FEATURE','Rust array loop lowering')
+                return region
             if source.get('synthetic','').startswith('rustFor'):
                 meta=source['meta'];kind=source['synthetic'];region=[]
                 if kind=='rustForInit':
@@ -1789,6 +1814,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         def condition(node,region,local):
             if node.get('synthetic')=='rustTrue':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
+            if node.get('synthetic')=='rustArrayForCondition':
+                meta=node['meta'];value=ident();region.append({'op':'lt','id':value,'left':local[meta['counter']][0],'right':local[meta['limit']][0]});return value,'bool'
             if node.get('synthetic')=='rustForCondition':
                 meta=node['meta'];value=ident()
                 if not meta['inclusive']:
