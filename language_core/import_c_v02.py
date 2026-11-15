@@ -1,7 +1,7 @@
 """Clang-bound C/C++ scalar functions directly into experimental P/0.2.
 
-This is a closed-world, exact-type subset. Signed arithmetic and implicit
-conversions are rejected; no 0.1 migration is activated by this importer.
+This is a closed-world scalar subset. Signed arithmetic and most conversions
+are rejected; no 0.1 migration is activated by this importer.
 """
 import json
 import re
@@ -70,6 +70,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
+            if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
+                child_type=children[0].get('type',{}).get('qualType')
+                if n.get('castKind')=='IntegralCast' and typename=='long' and child_type=='int':
+                    operand,t=expr(children[0],region,depth+1)
+                    if t!='i32': fail('UNSUPPORTED_FEATURE','C integer widening')
+                    value=ident();region.append({'op':'i32ToI64','id':value,'value':operand});return value,'i64'
+                if kind in ('CStyleCastExpr','CXXStaticCastExpr') and n.get('castKind')=='NoOp' and typename==child_type and typename in mapping:
+                    return expr(children[0],region,depth+1,condition)
             if kind in ('ParenExpr','ImplicitCastExpr') and len(children)==1:
                 if kind=='ImplicitCastExpr' and (n.get('castKind') not in ('LValueToRValue','NoOp') or typename!=children[0].get('type',{}).get('qualType')): fail('UNSUPPORTED_FEATURE','C implicit conversion')
                 return expr(children[0],region,depth+1,condition)
