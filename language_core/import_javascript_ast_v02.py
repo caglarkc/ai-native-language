@@ -535,7 +535,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
-            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','setPrototypeOf','hasOwn','assign'):
+            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign'):
                 method=prop['name'];arguments=node.get('arguments',[])
                 if method=='assign':
                     if not 1<=len(arguments)<=1000 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object.assign arguments')
@@ -548,11 +548,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.assign source')
                         copy_object_data(target,value,region)
                     return target,'jsobject'
-                if len(arguments)!=(1 if method=='create' else 2) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object method arguments')
+                if len(arguments)!=(1 if method in ('create','getPrototypeOf') else 2) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object method arguments')
                 if method=='create':
                     proto,pt=expression(arguments[0],region,scope,depth+1);proto=dynamic_value(proto,pt,region);out=ident();region.append({'op':'jsObjectNew','id':out});region.append({'op':'jsObjectSetPrototype','object':out,'prototype':proto});return out,'jsobject'
                 obj,ot=expression(arguments[0],region,scope,depth+1)
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object receiver')
+                if method=='getPrototypeOf':
+                    out=ident();region.append({'op':'jsObjectGetPrototype','id':out,'object':obj});return out,'dynamic'
                 if method=='hasOwn' and iterator_symbol(arguments[1],scope):
                     out=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':out,'object':obj});return out,'bool'
                 value,vt=expression(arguments[1],region,scope,depth+1)
@@ -655,7 +657,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if item.get('type')=='BinaryExpression' and item.get('operator')=='in' and item.get('right',{}).get('type')=='Identifier': dynamic_names.add(item['right']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
-                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','setPrototypeOf','hasOwn','assign','keys'):
+                if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign','keys'):
                     dynamic_names.update(arg['name'] for arg in item.get('arguments',[]) if arg.get('type')=='Identifier')
             pending.extend(item.values())
         changed=True

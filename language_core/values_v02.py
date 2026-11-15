@@ -400,6 +400,9 @@ class Heap:
                     builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin;obj['properties'][key]=builtin
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref
         return self._js_default_prototype
+    def js_object_get_prototype(self,ref):
+        parent=self._js_object(ref)['prototype'];self._log(('js_prototype_get',ref.object_id))
+        return DynamicValue(Type('jsnull'),None) if parent is None else DynamicValue(Type('jsobject'),parent)
     def js_object_set_prototype(self,ref,value):
         obj=self._js_object(ref);self._check(Type('dynamic'),value)
         if value.type.kind=='jsnull': parent=None

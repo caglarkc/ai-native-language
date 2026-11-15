@@ -285,6 +285,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','function','receiver','args'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['receiver'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript builtin call')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsObjectGetPrototype':
+                record(op,('op','id','object'))
+                if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript object prototype')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsObjectGetIteratorSymbol','jsObjectHasIteratorSymbol','jsObjectHasOwnIteratorSymbol','jsObjectDeleteIteratorSymbol'):
                 record(op,('op','id','object'))
                 if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript symbol receiver')
@@ -677,6 +681,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind in ('jsCallBuiltin','jsCall'):
                     call=heap.js_call_builtin if kind=='jsCallBuiltin' else heap.js_call
                     scope[op['id']]=call(scope[op['function']],scope[op['receiver']],[scope[x] for x in op['args']])
+                elif kind=='jsObjectGetPrototype': scope[op['id']]=heap.js_object_get_prototype(scope[op['object']])
                 elif kind=='jsObjectGetIteratorSymbol': scope[op['id']]=heap.js_object_get_iterator_symbol(scope[op['object']])
                 elif kind=='jsObjectHasIteratorSymbol': scope[op['id']]=heap.js_object_has_iterator_symbol(scope[op['object']])
                 elif kind=='jsObjectHasOwnIteratorSymbol': scope[op['id']]=heap.js_object_has_own_iterator_symbol(scope[op['object']])
