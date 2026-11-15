@@ -444,6 +444,33 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG loop body')
                 return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True)}
+            if kind=='for_statement':
+                def one(name):
+                    values=[x['node'] for x in item['children'] if x['field']==name]
+                    if len(values)>1: fail('UNSUPPORTED_FEATURE','C# CFG for field')
+                    return values[0] if values else None
+                condition=one('condition');body=one('body');init=one('initializer');update=one('update')
+                if condition is None or body is None or body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG for form')
+                prefix=[];post={'kind':'sequence','items':[]}
+                if init is not None:
+                    if init['type']=='variable_declaration':
+                        entries=children(init);declarators=[x for x in entries if x['type']=='variable_declarator']
+                        if len(declarators)!=1: fail('UNSUPPORTED_FEATURE','C# CFG for declaration')
+                        name=text(field(declarators[0],'name'));pending=[node]
+                        while pending:
+                            candidate=pending.pop()
+                            if candidate is item: continue
+                            if candidate['type']=='identifier' and text(candidate)==name: fail('UNSUPPORTED_FEATURE','C# CFG for local escape or shadowing')
+                            pending.extend(children(candidate))
+                        wrapper={'type':'local_declaration_statement','start':init['start'],'children':[{'field':None,'node':init}]}
+                        prefix.append({'kind':'local','source':wrapper})
+                    elif init['type']=='assignment_expression': prefix.append({'kind':'local','source':{'type':'expression_statement','children':[{'field':None,'node':init}]}})
+                    else: fail('UNSUPPORTED_FEATURE','C# CFG for initializer')
+                if update is not None:
+                    if update['type']!='assignment_expression': fail('UNSUPPORTED_FEATURE','C# CFG for update')
+                    post={'kind':'local','source':{'type':'expression_statement','children':[{'field':None,'node':update}]}}
+                prefix.append({'kind':'loop','condition':condition,'body':convert(body,depth+1,True),'post':post})
+                return {'kind':'sequence','items':prefix}
             if kind=='if_statement':
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','C# CFG branch')
@@ -541,7 +568,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement': has_loop=True;break
+                if item['type'] in ('while_statement','for_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
         else: lowered=return_region(body,scope,returns)
