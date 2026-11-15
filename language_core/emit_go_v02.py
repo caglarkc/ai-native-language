@@ -390,6 +390,11 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.append('func ReferenceKind(nominal string) string { '+''.join('if nominal=='+go_string(cid)+' { return '+go_string(repr(Type('ref',cid)))+' }; ' for cid in classes)+'panic("unknown nominal") }')
         lines.extend(['type Project struct { heap *Heap; contract string }',
           'type ArrayHandle struct { owner *Heap; value *Arr }', 'type AddressHandle struct { owner *Heap; value *Addr }',
+          'func ownedAddress(p *Project,h *AddressHandle) *Addr { if p==nil || p.heap==nil || h==nil || h.owner!=p.heap || h.value==nil || h.value.owner!=p.heap { panic("invalid address handle") }; return h.value }',
+          'func AddressRead(p *Project,h *AddressHandle) any { a:=ownedAddress(p,h); return _dictionaryValue(a.kind,p.heap.addressLoad(a)) }',
+          'func AddressWrite(p *Project,h *AddressHandle,value any) { a:=ownedAddress(p,h); p.heap.addressStore(a,_dictionaryValue(a.kind,value)) }',
+          'func AddressAdvance(p *Project,h *AddressHandle,delta int64) *AddressHandle { a:=ownedAddress(p,h); return &AddressHandle{owner:p.heap,value:p.heap.addressAdd(a,delta)} }',
+          'func InvalidateAddressBase(p *Project,h *AddressHandle) { a:=ownedAddress(p,h); p.heap.addressInvalidate(a.base) }',
           'func ArrayAddress(p *Project,h *ArrayHandle,offset int64) *AddressHandle { if p==nil || h==nil || h.owner!=p.heap || h.value==nil || h.value.owner!=p.heap || (h.value.kind!="bool" && h.value.kind!="i32" && h.value.kind!="i64") { panic("invalid array handle") }; return &AddressHandle{owner:p.heap,value:p.heap.addressArray(h.value,offset)} }',
           'func FieldAddress(p *Project,h *ObjectHandle,field string) *AddressHandle { if p==nil || h==nil || h.owner!=p.heap || h.value==nil || h.value.owner!=p.heap { panic("invalid object handle") }; '+''.join('if h.value.kind=='+go_string(cid)+' && field=='+go_string(name)+' { return &AddressHandle{owner:p.heap,value:p.heap.addressField(h.value,field,'+go_string(t.kind)+')} }; ' for cid,fields in classes.items() for name,t in fields.items() if t.kind in ('bool','i32','i64'))+'panic("unsupported address field") }',
           'func InvalidateArrayAddressBase(p *Project,h *ArrayHandle) { if p==nil || h==nil || h.owner!=p.heap { panic("invalid array handle") }; p.heap.addressInvalidate(h.value) }',

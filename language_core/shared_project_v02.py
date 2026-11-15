@@ -134,6 +134,26 @@ class SharedProject:
     def field_address(self,object_ref,field):
         """Mint an owned address of a scalar field in a project-owned object."""
         return self.heap.address_field(object_ref,field)
+    def _check_address(self,address,element):
+        t=_type({'kind':'address','element':element,'nullable':False})
+        self._check_value(t,address)
+    def read_address(self,address,element):
+        """Read a scalar through an owned, live address of the declared type."""
+        self._check_address(address,element)
+        return self.heap.address_load(address)
+    def write_address(self,address,element,value):
+        """Write a checked scalar through an owned, live address."""
+        self._check_address(address,element)
+        self._check_value(_type(element),value)
+        self.heap.address_store(address,value)
+    def advance_address(self,address,element,delta):
+        self._check_address(address,element)
+        if type(delta) is not int or not -(1<<63)<=delta<(1<<63): fail('INVALID_FORMAT','address delta')
+        return self.heap.address_add(address,delta)
+    def invalidate_address(self,address,element):
+        self._check_address(address,element)
+        base,_,_,_,_=self.heap._address(address)
+        self.heap.address_invalidate(base)
     def invalidate_address_base(self,base):
         """End the address lifetime of a project-owned array or object."""
         self.heap.address_invalidate(base)
