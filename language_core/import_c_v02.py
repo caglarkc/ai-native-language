@@ -70,6 +70,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             kind=n.get('kind');children=n.get('inner',[]);typename=n.get('type',{}).get('qualType')
             if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralCast' and typename=='int' and children[0].get('type',{}).get('qualType') in ('_Bool','bool'):
                 return expr(children[0],region,depth+1,condition=True)
+            if kind=='ImplicitCastExpr' and condition and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename=='bool' and children[0].get('type',{}).get('qualType') in ('int','long'):
+                return expr(children[0],region,depth+1,condition=True)
+            if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','==','&&','||')):
+                operand,t=expr(n,region,depth+1)
+                if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','C scalar condition')
+                zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
                 child_type=children[0].get('type',{}).get('qualType')
                 if n.get('castKind')=='IntegralCast' and typename=='long' and child_type=='int':
