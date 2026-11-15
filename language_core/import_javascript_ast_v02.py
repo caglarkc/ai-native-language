@@ -92,6 +92,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         fields=object_fields[kind[7:]]
         if name not in fields: fail('UNSUPPORTED_FEATURE','JavaScript object property may be absent')
         return value,name,fields[name]
+    def truthy(value,kind,region):
+        if kind=='bool': return value
+        if kind.startswith(('array:','object:')):
+            result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result
+        if kind=='text':
+            length=ident();region.append({'op':'length','id':length,'text':value});value=length;kind='i32'
+        if kind=='i32':
+            zero=ident();empty=ident();result=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'eq','id':empty,'left':value,'right':zero},{'op':'not','id':result,'value':empty}]);return result
+        fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
@@ -161,8 +170,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if type(x) is not int or not 1<=x<=1<<31: fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':'i32'},'value':str(-x)});return out,'i32'
             if node['operator']=='!':
-                value,t=expression(node['argument'],region,scope,depth+1)
-                if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+                value,t=expression(node['argument'],region,scope,depth+1);value=truthy(value,t,region)
                 out=ident();region.append({'op':'not','id':out,'value':value});return out,'bool'
         if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
             left,lt=expression(node['left'],region,scope,depth+1)
@@ -177,7 +185,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
         if k=='ConditionalExpression':
             condition,t=expression(node['test'],region,scope,depth+1)
-            if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+            condition=truthy(condition,t,region)
             yes_region=[];yes_value,yes_type=expression(node['consequent'],yes_region,scope,depth+1)
             no_region=[];no_value,no_type=expression(node['alternate'],no_region,scope,depth+1)
             if yes_type!=no_type or yes_type.startswith(('array:','object:')): fail('UNSUPPORTED_FEATURE','JavaScript conditional type')
@@ -293,7 +301,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     scope[var]=(value,t)
                 elif k=='IfStatement':
                     condition,t=expression(item['test'],region,scope)
-                    if t!='bool': fail('UNSUPPORTED_FEATURE','JavaScript truthiness')
+                    condition=truthy(condition,t,region)
                     yes=body_list(item['consequent']);no=body_list(item['alternate'])
                     if has_assignment(item,scope) and loop:
                         changed=set();stack=[item]
@@ -452,7 +460,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
         if contains_loop(top):
             records={'kind':'sequence','items':[cfg_record(item) for item in top]}
-            body=lower_cfg(records,scope,ident=ident,expression=expression,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,mutable,depth))
+            def cfg_condition(node,region,local):
+                value,t=expression(node,region,local);return truthy(value,t,region),'bool'
+            body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=lambda item,local,depth:statements([item['source']],local,mutable,depth))
         else: body=statements(top,scope,mutable)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     if symbol_metadata is not None:
