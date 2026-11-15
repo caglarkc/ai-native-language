@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_bigints
 from .values_v02 import Type
 
 
@@ -20,6 +20,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
+    reject_bigints(program)
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']

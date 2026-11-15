@@ -1,6 +1,6 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize
+from .schema_v02 import materialize, reject_bigints
 from .values_v02 import Type
 
 
@@ -16,6 +16,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
+    reject_bigints(program)
     classes,instructions=materialize(program)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']

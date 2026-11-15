@@ -157,7 +157,7 @@ class MultiProject:
                 if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=record['sha256']: fail('INTEGRITY_FAILURE','TypeScript source artifact')
                 names.append(name)
             if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','TypeScript graph source set')
-        elif set(manifest)=={'format','entryModule','entry','sources'}:
+        elif set(manifest) in ({'format','entryModule','entry','sources'},{'format','entryModule','entry','sources','integerSemantics'}):
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','Python graph source set')
             names=[]

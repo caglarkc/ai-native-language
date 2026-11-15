@@ -18,7 +18,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input'];input_positions={op['id']:i for i,op in enumerate(inputs)}
     def v(key): return '_v'+key
-    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Type, VMThrow, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    lines[-1:-1]=['def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
     if global_manifest is not None: lines.insert(1, 'from language_core.shared_project_v02 import validate_project_state')
     extra=(', _effects' if effect_manifest is not None else '')+(', _state' if global_manifest is not None else '')
@@ -45,13 +46,17 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='const': scope[op['id']]=op['type']; lines.append(prefix+v(op['id'])+' = '+repr(op['value']))
             elif kind=='text': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = Text('+repr(tuple(op['units']))+')')
             elif kind=='not': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = not '+v(op['value']))
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 left=v(op['left']);right=v(op['right']);t=scope[op['left']]
                 if kind=='eq': expr=left+' == '+right;out=Type('bool')
                 elif kind=='lt': expr=left+' < '+right;out=Type('bool')
                 elif kind=='div': expr='_div('+left+', '+right+', '+t.kind[1:]+')';out=t
+                elif kind in ('floorDiv','mod'): expr='_big_div('+left+', '+right+', '+repr(kind)+')';out=t
+                elif t.kind=='bigint': expr='bounded_bigint('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+')';out=t
                 else: expr='_wrap('+left+' '+{'add':'+','sub':'-','mul':'*'}[kind]+' '+right+', '+t.kind[1:]+')';out=t
                 scope[op['id']]=out;lines.append(prefix+v(op['id'])+' = '+expr)
+            elif kind=='i32ToBigint': scope[op['id']]=Type('bigint');lines.append(prefix+v(op['id'])+' = '+v(op['value']))
+            elif kind=='unicodeAtBig': scope[op['id']]=Type('unicode');lines.append(prefix+v(op['id'])+' = '+v(op['text'])+'.at('+v(op['index'])+')')
             elif kind=='bytes': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = ByteString('+repr(tuple(op['units']))+')')
             elif kind=='bytesConcat': scope[op['id']]=Type('bytes');lines.append(prefix+v(op['id'])+' = '+v(op['left'])+'.concat('+v(op['right'])+')')
             elif kind=='bytesLength': scope[op['id']]=Type('i32');lines.append(prefix+v(op['id'])+' = len('+v(op['text'])+'.units)')
@@ -142,6 +147,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('    _effects = bind_effects('+repr(effect_manifest)+', effect_artifacts, effect_adapters, effect_permissions)')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
+        if kind=='bigint':
+            lines.append('    bounded_bigint('+name+')');continue
         condition=('type('+name+') is not bool' if kind=='bool' else ('type('+name+') is not '+('Text' if kind=='text' else 'UnicodeText' if kind=='unicode' else 'ByteString') + (' and '+name+' is not None' if item['type'].nullable else '')) if kind in ('text','unicode','bytes') else 'type('+name+') is not int or not -(1 << '+str(int(kind[1:])-1)+') <= '+name+' < (1 << '+str(int(kind[1:])-1)+')')
         lines.append('    if '+condition+': raise ValueError("invalid input")')
     for name,fields in (classes.items() if global_manifest is None else []): lines.append('    _heap.define_class('+repr(name)+', '+repr(fields)+')')

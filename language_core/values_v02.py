@@ -72,6 +72,15 @@ class UnicodeText:
         if not 0<=index<len(self.points): raise VMThrow('python.IndexError')
         return UnicodeText((self.points[index],))
 
+def bounded_bigint(value):
+    """Bound arbitrary precision integers to 4096 decimal digits."""
+    if type(value) is not int: fail('INVALID_PROGRAM','bigint value')
+    if value.bit_length()>13607: fail('RESOURCE_LIMIT','bigint limit')
+    try: digits=len(str(abs(value)))
+    except ValueError: fail('RESOURCE_LIMIT','bigint conversion limit')
+    if digits>4096: fail('RESOURCE_LIMIT','bigint limit')
+    return value
+
 @dataclass(frozen=True)
 class ByteString:
     """Immutable bytes, including arbitrary non-UTF-8 Go string contents."""
@@ -90,7 +99,7 @@ class Type:
     nullable: bool = False
     element: Optional['Type'] = None
     def __post_init__(self):
-        if self.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
+        if self.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array','unit'): fail('UNSUPPORTED_FEATURE','value type')
         if type(self.nullable) is not bool: fail('INVALID_PROGRAM','nullable flag')
         if self.kind=='array':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','array element type')
@@ -100,7 +109,7 @@ class Type:
         if self.kind=='ref':
             if not isinstance(self.nominal,str) or not self.nominal or len(self.nominal)>4096: fail('INVALID_PROGRAM','nominal type')
         elif self.nominal is not None: fail('INVALID_PROGRAM','unexpected nominal type')
-        if self.kind in ('bool','i32','i64','bytes','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
+        if self.kind in ('bool','i32','i64','bytes','bigint','unit') and self.nullable: fail('INVALID_PROGRAM','nullable primitive')
 
 @dataclass(frozen=True)
 class Ref:
@@ -126,6 +135,7 @@ class Heap:
             fail('INVALID_PROGRAM','null value')
         if t.kind=='bool' and type(value) is bool: return
         if t.kind in ('i32','i64') and type(value) is int and -(1<<(int(t.kind[1:])-1))<=value<(1<<(int(t.kind[1:])-1)): return
+        if t.kind=='bigint' and type(value) is int: bounded_bigint(value);return
         if t.kind=='text' and isinstance(value,Text): return
         if t.kind=='unicode' and isinstance(value,UnicodeText): return
         if t.kind=='bytes' and type(value) is ByteString: return
@@ -165,7 +175,7 @@ class Heap:
         if len(self._objects)+len(self._arrays)>=self._max_objects or length>1000000 or self._array_elements+length>1000000: fail('RESOURCE_LIMIT','array limit')
         identifier=secrets.token_hex(16)
         while identifier in self._objects or identifier in self._arrays: identifier=secrets.token_hex(16)
-        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64') else None
+        default=False if element.kind=='bool' else 0 if element.kind in ('i32','i64','bigint') else None
         self._log(('array_new',identifier,length));self._arrays[identifier]=(element,[default]*length);self._array_elements+=length
         return Ref(self._heap_id,identifier)
     def _array(self,ref):

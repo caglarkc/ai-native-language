@@ -13,8 +13,11 @@ from .values_v02 import UnicodeText
 
 
 def import_python_graph(manifest,sources,*,program_id=None):
-    if not isinstance(manifest,dict) or set(manifest)!={'format','entryModule','entry','sources'} or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
+    if not isinstance(manifest,dict) or set(manifest) not in ({'format','entryModule','entry','sources'},{'format','entryModule','entry','sources','integerSemantics'}) or manifest['format']!='0.1': fail('INVALID_FORMAT','Python graph manifest')
     if not isinstance(manifest['entryModule'],str) or not isinstance(manifest['entry'],str): fail('INVALID_FORMAT','Python graph entry')
+    semantics=manifest.get('integerSemantics','i32')
+    if semantics not in ('i32','bigint-4096'): fail('UNSUPPORTED_FEATURE','Python integer semantics')
+    integer_profile='bigint' if semantics=='bigint-4096' else 'i32'
     records=manifest['sources']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict): fail('INVALID_FORMAT','Python graph sources')
     trees={};paths={};names=[];total=0
@@ -39,11 +42,14 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 if node.name in local: fail('CONFLICT','duplicate Python function')
                 local.add(node.name);functions[(module,node.name)]=node
             elif isinstance(node,ast.AnnAssign) and isinstance(node.target,ast.Name) and isinstance(node.annotation,ast.Name) and node.value is not None:
-                name=node.target.id;kind={'str':'unicode','int':'i32','bool':'bool'}.get(node.annotation.id)
+                name=node.target.id;kind={'str':'unicode','int':integer_profile,'bool':'bool'}.get(node.annotation.id)
                 if not kind or name in globals_by_module[module]: fail('UNSUPPORTED_FEATURE','Python global declaration')
                 try: value=ast.literal_eval(node.value)
                 except (ValueError,TypeError,SyntaxError): fail('UNSUPPORTED_FEATURE','Python global initializer')
                 if kind=='unicode' and type(value) is str: value=UnicodeText.from_string(value)
+                elif kind=='bigint' and type(value) is int:
+                    from .values_v02 import bounded_bigint
+                    bounded_bigint(value)
                 elif kind=='i32' and type(value) is int and -(1<<31)<=value<(1<<31): pass
                 elif kind=='bool' and type(value) is bool: pass
                 else: fail('UNSUPPORTED_FEATURE','Python global initializer type')
@@ -117,7 +123,7 @@ def import_python_graph(manifest,sources,*,program_id=None):
                 return node
         fn.name=encoded[(module,name)];rewritten.append(Rewrite().visit(fn))
     combined=ast.fix_missing_locations(ast.Module(body=rewritten,type_ignores=[]));metadata={}
-    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata,global_bindings=global_bindings)
+    program=import_python(ast.unparse(combined),entry_name=encoded[entry],program_id=program_id,symbol_metadata=metadata,global_bindings=global_bindings,integer_profile=integer_profile)
     program['entryName']=entry[0]+'.'+entry[1];validate(program)
     symbols={module+'.'+name:{'id':metadata[encoded[(module,name)]],'source':paths[module],'public':not name.startswith('_')} for module,name in sorted(functions)}
     graph={module:sorted(items) for module,items in sorted(imports.items())}
@@ -144,6 +150,6 @@ def import_python_graph_collection(manifest,sources,entries):
     stored=[]
     for declaration in state_manifest['globals']:
         value=initial_values[declaration['name']];kind=declaration['type']['kind']
-        stored.append({'name':declaration['name'],'type':declaration['type'],'initial':list(value.points) if kind=='unicode' else str(value) if kind=='i32' else value})
+        stored.append({'name':declaration['name'],'type':declaration['type'],'initial':list(value.points) if kind=='unicode' else str(value) if kind in ('i32','bigint') else value})
     collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':{'format':'0.1','globals':stored}}
     return {'collection':validate_collection(collection),'imports':graph,'stateManifest':state_manifest,'initialValues':initial_values,'status':'unverified'}

@@ -20,11 +20,16 @@ def decode_initial_state(state):
         if not isinstance(name,str) or not name or name in initial: fail('INVALID_FORMAT','stored global name')
         if t.kind=='unicode' and not t.nullable and isinstance(v,list): v=UnicodeText(tuple(v))
         elif t.kind=='bytes' and isinstance(v,list): v=ByteString(tuple(v))
-        elif t.kind in ('i32','i64') and isinstance(v,str):
+        elif t.kind in ('i32','i64','bigint') and isinstance(v,str):
             try: n=int(v)
             except ValueError: fail('INVALID_FORMAT','stored integer')
-            bits=32 if t.kind=='i32' else 64
-            if str(n)!=v or not -(1<<(bits-1))<=n<(1<<(bits-1)): fail('INVALID_FORMAT','stored integer')
+            if str(n)!=v: fail('INVALID_FORMAT','stored integer')
+            if t.kind=='bigint':
+                from .values_v02 import bounded_bigint
+                bounded_bigint(n)
+            else:
+                bits=32 if t.kind=='i32' else 64
+                if not -(1<<(bits-1))<=n<(1<<(bits-1)): fail('INVALID_FORMAT','stored integer')
             v=n
         elif t.kind=='bool' and type(v) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','stored global initializer')

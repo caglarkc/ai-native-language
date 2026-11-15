@@ -6,7 +6,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 """
 import re
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Type, VMThrow, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Type, VMThrow, bounded_bigint, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -53,7 +53,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -63,6 +63,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(t,Type): fail('INVALID_PROGRAM','constant type')
                 check_nominal(t)
                 if t.kind=='bool': valid=type(v) is bool
+                elif t.kind=='bigint':
+                    valid=type(v) is int
+                    if valid: bounded_bigint(v)
                 elif t.kind in ('i32','i64'): valid=type(v) is int and -(1<<(int(t.kind[1:])-1))<=v<(1<<(int(t.kind[1:])-1))
                 elif t.kind in ('ref','text','unicode','array'): valid=t.nullable and v is None
                 else: valid=False
@@ -100,12 +103,22 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('bool'): fail('INVALID_PROGRAM','boolean operand')
                 new_id(op['id']);scope[op['id']]=Type('bool')
-            elif kind in ('add','sub','mul','div','eq','lt'):
+            elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                 record(op,('op','id','left','right')); left=resolve(scope,op['left']);right=resolve(scope,op['right'])
                 if left!=right: fail('INVALID_PROGRAM','binary operand types')
-                if kind in ('add','sub','mul','div','lt') and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer operands')
-                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','ref','array'): fail('INVALID_PROGRAM','equality operands')
+                if kind in ('add','sub','mul','lt') and left.kind not in ('i32','i64','bigint'): fail('INVALID_PROGRAM','integer operands')
+                if kind=='div' and left.kind not in ('i32','i64'): fail('INVALID_PROGRAM','integer division operands')
+                if kind in ('floorDiv','mod') and left.kind!='bigint': fail('INVALID_PROGRAM','bigint division operands')
+                if kind=='eq' and left.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','ref','array'): fail('INVALID_PROGRAM','equality operands')
                 new_id(op['id']);scope[op['id']]=Type('bool') if kind in ('eq','lt') else left
+            elif kind=='i32ToBigint':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('i32'): fail('INVALID_PROGRAM','bigint conversion')
+                new_id(op['id']);scope[op['id']]=Type('bigint')
+            elif kind=='unicodeAtBig':
+                record(op,('op','id','text','index'))
+                if resolve(scope,op['text'])!=Type('unicode') or resolve(scope,op['index'])!=Type('bigint'): fail('INVALID_PROGRAM','Unicode bigint index')
+                new_id(op['id']);scope[op['id']]=Type('unicode')
             elif kind=='bytes':
                 record(op,('op','id','units'))
                 if not isinstance(op['units'],list): fail('INVALID_PROGRAM','byte string units')
@@ -275,6 +288,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         elif t.kind=='text': valid=type(value) is Text or t.nullable and value is None
         elif t.kind=='unicode': valid=type(value) is UnicodeText or t.nullable and value is None
         elif t.kind=='bytes': valid=type(value) is ByteString
+        elif t.kind=='bigint':
+            valid=type(value) is int
+            if valid: bounded_bigint(value)
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
@@ -310,16 +326,21 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     value=effect_handlers[op['id']](*[scope[x] for x in op['args']]);heap._check(op['type'],value);scope[op['id']]=value
                 elif kind=='const': scope[op['id']]=op['value']
                 elif kind=='not': scope[op['id']]=not scope[op['value']]
-                elif kind in ('add','sub','mul','div','eq','lt'):
+                elif kind in ('add','sub','mul','div','floorDiv','mod','eq','lt'):
                     a=scope[op['left']];b=scope[op['right']]
                     if kind=='eq': result=a==b
                     elif kind=='lt': result=a<b
                     else:
-                        if kind=='div' and b==0: raise VMThrow('java.lang.ArithmeticException')
-                        result=a+b if kind=='add' else a-b if kind=='sub' else a*b if kind=='mul' else (abs(a)//abs(b))*(-1 if (a<0)!=(b<0) else 1)
-                        t=scope['__types__'][op['left']];bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
+                        if kind in ('div','floorDiv','mod') and b==0: raise VMThrow('python.ZeroDivisionError' if kind in ('floorDiv','mod') else 'java.lang.ArithmeticException')
+                        result=a+b if kind=='add' else a-b if kind=='sub' else a*b if kind=='mul' else a//b if kind=='floorDiv' else a%b if kind=='mod' else (abs(a)//abs(b))*(-1 if (a<0)!=(b<0) else 1)
+                        t=scope['__types__'][op['left']]
+                        if t.kind=='bigint': result=bounded_bigint(result)
+                        else:
+                            bits=int(t.kind[1:]);result=(result+(1<<(bits-1)))%(1<<bits)-(1<<(bits-1))
                     scope[op['id']]=result
                 elif kind=='text': scope[op['id']]=Text(tuple(op['units']))
+                elif kind=='i32ToBigint': scope[op['id']]=scope[op['value']]
+                elif kind=='unicodeAtBig': scope[op['id']]=scope[op['text']].at(scope[op['index']])
                 elif kind=='bytes': scope[op['id']]=ByteString(tuple(op['units']))
                 elif kind=='bytesConcat': scope[op['id']]=scope[op['left']].concat(scope[op['right']])
                 elif kind=='bytesLength': scope[op['id']]=len(scope[op['text']].units)

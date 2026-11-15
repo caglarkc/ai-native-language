@@ -20,7 +20,7 @@ def _type(value,depth=0):
     if depth>32: fail('RESOURCE_LIMIT','array type depth')
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
-    if kind in ('bool','i32','i64','bytes','unit') and set(value)=={'kind'}: return Type(kind)
+    if kind in ('bool','i32','i64','bytes','bigint','unit') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
     if kind=='array' and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))
@@ -85,8 +85,9 @@ def materialize(program):
             elif node.get('op')=='arrayNew': out['element']=_type(node.get('element'))
             elif node.get('op')=='const':
                 out['type']=_type(node.get('type')); t=out['type'];v=node.get('value')
-                if t.kind in ('i32','i64'):
-                    if not isinstance(v,str) or len(v)>20 or not DEC.fullmatch(v): fail('INVALID_PROGRAM','0.2 integer')
+                if t.kind in ('i32','i64','bigint'):
+                    limit=4097 if t.kind=='bigint' else 20
+                    if not isinstance(v,str) or len(v)>limit or not DEC.fullmatch(v): fail('INVALID_PROGRAM','0.2 integer')
                     out['value']=int(v)
             elif node.get('op')=='try':
                 out['body']=region(node.get('body'),depth+1); handlers=node.get('handlers')
@@ -127,5 +128,15 @@ def reject_byte_strings(program):
         item=stack.pop()
         if isinstance(item,dict):
             if item.get('kind')=='bytes' or item.get('op') in ('bytes','bytesConcat','bytesLength'): fail('UNSUPPORTED_FEATURE','byte strings unsupported by target')
+            stack.extend(item.values())
+        elif isinstance(item,list): stack.extend(item)
+
+
+def reject_bigints(program):
+    stack=[program]
+    while stack:
+        item=stack.pop()
+        if isinstance(item,dict):
+            if item.get('kind')=='bigint' or item.get('op') in ('floorDiv','mod','i32ToBigint','unicodeAtBig'): fail('UNSUPPORTED_FEATURE','bigint unsupported by target')
             stack.extend(item.values())
         elif isinstance(item,list): stack.extend(item)

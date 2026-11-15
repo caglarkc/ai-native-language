@@ -5,7 +5,8 @@ import secrets
 from .codec import fail
 from .schema_v02 import validate
 
-def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None):
+def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32"):
+    if integer_profile not in ('i32','bigint'): fail('INVALID_FORMAT','Python integer profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','Python source')
     try:
         if len(source.encode('utf-8'))>1024*1024: fail('RESOURCE_LIMIT','source size')
@@ -30,7 +31,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     def annotation(node):
         name=node.id if isinstance(node,ast.Name) else node.value if isinstance(node,ast.Constant) and isinstance(node.value,str) else None
         if name not in ('str','int','bool'): fail('UNSUPPORTED_FEATURE','Python annotation')
-        return {'str':'unicode','int':'i32','bool':'bool'}[name]
+        return {'str':'unicode','int':integer_profile,'bool':'bool'}[name]
     def descriptor(kind): return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
     signatures={};names=set()
     for fn in nodes:
@@ -46,6 +47,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             value=node.value;vid=ident()
             if isinstance(value,str): region.append({'op':'unicode','id':vid,'points':[ord(c) for c in value]});return vid,'unicode'
             if type(value) is bool: region.append({'op':'const','id':vid,'type':{'kind':'bool'},'value':value});return vid,'bool'
+            if type(value) is int and integer_profile=='bigint':
+                from .values_v02 import bounded_bigint
+                bounded_bigint(value);region.append({'op':'const','id':vid,'type':{'kind':'bigint'},'value':str(value)});return vid,'bigint'
             if type(value) is int and -(1<<31)<=value<(1<<31): region.append({'op':'const','id':vid,'type':{'kind':'i32'},'value':str(value)});return vid,'i32'
             fail('UNSUPPORTED_FEATURE','Python literal')
         if isinstance(node,ast.UnaryOp) and isinstance(node.op,ast.USub) and isinstance(node.operand,ast.Constant) and type(node.operand.value) is int: return expr(ast.Constant(value=-node.operand.value),region,scope,depth+1)
@@ -59,7 +63,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if name=='len' and len(node.args)==1:
                 value,kind=expr(node.args[0],region,scope,depth+1)
                 if kind!='unicode': fail('UNSUPPORTED_FEATURE','len operand')
-                result=ident();region.append({'op':'unicodeLength','id':result,'text':value});return result,'i32'
+                result=ident();region.append({'op':'unicodeLength','id':result,'text':value})
+                if integer_profile=='bigint':
+                    converted=ident();region.append({'op':'i32ToBigint','id':converted,'value':result});return converted,'bigint'
+                return result,'i32'
             if name in signatures:
                 callee,expected,returns=signatures[name];args=[expr(x,region,scope,depth+1) for x in node.args]
                 if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','Python call signature')
@@ -67,23 +74,25 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             fail('UNRESOLVED_BINDING','Python call')
         if isinstance(node,ast.Subscript):
             value,kind=expr(node.value,region,scope,depth+1);index,t=expr(node.slice,region,scope,depth+1)
-            if kind!='unicode' or t!='i32': fail('UNSUPPORTED_FEATURE','string index')
-            result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
-        if isinstance(node,ast.BinOp) and isinstance(node.op,ast.Add):
+            if kind!='unicode' or t!=integer_profile: fail('UNSUPPORTED_FEATURE','string index')
+            result=ident();region.append({'op':'unicodeAtBig' if t=='bigint' else 'unicodeAt','id':result,'text':value,'index':index});return result,'unicode'
+        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
-            if lt!='unicode' or rt!='unicode': fail('UNSUPPORTED_FEATURE','Python addition')
-            result=ident();region.append({'op':'unicodeConcat','id':result,'left':left,'right':right});return result,'unicode'
+            if lt==rt=='unicode' and isinstance(node.op,ast.Add): operation='unicodeConcat';result_type='unicode'
+            elif lt==rt=='bigint': operation={ast.Add:'add',ast.Sub:'sub',ast.Mult:'mul',ast.FloorDiv:'floorDiv',ast.Mod:'mod'}[type(node.op)];result_type='bigint'
+            else: fail('UNSUPPORTED_FEATURE','Python arithmetic')
+            result=ident();region.append({'op':operation,'id':result,'left':left,'right':right});return result,result_type
         if isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],(ast.Eq,ast.NotEq,ast.Lt,ast.LtE,ast.Gt,ast.GtE)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.comparators[0],region,scope,depth+1)
             if lt!=rt: fail('UNSUPPORTED_FEATURE','Python comparison types')
             comparison=node.ops[0]
             if isinstance(comparison,(ast.Eq,ast.NotEq)):
-                if lt not in ('unicode','i32','bool'): fail('UNSUPPORTED_FEATURE','Python equality')
+                if lt not in ('unicode','i32','bigint','bool'): fail('UNSUPPORTED_FEATURE','Python equality')
                 operation='unicodeEquals' if lt=='unicode' else 'eq'
                 result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
                 invert=isinstance(comparison,ast.NotEq)
             else:
-                if lt!='i32': fail('UNSUPPORTED_FEATURE','Python ordering')
+                if lt not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','Python ordering')
                 if isinstance(comparison,(ast.Gt,ast.LtE)): left,right=right,left
                 result=ident();region.append({'op':'lt','id':result,'left':left,'right':right})
                 invert=isinstance(comparison,(ast.LtE,ast.GtE))
