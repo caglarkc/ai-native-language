@@ -44,10 +44,10 @@ def emit_java_project(collection):
     def java_string(value):
         raw=value.encode('utf-16-le','surrogatepass')
         return 'new String(new char[]{'+', '.join('(char)'+str(raw[i] | raw[i+1]<<8) for i in range(0,len(raw),2))+'})'
-    classes={}
+    classes={};class_mro={}
     for module in collection['modules']:
         for entry in module['exports']:
-            own,_=materialize(entry['program']);classes.update(own)
+            own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=['  public static ObjectHandle newObject(Project p,String type,java.util.Map<String,Object> fields) {', '    if(p==null || fields==null) throw new IllegalArgumentException("invalid object contract");']
     for cid,fields in sorted(classes.items()):
         if any(t.kind not in ('bool','i32','i64','bigint','f64','unicode') or t.nullable for t in fields.values()): continue
@@ -55,13 +55,18 @@ def emit_java_project(collection):
         checks=', '.join('_dictionaryValue('+java_string(t.kind)+',fields.get('+java_string(name)+'))' for name,t in fields.items())
         api.append('    if(type.equals('+java_string(cid)+')) { if(fields.size()!='+str(len(fields))+' || !fields.keySet().equals(java.util.Set.of('+keys+'))) throw new IllegalArgumentException("invalid object fields"); return new ObjectHandle(p.heap,p.heap.allocate(type,new String[]{'+keys+'},new Object[]{'+checks+'})); }')
     api.extend(['    throw new IllegalArgumentException("unsupported object class");','  }', '  public static java.util.Map<String,Object> objectFields(Project p,ObjectHandle h) { if(p==null || h==null || h.heap!=p.heap) throw new IllegalArgumentException("invalid object handle"); java.util.Map<String,Object> out=new java.util.HashMap<>(); for(var e:h.value.fields.entrySet()) { Object v=e.getValue(); if(v instanceof int[] a) v=a.clone(); out.put(e.getKey(),v); } return java.util.Collections.unmodifiableMap(out); }'])
+    api.append('  public static DynamicHandle dynamicObject(Project p,ObjectHandle handle,String nominal) { if(p==null || handle==null || handle.heap!=p.heap || handle.value.owner!=p.heap) throw new IllegalArgumentException("invalid object handle");')
+    for cid in sorted(classes):
+        allowed=[child for child in classes if cid in class_mro[child]]
+        api.append('    if(nominal.equals('+java_string(cid)+') && java.util.Set.of('+', '.join(java_string(x) for x in allowed)+').contains(handle.value.type)) return new DynamicHandle(new Dynamic('+java_string(repr(Type('ref',cid)))+',handle.value));')
+    api.extend(['    throw new IllegalArgumentException("invalid dynamic nominal");','  }'])
     api.append('  private static String _listKind(String type) {')
     for cid,fields in sorted(classes.items()):
         data=fields.get('data');length=fields.get('length')
         if set(fields)!={'data','length'} or data.kind!='array' or data.nullable or data.element.nullable or data.element.kind not in ('bool','i32','i64','bigint','f64','dynamic') or length!=Type('i32'): continue
         api.append('    if(type.equals('+java_string(cid)+')) return '+java_string(data.element.kind)+';')
     api.extend(['    throw new IllegalArgumentException("unsupported list class");','  }',
-      '  public static ObjectHandle newList(Project p,String type,java.util.List<Object> items) { if(p==null || items==null) throw new IllegalArgumentException("invalid list"); String kind=_listKind(type); Heap h=p.heap; java.util.List<Object> checked=new java.util.ArrayList<>(); for(Object item:items) checked.add(_dictionaryValue(kind,item)); if((long)h.sequence+2>10000 || (long)h.elements+checked.size()>1000000 || (long)h.events.size()+2+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Arr a=h.arrayNew(kind,checked.size()); for(int i=0;i<checked.size();i++) h.arrayStore(a,i,checked.get(i)); return new ObjectHandle(h,h.allocate(type,new String[]{"data","length"},new Object[]{a,checked.size()})); }',
+      '  public static ObjectHandle newList(Project p,String type,java.util.List<Object> items) { if(p==null || items==null) throw new IllegalArgumentException("invalid list"); String kind=_listKind(type); Heap h=p.heap; java.util.List<Object> checked=new java.util.ArrayList<>(); for(Object item:items) { Object v=_dictionaryValue(kind,item); if(v instanceof Dynamic dy && dy.value instanceof Obj o && o.owner!=h) throw new IllegalArgumentException("foreign dynamic object"); checked.add(v); } if((long)h.sequence+2>10000 || (long)h.elements+checked.size()>1000000 || (long)h.events.size()+2+checked.size()>100000) throw new IllegalStateException("RESOURCE_LIMIT"); Arr a=h.arrayNew(kind,checked.size()); for(int i=0;i<checked.size();i++) h.arrayStore(a,i,checked.get(i)); return new ObjectHandle(h,h.allocate(type,new String[]{"data","length"},new Object[]{a,checked.size()})); }',
       '  public static java.util.List<Object> listItems(Project p,ObjectHandle handle) { if(p==null || handle==null || handle.heap!=p.heap) throw new IllegalArgumentException("invalid list handle"); _listKind(handle.value.type); Object data=handle.value.fields.get("data"), length=handle.value.fields.get("length"); if(!(data instanceof Arr a) || !(length instanceof Integer n) || n!=a.size) throw new IllegalArgumentException("invalid list contents"); java.util.List<Object> out=new java.util.ArrayList<>(); for(int i=0;i<n;i++) { Object value=p.heap.arrayLoad(a,i); if(value instanceof Dynamic x) value=new DynamicHandle(x); out.add(value); } return java.util.List.copyOf(out); }'])
     init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    return newProject(initial);\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
