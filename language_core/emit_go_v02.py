@@ -4,7 +4,7 @@ The output has no external source/provenance dependency. Region completion
 uses Go panic/recover internally and is not an external exception ABI.
 """
 from .codec import fail
-from .schema_v02 import materialize, reject_f64
+from .schema_v02 import materialize
 from .values_v02 import Type
 
 
@@ -19,14 +19,14 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         from .codec import canonical, parse
         validate_global_manifest(program,global_manifest)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
+    has_f64='"f64"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='f64' for x in global_manifest['globals'])
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
-    reject_f64(program)
     classes, instructions = materialize(program)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','ref':'*Obj','array':'*Arr','unit':''}
+    types={'bool':'bool','i32':'int32','i64':'int64','text':'*Text','unicode':'*Unicode','bytes':'string','bigint':'*big.Int','f64':'F64','ref':'*Obj','array':'*Arr','unit':''}
     def typename(t):
         if t.kind not in types: fail('UNSUPPORTED_FEATURE','Go 0.2 value type')
         return types[t.kind]
@@ -137,6 +137,10 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
                 if t.kind=='unit': fail('UNSUPPORTED_FEATURE','Go 0.2 constant')
                 value=op['value'];expression='_bigParse('+go_string(str(value))+')' if t.kind=='bigint' else 'nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='&Text{Units: []uint16{'+', '.join(str(x) for x in op['units'])+'}}'
+            elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits']+')'
+            elif kind=='f64Neg': t=Type('f64');expression='F64(uint64('+v(op['value'])+') ^ (uint64(1)<<63))'
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+                t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+go_string(kind)+')'
             elif kind=='i32ToBigint': t=Type('bigint');expression='big.NewInt(int64('+v(op['value'])+'))'
             elif kind=='unicodeAtBig': t=Type('unicode');expression='_unicodeAtBig('+v(op['text'])+', '+v(op['index'])+')'
             elif kind=='bytes': t=Type('bytes');expression='string([]byte{'+', '.join(str(x) for x in op['units'])+'})'
@@ -207,6 +211,12 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
            'func _codePointAt(s *Text, index int32) *Text { s=_text(s); if index<0 { panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }; n:=int32(0); for i:=0;i<len(s.Units); { w:=_width(s,i); if n==index { out:=append([]uint16{},s.Units[i:i+w]...); return &Text{out} }; i+=w; n++ }; panic(vmThrow{"java.lang.StringIndexOutOfBoundsException"}) }',
            'func _div32(a, b int32) int32 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }',
            'func _div64(a, b int64) int64 { if b == 0 { panic(vmThrow{"java.lang.ArithmeticException"}) }; return a / b }']
+    if has_f64:
+        lines.insert(1,'import "math"')
+        lines=[line.replace('case "i64": value=int64(0);', 'case "i64": value=int64(0); case "f64": value=F64(0);') for line in lines]
+        lines.extend(['type F64 uint64',
+          'func _f64Op(a,b F64,k string) F64 { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); if k=="f64Div" && y==0 { panic(vmThrow{"python.ZeroDivisionError"}) }; var z float64; switch k { case "f64Add": z=x+y; case "f64Sub": z=x-y; case "f64Mul": z=x*y; case "f64Div": z=x/y; default: panic("INVALID_PROGRAM") }; return F64(math.Float64bits(z)) }',
+          'func _f64Compare(a,b F64,k string) bool { x,y:=math.Float64frombits(uint64(a)),math.Float64frombits(uint64(b)); switch k { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: panic("INVALID_PROGRAM") } }'])
     if has_bigint:
         lines.insert(1,'import "math/big"')
         lines=[line.replace('case "i64": value=int64(0);', 'case "i64": value=int64(0); case "bigint": value=big.NewInt(0);') for line in lines]
@@ -229,7 +239,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None):
         lines.extend(['type Project struct { heap *Heap; contract string }',
           'func _globalCheck(name string,value any) any { switch name {'])
         for declaration in global_manifest['globals']:
-            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','bytes':'string'}[kind]
+            name=go_string(declaration['name']);kind=declaration['type']['kind'];typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
             bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''
             lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
         lines.extend(['  default: panic("unknown global") } }',

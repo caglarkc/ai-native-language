@@ -474,3 +474,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - JS/TS binary64 lowering ham bit taşıyan nesne ve DataView ile eklendi; signed zero/negation, Python-style division ve NaN karşılaştırması dahil P işlemleri ve shared f64 global uygulanır. Node negatif sıfır payload, sıfıra bölme ve NaN <= temel smoke geçti. TypeScript bu paket için derlenmedi; aritmetik NaN payload'ı hosta bağlı, genel JS Number/float karışımı ve kapsamlı IEEE oracle açık.
 
 - Ruby binary64 lowering ham bit FloatValue ile eklendi; signed zero/negation, Python-style division, NaN karşılaştırmaları ve shared f64 global uygulanır. Ruby negatif sıfır, sıfıra bölme ve iki public giriş shared f64 temel smoke geçti. NaN payload aritmetikte hosta bağlı, float/int karışımı ve kapsamlı IEEE oracle açık.
+
+- Go binary64 lowering F64 ham bit ABI ve `math` ile eklendi; signed zero, Python-style division, NaN karşılaştırması ve shared f64 global uygulanır. Negatif sıfır/zero division ve iki public giriş shared f64 compile/run smoke geçti. Float aritmetiğinde NaN payload'ı hosta bağlı, kapsamlı IEEE oracle açık.
