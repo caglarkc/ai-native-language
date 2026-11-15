@@ -755,3 +755,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Java shared dictionary ABI `referenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi JDK 17 smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.
 
 - Go shared dictionary ABI `ReferenceKind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Go smoke'ta 42/8 verdi. Nullable/nested dict/array ve kapsamlı doğrulama açık.
+
+- Ruby shared dictionary input ABI `reference_kind` ile sahipli nominal nesne/list değerlerini destekler; dict[str,list[int]] içindeki listenin iki giriş arasında değiştirilmesi Ruby smoke'ta 42/8 verdi. Dictionary return hâlâ reddedilir; nested dict/array, hostile-host ve kapsamlı doğrulama açık.

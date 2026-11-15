@@ -17,7 +17,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True)
+    reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
     if any(op['op']=='input' and op['type'].kind=='array' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby array input ABI')
     if any(op['op']=='input' and op['type'].kind=='ref' and op['type'].nullable for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby nullable object input ABI')
@@ -256,7 +256,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                 allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
                 lines.append('    '+args[i]+'=project_state.resolve_object('+args[i]+', ['+', '.join(text(cid) for cid in allowed)+'])')
             elif op['type'].kind=='dict':
-                lines.append('    '+args[i]+'=project_state.resolve_dict('+args[i]+', '+text(op['type'].element.kind)+')')
+                lines.append('    '+args[i]+'=project_state.resolve_dict('+args[i]+', '+text(repr(op['type'].element) if op['type'].element.kind=='ref' else op['type'].element.kind)+')')
     else: lines.append('    @heap=Heap.new')
     lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_object(value) if @heap.owns_object?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), '    end', '  end', 'end'])
     return '\n'.join(lines)+'\n'
