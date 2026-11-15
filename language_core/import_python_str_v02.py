@@ -137,6 +137,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         return parent in class_specs[child]['mro']
     def compatible_type(actual,expected):
         return actual==expected or actual.startswith('object:') and expected.startswith('object:') and subtype(actual[7:],expected[7:])
+    upcast_wrappers={};wrapper_definitions=[]
+    def coerce_reference(value,actual,expected,region):
+        if actual==expected: return value
+        if not compatible_type(actual,expected): fail('INVALID_PROGRAM','Python reference conversion')
+        key=(actual,expected)
+        if key not in upcast_wrappers:
+            function=ident();parameter=ident();upcast_wrappers[key]=function
+            wrapper_definitions.append({'op':'function','id':function,'params':[{'id':parameter,'type':descriptor(actual)}],'returns':descriptor(expected),'body':[{'op':'return','value':parameter}]})
+        result=ident();region.append({'op':'call','id':result,'callee':upcast_wrappers[key],'args':[value]});return result
     def list_index_value(value,kind,region):
         if kind=='bigint':
             result=ident();region.append({'op':'bigintToIndex','id':result,'value':value});return result
@@ -497,7 +506,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     elif expected.startswith('list:') and isinstance(item.value,ast.List) and not item.value.elts:
                         kind=expected[5:];length=ident();array=ident();value=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':array,'element':descriptor('dynamic' if kind=='unicode' else kind),'length':length},{'op':'alloc','id':value,'class':list_specs[kind],'fields':{'data':array,'length':length}}]);t=expected
                     else: value,t=expr(item.value,region,scope)
-                    if expected!=t: fail('INVALID_PROGRAM','local annotation mismatch')
+                    if not compatible_type(t,expected): fail('INVALID_PROGRAM','local annotation mismatch')
+                    if t!=expected: value=coerce_reference(value,t,expected,region);t=expected
                     if loop and scope[name][1]!=t: fail('UNSUPPORTED_FEATURE','loop local type change')
                     scope[name]=(value,t)
                 elif isinstance(item,ast.For):
@@ -643,4 +653,4 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     if not project_handles and any(k.startswith(('object:','list:')) or ':object:' in k or ':list:' in k for k in kinds+[entry_return]): fail('UNSUPPORTED_FEATURE','Python public object or list ABI requires project handles')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];result=ident()
     classes=[{'id':spec['id'],'name':name,**({'parent':class_specs[spec['parents'][0]]['id']} if len(spec['parents'])==1 else {'parents':[class_specs[x]['id'] for x in spec['parents']]} if spec['parents'] else {}),'fields':[{'name':field,'type':descriptor(t)} for field,(_,t) in sorted(spec['fields'].items())]} for name,spec in class_specs.items()];classes.extend({'id':cid,'fields':[{'name':'data','type':{'kind':'array','element':descriptor('dynamic' if kind=='unicode' else kind),'nullable':False}},{'name':'length','type':{'kind':'i32'}}]} for kind,cid in list_specs.items());classes.sort(key=lambda x:x['id'])
-    return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry.name,'classes':classes,'instructions':wrapper_definitions+definitions+inputs+[{'op':'call','id':result,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':result}]})
