@@ -28,7 +28,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    if has_js and has_bigint: fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint dynamic lowering')
+    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua address input requires project state')
@@ -309,7 +309,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={},objects={},dictionaries={},arrays={}}',
            '  local addresses, address_epoch, address_dead, address_count = {}, {}, {}, 0',
            '  local js_objects,js_iterators,js_functions={},{},{}; local js_iterator_units,js_accessor_units,js_function_units=0,0,0; local js_default_prototype=nil',
-           '  function h:js_kind(d) local tags={'+', '.join('['+text(repr(Type(k)))+']='+text(k) for k in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','text'))+'}; if type(d)~="table" or not tags[d.tag] then error("unsupported JavaScript value") end; local k=tags[d.tag]; if k=="jsobject" and not js_objects[d.value] then error("foreign JavaScript object") end; if k=="jsfunction" and not js_functions[d.value] then error("foreign JavaScript function") end; return k end',
+           '  function h:js_kind(d) local tags={'+', '.join('['+text(repr(Type(k)))+']='+text(k) for k in ('jsundefined','jsnull','jsobject','jsfunction','bool','i32','f64','text')+(('bigint',) if has_bigint else ()))+'}; if type(d)~="table" or not tags[d.tag] then error("unsupported JavaScript value") end; local k=tags[d.tag]; if k=="jsobject" and not js_objects[d.value] then error("foreign JavaScript object") end; if k=="jsfunction" and not js_functions[d.value] then error("foreign JavaScript function") end; return k end',
            '  function h:js_truthy(d) local k=self:js_kind(d); if k=="jsundefined" or k=="jsnull" then return false elseif k=="jsobject" or k=="jsfunction" then return true elseif k=="bool" then return d.value elseif k=="text" then return #d.value>0 elseif k=="f64" then local x=string.unpack(">d",d.value); return x~=0 and x==x else return d.value~=0 end end',
            '  function h:js_typeof(d) local names={jsundefined="undefined",jsnull="object",jsobject="object",jsfunction="function",bool="boolean",i32="number",f64="number",text="string"}; local x=names[self:js_kind(d)]; local out={}; for i=1,#x do out[i]=string.byte(x,i) end; return out end',
            '  function h:js_to_property_key(d) local k=self:js_kind(d); if k=="text" then return d.value end; local s; if k=="jsundefined" then s="undefined" elseif k=="jsnull" then s="null" elseif k=="bool" then s=d.value and "true" or "false" elseif k=="i32" then s=tostring(d.value) else error("unsupported property key conversion") end; local out={}; for i=1,#s do out[i]=string.byte(s,i) end; return out end',
@@ -482,4 +482,17 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
         lines[-1]='return {run=run,newProject=newProject}'
+    if has_js and has_bigint:
+        for i,line in enumerate(lines):
+            if 'function h:js_kind(' in line: line=line.replace('return k end','if k=="bigint" then _big_check(d.value) end; return k end',1)
+            if 'function h:js_truthy(' in line: line=line.replace('elseif k=="f64" then', 'elseif k=="bigint" then return not _bint.iszero(d.value) elseif k=="f64" then',1)
+            if 'function h:js_typeof(' in line: line=line.replace('f64="number",text="string"','f64="number",bigint="bigint",text="string"',1)
+            if 'function h:js_to_property_key(' in line: line=line.replace('elseif k=="i32" then s=tostring(d.value)', 'elseif k=="i32" or k=="bigint" then s=tostring(d.value)',1)
+            if 'function h:js_call_builtin(' in line:
+                line=line.replace('category=="Number" and (kind=="i32" or kind=="f64")', 'category=="Number" and (kind=="i32" or kind=="f64") or category=="BigInt" and kind=="bigint"',1)
+                line=line.replace('if category=="Number" and #args>0', 'if (category=="Number" or category=="BigInt") and #args>0',1)
+                line=line.replace('f64="Number",text="String"', 'f64="Number",bigint="BigInt",text="String"',1)
+            if 'function h:js_to_object(' in line: line=line.replace('i32="Number",f64="Number"})[kind]', 'i32="Number",f64="Number",bigint="BigInt"})[kind]',1)
+            if 'function h:js_primitive_get(' in line: line=line.replace('kind=="bool" or kind=="i32" or kind=="f64"', 'kind=="bool" or kind=="i32" or kind=="f64" or kind=="bigint"',1)
+            lines[i]=line
     return '\n'.join(lines)+'\n'
