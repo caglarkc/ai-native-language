@@ -1,4 +1,4 @@
-"""Experimental Swift lowering for primitive P/0.2 functions and regions."""
+"""Experimental Swift lowering for P/0.2 functions and regions."""
 from .codec import fail
 from .schema_v02 import materialize
 from .values_v02 import Type
@@ -6,18 +6,30 @@ from .values_v02 import Type
 
 def emit_swift(program):
     classes,instructions=materialize(program)
-    if classes: fail('UNSUPPORTED_FEATURE','Swift 0.2 classes')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'Bool','i32':'Int32','i64':'Int64','unit':'Void'}
+    names={'bool':'Bool','i32':'Int32','i64':'Int64','text':'[UInt16]?','unicode':'[Int32]?','ref':'Obj?','array':'Arr?','unit':'Void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Swift 0.2 type')
         return names[t.kind]
     def v(key): return '_v'+key
+    def text(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
+    def variant(t): return {'bool':'bool','i32':'i32','i64':'i64','text':'text','unicode':'unicode','ref':'ref','array':'array'}[t.kind]
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+        return op['op'] in ('return','returnUnit','throw') or op['op']=='if' and terminal(op['then']) and terminal(op['else'])
+    def contains_return(region):
+        for op in region:
+            k=op['op']
+            if k in ('return','returnUnit'): return True
+            if k=='if' and (contains_return(op['then']) or contains_return(op['else'])): return True
+            if k=='loop' and (contains_return(op['condition']) or contains_return(op['body'])): return True
+            if k in ('cfg','cfgUnit') and any(contains_return(b['body']) for b in op['blocks']): return True
+            if k=='try':
+                handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])
+                if contains_return(op['body']) or contains_return(op['finally']) or any(contains_return(h) for h in handlers): return True
+        return False
     sequence=0
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -32,9 +44,28 @@ def emit_swift(program):
                 if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal return')
                 if kind=='return':
                     value=v(op['value']);t=scope[op['value']]
-                    if top: value='.'+{'bool':'bool','i32':'i32','i64':'i64'}[t.kind]+'('+value+')'
+                    if top: value='.'+variant(t)+'('+value+')'
                 else: value='.unit' if top else '()'
                 out.append(indent+'return '+value);continue
+            if kind=='throw':
+                if index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 nonterminal throw')
+                out.append(indent+'throw VMError.thrown('+text(op['type'])+')');continue
+            if kind=='try':
+                if contains_return([op]): fail('UNSUPPORTED_FEATURE','Swift return in try region')
+                sequence+=1;uid=str(sequence)
+                out.append(indent+'var _pending'+uid+': VMError? = nil')
+                out.append(indent+'do {');out.extend(lower(op['body'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                if handlers:
+                    out.append(indent+'if let error=_pending'+uid+', case let .thrown(kind)=error {')
+                    for i,(name,body,poly) in enumerate(handlers):
+                        test='_matches(kind, '+text(name)+')' if poly else 'kind == '+text(name)
+                        out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {')
+                        out.append(indent+'        _pending'+uid+' = nil');out.append(indent+'        do {');out.extend(lower(body,dict(scope),indent+'            ',top=top));out.append(indent+'        } catch let e as VMError { _pending'+uid+' = e }');out.append(indent+'    }')
+                    out.append(indent+'}')
+                if op['finally']:
+                    out.append(indent+'do {');out.extend(lower(op['finally'],dict(scope),indent+'    ',top=top));out.append(indent+'} catch let e as VMError { _pending'+uid+' = e }')
+                out.append(indent+'if let error=_pending'+uid+' { throw error }');continue
             if kind=='if':
                 if terminal(op['then']) and terminal(op['else']) and index!=len(region)-1: fail('UNSUPPORTED_FEATURE','Swift 0.2 unreachable continuation')
                 out.append(indent+'if '+v(op['condition'])+' {');out.extend(lower(op['then'],dict(scope),indent+'    ',top=top));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'    ',top=top));out.append(indent+'}');continue
@@ -57,9 +88,9 @@ def emit_swift(program):
                 if not any(b['term']['kind'] in ('yield','yieldUnit') and not terminal(b['body']) for b in op['blocks']): fail('UNSUPPORTED_FEATURE','Swift CFG without normal exit')
                 for block in op['blocks']:
                     for p in block['params']:
-                        typ=typename(p['type']);out.append(indent+'var '+v(p['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0'))
+                        typ=typename(p['type']);out.append(indent+'var '+v(p['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
                 if kind=='cfg':
-                    typ=typename(op['type']);out.append(indent+'var '+v(op['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0'))
+                    typ=typename(op['type']);out.append(indent+'var '+v(op['id'])+': '+typ+' = '+('false' if typ=='Bool' else '0' if typ in ('Int32','Int64') else 'nil'))
                 def edge(target,args,level):
                     params=blocks[target]['params'];lines=[]
                     for i,(p,arg) in enumerate(zip(params,args)): lines.append(level+'let _edge'+uid+'_'+str(i)+' = '+v(arg))
@@ -79,25 +110,87 @@ def emit_swift(program):
                 if kind=='cfg': scope[op['id']]=op['type']
                 continue
             if kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression=('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
+                t=op['type'];typename(t);value=op['value'];expression='nil' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else ('Int64.min' if value==-(1<<63) else str(value)) if t.kind=='i64' else ('Int32.min' if value==-(1<<31) else str(value))
+            elif kind=='text': t=Type('text');expression='['+', '.join(str(x) for x in op['units'])+']'
+            elif kind=='unicode': t=Type('unicode');expression='['+', '.join(str(x) for x in op['points'])+']'
+            elif kind=='concat': t=Type('text');expression='try _concat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='length': t=Type('i32');expression='Int32(try _text('+v(op['text'])+').count)'
+            elif kind=='charAt': t=Type('i32');expression='try _charAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='codePointLength': t=Type('i32');expression='try _codePointLength('+v(op['text'])+')'
+            elif kind=='codePointAt': t=Type('text');expression='try _codePointAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='textEquals': t=Type('bool');expression='try _text('+v(op['left'])+') == '+v(op['right'])
+            elif kind=='unicodeConcat': t=Type('unicode');expression='try _unicodeConcat('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='unicodeLength': t=Type('i32');expression='Int32('+v(op['text'])+'!.count)'
+            elif kind=='unicodeAt': t=Type('unicode');expression='try _unicodeAt('+v(op['text'])+', '+v(op['index'])+')'
+            elif kind=='unicodeEquals': t=Type('bool');expression=v(op['left'])+' == '+v(op['right'])
+            elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='try _heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
+            elif kind=='arrayLength': t=Type('i32');expression='try _heap.arrayLength('+v(op['array'])+')'
+            elif kind=='arrayLoad':
+                t=scope[op['array']].element;expression='try _as_'+t.kind+'(_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+'))'
+            elif kind=='arrayStore':
+                t=scope[op['value']];out.append(indent+'try _heap.arrayStore('+v(op['array'])+', '+v(op['index'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
+            elif kind=='alloc':
+                t=Type('ref',op['class']);pairs=[]
+                for field,key in op['fields'].items(): pairs.append(text(field)+': .'+variant(scope[key])+'('+v(key)+')')
+                expression='try _heap.allocate('+text(op['class'])+', ['+', '.join(pairs)+'])' if pairs else 'try _heap.allocate('+text(op['class'])+', [:])'
+            elif kind=='load':
+                t=classes[scope[op['object']].nominal][op['field']];expression='try _as_'+t.kind+'(_heap.load('+v(op['object'])+', '+text(op['field'])+'))'
+            elif kind=='store':
+                t=scope[op['value']];out.append(indent+'try _heap.store('+v(op['object'])+', '+text(op['field'])+', .'+variant(t)+'('+v(op['value'])+'))');continue
             elif kind=='not': t=Type('bool');expression='!'+v(op['value'])
             elif kind in ('add','sub','mul','div','eq','lt'):
                 operand=scope[op['left']];typename(operand);t=Type('bool') if kind in ('eq','lt') else operand
-                expression=('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
+                expression=(v(op['left'])+' === '+v(op['right'])) if kind=='eq' and operand.kind in ('ref','array') else ('try _div'+operand.kind[1:]+'('+v(op['left'])+', '+v(op['right'])+')') if kind=='div' else v(op['left'])+' '+{'add':'&+','sub':'&-','mul':'&*','eq':'==','lt':'<'}[kind]+' '+v(op['right'])
             elif kind in ('call','callUnit'):
-                t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')'
+                t=functions[op['callee']]['returns'];typename(t);expression='try _f'+op['callee']+'(_heap'+''.join(', '+v(x) for x in op['args'])+')'
                 if kind=='callUnit': out.append(indent+expression);continue
             else: fail('UNSUPPORTED_FEATURE','Swift 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+'let '+v(op['id'])+': '+typename(t)+' = '+expression)
         if required and not terminal(region): fail('UNSUPPORTED_FEATURE','Swift 0.2 explicit terminal return required')
         return out
-    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), unit }','public enum VMError: Error { case thrown(String) }',
+    lines=['public enum Value { case bool(Bool), i32(Int32), i64(Int64), text([UInt16]?), unicode([Int32]?), ref(Obj?), array(Arr?), unit }',
+           'public enum VMError: Error { case thrown(String) }',
+           'public struct Event { public let kind:String; public let id:Int; public let detail:String; public let index:Int }',
+           'public struct Outcome { public let result:Result<Value,VMError>; public let events:[Event] }',
+           'public final class Obj { let id:Int; var fields:[String:Value]; init(_ id:Int,_ fields:[String:Value]) { self.id=id; self.fields=fields } }',
+           'public final class Arr { let id:Int; var values:[Value]; init(_ id:Int,_ values:[Value]) { self.id=id; self.values=values } }',
+           'private final class Heap {',
+           '    var sequence=0; var elements=0; var events:[Event]=[]',
+           '    func log(_ kind:String,_ id:Int,_ detail:String="",_ index:Int=0) { if events.count>=100000 { fatalError("RESOURCE_LIMIT") }; events.append(Event(kind:kind,id:id,detail:detail,index:index)) }',
+           '    func allocate(_ kind:String,_ fields:[String:Value]) throws -> Obj? { if sequence>=10000 { fatalError("RESOURCE_LIMIT") }; sequence+=1; let o=Obj(sequence,fields); log("allocate",o.id,kind); return o }',
+           '    func load(_ o:Obj?,_ field:String) throws -> Value { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("load",o.id,field); return o.fields[field]! }',
+           '    func store(_ o:Obj?,_ field:String,_ value:Value) throws { guard let o=o else { throw VMError.thrown("java.lang.NullPointerException") }; log("store",o.id,field); o.fields[field]=value }',
+           '    func arrayNew(_ kind:String,_ n:Int32) throws -> Arr? { if n<0 { throw VMError.thrown("java.lang.NegativeArraySizeException") }; if n>1000000 || elements+Int(n)>1000000 || sequence>=10000 { fatalError("RESOURCE_LIMIT") }; let value:Value; switch kind { case "bool": value = .bool(false); case "i32": value = .i32(0); case "i64": value = .i64(0); case "text": value = .text(nil); case "unicode": value = .unicode(nil); case "ref": value = .ref(nil); case "array": value = .array(nil); default: fatalError("INVALID_PROGRAM") }; sequence+=1; elements+=Int(n); let a=Arr(sequence,Array(repeating:value,count:Int(n))); log("array_new",a.id,"",Int(n)); return a }',
+           '    func arrayLength(_ a:Arr?) throws -> Int32 { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; log("array_length",a.id); return Int32(a.values.count) }',
+           '    func check(_ a:Arr?,_ i:Int32) throws -> Arr { guard let a=a else { throw VMError.thrown("java.lang.NullPointerException") }; if i<0 || Int(i)>=a.values.count { throw VMError.thrown("java.lang.ArrayIndexOutOfBoundsException") }; return a }',
+           '    func arrayLoad(_ a:Arr?,_ i:Int32) throws -> Value { let a=try check(a,i); log("array_load",a.id,"",Int(i)); return a.values[Int(i)] }',
+           '    func arrayStore(_ a:Arr?,_ i:Int32,_ v:Value) throws { let a=try check(a,i); log("array_store",a.id,"",Int(i)); a.values[Int(i)]=v }',
+           '}',
+           'private func _matches(_ value:String,_ caught:String)->Bool { var t:String?=value; while let x=t { if x==caught { return true }; switch x { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; case "java.lang.RuntimeException": t="java.lang.Exception"; case "java.lang.Exception": t="java.lang.Throwable"; default: t=nil } }; return false }',
+           'private func _text(_ s:[UInt16]?) throws -> [UInt16] { guard let s=s else { throw VMError.thrown("java.lang.NullPointerException") }; return s }',
+           'private func _concat(_ a:[UInt16]?,_ b:[UInt16]?) throws -> [UInt16]? { let a=try _text(a); let b=try _text(b); if a.count+b.count>1000000 { fatalError("RESOURCE_LIMIT") }; return a+b }',
+           'private func _charAt(_ s:[UInt16]?,_ i:Int32) throws -> Int32 { let s=try _text(s); if i<0 || Int(i)>=s.count { throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }; return Int32(s[Int(i)]) }',
+           'private func _width(_ s:[UInt16],_ i:Int) -> Int { return s[i]>=0xd800 && s[i]<=0xdbff && i+1<s.count && s[i+1]>=0xdc00 && s[i+1]<=0xdfff ? 2 : 1 }',
+           'private func _codePointLength(_ s:[UInt16]?) throws -> Int32 { let s=try _text(s); var i=0; var n:Int32=0; while i<s.count { i += _width(s,i); n += 1 }; return n }',
+           'private func _codePointAt(_ s:[UInt16]?,_ index:Int32) throws -> [UInt16]? { let s=try _text(s); if index<0 { throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }; var i=0; var n:Int32=0; while i<s.count { let w=_width(s,i); if n==index { return Array(s[i..<i+w]) }; i+=w; n+=1 }; throw VMError.thrown("java.lang.StringIndexOutOfBoundsException") }',
+           'private func _unicodeConcat(_ a:[Int32]?,_ b:[Int32]?) throws -> [Int32]? { let a=a!; let b=b!; if a.count+b.count>1000000 { fatalError("RESOURCE_LIMIT") }; return a+b }',
+           'private func _unicodeAt(_ s:[Int32]?,_ i:Int32) throws -> [Int32]? { let s=s!; var n=Int64(i); if n<0 { n+=Int64(s.count) }; if n<0 || n>=Int64(s.count) { throw VMError.thrown("python.IndexError") }; return [s[Int(n)]] }',
            'private func _div32(_ a:Int32,_ b:Int32) throws -> Int32 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int32.min && b == -1 { return Int32.min }; return a/b }',
            'private func _div64(_ a:Int64,_ b:Int64) throws -> Int64 { if b == 0 { throw VMError.thrown("java.lang.ArithmeticException") }; if a == Int64.min && b == -1 { return Int64.min }; return a/b }']
+    for kind in ('bool','i32','i64','text','unicode','ref','array'):
+        lines.append('private func _as_'+kind+'(_ value:Value) -> '+names[kind]+' { if case let .'+kind+'(x)=value { return x }; fatalError("INVALID_PROGRAM") }')
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
-        lines.append('private func _f'+fn['id']+'('+', '.join(params)+') throws -> '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
+        lines.append('private func _f'+fn['id']+'(_ _heap: Heap'+''.join(', '+p for p in params)+') throws -> '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('}')
     args=['_ '+v(op['id'])+': '+typename(op['type']) for op in inputs]
-    lines.append('public func run('+', '.join(args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    lines.append('private func _execute(_ _heap: Heap'+''.join(', '+a for a in args)+') throws -> Value {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('}')
+    values=', '.join(v(op['id']) for op in inputs)
+    lines.append('public func run('+', '.join(args)+') -> Outcome {')
+    for op in inputs:
+        kind=op['type'].kind;arg=v(op['id'])
+        if kind in ('text','unicode'):
+            if not op['type'].nullable: lines.append('    if '+arg+' == nil { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
+            lines.append('    if let value='+arg+' { if value.count>1000000 { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+('; if value.contains(where: { $0<0 || $0>1114111 }) { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }' if kind=='unicode' else '')+' }')
+    lines.extend(['    let heap=Heap()', '    do { let result=try _execute(heap'+(' , '+values if values else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     return '\n'.join(lines)+'\n'

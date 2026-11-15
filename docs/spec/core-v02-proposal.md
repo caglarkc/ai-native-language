@@ -31,4 +31,4 @@ C11 ve C++17 P/0.2 primitive kaynak üreticileri typed fonksiyon/call, if/loop/C
 
 Kotlin/JVM P/0.2 kaynak yolu primitive/UTF-16/Python Unicode, fonksiyon/CFG, nesne/dizi ve sınırlı throw/handler/finally üretir; try içinde return açık ret. Kotlin derleyicisi yok, yalnız kaynak üretildi ve derleme/çalıştırma yapılmadı. JVM executable hash bağı Kotlin derleyicisini/stdlib ve ortamı bağlamaz; olay izleri ve semantik doğrulanmadı.
 
-Swift P/0.2 primitive fonksiyon/call/if/loop/CFG ve typed return kaynak yolu eklendi; text/Unicode, heap ve exception region henüz ret. Apple Swift 6.3.3 ile i32 taşma temel smoke geçti; compiler executable özeti hedefe bağlanabilir, SDK/stdlib/ayarlar tümü bağlı değildir.
+Swift P/0.2 primitive/UTF-16/Python Unicode, fonksiyon/call/if/loop/CFG, nesne/dizi heap ve sınırlı throw/handler/finally kaynak yolu eklendi; try içinde return açık ret. Apple Swift 6.3.3 ile i32 taşma, Unicode negatif indeks ve handler/heap temel smoke geçti; heap örneği yalnız değer/olay sayısını karşılaştırır ve sıralı kimlikler/interpreter ayrıntılı iz eşlemesi açıktır; compiler executable özeti hedefe bağlanabilir, SDK/stdlib/ayarlar tümü bağlı değildir.

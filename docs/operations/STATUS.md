@@ -252,3 +252,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Kotlin/JVM P/0.2 primitive/text/Unicode/fonksiyon/CFG/nesne/dizi/throw-handler-finally kaynak yolu ve bağlı hedef profili eklendi; try içinde return ret. Kotlin derleyicisi yok: yalnız kaynak üretim smoke, derleme/çalıştırma ve iz doğrulaması yapılmadı. Kotlin compiler/stdlib ve JVM ortam bütünü bağlanmadı.
 
 - Swift P/0.2 primitive fonksiyon/call, if/loop/CFG ve aritmetik kaynak yolu ile bağlı hedef profili eklendi; Swift 6.3.3 i32 taşma temel smoke geçti. Text/Unicode, heap ve exception region açık ret; SDK/runtime/toolchain bütünü ve kapsamlı semantik testler açık.
+
+- Swift P/0.2 UTF-16/Python Unicode, nesne/dizi ve sınırlı throw/handler/finally eklendi; try içinde return ret. Swift Unicode negatif indeks ve handler/heap temel smoke geçti; handler örneğinde boş finally için unreachable-catch derleyici uyarısı görüldü, sonra boş finally üretimi kaldırıldı. Heap örneği yalnız değer/olay sayısıdır; sıralı kimlik/iz eşlemesi ve kapsamlı doğrulama açık.
