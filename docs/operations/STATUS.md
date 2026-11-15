@@ -602,3 +602,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Payload taşıyan P exception nesnesi Dart VM üretimine eklendi; iç içe rethrow ve kalıtımlı handler örneği `message` döndürdü. Try bölgelerinin terminal tamamlanma tespiti de genişletildi. Örtük hataların payload'u, traceback/cause ve kapsamlı doğrulama yok.
 
 - Payload taşıyan P exception nesnesi C# ve Kotlin kaynak üretimine eklendi; handler bağlama ve kalıtımlı yakalama örneklerinden kaynak üretildi. Yerel derleyiciler bulunmadığından derleme/çalıştırma doğrulanmadı. Kotlin try içi return kısıtı, örtük hata payload'u, traceback/cause ve kapsamlı testler sürüyor.
+
+- Payload taşıyan P exception nesnesi PHP, Lua ve R kaynak üretimine eklendi; kalıtımlı handler örneklerinin kaynakları üretildi. Çalışma ortamları bulunmadığından derleme/çalıştırma doğrulanmadı; Lua/R try içi return kısıtları, örtük payload, traceback/cause ve kapsamlı testler sürüyor.

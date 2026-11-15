@@ -1,6 +1,6 @@
 """Experimental R/GMP lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,7 +17,6 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
@@ -81,6 +80,10 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='gmp::as.bigz(length('+v(op['text'])+'))'
             elif k=='unicodeAt': t=Type('unicode');expr='.unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr='identical('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='exceptionNew': t=Type('exception');expr='list(type='+text(op['name'])+', ancestors=c('+', '.join(text(x) for x in op['ancestors'])+'), message=as.integer('+v(op['message'])+'))'
+            elif k=='exceptionMessage': t=Type('unicode');expr='as.integer('+v(op['value'])+'$message)'
+            elif k=='exceptionIs': t=Type('bool');expr='.matches('+v(op['value'])+', '+text(op['name'])+')'
+            elif k=='throwValue': out.append(indent+'.throw_value('+v(op['value'])+')');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='list(tag='+text(repr(scope[op['value']]))+', value='+v(op['value'])+')'
             elif k=='dynamicIs': t=Type('bool');expr='identical('+v(op['value'])+'$tag, '+text(repr(op['type']))+')'
             elif k=='dynamicUnbox': t=op['type'];expr='.dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
@@ -140,12 +143,15 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
             elif k=='try':
                 if contains_return([op]): fail('UNSUPPORTED_FEATURE','R return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'.pending'+uid+' <- tryCatch({');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)')
-                hs=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                hs=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if hs:
                     out.append(indent+'if (inherits(.pending'+uid+', "pthrow")) {')
-                    for i,(name,body,poly) in enumerate(hs):
-                        test='.matches(.pending'+uid+'$kind, '+text(name)+')' if poly else 'identical(.pending'+uid+'$kind, '+text(name)+')'
-                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');out.append(indent+'    .pending'+uid+' <- tryCatch({');out.extend(lower(body,dict(scope),indent+'      '));out.append(indent+'      NULL');out.append(indent+'    }, error=function(e) e)');out.append(indent+'  }')
+                    for i,(name,body,poly,bind) in enumerate(hs):
+                        test='.matches(if(is.null(.pending'+uid+'$payload)) .pending'+uid+'$kind else .pending'+uid+'$payload, '+text(name)+')' if poly else 'identical(.pending'+uid+'$kind, '+text(name)+')'
+                        out.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    if(is.null(.pending'+uid+'$payload)) stop("exception payload unavailable")');out.append(indent+'    '+v(bind)+' <- .pending'+uid+'$payload');local[bind]=Type('exception')
+                        out.append(indent+'    .pending'+uid+' <- tryCatch({');out.extend(lower(body,local,indent+'      '));out.append(indent+'      NULL');out.append(indent+'    }, error=function(e) e)');out.append(indent+'  }')
                     out.append(indent+'}')
                 out.append(indent+'.final'+uid+' <- tryCatch({');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'  NULL');out.append(indent+'}, error=function(e) e)');out.append(indent+'if (!is.null(.final'+uid+')) stop(.final'+uid+')');out.append(indent+'if (!is.null(.pending'+uid+')) stop(.pending'+uid+')');continue
             else: fail('UNSUPPORTED_FEATURE','R 0.2 operation '+k)
@@ -153,6 +159,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         return out
     lines=['local({', '  if (!requireNamespace("gmp", quietly=TRUE)) stop("gmp package required")',
            '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
+           '  .throw_value <- function(value) stop(structure(list(message=value$type,kind=value$type,payload=value),class=c("pthrow","error","condition")))',
            '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',
            '  .f64_neg <- function(a) { a[[1L]] <- as.raw(bitwXor(as.integer(a[[1L]]),128L)); a }',
            '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,stop("INVALID_PROGRAM")); writeBin(z,raw(),size=8L,endian="big") }',
@@ -169,7 +176,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
            '  .cp_length <- function(s) { s <- .text(s); i <- 1L; n <- 0L; while(i<=length(s)) { i <- i+.width(s,i); n <- n+1L }; n }',
            '  .cp_at <- function(s,index) { s <- .text(s); i <- 1L; n <- 0L; while(i<=length(s)) { w <- .width(s,i); if(index==n) return(s[i:(i+w-1L)]); i <- i+w; n <- n+1L }; .throw("java.lang.StringIndexOutOfBoundsException") }',
            '  .unicode_at <- function(s,i) { if(i<0) i <- i+length(s); if(i<0 || i>=length(s)) .throw("python.IndexError"); s[as.integer(i)+1L] }',
-           '  .matches <- function(t,caught) { parents <- c("java.lang.ArithmeticException"="java.lang.RuntimeException", "java.lang.NullPointerException"="java.lang.RuntimeException", "java.lang.NegativeArraySizeException"="java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"="java.lang.RuntimeException", "java.lang.RuntimeException"="java.lang.Exception", "java.lang.Exception"="java.lang.Throwable"); while(!is.null(t)) { if(identical(t,caught)) return(TRUE); t <- unname(parents[t]); if(is.na(t)) t <- NULL }; FALSE }']
+           '  .matches <- function(t,caught) { if(is.list(t)) return(identical(t$type,caught) || caught %in% t$ancestors); parents <- c("java.lang.ArithmeticException"="java.lang.RuntimeException", "java.lang.NullPointerException"="java.lang.RuntimeException", "java.lang.NegativeArraySizeException"="java.lang.RuntimeException", "java.lang.ArrayIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException"="java.lang.IndexOutOfBoundsException", "java.lang.IndexOutOfBoundsException"="java.lang.RuntimeException", "java.lang.RuntimeException"="java.lang.Exception", "java.lang.Exception"="java.lang.Throwable"); while(!is.null(t)) { if(identical(t,caught)) return(TRUE); t <- unname(parents[t]); if(is.na(t)) t <- NULL }; FALSE }']
     if effect_manifest is not None:
         lines.append('  if (!requireNamespace("openssl", quietly=TRUE)) stop("openssl package required")')
         lines.append('  .effect_value <- function(x,kind) { if(kind=="bool") { if(!is.logical(x) || length(x)!=1L || is.na(x)) stop("invalid effect result") } else if(kind=="bytes") { if(!is.integer(x) || length(x)>1000000L || anyNA(x) || any(x<0L | x>255L)) stop("invalid effect result") } else { bits <- if(kind=="i32") 32L else 64L; if(!inherits(x,"bigz") || length(x)!=1L || x < -(gmp::as.bigz(2)^(bits-1L)) || x >= gmp::as.bigz(2)^(bits-1L)) stop("invalid effect result") }; x }')
@@ -241,7 +248,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None):
         params=[v(p['id']) for p in fn['params']];scope={p['id']:p['type'] for p in fn['params']}
         lines.append('    .f'+fn['id']+' <- function('+', '.join(params)+') {');lines.extend(lower(fn['body'],scope,'      '));lines.append('      NULL');lines.append('    }')
     lines.append('    .execute <- function() {');lines.extend(lower(instructions,{},'      '));lines.append('      NULL');lines.append('    }')
-    lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=e$kind))', '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
+    lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=if(is.null(e$payload)) e$kind else e$payload))', '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
     if global_manifest is not None:
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project)') for line in lines]
     import re

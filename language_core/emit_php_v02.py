@@ -1,6 +1,6 @@
 """Experimental PHP/GMP lowering of P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
@@ -17,14 +17,13 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     functions={x['id']:x for x in instructions if x['op']=='function'}
     inputs=[x for x in instructions if x['op']=='input']
     def v(key): return '$_v'+key
     def text(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     def check(t):
-        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
+        if t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic','exception','unit'): fail('UNSUPPORTED_FEATURE','PHP 0.2 type')
     sequence=0
     def lower(region,scope,indent):
         nonlocal sequence
@@ -63,6 +62,10 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='gmp_init(count('+v(op['text'])+'),10)'
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr=v(op['left'])+' === '+v(op['right'])
+            elif k=='exceptionNew': t=Type('exception');expr='new PException('+text(op['name'])+', ['+', '.join(text(x) for x in op['ancestors'])+'], '+v(op['message'])+')'
+            elif k=='exceptionMessage': t=Type('unicode');expr=v(op['value'])+'->message()'
+            elif k=='exceptionIs': t=Type('bool');expr='_matches_exception('+v(op['value'])+', '+text(op['name'])+')'
+            elif k=='throwValue': out.append(indent+'throw new VMThrow('+v(op['value'])+');');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='new Dynamic('+text(repr(scope[op['value']]))+', '+v(op['value'])+')'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'->tag() === '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
@@ -98,12 +101,15 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
             elif k=='throw': out.append(indent+'throw new VMThrow('+text(op['type'])+');');continue
             elif k=='try':
                 sequence+=1;uid=str(sequence);out.append(indent+'try {');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'}')
-                hs=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                hs=[(name,body,False,None) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if hs:
                     out.append(indent+'catch (VMThrow $_error'+uid+') {')
-                    for j,(name,body,poly) in enumerate(hs):
-                        test='_matches($_error'+uid+'->kind, '+text(name)+')' if poly else '$_error'+uid+'->kind === '+text(name)
-                        out.append(indent+'  '+('if' if j==0 else 'elseif')+' ('+test+') {');out.extend(lower(body,dict(scope),indent+'    '));out.append(indent+'  }')
+                    for j,(name,body,poly,bind) in enumerate(hs):
+                        test='_matches_throw($_error'+uid+', '+text(name)+')' if poly else '$_error'+uid+'->kind === '+text(name)
+                        out.append(indent+'  '+('if' if j==0 else 'elseif')+' ('+test+') {');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    if($_error'+uid+'->payload===null) throw new RuntimeException("exception payload unavailable");');out.append(indent+'    '+v(bind)+' = $_error'+uid+'->payload;');local[bind]=Type('exception')
+                        out.extend(lower(body,local,indent+'    '));out.append(indent+'  }')
                     out.append(indent+'  else { throw $_error'+uid+'; }');out.append(indent+'}')
                 out.append(indent+'finally {');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'}');continue
             elif k=='if': out.append(indent+'if ('+v(op['condition'])+') {');out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'} else {');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'}');continue
@@ -142,7 +148,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
            'class F64 { private string $bits; function __construct(string $bits) { if(strlen($bits)!==8) throw new InvalidArgumentException("invalid f64"); $this->bits=$bits; } function bits():string { return $this->bits; } function value():float { return unpack("E",$this->bits)[1]; } }',
            'function _f64_neg($a) { $b=$a->bits(); $b[0]=chr(ord($b[0]) ^ 128); return new F64($b); }',
            'function _f64_op($a,$b,$k) { $x=$a->value(); $y=$b->value(); if($k==="f64Div" && $y==0.0) throw new VMThrow("python.ZeroDivisionError"); switch($k) { case "f64Add": $z=$x+$y; break; case "f64Sub": $z=$x-$y; break; case "f64Mul": $z=$x*$y; break; case "f64Div": $z=$x/$y; break; default: throw new RuntimeException("INVALID_PROGRAM"); } return new F64(pack("E",$z)); }',
-           'function _f64_compare($a,$b,$k) { $x=$a->value(); $y=$b->value(); switch($k) { case "f64Eq": return $x==$y; case "f64Lt": return $x<$y; case "f64Le": return $x<=$y; case "f64Gt": return $x>$y; case "f64Ge": return $x>=$y; default: throw new RuntimeException("INVALID_PROGRAM"); } }','class VMThrow extends Exception { public string $kind; function __construct(string $kind) { parent::__construct($kind); $this->kind=$kind; } }',
+           'function _f64_compare($a,$b,$k) { $x=$a->value(); $y=$b->value(); switch($k) { case "f64Eq": return $x==$y; case "f64Lt": return $x<$y; case "f64Le": return $x<=$y; case "f64Gt": return $x>$y; case "f64Ge": return $x>=$y; default: throw new RuntimeException("INVALID_PROGRAM"); } }','class PException { private string $type; private array $ancestors; private array $message; function __construct($type,$ancestors,$message) { $this->type=$type; $this->ancestors=$ancestors; $this->message=$message; } function type():string { return $this->type; } function ancestors():array { return $this->ancestors; } function message():array { return $this->message; } }', 'class VMThrow extends Exception { public string $kind; public ?PException $payload; function __construct($value) { $this->payload=$value instanceof PException ? $value : null; $this->kind=$this->payload===null ? $value : $this->payload->type(); parent::__construct($this->kind); } }', 'function _matches_exception($e,$caught) { return $e->type()===$caught || in_array($caught,$e->ancestors(),true); }', 'function _matches_throw($e,$caught) { return $e->payload===null ? _matches($e->kind,$caught) : _matches_exception($e->payload,$caught); }',
            'class Obj { public int $id; public array $fields; function __construct($id,$fields) { $this->id=$id; $this->fields=$fields; } }',
            'class Arr { public int $id; public array $values; function __construct($id,$values) { $this->id=$id; $this->values=$values; } }',
            'class PDict { public int $id; public array $values=[]; function __construct($id) { $this->id=$id; } }',
@@ -226,6 +232,6 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None):
     if global_manifest is not None: lines.append('  if(!($project instanceof Project) || $project->contract!=='+text(contract)+') throw new InvalidArgumentException("invalid project"); $_heap=$project->heap; $eventStart=count($_heap->events);')
     else: lines.append('  $_heap=new Heap();')
     if effect_manifest is not None: lines.append('  $_heap->effects=_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions);')
-    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>$e->kind,"events"=>$_heap->events]; }','}'])
+    lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }','}'])
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'

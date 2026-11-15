@@ -1,6 +1,6 @@
 """Experimental Lua 5.3+ 64-bit integer lowering for P/0.2 regions."""
 from .codec import fail
-from .schema_v02 import materialize, reject_dict_abi, reject_exception_objects
+from .schema_v02 import materialize, reject_dict_abi
 from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
@@ -20,7 +20,6 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_exception_objects(instructions)
     reject_dict_abi(instructions)
     summary=inventory(program)
     if sum(summary['operations'].values())+2*summary['operations'].get('try',0)+2*(summary['operations'].get('cfg',0)+summary['operations'].get('cfgUnit',0))+summary['functions']+summary['blocks']>120: fail('RESOURCE_LIMIT','Lua conservative local limit')
@@ -87,6 +86,10 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='unicodeLength': t=Type('i32');expr='#'+v(op['text'])
             elif k=='unicodeAt': t=Type('unicode');expr='_unicode_at('+v(op['text'])+', '+v(op['index'])+')'
             elif k=='unicodeEquals': t=Type('bool');expr='_equal('+v(op['left'])+', '+v(op['right'])+')'
+            elif k=='exceptionNew': t=Type('exception');expr='{type='+text(op['name'])+',ancestors={'+', '.join(text(x) for x in op['ancestors'])+'},message=_copy_list('+v(op['message'])+')}'
+            elif k=='exceptionMessage': t=Type('unicode');expr='_copy_list('+v(op['value'])+'.message)'
+            elif k=='exceptionIs': t=Type('bool');expr='_matches('+v(op['value'])+', '+text(op['name'])+')'
+            elif k=='throwValue': out.append(indent+'_throw_value('+v(op['value'])+')');continue
             elif k=='dynamicBox': t=Type('dynamic');expr='{tag='+text(repr(scope[op['value']]))+',value='+v(op['value'])+'}'
             elif k=='dynamicIs': t=Type('bool');expr=v(op['value'])+'.tag == '+text(repr(op['type']))
             elif k=='dynamicUnbox': t=op['type'];expr='_dynamic_unbox('+v(op['value'])+', '+text(repr(t))+')'
@@ -144,12 +147,15 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
             elif k=='try':
                 if contains_return([op]): fail('UNSUPPORTED_FEATURE','Lua return in try region')
                 sequence+=1;uid=str(sequence);out.append(indent+'local _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(op['body'],dict(scope),indent+'  '));out.append(indent+'end)')
-                handlers=[(n,b,False) for n,b in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True) for h in op['handlers']]
+                handlers=[(n,b,False,None) for n,b in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(h['type'],h['body'],True,h.get('bind')) for h in op['handlers']]
                 if handlers:
                     out.append(indent+'if not _ok'+uid+' and type(_error'+uid+') == "table" and _error'+uid+'.kind then')
-                    for i,(name,body,poly) in enumerate(handlers):
-                        test='_matches(_error'+uid+'.kind, '+text(name)+')' if poly else '_error'+uid+'.kind == '+text(name)
-                        out.append(indent+'  '+('if' if i==0 else 'elseif')+' '+test+' then');out.append(indent+'    _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(body,dict(scope),indent+'      '));out.append(indent+'    end)')
+                    for i,(name,body,poly,bind) in enumerate(handlers):
+                        test='_matches(_error'+uid+'.payload or _error'+uid+'.kind, '+text(name)+')' if poly else '_error'+uid+'.kind == '+text(name)
+                        out.append(indent+'  '+('if' if i==0 else 'elseif')+' '+test+' then');local=dict(scope)
+                        if bind is not None:
+                            out.append(indent+'    if not _error'+uid+'.payload then error("exception payload unavailable") end');out.append(indent+'    local '+v(bind)+' = _error'+uid+'.payload');local[bind]=Type('exception')
+                        out.append(indent+'    _ok'+uid+', _error'+uid+' = pcall(function()');out.extend(lower(body,local,indent+'      '));out.append(indent+'    end)')
                     out.extend([indent+'  end',indent+'end'])
                 out.append(indent+'local _final_ok'+uid+', _final_error'+uid+' = pcall(function()');out.extend(lower(op['finally'],dict(scope),indent+'  '));out.append(indent+'end)');out.append(indent+'if not _final_ok'+uid+' then error(_final_error'+uid+',0) end');out.append(indent+'if not _ok'+uid+' then error(_error'+uid+',0) end');continue
             else: fail('UNSUPPORTED_FEATURE','Lua 0.2 operation '+k)
@@ -158,6 +164,8 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
 
     lines=['if math.maxinteger ~= 9223372036854775807 then error("64-bit Lua integers required") end',
            'local function _throw(kind) error({kind=kind},0) end',
+           'local function _throw_value(value) error({kind=value.type,payload=value},0) end',
+           'local function _copy_list(value) local out={}; for i,x in ipairs(value) do out[i]=x end; return out end',
            'if string.packsize(">d")~=8 then error("IEEE binary64 required") end',
            'local function _f64_neg(a) return string.char(a:byte(1) ~ 128)..a:sub(2) end',
            'local function _f64_op(a,b,k) local x=string.unpack(">d",a); local y=string.unpack(">d",b); if k=="f64Div" and y==0 then _throw("python.ZeroDivisionError") end; local z; if k=="f64Add" then z=x+y elseif k=="f64Sub" then z=x-y elseif k=="f64Mul" then z=x*y elseif k=="f64Div" then z=x/y else error("INVALID_PROGRAM") end; return string.pack(">d",z) end',
@@ -173,7 +181,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
            'local function _cp_length(s) s=_text(s); local i,n=1,0; while i<=#s do i=i+_width(s,i); n=n+1 end; return n end',
            'local function _cp_at(s,index) s=_text(s); local i,n=1,0; while i<=#s do local w=_width(s,i); if n==index then local r={s[i]}; if w==2 then r[2]=s[i+1] end; return r end; i=i+w; n=n+1 end; _throw("java.lang.StringIndexOutOfBoundsException") end',
            'local function _unicode_at(s,i) if i<0 then i=i+#s end; if i<0 or i>=#s then _throw("python.IndexError") end; return {s[i+1]} end',
-           'local function _matches(t,c) local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
+           'local function _matches(t,c) if type(t)=="table" then if t.type==c then return true end; for _,x in ipairs(t.ancestors) do if x==c then return true end end; return false end; local p={ ["java.lang.ArithmeticException"]="java.lang.RuntimeException", ["java.lang.NullPointerException"]="java.lang.RuntimeException", ["java.lang.NegativeArraySizeException"]="java.lang.RuntimeException", ["java.lang.ArrayIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.StringIndexOutOfBoundsException"]="java.lang.IndexOutOfBoundsException", ["java.lang.IndexOutOfBoundsException"]="java.lang.RuntimeException", ["java.lang.RuntimeException"]="java.lang.Exception", ["java.lang.Exception"]="java.lang.Throwable" }; while t do if t==c then return true end; t=p[t] end; return false end',
            'local function _new_heap() local h={sequence=0,elements=0,key_units=0,events={}}',
            '  function h:log(e) if #self.events>=100000 then error("RESOURCE_LIMIT") end; self.events[#self.events+1]=e end',
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,fields=fields}; self:log({"allocate",o.id,kind}); return o end',
@@ -255,7 +263,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None):
         lines.append('  _f'+fn['id']+' = function('+', '.join(v(p['id']) for p in fn['params'])+')')
         lines.extend(lower(fn['body'],{p['id']:p['type'] for p in fn['params']},'    '));lines.append('    return nil');lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
-    lines.extend(['  local ok,value=pcall(_execute)', '  if ok then return {kind="return",value=value,events=_heap.events} end', '  if type(value)=="table" and value.kind then return {kind="throw",value=value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
+    lines.extend(['  local ok,value=pcall(_execute)', '  if ok then return {kind="return",value=value,events=_heap.events} end', '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', 'return {run=run}'])
     if global_manifest is not None:
         lines=[line.replace('events=_heap.events}', 'events={table.unpack(_heap.events,eventStart+1)}}') for line in lines]
         lines[-1]='return {run=run,newProject=newProject}'
