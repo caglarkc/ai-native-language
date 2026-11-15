@@ -700,8 +700,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     # its key set cannot change through an alias during iteration.
                     source_expr=item.iter;map_mode='keys';enumerated=False;start=None
                     if isinstance(source_expr,ast.Call) and isinstance(source_expr.func,ast.Name) and source_expr.func.id=='enumerate':
-                        if not 1<=len(source_expr.args)<=2 or source_expr.keywords or len(source_expr.args)==2 and integer_profile!='bigint' or 'enumerate' in scope or 'enumerate' in global_bindings or 'enumerate' in signatures or 'enumerate' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='enumerate' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python enumerate binding')
-                        enumerated=True;start=source_expr.args[1] if len(source_expr.args)==2 else None;source_expr=source_expr.args[0]
+                        keywords=source_expr.keywords
+                        if not 1<=len(source_expr.args)<=2 or len(keywords)>1 or keywords and (keywords[0].arg!='start' or len(source_expr.args)!=1) or (len(source_expr.args)==2 or keywords) and integer_profile!='bigint' or 'enumerate' in scope or 'enumerate' in global_bindings or 'enumerate' in signatures or 'enumerate' in class_specs or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id=='enumerate' for n in ast.walk(fn)): fail('UNSUPPORTED_FEATURE','Python enumerate binding')
+                        enumerated=True;start=source_expr.args[1] if len(source_expr.args)==2 else keywords[0].value if keywords else None;source_expr=source_expr.args[0]
                     if isinstance(source_expr,ast.Call) and isinstance(source_expr.func,ast.Attribute) and source_expr.func.attr in ('keys','values','items') and not source_expr.args and not source_expr.keywords:
                         map_mode=source_expr.func.attr;source_expr=source_expr.func.value
                     mapping=isinstance(source_expr,ast.Name) and source_expr.id in map_names
