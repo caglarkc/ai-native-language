@@ -42,7 +42,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def text(n):
         try: return raw[n['start']:n['end']].decode('utf-8')
         except (UnicodeError,KeyError,TypeError): fail('INVALID_FORMAT','source AST range')
-    class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={}
+    class_specs={};method_owners={};constructor_nodes={};php_constructors={};rust_methods={};rust_copy_classes=set()
     def check_type(node):
         name=text(node)
         if language=='rust' and node['type']=='reference_type':
@@ -84,7 +84,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pending_derive=True;continue
             if node['type']=='struct_item':
                 name=text(field(node,'name'));parts=children(node)
-                if not pending_derive or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in class_specs or [x['type'] for x in parts]!=['type_identifier','field_declaration_list']: fail('UNSUPPORTED_FEATURE','Rust Copy struct form')
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name) or name in class_specs or [x['type'] for x in parts]!=['type_identifier','field_declaration_list']: fail('UNSUPPORTED_FEATURE','Rust Copy struct form')
                 fields=[]
                 for item in children(field(node,'body')):
                     if item['type']!='field_declaration' or len(children(item))!=2: fail('UNSUPPORTED_FEATURE','Rust struct field')
@@ -92,7 +92,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if kind is None or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or any(x[0]==field_name for x in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
                     fields.append((field_name,kind,True))
                 if len(fields)>100: fail('RESOURCE_LIMIT','Rust struct field count')
-                class_specs[name]=fields;pending_derive=False;continue
+                class_specs[name]=fields
+                if pending_derive: rust_copy_classes.add(name)
+                pending_derive=False;continue
             if pending_derive: fail('UNSUPPORTED_FEATURE','Rust derive target')
             if node['type']=='impl_item': impls.append(node)
             else: result.append(node)
@@ -106,6 +108,11 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if not params or params[0]['type']!='self_parameter' or text(params[0]) not in ('&self','&mut self'): fail('UNSUPPORTED_FEATURE','Rust method receiver')
                 method_owners[id(method)]=owner;rust_methods[id(method)]=text(params[0])=='&mut self';result.append(method)
         units=result
+        if set(class_specs)-rust_copy_classes:
+            pending=list(units)
+            while pending:
+                item=pending.pop();pending.extend(children(item))
+                if item['type'] in ('if_expression','while_expression','loop_expression','for_expression','match_expression'): fail('UNSUPPORTED_FEATURE','Rust non-Copy control flow')
     if language=='csharp':
         if not units or any(node['type']!='class_declaration' for node in units): fail('UNSUPPORTED_FEATURE','C# class declarations')
         statics=[];instance_members=[];class_names=set()
@@ -263,6 +270,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     selected=[x for x in records if x['owner'] is None and x['key']==(entry_name.lower() if language=='php' and isinstance(entry_name,str) else entry_name)]
     if len(selected)!=1: fail('UNRESOLVED_BINDING','source entry')
     if any(t and t.startswith(('borrow:','borrow_mut:')) for _,t in selected[0]['params']): fail('UNSUPPORTED_FEATURE','Rust reference entry ABI')
+    if language=='rust' and any(t and t.startswith('class:') and t[6:] not in rust_copy_classes for t in [*(t for _,t in selected[0]['params']),selected[0]['returns']]): fail('UNSUPPORTED_FEATURE','Rust non-Copy entry ABI')
     if not project_handles and (any(t and t.startswith('class:') for _,t in selected[0]['params']) or selected[0]['returns'] and selected[0]['returns'].startswith('class:')): fail('UNSUPPORTED_FEATURE','source object entry ABI')
     if language=='lua':
         if set(helpers)!={x['name'] for x in records if x is not selected[0]}: fail('UNRESOLVED_BINDING','Lua helper signatures')
@@ -278,7 +286,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set()
+    revision=ident();class_ids={name:ident() for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[]
     def descriptor(kind):
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':kind}
     def rust_nominal(kind):
@@ -374,6 +382,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             out=ident();region.append({'op':'load','id':out,'object':receiver,'field':name});return out,match[0][1]
         if kind in ('identifier','variable_name'):
             if language=='php' and value=='$this' and '@this' in scope: return scope['@this']
+            if language=='rust' and value in scope and scope[value][0] in moved_refs: fail('UNSUPPORTED_FEATURE','Rust use after move')
             if value not in scope:
                 receiver=scope.get('@this');fields=class_specs.get(receiver[1][6:],[]) if receiver else []
                 match=[item for item in fields if item[0]==value]
@@ -538,7 +547,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if operator not in allowed: fail('UNSUPPORTED_FEATURE','source operator')
             left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
             equality=operator in ('==','!=','===','!==')
-            if language=='rust' and lt.startswith('class:'): fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
+            if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
             if lt!=rt or not equality and lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
             out=ident();region.append({'op':'eq' if equality else 'lt','id':out,'left':left,'right':right})
@@ -646,6 +655,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     target_ref=field(arg,'value');prefix=raw[arg['start']:target_ref['start']].decode('utf-8')
                     if target_ref['type']!='identifier' or prefix not in ('&','&mut ') or text(target_ref) not in scope: fail('UNSUPPORTED_FEATURE','Rust borrow argument')
                     name_ref=text(target_ref);value,kind=scope[name_ref]
+                    if value in moved_refs: fail('UNSUPPORTED_FEATURE','Rust borrow after move')
                     if not kind.startswith('class:') or prefix=='&mut ' and value not in mutable_refs: fail('UNSUPPORTED_FEATURE','Rust borrow receiver')
                     borrowed.add(name_ref);parts.append((value,('borrow_mut:' if prefix=='&mut ' else 'borrow:')+kind[6:]));continue
                 value,t=expression(arg,region,scope,depth+1)
@@ -811,6 +821,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         return region
     def rust_copy(value,kind,region):
         if not kind.startswith('class:'): return value
+        if kind[6:] not in rust_copy_classes:
+            if value in moved_refs: fail('UNSUPPORTED_FEATURE','Rust use after move')
+            moved_refs.add(value)
+            if kind not in move_wrappers:
+                wrapper=ident();arg=ident();move_wrappers[kind]=wrapper
+                move_definitions.append({'op':'function','id':wrapper,'params':[{'id':arg,'type':descriptor(kind)}],'returns':descriptor(kind),'body':[{'op':'return','value':arg}]})
+            out=ident();region.append({'op':'call','id':out,'callee':move_wrappers[kind],'args':[value]});return out
         fields={}
         for name,_,_ in class_specs[kind[6:]]:
             loaded=ident();region.append({'op':'load','id':loaded,'object':value,'field':name});fields[name]=loaded
@@ -1176,4 +1193,4 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
     args=[rust_copy(item['id'],kind,entry_setup) if language=='rust' and kind.startswith('class:') else item['id'] for item,kind in zip(inputs,kinds)]
-    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+inputs+entry_setup+[{'op':'call','id':out,'callee':fid,'args':args},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry['name'],'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind,_ in sorted(fields)]} for name,fields in class_specs.items()],key=lambda item:item['id']),'instructions':definitions+move_definitions+inputs+entry_setup+[{'op':'call','id':out,'callee':fid,'args':args},{'op':'return','value':out}]})
