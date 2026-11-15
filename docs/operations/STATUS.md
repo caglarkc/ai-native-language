@@ -1089,3 +1089,5 @@ The Go and Java emitters now also lower these lexical state cells and resolve de
 Dart now emits the lexical state cells and deferred cleanup jump arguments as well. Its CFG variables use `late` declarations, allowing non-nullable bigint and reference values to be assigned on their incoming edges. A local Dart execution of the Python bigint break/finally smoke returned 42; broad validation is deferred.
 
 Swift now emits lexical cleanup state cells and resolves deferred CFG arguments after cleanup. A local Swift run of a Java int break/finally source returned 42; the compiler issued unused-variable and unreachable-code warnings. Broader validation remains deferred.
+
+Ruby now emits the same lexical state cells and delayed jump argument resolution. A local Ruby run of the Python bigint break/finally smoke returned 42; other completion shapes and broader validation remain deferred.

@@ -31,7 +31,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             if item.get('op')=='cfgJump': has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    sequence=0
+    sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False):
         nonlocal sequence
         out=[]
@@ -116,7 +116,16 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                 if kind=='callUnit': out.append(indent+expr);continue
             elif kind=='return': out.append(indent+'return '+v(op['value']));continue
             elif kind=='returnUnit': out.append(indent+'return nil');continue
-            elif kind=='cfgJump': out.append(indent+'raise CfgJumpInternal.new('+text(op['target'])+', ['+', '.join(v(x) for x in op['args'])+'])');continue
+            elif kind=='stateScope':
+                for slot in op['slots']:
+                    slot_types[slot['id']]=slot['type'];out.append(indent+'_s'+slot['id']+' = ['+v(slot['initial'])+']')
+                out.extend(lower(op['body'],dict(scope),indent,top=top));continue
+            elif kind=='stateGet': t=slot_types[op['slot']];expr='_s'+op['slot']+'[0]'
+            elif kind=='stateSet': out.append(indent+'_s'+op['slot']+'[0] = '+v(op['value']));continue
+            elif kind=='cfgJump':
+                refs={item['index']:item['slot'] for item in op.get('slotArgs',[])}
+                args=['StateRefInternal.new(_s'+refs[i]+')' if i in refs else v(x) for i,x in enumerate(op['args'])]
+                out.append(indent+'raise CfgJumpInternal.new('+text(op['target'])+', ['+', '.join(args)+'])');continue
             elif kind=='throw': out.append(indent+'raise VMThrow.new('+text(op['type'])+')');continue
             elif kind=='if':
                 out.append(indent+'if '+v(op['condition']));out.extend(lower(op['then'],dict(scope),indent+'  '));out.append(indent+'else');out.extend(lower(op['else'],dict(scope),indent+'  '));out.append(indent+'end');continue
@@ -155,7 +164,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
                     out.append(indent+'  rescue CfgJumpInternal => _jump'+uid)
                     for index,block in enumerate(op['blocks']):
                         level=indent+'    ';out.append(level+('if' if index==0 else 'elsif')+' _jump'+uid+'.target == '+text(block['id']))
-                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = _jump'+uid+'.args['+str(i)+']')
+                        for i,param in enumerate(block['params']): out.append(level+'  '+v(param['id'])+' = StateRefInternal.resolve(_jump'+uid+'.args['+str(i)+'])')
                         out.append(level+'  _pc'+uid+' = '+str(index))
                     out.extend([indent+'    else',indent+'      raise',indent+'    end',indent+'  end'])
                 out.append(indent+'end')
@@ -177,7 +186,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None):
             else: fail('UNSUPPORTED_FEATURE','Ruby 0.2 operation '+kind)
             scope[op['id']]=t;out.append(indent+v(op['id'])+' = '+expr)
         return out
-    lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
+    lines=(['class CfgJumpInternal < Exception; attr_reader :target, :args; def initialize(target,args); @target=target; @args=args; end; end','class StateRefInternal; def initialize(cell); @cell=cell; end; def self.resolve(value); value.is_a?(StateRefInternal) ? value.instance_variable_get(:@cell)[0] : value; end; end'] if has_cfg_jump else [])+['class FloatValue; attr_reader :bits; def initialize(bits); raise ArgumentError unless bits.instance_of?(Integer) && bits>=0 && bits<(1 << 64); @bits=bits; freeze; end; end', 'class PException; attr_reader :type, :ancestors, :message; def initialize(type,ancestors,message); @type=type.freeze; @ancestors=ancestors.map(&:freeze).freeze; @message=message.dup.freeze; freeze; end; end', 'class VMThrow < StandardError', '  attr_reader :type, :payload', '  def initialize(value); @payload=value.is_a?(PException) ? value : nil; @type=@payload ? @payload.type : value; super(@type); end', 'end',
            'Dynamic = Struct.new(:tag, :value)', 'class Program',
            '  Obj = Struct.new(:id, :kind, :fields)', '  Arr = Struct.new(:id, :kind, :values)', '  Dict = Struct.new(:id, :values)',
            '  class Heap', '    attr_reader :events', '    def initialize; @sequence=0; @elements=0; @key_units=0; @events=[]; @objects={}; @dicts={}; @arrays={}; end',
