@@ -1,6 +1,6 @@
 """Experimental Java 21 lowering for a primitive P/0.2 region subset.
 
-Python Unicode scalar strings and exception regions are explicitly rejected. The
+Python Unicode scalar strings and some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
 from .codec import fail
@@ -27,7 +27,7 @@ def emit_java(program):
     def terminal(region):
         if not region: return False
         op=region[-1]
-        return op['op'] in ('return','returnUnit') or (op['op']=='if' and terminal(op['then']) and terminal(op['else']))
+        return op['op'] in ('return','returnUnit','throw') or (op['op']=='if' and terminal(op['then']) and terminal(op['else']))
     counter=0
     def lower(region, scope, indent, *, top=False, required=False, allow_return=True):
         nonlocal counter
@@ -42,6 +42,31 @@ def emit_java(program):
                 if not allow_return: fail('UNSUPPORTED_FEATURE', 'Java 0.2 return in loop or CFG')
                 if index != len(region)-1: fail('UNSUPPORTED_FEATURE', 'Java 0.2 nonterminal return')
                 emitted.append(indent + ('return ' + v(op['value']) + ';' if kind=='return' else 'return null;' if top else 'return;'))
+                continue
+            if kind=='throw':
+                if index != len(region)-1: fail('UNSUPPORTED_FEATURE','Java 0.2 nonterminal throw')
+                emitted.append(indent+'throw new PThrow('+java_string(op['type'])+');')
+                continue
+            if kind=='try':
+                if terminal(op['finally']) or (not op['handlers'] and terminal(op['body'])): fail('UNSUPPORTED_FEATURE','Java 0.2 unconditional abrupt try')
+                counter+=1; uid=str(counter)
+                emitted.append(indent+'try {')
+                emitted.extend(lower(op['body'],dict(scope),indent+'  ',top=top,allow_return=False))
+                emitted.append(indent+'}')
+                handlers=[(name,body,False) for name,body in op['handlers'].items()] if isinstance(op['handlers'],dict) else [(item['type'],item['body'],True) for item in op['handlers']]
+                if handlers:
+                    emitted.append(indent+'catch (RuntimeException _error'+uid+') {')
+                    emitted.append(indent+'  String _type'+uid+' = _exceptionType(_error'+uid+');')
+                    for i,(name,body,polymorphic) in enumerate(handlers):
+                        test='_matches(_type'+uid+', '+java_string(name)+')' if polymorphic else 'java.util.Objects.equals(_type'+uid+', '+java_string(name)+')'
+                        emitted.append(indent+'  '+('if' if i==0 else 'else if')+' ('+test+') {')
+                        emitted.extend(lower(body,dict(scope),indent+'    ',top=top,allow_return=False))
+                        emitted.append(indent+'  }')
+                    emitted.append(indent+'  else { throw _error'+uid+'; }')
+                    emitted.append(indent+'}')
+                emitted.append(indent+'finally {')
+                emitted.extend(lower(op['finally'],dict(scope),indent+'  ',top=top,allow_return=False))
+                emitted.append(indent+'}')
                 continue
             if kind=='if':
                 both=terminal(op['then']) and terminal(op['else'])
@@ -164,6 +189,9 @@ def emit_java(program):
 
     lines=['public final class Program {', '  private Program() {}',
            '  public record Result(String kind, Object value, java.util.List<Object> events) {}',
+           '  private static final class PThrow extends RuntimeException { final String type; PThrow(String type) { this.type=type; } }',
+           '  private static String _exceptionType(RuntimeException e) { if (e instanceof PThrow p) return p.type; if (e instanceof ArithmeticException || e instanceof NullPointerException || e instanceof StringIndexOutOfBoundsException || e instanceof NegativeArraySizeException || e instanceof ArrayIndexOutOfBoundsException) return e.getClass().getName(); return null; }',
+           '  private static boolean _matches(String thrown, String caught) { while (thrown != null) { if (thrown.equals(caught)) return true; thrown=switch (thrown) { case "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; case "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; case "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; case "java.lang.RuntimeException" -> "java.lang.Exception"; case "java.lang.Exception" -> "java.lang.Throwable"; default -> null; }; } return false; }',
            '  private static final class Obj { final int id; final java.util.Map<String,Object> fields = new java.util.HashMap<>(); Obj(int id) { this.id=id; } }',
            '  private static final class Arr { final int id; final Object[] values; Arr(int id, int n, Object value) { this.id=id; values=new Object[n]; java.util.Arrays.fill(values,value); } }',
            '  private static final class Heap {',
@@ -199,6 +227,6 @@ def emit_java(program):
             lines.append('    if ('+condition+') throw new IllegalArgumentException("invalid text input");')
     lines.extend(['    Heap _heap = new Heap();',
                   '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }',
-                  '    catch (ArithmeticException | NullPointerException | StringIndexOutOfBoundsException | NegativeArraySizeException | ArrayIndexOutOfBoundsException error) { return new Result("throw", error.getClass().getName(), java.util.List.copyOf(_heap.events)); }',
+                  '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", type, java.util.List.copyOf(_heap.events)); }',
                   '  }', '}'])
     return '\n'.join(lines)+'\n'
