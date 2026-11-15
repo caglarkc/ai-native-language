@@ -1009,3 +1009,5 @@ PXP2 kontrollü NVIDIA iyileştirmesi: kullanıcı yönlendirmesiyle ikinci ve t
 - Python bigint CFG lowering supports `for parameter in range(stop)` with one positional bound, an already-bound bigint parameter target and no shadowed `range`. The bound is evaluated once, continue advances the counter, break skips `else`, and an empty range preserves the prior parameter. P smokes returned 4 for a mid-loop break, 7 for an empty range and 2 for a break at index 2. General range forms, newly introduced targets, iterable for loops with abrupt control, and cross-target validation remain open.
 
 - The bounded Python bigint `range(stop)` CFG now also accepts a newly introduced loop target when all uses remain inside the loop, and an already-initialized compatible local. A three-iteration sum returned 3; a new target read after the loop remains explicitly rejected because the empty-range unbound case is not yet represented. General range/iterable semantics remain open.
+
+- The shared Go loop CFG example also returned 34 in emitted Ruby under the local Ruby runtime. This is one smoke and does not establish general Ruby target compatibility.
