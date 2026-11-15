@@ -2,6 +2,7 @@
 import json
 import re
 import secrets
+import struct
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,16 +10,28 @@ from .codec import fail
 from .schema_v02 import validate
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None):
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None):
     if not isinstance(source,str): fail('INVALID_FORMAT','Java source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
     if len(raw)>1024*1024: fail('RESOURCE_LIMIT','source size')
     if not isinstance(filename,str) or not re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]*\.java',filename): fail('INVALID_FORMAT','Java filename')
+    payload=raw;mode='v02'
+    if source_context is not None:
+        if not isinstance(source_context,dict) or not 1<=len(source_context)<=100 or filename not in source_context or source_context[filename]!=source: fail('INVALID_FORMAT','Java source context')
+        chunks=[struct.pack('>I',len(source_context))];total=0
+        for name,content in sorted(source_context.items()):
+            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]*\.java',name) or not isinstance(content,str): fail('INVALID_FORMAT','Java context source')
+            try: data=content.encode('utf-8'); encoded_name=name.encode('utf-8')
+            except UnicodeError: fail('INVALID_FORMAT','Java context Unicode')
+            total+=len(data)
+            if len(data)>1024*1024 or total>32*1024*1024 or len(encoded_name)>256: fail('RESOURCE_LIMIT','Java source context')
+            chunks.extend((struct.pack('>I',len(encoded_name)),encoded_name,struct.pack('>I',len(data)),data))
+        payload=b''.join(chunks);mode='v02-multi'
     exe=java or shutil.which('java')
     if not exe: fail('UNSUPPORTED_FEATURE','JDK 21 unavailable')
     helper=Path(__file__).parent/'java'/'Extract.java'
-    try: done=subprocess.run([exe,'--source','21',str(helper),filename,'v02'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    try: done=subprocess.run([exe,'--source','21',str(helper),filename,mode],input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','javac deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','JDK unavailable')
     if done.returncode:

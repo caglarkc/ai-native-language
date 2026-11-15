@@ -4,6 +4,7 @@ import com.sun.source.util.*;
 import javax.lang.model.element.*;
 import javax.tools.*;
 import java.net.URI;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -216,15 +217,34 @@ class Extract {
   }
   public static void main(String[] args) throws Exception {
     try {
-      if((args.length!=1 && args.length!=2) || (args.length==2 && !args[1].equals("v02")) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
       extended=args.length==2;
-      String source=new String(System.in.readAllBytes(),StandardCharsets.UTF_8);
+      Map<String,String> sources=new LinkedHashMap<>();
+      if(args.length==2 && args[1].equals("v02-multi")) {
+        DataInputStream in=new DataInputStream(System.in); int count=in.readInt();
+        if(count<1 || count>100) throw new IllegalArgumentException("source count");
+        for(int i=0;i<count;i++) {
+          int nameLength=in.readInt(); if(nameLength<1 || nameLength>256) throw new IllegalArgumentException("file name length");
+          byte[] nameBytes=in.readNBytes(nameLength); if(nameBytes.length!=nameLength) throw new IllegalArgumentException("truncated filename");
+          String name=new String(nameBytes,StandardCharsets.UTF_8);
+          int length=in.readInt(); if(length<0 || length>1048576) throw new IllegalArgumentException("source length");
+          byte[] bytes=in.readNBytes(length); if(bytes.length!=length) throw new IllegalArgumentException("truncated source");
+          if(!name.matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java") || sources.putIfAbsent(name,new String(bytes,StandardCharsets.UTF_8))!=null) throw new IllegalArgumentException("source names");
+        }
+        if(in.read()!=-1 || !sources.containsKey(args[0])) throw new IllegalArgumentException("source set");
+      } else sources.put(args[0],new String(System.in.readAllBytes(),StandardCharsets.UTF_8));
       JavaCompiler compiler=ToolProvider.getSystemJavaCompiler();
       if(compiler==null) throw new IllegalStateException("JDK required");
       DiagnosticCollector<JavaFileObject> diagnostics=new DiagnosticCollector<>();
-      JavaFileObject input=new SimpleJavaFileObject(URI.create("string:///"+args[0]),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}};
-      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,List.of(input));
-      CompilationUnitTree unit=task.parse().iterator().next();
+      List<JavaFileObject> inputs=new ArrayList<>();
+      for(var item:sources.entrySet()) {
+        String name=item.getKey(),source=item.getValue();
+        inputs.add(new SimpleJavaFileObject(URI.create("string:///"+name),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}});
+      }
+      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,inputs);
+      CompilationUnitTree unit=null;
+      for(CompilationUnitTree parsed:task.parse()) if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed;
+      if(unit==null) throw new IllegalArgumentException("entry source missing");
       if(unit.getPackageName()!=null || !unit.getImports().isEmpty() || unit.getTypeDecls().size()!=1 || !(unit.getTypeDecls().get(0) instanceof ClassTree cls) || cls.getKind()!=Tree.Kind.CLASS || !cls.getModifiers().getFlags().contains(Modifier.PUBLIC) || cls.getExtendsClause()!=null || !cls.getImplementsClause().isEmpty() || !cls.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("class form");
       if(extended) for(Tree member:cls.getMembers()) if(member instanceof ClassTree nested) {
         if(nested.getKind()!=Tree.Kind.CLASS || !nested.getModifiers().getFlags().contains(Modifier.STATIC) || nested.getModifiers().getFlags().contains(Modifier.ABSTRACT) || nested.getExtendsClause()!=null || !nested.getImplementsClause().isEmpty() || !nested.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("nested class form");

@@ -1,7 +1,7 @@
 """Explicit source-project manifest and conservative import dispatch.
 
-This is not a project/build importer: the current implementations accept exactly
-one source and only their documented language subsets. Every source is bound by
+This is not a complete project/build importer: profiles accept only documented
+subsets; Java can attribute one selected class against multiple source units. Every source is bound by
 bytes and digest before invoking a frontend; unsupported profiles fail closed.
 """
 import hashlib
@@ -38,7 +38,7 @@ def capabilities():
 
 
 def validate_manifest(manifest, sources):
-    if not isinstance(manifest,dict) or set(manifest)!={'format','language','semantic','profile','entry','sources'}: fail('INVALID_FORMAT','source manifest fields')
+    if not isinstance(manifest,dict) or set(manifest) not in ({'format','language','semantic','profile','entry','sources'},{'format','language','semantic','profile','entry','entrySource','sources'}): fail('INVALID_FORMAT','source manifest fields')
     if manifest['format']!='0.1': fail('UNSUPPORTED_VERSION','source manifest')
     language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];entry=manifest['entry']
     if not all(isinstance(x,str) for x in (language,semantic,profile)): fail('INVALID_FORMAT','source profile')
@@ -62,23 +62,34 @@ def validate_manifest(manifest, sources):
         if hashlib.sha256(raw).hexdigest()!=digest: fail('INTEGRITY_FAILURE','source artifact hash')
         names.append(name)
     if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','source set or ordering')
-    if len(records)!=1: fail('UNSUPPORTED_FEATURE','multi-file source project')
+    entry_source=manifest.get('entrySource')
+    if entry_source is not None and (not isinstance(entry_source,str) or entry_source not in names): fail('INVALID_FORMAT','entry source')
+    if len(records)>1:
+        if (language,semantic,profile)!=('java','0.2','java-region'): fail('UNSUPPORTED_FEATURE','multi-file source project')
+        if len(records)>100: fail('RESOURCE_LIMIT','Java source count')
+        if entry_source is None: fail('INVALID_FORMAT','entry source required')
+        basenames=[PurePosixPath(name).name for name in names]
+        if len(set(basenames))!=len(basenames): fail('INVALID_FORMAT','duplicate Java filename')
+    elif entry_source is not None and entry_source!=names[0]: fail('INVALID_FORMAT','entry source')
     return hashlib.sha256(canonical(manifest)).hexdigest()
 
 
 def import_project(manifest,sources,*,program_id=None,java=None,clang=None):
     manifest_hash=validate_manifest(manifest,sources)
-    language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];record=manifest['sources'][0]
+    language=manifest['language'];semantic=manifest['semantic'];profile=manifest['profile'];record=next(r for r in manifest['sources'] if r['path']==manifest.get('entrySource',manifest['sources'][0]['path']))
     try: source=sources[record['path']].decode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source is not UTF-8')
     filename=PurePosixPath(record['path']).name
     if (language,semantic,profile)==('java','0.1','java-scalar'): program=java01(source,filename,java=java,program_id=program_id)
-    elif (language,semantic,profile)==('java','0.2','java-region'): program=java02(source,filename,java=java,program_id=program_id,entry_signature=manifest['entry'])
+    elif (language,semantic,profile)==('java','0.2','java-region'):
+        try: context={PurePosixPath(r['path']).name:sources[r['path']].decode('utf-8') for r in manifest['sources']}
+        except UnicodeError: fail('INVALID_FORMAT','Java context is not UTF-8')
+        program=java02(source,filename,java=java,program_id=program_id,entry_signature=manifest['entry'],source_context=context if len(context)>1 else None)
     elif (language,semantic,profile)==('python','0.1','python-portable'): program=python01(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-heap'): program=python_heap02(source,program_id=program_id)
     elif (language,semantic,profile)==('python','0.2','python-unicode'): program=python_unicode02(source,program_id=program_id,entry_name=manifest['entry'])
     else: program=import_c(source,clang=clang,program_id=program_id,language=language)
-    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'status':'unverified'}
+    return {'program':program,'sourceManifestHash':manifest_hash,'semantic':semantic,'profile':profile,'entrySource':record['path'],'scope':'selected-class-only' if language=='java' and semantic=='0.2' else 'single-file-subset','status':'unverified'}
 
 
 def import_package(source_manifest,sources,package_manifest,core,artifacts,*,program_id=None,java=None,clang=None):

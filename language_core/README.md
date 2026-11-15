@@ -12,4 +12,4 @@ P/0.2 için deneysel TypeScript kaynak üretimi JavaScript lowering üzerine kur
 
 P/0.2 Java üreticisi primitive değerler, Java UTF-16 metni, sınırlı kontrol akışı ve heap işlemleri alt kümesidir; diğer işlemleri açıkça reddeder. Java 21 temel smoke sonuçları yeterlilik veya dil desteği kanıtı değildir.
 
-Kaynak proje manifesti ve `source-profiles` açık importer envanteri, tek dosya SHA-256 doğrulamalı import ve bağlı binary paket oluşturmayı sağlar. Çok dosyalı proje ve henüz listelenmeyen importer profilleri açık ret edilir. 0.2 kimlikli instruction replace/insert/delete revision ve hedef hash korumasıyla deneysel olarak uygulanır; kimliksiz instruction ve yapı düzenlemeleri henüz yoktur.
+Kaynak proje manifesti ve `source-profiles` açık importer envanteri, tek dosya SHA-256 doğrulamalı import ve bağlı binary paket oluşturmayı sağlar. Java 0.2 çoklu dosya bağlamında javac attribution yapar ve yalnız seçilen sınıfı içe alır; çapraz sınıf çağrısı ve diğer çok dosyalı profiller açık ret edilir. 0.2 kimlikli instruction replace/insert/delete revision ve hedef hash korumasıyla deneysel olarak uygulanır; kimliksiz instruction ve yapı düzenlemeleri henüz yoktur.
