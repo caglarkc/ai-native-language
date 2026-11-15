@@ -449,6 +449,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         value=ident();null=ident();nil=ident();entry=ident();yes=ident();no=ident();out=ident()
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'dictGet','id':value,'dict':receiver,'key':key}],'term':{'kind':'yield','value':value}},{'id':no,'params':[],'body':[{'op':'const','id':null,'type':{'kind':'text','nullable':True},'value':None},{'op':'dynamicBox','id':nil,'value':null}],'term':{'kind':'yield','value':nil}}]
         blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
+    def lua_length(value,kind,region):
+        if kind=='bytes':
+            length=ident();out=ident();region.extend([{'op':'bytesLength','id':length,'text':value},{'op':'i32ToI64','id':out,'value':length}]);return out
+        table=lua_table_receiver(value,kind,region);one=ident();cursor=ident();final=ident();test=ident();next_value=ident();out=ident();condition=[]
+        region.append({'op':'const','id':one,'type':{'kind':'i64'},'value':'1'})
+        key=lua_integer_key(cursor,condition);condition.append({'op':'dictContains','id':test,'dict':table,'key':key})
+        region.append({'op':'loop','state':[{'id':cursor,'initial':one,'result':final}],'condition':condition,'test':test,'body':[{'op':'add','id':next_value,'left':cursor,'right':one}],'next':[next_value]})
+        region.append({'op':'sub','id':out,'left':final,'right':one});return out
     def csharp_receiver(node,region,scope,depth=0):
         member=field(node,'name');receivers=[part['node'] for part in node['children'] if part['field']=='expression']
         if len(receivers)==1:
@@ -712,14 +720,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
             if language=='lua' and prefix=='#':
                 value,t=expression(parts[0],region,scope,depth+1)
-                if t=='bytes':
-                    length=ident();out=ident();region.extend([{'op':'bytesLength','id':length,'text':value},{'op':'i32ToI64','id':out,'value':length}]);return out,'i64'
-                table=lua_table_receiver(value,t,region)
-                one=ident();cursor=ident();final=ident();test=ident();next_value=ident();out=ident();condition=[]
-                region.append({'op':'const','id':one,'type':{'kind':'i64'},'value':'1'})
-                key=lua_integer_key(cursor,condition);condition.append({'op':'dictContains','id':test,'dict':table,'key':key})
-                region.append({'op':'loop','state':[{'id':cursor,'initial':one,'result':final}],'condition':condition,'test':test,'body':[{'op':'add','id':next_value,'left':cursor,'right':one}],'next':[next_value]})
-                region.append({'op':'sub','id':out,'left':final,'right':one});return out,'i64'
+                return lua_length(value,t,region),'i64'
             if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
                 numeric,n=integer_literal(text(parts[0]),negative=True)
                 out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
@@ -885,6 +886,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind==call_types[language]:
             if language=='lua':
                 target=field(node,'name');name=text(target)
+                if target['type']=='identifier' and name=='rawlen' and name not in functions and name not in scope:
+                    arguments=children(field(node,'arguments'))
+                    if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua rawlen arguments')
+                    value,t=expression(arguments[0],region,scope,depth+1)
+                    if t not in ('bytes','luatable'): fail('UNSUPPORTED_FEATURE','Lua rawlen value')
+                    return lua_length(value,t,region),'i64'
                 if target['type']=='identifier' and name=='type' and name not in functions and name not in scope:
                     arguments=children(field(node,'arguments'))
                     if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Lua type arguments')
