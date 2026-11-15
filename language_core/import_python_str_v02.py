@@ -37,10 +37,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
     def descriptor(kind):
         if kind.startswith('list:'): return {'kind':'array','element':descriptor(kind[5:]),'nullable':False}
         return {'kind':'unicode','nullable':False} if kind=='unicode' else {'kind':kind}
+    exception_names={'IndexError','ZeroDivisionError','ValueError','TypeError','OverflowError','KeyError','AssertionError','RuntimeError'}
+    if exception_names.intersection(global_bindings): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
     signatures={};names=set()
     for fn in nodes:
         a=fn.args
-        if fn.name in names or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
+        if fn.name in names or fn.name in exception_names or fn.name in ('len','str','int','bool','float') or fn.decorator_list or getattr(fn,'type_params',[]) or a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or a.kw_defaults or len(a.args)>64 or not fn.body: fail('UNSUPPORTED_FEATURE','Python function form')
+        if any(arg.arg in exception_names for arg in a.args): fail('UNSUPPORTED_FEATURE','Python exception name shadowing')
         names.add(fn.name);params=[annotation(x.annotation) for x in a.args];signatures[fn.name]=(ident(),params,annotation(fn.returns))
     def list_index(array,index,region):
         zero=ident();region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
@@ -168,7 +171,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         # Python treats an assignment anywhere in a function as a local binding.
         # Reject shadowing up front even when the assignment occurs in a branch.
         for item in ast.walk(fn):
-            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|{'len','str','int','bool','float'}):
+            if isinstance(item,ast.Name) and isinstance(item.ctx,(ast.Store,ast.Del)) and item.id in (set(signatures)|exception_names|{'len','str','int','bool','float'}):
                 fail('UNSUPPORTED_FEATURE','call target shadowing')
         expansion=[0]
         def statements(items,scope,depth=0,*,branch=False,loop=False):
@@ -177,7 +180,19 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if expansion[0]>20000: fail('RESOURCE_LIMIT','Python control expansion')
             region=[]
             for position,item in enumerate(items):
-                if isinstance(item,ast.Return) and item.value is not None:
+                if isinstance(item,ast.Raise):
+                    call=item.exc
+                    if item.cause is not None or not isinstance(call,ast.Call) or not isinstance(call.func,ast.Name) or call.func.id not in exception_names or call.args or call.keywords: fail('UNSUPPORTED_FEATURE','Python exception construction')
+                    region.append({'op':'throw','type':'python.'+call.func.id});break
+                elif isinstance(item,ast.Try):
+                    if item.orelse or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)): fail('UNSUPPORTED_FEATURE','Python try local binding or else')
+                    if any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt)): fail('UNSUPPORTED_FEATURE','Python finally return')
+                    handlers={}
+                    for handler in item.handlers:
+                        if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in handlers: fail('UNSUPPORTED_FEATURE','Python exception handler')
+                        handlers[handler.type.id]=statements(handler.body,dict(scope),depth+1,branch=True,loop=loop)
+                    region.append({'op':'try','body':statements(item.body,dict(scope),depth+1,branch=True,loop=loop),'handlers':{'python.'+name:body for name,body in handlers.items()},'finally':statements(item.finalbody,dict(scope),depth+1,branch=True,loop=loop)})
+                elif isinstance(item,ast.Return) and item.value is not None:
                     value,t=expr(item.value,region,scope)
                     if t!=returns: fail('INVALID_PROGRAM','return annotation mismatch')
                     region.append({'op':'return','value':value});break
