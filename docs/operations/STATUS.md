@@ -1747,3 +1747,5 @@ Rust `usize` annotations and return types now admit the existing bounded array-l
 - C# P/0.2 emitter now generates native scalar array/field address operations with owner, bounds, resize generation and explicit lifetime checks; project address input remains rejected. A C pointer program generated C# source successfully; C# compilation/execution and conformance are deferred.
 
 - Kotlin P/0.2 emitter generates native scalar array/field address operations with ownership, one-past bounds, resize generations and explicit invalidation. Public address input remains rejected. A C pointer example generated Kotlin source; compilation and execution remain deferred.
+
+- Dart P/0.2 emitter generates native scalar array/field address operations with owner, bounds, resize generation and lifetime checks. Address inputs remain rejected. A C pointer example generated Dart source; Dart compilation/execution and conformance remain deferred.

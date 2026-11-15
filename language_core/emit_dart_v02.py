@@ -18,11 +18,12 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
-    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None)
+    reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
+    if any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Dart address input ABI')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Dart array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     inputs=[op for op in instructions if op['op']=='input']
-    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','dynamic':'Dynamic','exception':'PException','unit':'void'}
+    names={'bool':'bool','i32':'int','i64':'int','text':'List<int>?','unicode':'List<int>?','bytes':'List<int>?','bigint':'BigInt','f64':'F64','ref':'Obj?','array':'Arr?','dict':'Dict?','address':'Addr?','dynamic':'Dynamic','exception':'PException','unit':'void'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Dart 0.2 type')
         return names[t.kind]
@@ -169,7 +170,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
                 for arg,param in zip(op['args'],op['params']): args.append('List<int>.unmodifiable('+v(arg)+'!)' if param.kind=='bytes' else v(arg))
                 expression='_effectValue(_heap.effects['+text(op['symbol'])+']!(['+', '.join(args)+']), '+text(t.kind)+') as '+typename(t)
             elif kind=='const':
-                t=op['type'];typename(t);value=op['value'];expression='BigInt.parse('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array') else ('true' if value else 'false') if t.kind=='bool' else str(value)
+                t=op['type'];typename(t);value=op['value'];expression='BigInt.parse('+text(str(value))+')' if t.kind=='bigint' else 'null' if t.kind in ('text','unicode','ref','array','address') else ('true' if value else 'false') if t.kind=='bool' else str(value)
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits'][:8]+',0x'+op['bits'][8:]+')'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.hi ^ 0x80000000,'+v(op['value'])+'.lo)'
@@ -215,6 +216,13 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='dictGet': t=scope[op['dict']].element;expression='_heap.dictGet('+v(op['dict'])+', '+v(op['key'])+') as '+typename(t)
             elif kind=='dictSet': out.append(indent+'_heap.dictSet('+v(op['dict'])+', '+v(op['key'])+', '+v(op['value'])+');');continue
             elif kind=='dictDelete': out.append(indent+'_heap.dictDelete('+v(op['dict'])+', '+v(op['key'])+');');continue
+            elif kind=='addressFromArray': t=Type('address',element=scope[op['array']].element);expression='_heap.addressArray('+v(op['array'])+', '+v(op['index'])+')'
+            elif kind=='addressFromField': t=Type('address',element=classes[scope[op['object']].nominal][op['field']]);expression='_heap.addressField('+v(op['object'])+', '+text(op['field'])+')'
+            elif kind=='addressAdd': t=Type('address',element=scope[op['address']].element);expression='_heap.addressAdd('+v(op['address'])+', '+v(op['delta'])+')'
+            elif kind=='addressLoad': t=scope[op['address']].element;expression='_heap.addressLoad('+v(op['address'])+') as '+typename(t)
+            elif kind=='addressStore': out.append(indent+'_heap.addressStore('+v(op['address'])+', '+v(op['value'])+');');continue
+            elif kind in ('addressEq','addressLt','addressDiff'): t=Type('i64' if kind=='addressDiff' else 'bool');expression='_heap.address'+{'addressEq':'Equal','addressLt':'Less','addressDiff':'Diff'}[kind]+'('+v(op['left'])+', '+v(op['right'])+')'
+            elif kind=='addressInvalidate': out.append(indent+'_heap.addressInvalidate('+v(op['base'])+');');continue
             elif kind=='arrayNew': t=Type('array',element=op['element']);typename(op['element']);expression='_heap.arrayNew('+text(op['element'].kind)+', '+v(op['length'])+')'
             elif kind=='arrayLength': t=Type('i32');expression='_heap.arrayLength('+v(op['array'])+')'
             elif kind=='arrayLoad': t=scope[op['array']].element;expression='_heap.arrayLoad('+v(op['array'])+', '+v(op['index'])+') as '+typename(t)
@@ -251,9 +259,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            'bool _matchesException(PException x,String caught) => x.type==caught || x.ancestors.contains(caught);',
            'bool _matchesThrow(VMThrow x,String caught) => x.payload==null ? _matches(x.type,caught) : _matchesException(x.payload!,caught);',
            'class Obj { final int id; final String kind; final Heap owner; final Map<String,Object?> fields; Obj(this.id,this.kind,this.owner,this.fields); }',
+           'class Addr { final Heap owner; final Object base; final String? field; final int offset,epoch; Addr(this.owner,this.base,this.field,this.offset,this.epoch); }',
            'class Arr { final int id; final String kind; final Heap owner; final List<Object?> values; Arr(this.id,this.kind,this.owner,this.values); }',
            'class Dict { final int id; final String kind; final Map<String,Object?> values={}; Dict(this.id,this.kind); }',
            'class Heap { int sequence=0, elements=0, keyUnits=0; final events=<Object>[]; Map<String,Object? Function(List<Object?>)> effects={};',
+           '  int addressCount=0; final addressEpoch=Map<Object,int>.identity(); final addressDead=Set<Object>.identity();',
            '  void log(List<Object> e) { if(events.length>=100000) throw StateError("RESOURCE_LIMIT"); events.add(e); }',
            '  String objectClass(Obj? o) { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind; }',
            '  Obj allocate(String kind, Map<String,Object?> fields) { if(sequence>=10000) throw StateError("RESOURCE_LIMIT"); final o=Obj(++sequence,kind,this,Map.of(fields)); log(["allocate",o.id,kind]); return o; }',
@@ -270,8 +280,21 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None):
            '  int arrayLength(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); log(["array_length",a.id]); return a.values.length; }',
            '  Arr check(Arr? a,int i) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.length) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a; }',
            '  Object? arrayLoad(Arr? a,int i) { final x=check(a,i); log(["array_load",x.id,i]); return x.values[i]; }',
-           '  void arrayAppend(Arr? a,Object? v) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.length>=1000000 || elements>=1000000) throw StateError("RESOURCE_LIMIT"); log(["array_append",a.id,a.values.length]); a.values.add(v); elements++; }',
-           '  void arrayPop(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log(["array_pop",a.id,a.values.length-1]); a.values.removeLast(); elements--; }',
+           '  int epoch(Object b) => addressEpoch[b] ?? 0;',
+           '  Addr mint(Object b,String? f,int i) { if(addressDead.contains(b)) throw VMThrow("c.UndefinedBehavior"); if(addressCount>=10000) throw StateError("RESOURCE_LIMIT"); addressCount++; return Addr(this,b,f,i,epoch(b)); }',
+           '  int addressCheck(Addr? p) { if(p==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(p.owner,this)) throw ArgumentError("foreign address"); if(addressDead.contains(p.base) || epoch(p.base)!=p.epoch) throw VMThrow("c.UndefinedBehavior"); final n=p.field==null ? (p.base as Arr).values.length : 1; if(p.offset<0 || p.offset>n) throw VMThrow("c.UndefinedBehavior"); return n; }',
+           '  Addr addressArray(Arr? a,int i) { if(a==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(a.owner,this)) throw ArgumentError("foreign array"); if(i<0 || i>a.values.length) throw VMThrow("c.UndefinedBehavior"); return mint(a,null,i); }',
+           '  Addr addressField(Obj? o,String f) { if(o==null) throw VMThrow("c.UndefinedBehavior"); if(!identical(o.owner,this) || !o.fields.containsKey(f)) throw ArgumentError("invalid field"); return mint(o,f,0); }',
+           '  Addr addressAdd(Addr? p,int d) { final n=addressCheck(p); final a=p!; if(d < -a.offset || d > n-a.offset) throw VMThrow("c.UndefinedBehavior"); return mint(a.base,a.field,a.offset+d); }',
+           '  Object? addressLoad(Addr? p) { final n=addressCheck(p); final a=p!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); return a.field==null ? arrayLoad(a.base as Arr,a.offset) : load(a.base as Obj,a.field!); }',
+           '  void addressStore(Addr? p,Object? v) { final n=addressCheck(p); final a=p!; if(a.offset==n) throw VMThrow("c.UndefinedBehavior"); if(a.field==null) { arrayStore(a.base as Arr,a.offset,v); } else { store(a.base as Obj,a.field!,v); } }',
+           '  void addressPair(Addr? a,Addr? b) { addressCheck(a); addressCheck(b); if(!identical(a!.base,b!.base) || a.field!=b.field) throw VMThrow("c.UnsupportedPointerComparison"); }',
+           '  bool addressEqual(Addr? a,Addr? b) { if(a==null || b==null) return identical(a,b); addressPair(a,b); return a.offset==b.offset; }',
+           '  bool addressLess(Addr? a,Addr? b) { addressPair(a,b); return a!.offset<b!.offset; }',
+           '  int addressDiff(Addr? a,Addr? b) { addressPair(a,b); return a!.offset-b!.offset; }',
+           '  void addressInvalidate(Object? b) { if(b is Arr && identical(b.owner,this) || b is Obj && identical(b.owner,this)) { addressDead.add(b!); } else { throw ArgumentError("invalid address base"); } }',
+           '  void arrayAppend(Arr? a,Object? v) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.length>=1000000 || elements>=1000000) throw StateError("RESOURCE_LIMIT"); log(["array_append",a.id,a.values.length]); a.values.add(v); elements++; addressEpoch[a]=epoch(a)+1; }',
+           '  void arrayPop(Arr? a) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log(["array_pop",a.id,a.values.length-1]); a.values.removeLast(); elements--; addressEpoch[a]=epoch(a)+1; }',
            '  void arrayStore(Arr? a,int i,Object? v) { final x=check(a,i); log(["array_store",x.id,i]); x.values[i]=v; }',
            '}',
            'bool _matches(String value,String caught) { String? t=value; while(t!=null) { if(t==caught) return true; switch(t) { case "java.lang.ArithmeticException": case "java.lang.NullPointerException": case "java.lang.NegativeArraySizeException": t="java.lang.RuntimeException"; break; case "java.lang.ArrayIndexOutOfBoundsException": case "java.lang.StringIndexOutOfBoundsException": t="java.lang.IndexOutOfBoundsException"; break; case "java.lang.IndexOutOfBoundsException": t="java.lang.RuntimeException"; break; case "java.lang.RuntimeException": t="java.lang.Exception"; break; case "java.lang.Exception": t="java.lang.Throwable"; break; default: t=null; } } return false; }',
