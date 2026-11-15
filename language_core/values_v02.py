@@ -366,6 +366,24 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if '#' in name:
+            category,method=name.split('#',1)
+            expected={'String':('text',),'Boolean':('bool',),'Number':('i32','f64'),'BigInt':('bigint',)}
+            if category not in expected or method not in ('toString','valueOf'): fail('UNSUPPORTED_FEATURE','JavaScript primitive builtin')
+            if receiver_kind=='jsobject':
+                obj=self._js_object(receiver_value)
+                if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype receiver')
+                receiver_value=obj.get('boxed')
+                if receiver_value is None: raise VMThrow('javascript.TypeError')
+                receiver_kind,raw=self._js_value(receiver_value)
+            else: raw=receiver_value;receiver_value=receiver
+            if receiver_kind not in expected[category]: raise VMThrow('javascript.TypeError')
+            if method=='valueOf': return receiver_value
+            if category in ('Number','BigInt') and args: fail('UNSUPPORTED_FEATURE','JavaScript numeric toString radix')
+            if receiver_kind=='text': return receiver_value
+            if receiver_kind=='f64': fail('UNSUPPORTED_FEATURE','JavaScript Number toString f64')
+            result=('true' if raw else 'false') if receiver_kind=='bool' else str(raw)
+            return DynamicValue(Type('text'),Text.from_string(result))
         if name=='isPrototypeOf':
             arg_kind,arg_value=self._js_value(args[0] if args else DynamicValue(Type('jsundefined'),None))
             if arg_kind!='jsobject': return DynamicValue(Type('bool'),False)
@@ -418,7 +436,13 @@ class Heap:
             keys=[tuple(map(ord,str(i))) for i in range(len(raw.units))]
         proto=self._js_primitive_prototypes.get(category)
         if proto is None:
-            root=self.js_object_default_prototype();proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category;self._js_primitive_prototypes[category]=proto
+            root=self.js_object_default_prototype()
+            if self._dict_key_units+15>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
+            proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category
+            for name in ('toString','valueOf'):
+                key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
+                self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
+            self._dict_key_units+=15;self._js_primitive_prototypes[category]=proto
         if kind=='text' and self._dict_key_units+sum(map(len,keys))+6>1000000: fail('RESOURCE_LIMIT','JavaScript wrapper properties')
         ref=self.js_object_new();obj=self._js_object(ref);obj['prototype']=proto;obj['boxed']=value
         if kind=='text':
@@ -439,7 +463,7 @@ class Heap:
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
-        if kind is not None and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind]):
+        if kind is not None and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
             fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
     def js_object_get_prototype(self,ref):
         parent=self._js_object(ref)['prototype'];self._log(('js_prototype_get',ref.object_id))
