@@ -335,9 +335,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 scope[name]=(value,t);mutable[name]=prefix=='var'
             elif kind=='assignment':
                 left=field(statement,'left');right=field(statement,'right');name=text(left)
-                if left['type']!='identifier' or raw[left['end']:right['start']].decode('utf-8').strip()!='=' or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Kotlin local assignment')
+                operator=raw[left['end']:right['start']].decode('utf-8').strip()
+                if left['type']!='identifier' or operator not in ('=','+=','-=','*=') or name not in scope or not mutable.get(name,False): fail('UNSUPPORTED_FEATURE','Kotlin local assignment')
                 value,t=expression(right,region,scope,depth+1)
                 if t!=scope[name][1]: fail('UNSUPPORTED_FEATURE','Kotlin assignment conversion')
+                if operator!='=':
+                    if t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin compound assignment type')
+                    result=ident();region.append({'op':{'+=':'add','-=':'sub','*=':'mul'}[operator],'id':result,'left':scope[name][0],'right':value});value=result
                 scope[name]=(value,t)
             elif kind=='while_statement':
                 condition=field(statement,'condition');bodies=[x for x in parts if x is not condition]
