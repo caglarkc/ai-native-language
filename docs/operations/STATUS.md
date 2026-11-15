@@ -1137,3 +1137,5 @@ P validation and the updated target emitters now use the same CFG normal-exit re
 Rust's experimental source generator now uses shared CFG reachability and recognizes terminal exception-valued throws and protected regions. One Python while/throw source generated Rust, but rustc remains unavailable and the result is unverified. Rust still explicitly rejects CFG abrupt jumps and returns through try.
 
 Kotlin and C# source generation also use shared CFG reachability and include a defensive unreachable exit. Java return/finally source was lowered to both targets, but neither target compiler is available, so compilation and behavior are unverified.
+
+The bounded Go function-level defer profile rejects more than 32 deferred closures per function as a source expansion limit; the basic defer example still evaluates to 1 in P. This is a resource policy, not full Go defer coverage.

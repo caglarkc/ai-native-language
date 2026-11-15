@@ -69,6 +69,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
 }
 func (e *extractor) sequence(items []ast.Stmt,depth int) map[string]any {
     if depth>64 { reject() }
+    if depth==1 { count:=0; for _,item:=range items { if _,ok:=item.(*ast.DeferStmt); ok { count++ } }; if count>32 { reject() } }
     out:=[]map[string]any{}
     for i,item:=range items {
         if deferred,ok:=item.(*ast.DeferStmt); ok {
