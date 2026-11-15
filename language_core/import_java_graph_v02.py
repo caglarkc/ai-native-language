@@ -1,0 +1,51 @@
+"""Javac-attributed static-class call graph and selected public entries."""
+import copy
+import hashlib
+from pathlib import PurePosixPath
+from .codec import canonical,fail
+from .import_java_v02 import import_java
+from .multi_project_v02 import validate_collection,_revision
+
+
+def import_java_graph_collection(manifest,sources,entries,*,java=None):
+    if not isinstance(manifest,dict) or set(manifest)!={'format','sourceLevel','sources'} or manifest['format']!='0.1' or manifest['sourceLevel'] not in (17,21): fail('INVALID_FORMAT','Java graph manifest')
+    records=manifest['sources']
+    if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(entries,list) or not 1<=len(entries)<=1000: fail('INVALID_FORMAT','Java graph sources')
+    names=[];context={};paths={};total=0
+    for item in records:
+        if not isinstance(item,dict) or set(item)!={'path','sha256'}: fail('INVALID_FORMAT','Java graph source')
+        path=item['path'];raw=sources.get(path)
+        if not isinstance(path,str) or not path or path.startswith('/') or '\\' in path or any(x in ('','.','..') for x in path.split('/')): fail('INVALID_FORMAT','Java source path')
+        base=PurePosixPath(path).name
+        if base in context or not isinstance(raw,bytes) or not isinstance(item['sha256'],str) or hashlib.sha256(raw).hexdigest()!=item['sha256']: fail('INTEGRITY_FAILURE','Java source artifact')
+        total+=len(raw)
+        if len(raw)>1024*1024 or total>32*1024*1024: fail('RESOURCE_LIMIT','Java graph size')
+        try: context[base]=raw.decode('utf-8')
+        except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
+        paths[base]=path;names.append(path)
+    if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','Java source set')
+    modules={};edges=None;classes=None
+    for entry in entries:
+        if not isinstance(entry,dict) or set(entry)!={'module','source','signature'} or not all(isinstance(entry[k],str) and entry[k] for k in entry): fail('INVALID_FORMAT','Java public entry')
+        base=PurePosixPath(entry['source']).name
+        if paths.get(base)!=entry['source']: fail('UNRESOLVED_BINDING','Java entry source')
+        metadata={};program=import_java(context[base],base,java=java,source_level=manifest['sourceLevel'],entry_signature=entry['signature'],source_context=context,graph_metadata=metadata)
+        current={x['class']:paths.get(x['file']) for x in metadata['classSources']}
+        if current.get(entry['module'])!=entry['source'] or len(current)!=len(context) or any(v is None for v in current.values()): fail('UNRESOLVED_BINDING','Java class source')
+        candidates=[name for name,item in metadata['symbols'].items() if item['public'] and name.startswith(entry['module']+'.') and (name==entry['signature'] or name.endswith('.'+entry['signature']))]
+        if len(candidates)!=1: fail('UNRESOLVED_BINDING','Java public signature')
+        normalized=sorted((x['from'],x['to']) for x in metadata['dependencies'])
+        if any(a not in current or b not in current for a,b in normalized): fail('UNRESOLVED_BINDING','Java external dependency')
+        if edges is not None and (edges!=normalized or classes!=current): fail('CONFLICT','Java attributed graph changed')
+        edges=normalized;classes=current;module=entry['module'];imports=sorted({b for a,b in edges if a==module})
+        selected=copy.deepcopy(manifest);selected.update({'entryModule':module,'entrySource':entry['source'],'entry':entry['signature']})
+        symbols={}
+        for name,item in metadata['symbols'].items():
+            owner=name.split('(',1)[0].rsplit('.',1)[0]
+            if owner not in current: fail('UNRESOLVED_BINDING','Java method owner')
+            symbols[name]={'id':item['id'],'public':item['public'],'source':current[owner]}
+        record=modules.setdefault(module,{'name':module,'exports':[],'dependencies':[],'effects':[],'sourceImports':imports})
+        record['exports'].append({'name':entry['signature'],'sourceManifestHash':hashlib.sha256(canonical(selected)).hexdigest(),'sourceManifest':selected,'symbols':symbols,'program':program})
+    for record in modules.values(): record['exports'].sort(key=lambda x:x['name'])
+    collection={'format':'0.1','revision':_revision(),'modules':[modules[k] for k in sorted(modules)],'state':{'format':'0.1','globals':[]}}
+    return {'collection':validate_collection(collection),'imports':{name:sorted({b for a,b in edges if a==name}) for name in sorted(classes)},'classSources':classes,'status':'unverified'}

@@ -10,7 +10,9 @@ from .codec import fail
 from .schema_v02 import validate
 from .values_v02 import Text
 
-def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None):
+def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_signature=None,source_context=None,source_level=21,graph_metadata=None):
+    if source_level not in (17,21): fail('UNSUPPORTED_FEATURE','Java source level')
+    if graph_metadata is not None and (not isinstance(graph_metadata,dict) or graph_metadata): fail('INVALID_FORMAT','Java graph metadata output')
     if not isinstance(source,str): fail('INVALID_FORMAT','Java source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','Java source Unicode')
@@ -28,10 +30,11 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if len(data)>1024*1024 or total>32*1024*1024 or len(encoded_name)>256: fail('RESOURCE_LIMIT','Java source context')
             chunks.extend((struct.pack('>I',len(encoded_name)),encoded_name,struct.pack('>I',len(data)),data))
         payload=b''.join(chunks);mode='v02-multi'
+    if source_level==17: mode+='-17'
     exe=java or shutil.which('java')
     if not exe: fail('UNSUPPORTED_FEATURE','JDK 21 unavailable')
     helper=Path(__file__).parent/'java'/'Extract.java'
-    try: done=subprocess.run([exe,'--source','21',str(helper),filename,mode],input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
+    try: done=subprocess.run([exe,'--source',str(source_level),str(helper),filename,mode],input=payload,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','javac deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','JDK unavailable')
     if done.returncode:
@@ -213,6 +216,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         body=statement(method['body'],scope)
         if returns=='unit': body.append({'op':'returnUnit'})
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+    if graph_metadata is not None:
+        graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
     entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
     if any(t not in ('bool','i32','i64','text') for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]

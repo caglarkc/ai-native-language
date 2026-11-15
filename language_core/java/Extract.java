@@ -13,6 +13,7 @@ class Extract {
   static boolean extended;
   static boolean multi;
   static Set<Element> owners=new HashSet<>();
+  static Map<String,Set<String>> dependencies=new TreeMap<>();
   static TypeElement owner;
   static Set<Element> visibleVariables;
   static Map<String,ClassTree> nestedClasses=new LinkedHashMap<>();
@@ -130,6 +131,7 @@ class Extract {
         TreePath selectPath=new TreePath(path,select); Element receiver=trees.getElement(new TreePath(selectPath,select.getExpression()));
         if(!(receiver instanceof TypeElement) || !receiver.equals(m.getEnclosingElement())) throw new IllegalArgumentException("call receiver");
       }
+      if(owner!=null && !owner.equals(m.getEnclosingElement())) dependencies.computeIfAbsent(owner.toString(), k->new TreeSet<>()).add(m.getEnclosingElement().toString());
       if(call.getArguments().size()!=m.getParameters().size()) throw new IllegalArgumentException("call arity");
       StringJoiner args=new StringJoiner(",","[","]");
       for(int i=0;i<call.getArguments().size();i++) {
@@ -227,10 +229,10 @@ class Extract {
   }
   public static void main(String[] args) throws Exception {
     try {
-      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
-      extended=args.length==2; multi=args.length==2 && args[1].equals("v02-multi");
+      if((args.length!=1 && args.length!=2) || (args.length==2 && !Set.of("v02","v02-multi","v02-17","v02-multi-17").contains(args[1])) || !args[0].matches("[A-Za-z_$][A-Za-z0-9_$]*\\.java")) throw new IllegalArgumentException("file name");
+      extended=args.length==2; multi=args.length==2 && args[1].startsWith("v02-multi"); boolean java17=args.length==2 && args[1].endsWith("-17");
       Map<String,String> sources=new LinkedHashMap<>();
-      if(args.length==2 && args[1].equals("v02-multi")) {
+      if(multi) {
         DataInputStream in=new DataInputStream(System.in); int count=in.readInt();
         if(count<1 || count>100) throw new IllegalArgumentException("source count");
         for(int i=0;i<count;i++) {
@@ -251,7 +253,7 @@ class Extract {
         String name=item.getKey(),source=item.getValue();
         inputs.add(new SimpleJavaFileObject(URI.create("string:///"+name),JavaFileObject.Kind.SOURCE) {public CharSequence getCharContent(boolean x){return source;}});
       }
-      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release","21","-classpath",""),null,inputs);
+      JavacTask task=(JavacTask)compiler.getTask(null,null,diagnostics,List.of("-proc:none","--release",java17?"17":"21","-classpath",""),null,inputs);
       CompilationUnitTree unit=null; List<CompilationUnitTree> units=new ArrayList<>();
       for(CompilationUnitTree parsed:task.parse()) { units.add(parsed); if(parsed.getSourceFile().toUri().getPath().equals("/"+args[0])) unit=parsed; }
       if(unit==null) throw new IllegalArgumentException("entry source missing");
@@ -327,7 +329,11 @@ class Extract {
           methods.add("{\"public\":false,\"name\":"+q(e.getSimpleName().toString())+",\"signature\":"+q(signature(e))+",\"type\":"+q(ret)+",\"params\":"+params+",\"body\":"+statement(body,ret,0)+"}");
         }
       }
-      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+"}");
+      StringJoiner classSources=new StringJoiner(",","[","]");
+      for(CompilationUnitTree sourceUnit:units) { ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0); Element element=trees.getElement(TreePath.getPath(sourceUnit,sourceClass)); classSources.add("{\"class\":"+q(element.toString())+",\"file\":"+q(sourceUnit.getSourceFile().getName().replaceFirst("^.*/",""))+"}"); }
+      StringJoiner edges=new StringJoiner(",","[","]");
+      for(var entry:dependencies.entrySet()) for(String target:entry.getValue()) edges.add("{\"from\":"+q(entry.getKey())+",\"to\":"+q(target)+"}");
+      System.out.println("{\"class\":"+q(cls.getSimpleName().toString())+",\"classes\":"+classes+",\"methods\":"+methods+",\"dependencies\":"+edges+",\"classSources\":"+classSources+"}");
     } catch (IllegalArgumentException ex) {System.err.println("UNSUPPORTED_FEATURE: "+ex.getMessage()); System.exit(2);}
   }
 }
