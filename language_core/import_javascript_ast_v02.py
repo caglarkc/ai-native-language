@@ -1094,6 +1094,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     expression(item['expression'],region,scope)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
+                    if assignment['operator'] in ('&=','|=','^='):
+                        if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript compound assignment target')
+                        assignment={'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'BinaryExpression','operator':assignment['operator'][0],'left':target,'right':assignment['right']}}
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
                         base_node=target.get('object',{});base_value=object_global(*expression(base_node,region,scope),base_node,region,scope)

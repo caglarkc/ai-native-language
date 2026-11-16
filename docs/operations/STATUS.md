@@ -3682,3 +3682,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin closed signed Int/Long source profile now lowers `and`, `or`, `xor` infix calls and `inv()` through the common bitwise lowering. Two basic P examples passed; overload resolution outside the restricted profile, method-call variants, shifts, native Kotlin and target parity remain open.
 
 - Go signed scalar local/global bitwise compound assignments now reuse the shared lowering; a P `&^=` example passed. Compound array/field lvalues, unsigned types, native target parity and wider source constructs remain open.
+
+- JavaScript/TypeScript i32 identifier compound bitwise assignment now uses the common scalar lowering; a P try/finally example verified the updated parameter value. Member lvalues, dynamic coercion, other compound operators and cross-target behavior remain restricted or unverified.
