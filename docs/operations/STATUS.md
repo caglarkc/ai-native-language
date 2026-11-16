@@ -4444,3 +4444,5 @@ Generated JavaScript/TypeScript Date.prototype now permits arbitrary Symbol-keye
 Go Date.prototype now permits prototype replacement, modeled enumerable string keys and Symbol property/own-symbol enumeration paths. A generated heap smoke covered iterator-symbol set/get, symbol iterator creation and setting the prototype to null. Full own-string enumeration remains guarded; broader descriptor/accessor behavior and source-level Symbol bindings remain unverified.
 
 Java Date.prototype now generates prototype replacement, modeled enumerable string keys and Symbol property/own-symbol enumeration paths. A generated shared Reflect.setPrototypeOf/getPrototypeOf example compiled and ran. Symbol operations and broader descriptor/accessor behavior remain unverified, and full own-string enumeration stays guarded.
+
+Ruby Date.prototype now generates prototype replacement, modeled enumerable string-key and Symbol property/own-symbol enumeration paths. A shared Reflect.setPrototypeOf/getPrototypeOf example ran. Symbol and broader descriptor/accessor behavior remain unverified; full own-string enumeration stays guarded.
