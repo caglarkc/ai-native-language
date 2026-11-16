@@ -1323,6 +1323,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript symbol in receiver')
                     out=ident();region.append({'op':'jsObjectHasIteratorSymbol','id':out,'object':obj});return out,'bool'
                 key,kt=expression(node['left'],region,scope,depth+1);obj,ot=expression(node['right'],region,scope,depth+1)
+                if ot=='dynamic':
+                    # The RHS must already be an object; unlike property access,
+                    # `in` never boxes primitives.  Coerce the key only after
+                    # this check, preserving observable evaluation order.
+                    key=dynamic_value(key,kt,region)
+                    object_test,function_type,function_name,function_test,dummy=(ident() for _ in range(5))
+                    region.extend([{'op':'dynamicIs','id':object_test,'value':obj,'type':{'kind':'jsobject'}},{'op':'jsTypeof','id':function_type,'value':obj},{'op':'text','id':function_name,'units':list(map(ord,'function'))},{'op':'textEquals','id':function_test,'left':function_type,'right':function_name},{'op':'const','id':dummy,'type':{'kind':'bool'},'value':False}])
+                    entry,check_function,valid,invalid=(ident() for _ in range(4))
+                    base,converted,result=(ident() for _ in range(3))
+                    body=[{'op':'jsPropertyBase','id':base,'value':obj},{'op':'jsToPropertyKeyValue','id':converted,'value':key},{'op':'jsObjectHasProperty','id':result,'object':base,'key':converted}]
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':object_test,'trueTarget':valid,'trueArgs':[],'falseTarget':check_function,'falseArgs':[]}},{'id':check_function,'params':[],'body':[],'term':{'kind':'branch','condition':function_test,'trueTarget':valid,'trueArgs':[],'falseTarget':invalid,'falseArgs':[]}},{'id':valid,'params':[],'body':body,'term':{'kind':'yield','value':result}},{'id':invalid,'params':[],'body':[{'op':'throw','type':'javascript.TypeError'}],'term':{'kind':'yield','value':dummy}}]
+                    blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript in operands')
                 if kt=='symbol':
                     out=ident();region.append({'op':'jsObjectHasSymbol','id':out,'object':obj,'key':key});return out,'bool'
