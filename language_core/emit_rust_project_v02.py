@@ -40,9 +40,9 @@ def emit_rust_project(collection):
     shared_graph=hashlib.sha256(canonical({'modules':collection['modules'],'classes':shared_classes})).hexdigest()
     shared_error_profile=('control' if operations.intersection({'try','cfgJump','jsIteratorGuard','jsIteratorGuardThrow'}) else 'exception' if operations.intersection({'exceptionNew','exceptionMessage','exceptionIs','throwValue'}) or b'"bind":' in encoded_entries else None)
     callback_creators={'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineReceiverSymbolAccessor'}
-    # Uncaught typed exception objects can cross the callback ABI. Structured
-    # handlers, effects and nonlocal control still need end-to-end validation.
-    guarded_flow={'try','throw','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump'}
+    # Callback errors and ordinary try/finally share the typed error ABI.
+    # Effects, nonlocal control and iterator guards remain separately gated.
+    guarded_flow={'throw','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump'}
     if operations.intersection(callback_creators) and operations.intersection(guarded_flow) or 'jsCall' in operations and operations.intersection(guarded_flow-{'throw'}): fail('UNSUPPORTED_FEATURE','Rust shared callbacks require distinguishable runtime errors')
     for module in collection['modules']:
         for entry in module['exports']:
