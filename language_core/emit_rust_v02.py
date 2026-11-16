@@ -103,6 +103,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     variants={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','address':'Address','dynamic':'Dynamic','exception':'Exception','jsobject':'JSObject','jsiterator':'JSIterator'}
     def wrap(t,value): return 'Value::'+variants[t.kind]+'('+value+'.clone())'
     def unwrap(t,value): return '(match '+value+' { Value::'+variants[t.kind]+'(x) => x, _ => panic!("invalid completion value") })'
+    def callback_result(call):
+        if has_control:
+            return 'match '+call+' { Err(PError::Return(_)) | Err(PError::Jump(_,_)) => Err(PError::Fault("INVALID_PROGRAM: callback control escaped".into())), other => other }'
+        return call
     sequence=0;slot_types={}
     def lower(region,scope,indent,*,top=False,required=False):
         nonlocal sequence
@@ -302,9 +306,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                     name='_function_capture_'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key)+'.clone();');names.append(name)
                 weak='_function_heap_'+str(sequence);out.append(indent+'let '+weak+' = Rc::downgrade(_heap);')
                 args=['&heap','receiver']+['_args['+str(i)+'].clone()' for i in range(op['arity'])]+[name+'.clone()' for name in names]
-                call='_f'+op['callee']+'('+', '.join(args)+')'
-                if has_control:
-                    call='match '+call+' { Err(PError::Return(_)) | Err(PError::Jump(_,_)) => Err(PError::Fault("INVALID_PROGRAM: callback control escaped".into())), other => other }'
+                call=callback_result('_f'+op['callee']+'('+', '.join(args)+')')
                 closure='move |receiver,_args:Vec<Rc<Dynamic>>| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+call+' }'
                 data=op['name'].encode('utf-16-le','surrogatepass') if kind=='jsFunctionNewObject' else b'';units=[data[i]|data[i+1]<<8 for i in range(0,len(data),2)]
                 t=Type('dynamic');expression='_heap.borrow_mut().'+('js_function_new_object' if kind=='jsFunctionNewObject' else 'js_function_new_receiver' if kind=='jsFunctionNewReceiver' else 'js_function_new')+'('+str(op['arity'])+', Rc::new('+closure+'), '+str(len(names))+(', '+rust_string(op['thisMode']) if kind!='jsFunctionNew' else '')+(', Rc::new(vec!['+','.join(map(str,units))+']), '+str(op['constructible']).lower() if kind=='jsFunctionNewObject' else '')+')?'
@@ -388,7 +390,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                         name='_accessor_capture_'+str(sequence)+'_'+str(index);out.append(indent+'let '+name+' = '+v(key)+'.clone();');names.append(name)
                     weak='_accessor_heap_'+str(sequence);out.append(indent+'let '+weak+' = Rc::downgrade(_heap);')
                     args=['&heap','receiver']+(['value'] if mode=='setter' else [])+[name+'.clone()' for name in names]
-                    closure='move |receiver'+(', value' if mode=='setter' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'let receiver=_js_receiver_this(&heap,receiver,'+str(spec['thisMode']=='sloppy').lower()+')?; _f'+spec['callee']+'('+', '.join(args)+') }'
+                    closure='move |receiver'+(', value' if mode=='setter' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'let receiver=_js_receiver_this(&heap,receiver,'+str(spec['thisMode']=='sloppy').lower()+')?; '+callback_result('_f'+spec['callee']+'('+', '.join(args)+')')+' }'
                     targets.append('Some('+('JSGetter' if mode=='getter' else 'JSSetter')+'::Receiver { f:Rc::new('+closure+'), captures:'+str(len(names))+', identity:None })')
                 flags=['None' if op[x] is None else 'Some('+str(op[x]).lower()+')' for x in ('enumerable','configurable')]
                 out.append(indent+'_heap.borrow_mut().js_object_update_accessor_descriptor('+v(op['object'])+', &'+v(op['key'])+', '+', '.join(targets+flags)+', false, false)?;');continue
@@ -399,7 +401,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                     name='_accessor_capture_'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key)+'.clone();');names.append(name)
                 weak='_accessor_heap_'+str(sequence);out.append(indent+'let '+weak+' = Rc::downgrade(_heap);')
                 args=['&heap','receiver']+(['value'] if op['mode']=='set' else [])+[name+'.clone()' for name in names]
-                closure='move |receiver'+(', value' if op['mode']=='set' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'let receiver=_js_receiver_this(&heap,receiver,'+str(op['thisMode']=='sloppy').lower()+')?; _f'+op['callee']+'('+', '.join(args)+') }'
+                closure='move |receiver'+(', value' if op['mode']=='set' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'let receiver=_js_receiver_this(&heap,receiver,'+str(op['thisMode']=='sloppy').lower()+')?; '+callback_result('_f'+op['callee']+'('+', '.join(args)+')')+' }'
                 target=('JSGetter::Receiver { f:Rc::new('+closure+'), captures:'+str(len(names))+', identity:None }' if op['mode']=='get' else 'JSSetter::Receiver { f:Rc::new('+closure+'), captures:'+str(len(names))+', identity:None }')
                 out.append(indent+'_heap.borrow_mut().'+('js_object_define_callable_property_accessor' if kind=='jsObjectDefineReceiverPropertyAccessor' else 'js_object_define_callable_accessor')+'('+v(op['object'])+', &'+v(op['key'])+', '+('Some('+target+'), None' if op['mode']=='get' else 'None, Some('+target+')')+')?;');continue
             elif kind=='jsObjectDefineForwardAccessor': out.append(indent+'_heap.borrow_mut().js_object_define_forward_accessor('+v(op['object'])+', &'+v(op['key'])+', '+rust_string(op['mode'])+', &'+v(op['field'])+')?;');continue
@@ -410,7 +412,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                     name='_accessor_capture_'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key)+'.clone();');names.append(name)
                 weak='_accessor_heap_'+str(sequence);out.append(indent+'let '+weak+' = Rc::downgrade(_heap);')
                 args=['&heap','receiver']+(['value'] if op['mode']=='set' else [])+[name+'.clone()' for name in names]
-                closure='move |receiver'+(', value' if op['mode']=='set' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'_f'+op['callee']+'('+', '.join(args)+') }'
+                closure='move |receiver'+(', value' if op['mode']=='set' else '')+'| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+callback_result('_f'+op['callee']+'('+', '.join(args)+')')+' }'
                 target=('JSGetter::Call { f:Rc::new('+closure+'), captures:'+str(len(names))+' }' if op['mode']=='get' else 'JSSetter::Call { f:Rc::new('+closure+'), captures:'+str(len(names))+' }')
                 method={'jsObjectDefineCallableIteratorAccessor':'js_object_define_callable_iterator_accessor','jsObjectDefineCallableAccessor':'js_object_define_callable_accessor','jsObjectDefineCallableSymbolAccessor':'js_object_define_callable_symbol_accessor','jsObjectDefineCallablePropertyAccessor':'js_object_define_callable_property_accessor'}[kind];key='' if kind=='jsObjectDefineCallableIteratorAccessor' else '&'+v(op['key'])+', ';out.append(indent+'_heap.borrow_mut().'+method+'('+v(op['object'])+', '+key+('Some('+target+'), None' if op['mode']=='get' else 'None, Some('+target+')')+')?;');continue
             elif kind=='jsObjectSetPrototype': out.append(indent+'_heap.borrow_mut().js_set_prototype('+v(op['object'])+', &'+v(op['prototype'])+')?;');continue
@@ -424,7 +426,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                     weak='_iterator_heap_'+str(sequence)+'_'+suffix;out.append(indent+'let '+weak+' = Rc::downgrade(_heap);');captured=[]
                     for i,name in enumerate(names):
                         copy='_iterator_copy_'+str(sequence)+'_'+suffix+'_'+str(i);out.append(indent+'let '+copy+' = '+name+'.clone();');captured.append(copy+'.clone()')
-                    return 'Rc::new(move |receiver| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'_f'+fid+'('+', '.join(['&heap','receiver']+captured)+') })'
+                    return 'Rc::new(move |receiver| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+callback_result('_f'+fid+'('+', '.join(['&heap','receiver']+captured)+')')+' })'
                 next_fn=iterator_callback(op['nextFunction'],'next');close='None' if op['closeFunction'] is None else 'Some('+iterator_callback(op['closeFunction'],'close')+')';t=Type('jsiterator');expression='_heap.borrow_mut().js_user_iterator_new('+v(op['receiver'])+', '+next_fn+', '+close+', '+str(len(names))+')?'
             elif kind=='jsObjectOwnStringKeys': t=Type('jsiterator');expression='_heap.borrow_mut().js_object_own_string_keys('+v(op['object'])+')?'
             elif kind in ('jsObjectKeys','jsObjectSymbolKeys'): t=Type('jsiterator');expression='_heap.borrow_mut().'+('js_object_keys' if kind=='jsObjectKeys' else 'js_object_symbol_keys')+'('+v(op['object'])+')?'
