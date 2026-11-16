@@ -4226,3 +4226,5 @@ Ruby now emits the experimental dynamic Date setter bootstrap and lookup/call pa
 Dart now emits dynamic Date setter bootstrap and dispatch. Generated Dart executed focused own-override and Date-mutating `valueOf` cases with expected results; broader source, shared-realm and target behavior remains unverified.
 
 Kotlin now generates the experimental dynamic Date setter bootstrap and dispatch. No compiler is available; tree-sitter still reports errors elsewhere in the full generated source, and no parser error was reported at the Date helper lines. Typechecking, runtime and shared-context correctness remain unverified.
+
+C# now generates the experimental dynamic Date setter bootstrap and dispatch. Generated source passed tree-sitter syntax parsing; compilation, callback execution and shared-context behavior remain unverified because no C# compiler/runtime is available.
