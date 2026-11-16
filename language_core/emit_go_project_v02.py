@@ -18,7 +18,7 @@ def emit_go_project(collection):
     # emitted program so runtime helpers and address-field contracts agree.
     shared_classes=shared_class_declarations(collection)
     manifest,initial=decode_initial_state(collection['state'])
-    prefix=None;parts=[];names={};function_ids=set();shared_js=False
+    prefix=None;parts=[];names={};function_ids=set();shared_js=True
     pending=[collection['modules']]
     while pending:
         node=pending.pop()
@@ -75,6 +75,16 @@ def emit_go_project(collection):
         required=''.join('if _,ok:=fields['+go_string(name)+']; !ok { panic("invalid object fields") }; ' for name in fields)
         api.append('  if kind=='+go_string(cid)+' { if len(fields)!='+str(len(fields))+' { panic("invalid object fields") }; '+required+'return &ObjectHandle{owner:project.heap,value:project.heap.allocate(kind,[]string{'+keys+'},[]any{'+checks+'})} }')
     api.extend(['  panic("unsupported object class")','}', 'func ObjectFields(project *Project,h *ObjectHandle) map[string]any { if project==nil || h==nil || h.owner!=project.heap { panic("invalid object handle") }; if project.heap.ownedRoots[h.value]!=nil && project.heap.addressDead[h.value] { panic(vmThrow{kind:"c.UndefinedBehavior"}) }; out:=map[string]any{}; for key,value:=range h.value.fields { if u,ok:=value.(*Unicode); ok { value=&Unicode{Points:append([]int32{},u.Points...)} }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:project.heap,value:o} } }; out[key]=value }; return out }'])
+    api.extend([
+      'func NewJSSymbol(p *Project,description *Text) *DynamicHandle { if p==nil || p.heap==nil { panic("invalid project") }; d:=Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}; if description!=nil { if len(description.Units)>1000000 { panic("invalid description") }; d=Dynamic{tag:'+go_string(repr(Type('text')))+',value:&Text{Units:append([]uint16{},description.Units...)}} }; return &DynamicHandle{value:p.heap.jsSymbolNew(d)} }',
+      'func JSIteratorSymbol(p *Project) *DynamicHandle { if p==nil || p.heap==nil { panic("invalid project") }; return &DynamicHandle{value:p.heap.jsSymbolIterator()} }',
+      'func NewJSObject(p *Project) *DynamicHandle { if p==nil || p.heap==nil { panic("invalid project") }; o:=p.heap.jsObjectNew(); p.heap.jsSetPrototype(o,Dynamic{tag:'+go_string(repr(Type('jsobject')))+',value:p.heap.jsObjectDefaultPrototype()}); return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsobject')))+',value:o}} }',
+      'func jsHostObject(p *Project,object *DynamicHandle) *JSObj { if p==nil || p.heap==nil || object==nil || p.heap.jsKind(object.value)!="jsobject" { panic("invalid JavaScript object") }; return object.value.value.(*JSObj) }',
+      'func jsHostKey(p *Project,key any) Dynamic { switch k:=key.(type) { case *Text: if k==nil || len(k.Units)>1000000 { panic("invalid property key") }; return Dynamic{tag:'+go_string(repr(Type('text')))+',value:&Text{Units:append([]uint16{},k.Units...)}}; case *DynamicHandle: if k!=nil && p.heap.jsKind(k.value)=="jssymbol" { return k.value } }; panic("invalid property key") }',
+      'func JSGetProperty(p *Project,object *DynamicHandle,key any) *DynamicHandle { o:=jsHostObject(p,object); return &DynamicHandle{value:p.heap.jsObjectGetProperty(o,jsHostKey(p,key))} }',
+      'func JSHasProperty(p *Project,object *DynamicHandle,key any,own bool) bool { o:=jsHostObject(p,object); return p.heap.jsObjectHasProperty(o,jsHostKey(p,key),own) }',
+      'func JSSetProperty(p *Project,object *DynamicHandle,key any,value *DynamicHandle,define bool) { o:=jsHostObject(p,object); k:=jsHostKey(p,key); if value==nil { panic("invalid JavaScript value") }; p.heap.jsKind(value.value); p.heap.jsObjectSetProperty(o,k,value.value,define) }',
+      'func JSDeleteProperty(p *Project,object *DynamicHandle,key any) bool { o:=jsHostObject(p,object); return p.heap.jsObjectDeleteProperty(o,jsHostKey(p,key)) }'])
     api.append('func NewDynamicObject(project *Project,handle *ObjectHandle,nominal string) *DynamicHandle { if project==nil || handle==nil || handle.owner!=project.heap || handle.value==nil || handle.value.owner!=project.heap { panic("invalid object handle") }')
     for cid in sorted(classes):
         allowed=[child for child in classes if cid in class_mro[child]]
