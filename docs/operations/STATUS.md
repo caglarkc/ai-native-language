@@ -3492,3 +3492,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Nested JavaScript CFG cleanup now identifies changed local names, allowing an inner stateful try to coexist with additional unchanged lexical bindings without demanding unnecessary outer state slots. A nested try/const/reassignment example passed in P and generated JavaScript. Other importers retain their conservative behavior; newly mutated missing slots, full abrupt completion and other targets remain open.
 
 - Supported JavaScript `let` declarations without an initializer now begin with `undefined` and can later receive supported dynamic values, including through CFG cells and cleanup. A getter observing reassignment across try/finally passed in P and generated JavaScript. General TDZ/hoisting and other target behavior remain unverified.
+
+- Mutable text parameters captured by supported JavaScript accessors now use a dynamic-backed cell, avoiding the unsupported non-null text-array default. A getter observing reassignment passed in P and generated JavaScript; other target and escaped callback behavior remains unverified.

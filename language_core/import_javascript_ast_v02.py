@@ -1011,7 +1011,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             name=param['name']
             if name in captured_mutables:
                 value,t=scope[name];length=ident();zero=ident();cell=ident()
-                parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[name]=(cell,'cell:'+t)
+                value=array_box(value,t,parameter_cells)
+                parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[name]=(cell,'cell:'+t)
         def body_list(node):
             if node is None: return []
             return node['body'] if node.get('type')=='BlockStatement' else [node]
