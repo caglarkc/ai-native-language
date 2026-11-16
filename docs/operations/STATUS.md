@@ -4424,3 +4424,5 @@ Kotlin source now generates modeled Date.prototype string property mutation and 
 C# source now generates modeled Date.prototype string property mutation and constructor linkage, with modeled-key tracking. Shared source generation succeeded; compilation, execution and Symbol/enumeration/prototype replacement behavior remain unverified locally.
 
 PHP source now generates modeled Date.prototype string property mutation and constructor linkage, including modeled-key tracking. Shared source generation succeeded; PHP syntax, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
+
+Lua source now generates modeled Date.prototype string property mutation and constructor linkage with modeled-key tracking. Shared source generation succeeded; Lua syntax, local-variable limits, execution and Symbol/enumeration/prototype replacement semantics remain unverified locally.
