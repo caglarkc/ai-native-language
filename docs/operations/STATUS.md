@@ -2651,3 +2651,5 @@ P, Python and JavaScript/TypeScript now box Symbol primitives with a stable Symb
 Java now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example compiled and returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
 
 Go now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
+
+Ruby now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
