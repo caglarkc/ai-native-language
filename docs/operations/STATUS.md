@@ -2333,3 +2333,5 @@ C# now generates ordered own-symbol snapshots for object copying, including Symb
 Kotlin now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; compilation and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
 
 PHP now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; parsing and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
+
+Lua now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; parsing and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
