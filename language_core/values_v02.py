@@ -638,6 +638,9 @@ class Heap:
             if hint_text not in ('default','string','number'): raise VMThrow('javascript.TypeError')
             return self.js_ordinary_to_primitive(receiver,'number' if hint_text=='number' else 'string')
         if name.startswith('Date.prototype.'):
+            method=name.split('.',2)[2]
+            supported=('toString','toUTCString','toISOString','getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds')
+            if method not in supported and method not in UTC_SETTERS: fail('UNSUPPORTED_FEATURE','JavaScript Date method')
             if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
             obj=self._js_object(receiver_value)
             if 'date_time' not in obj: raise VMThrow('javascript.TypeError')
@@ -842,10 +845,14 @@ class Heap:
         if self._js_date_prototype is None:
             ref=self.js_object_new();obj=self._js_object(ref);obj['date_time']=None
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
-            names=('getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds','toISOString','toUTCString','toString')
-            if self._js_date_setters_enabled: names+=tuple(UTC_SETTERS)
-            for name in names:
-                builtin=JSBuiltinPlaceholder('Date.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            from .javascript_intrinsics_v02 import DATE_PROTOTYPE_OWN_STRING_ORDER
+            for name in DATE_PROTOTYPE_OWN_STRING_ORDER:
+                if name=='constructor': continue  # The realm constructor is linked separately.
+                target='toUTCString' if name=='toGMTString' else name
+                identity='Date.prototype.'+target
+                builtin=self._js_builtin_functions.get(identity)
+                if builtin is None:
+                    builtin=JSBuiltinPlaceholder(identity,self._heap_id);self._js_builtin_functions[identity]=builtin
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
             builtin=JSBuiltinPlaceholder('Date.prototype.toPrimitive',self._heap_id);self._js_builtin_functions[builtin.name]=builtin
             self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toPrimitive'),DynamicValue(Type('jsfunction'),builtin),True,False,False,True)
