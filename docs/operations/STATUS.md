@@ -4582,3 +4582,5 @@ Java generated heaps now materialize Date builtin function name and length data 
 Ruby generated heaps now materialize Date builtin function name and length descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Ruby heap smoke checked a setter length, alias name and constructor length. Other target metadata and broader source behavior remain unverified or incomplete.
 
 Dart generated heaps now materialize Date builtin function name and length descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Dart heap smoke checked a setter length, alias name and constructor length. Other target metadata and broader source behavior remain unverified or incomplete.
+
+Swift source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Generated Swift passed syntax parsing only; type checking, execution and other target metadata remain unverified or incomplete.
