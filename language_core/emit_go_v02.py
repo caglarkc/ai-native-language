@@ -21,7 +21,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Go shared global type')
     import json
@@ -653,6 +653,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
             else:
                 typ={'bool':'bool','i32':'int32','i64':'int64','bigint':'*big.Int','f64':'F64','bytes':'string'}[kind]
                 bound='; if len(x)>1000000 { panic("invalid global value") }' if kind=='bytes' else '; x=new(big.Int).Set(_big(x))' if kind=='bigint' else ''
+                unsigned=declaration.get('constraint','')
+                if unsigned.startswith('unsigned:'): bound+='; if x.Sign()<0 || x.BitLen()>'+unsigned[10:]+' { panic("unsigned global constraint") }'
                 lines.append('  case '+name+': x,ok:=value.('+typ+'); if !ok { panic("invalid global value") }'+bound+'; return x')
         lines.extend(['  default: panic("unknown global") } }',
           'func NewProject(initial map[string]any) *Project { if len(initial)!='+str(len(global_manifest['globals']))+' { panic("invalid globals") }; h:=&Heap{events:[]any{},globals:map[string]any{}}'])
