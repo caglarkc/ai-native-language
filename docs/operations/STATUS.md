@@ -4276,3 +4276,5 @@ Go now emits `jsDateConstructor`/`jsConstruct` and exposes `BootstrapJSGlobalThi
 Java now emits experimental `jsDateConstructor`/`jsConstruct` and provides `bootstrapJSGlobalThisWithDate` for shared projects. Generated Java compiled and ran a Date text-construction example and a two-entry global replacement/TypeError example. User-constructor prototype cases, other Date static/clock behavior and broader shared-realm semantics remain unverified.
 
 Ruby now emits experimental `jsDateConstructor`/`jsConstruct` and provides `bootstrap_js_global_this_with_date` for shared projects. Focused generated-Ruby checks covered Date text construction, shared global replacement/TypeError and a constructible user function's prototype identity. Complete Date constructor/static/clock and general realm semantics remain open.
+
+Dart now emits experimental `jsDateConstructor`/`jsConstruct` and provides `bootstrapJSGlobalThisWithDate` for shared projects. Focused generated-Dart checks covered Date text construction, shared global replacement/TypeError and user constructor prototype identity. Complete Date constructor/static/clock and general realm semantics remain open.
