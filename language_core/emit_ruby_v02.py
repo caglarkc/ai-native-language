@@ -1,5 +1,4 @@
 """Experimental Ruby lowering for P/0.2 regions, without source/provenance."""
-from .schema_v02 import reject_dynamic_inputs
 
 from .codec import fail
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_NAMES
@@ -21,7 +20,6 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    if global_manifest is None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby address input requires project state')
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
@@ -499,6 +497,10 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif op['type'].kind=='address':
                 lines.append('    '+args[i]+'=project_state.resolve_address('+args[i]+', '+text(op['type'].element.kind)+')'+(' unless '+args[i]+'.nil?' if op['type'].nullable else ''))
     else: lines.append('    @heap=Heap.new')
+    if global_manifest is None:
+        for i,op in enumerate(inputs):
+            if op['type'].kind=='dynamic':
+                a=args[i];lines.append('    raise ArgumentError, "invalid dynamic input" unless '+a+'.instance_of?(Dynamic); _kind=@heap.js_kind('+a+'); _value='+a+'.value; case _kind; when "jsnull","jsundefined"; raise ArgumentError unless _value.nil?; when "jsobject","jsfunction","jssymbol"; nil; when "bool"; raise ArgumentError unless _value.equal?(true) || _value.equal?(false); when "i32"; raise ArgumentError unless _value.instance_of?(Integer) && _value>=-2147483648 && _value<=2147483647; when "bigint"; raise ArgumentError unless _value.instance_of?(Integer) && _value.abs.to_s.length<=4096; when "f64"; raise ArgumentError unless _value.instance_of?(FloatValue); _value=FloatValue.new(_value.bits); when "text"; raise ArgumentError unless _value.instance_of?(Array) && _value.length<=1000000 && _value.all? { |x| x.instance_of?(Integer) && x>=0 && x<=65535 }; _value=_value.dup.freeze; else; raise ArgumentError; end; '+a+'=Dynamic.new('+a+'.tag,_value).freeze')
     if global_manifest is not None: lines.append('    @heap.js_mark_realm_used')
     if _owned_aggregate:
         roots=[args[i] for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
