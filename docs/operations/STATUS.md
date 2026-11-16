@@ -2669,3 +2669,5 @@ Lua and R now emit Symbol boxing with a stable Symbol prototype and descriptions
 Rust now emits Symbol boxing with a stable Symbol prototype and stores descriptions for modeled `valueOf`/`toString` methods. Example source generated; rustc was unavailable, so compilation, borrow checking and execution remain unverified. Try-region restrictions, Symbol intrinsic descriptors and broad validation remain open.
 
 P, Python and JavaScript/TypeScript now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. A boxed `Symbol("x").description` example returned true in Python and Node; undefined descriptions are represented as undefined. Other target emitters still reject this intrinsic descriptor, and configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
+
+Java and Go now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Small boxed `Symbol("x").description` examples returned true. Configurable descriptor mutation, symbol-keyed intrinsics, remaining targets and broad validation remain open.
