@@ -4018,3 +4018,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A JavaScript source whose `valueOf` returns BigInt was imported and executed through P, JavaScript, Go, Java, Ruby and Dart; each produced BigInt 5 from 9n minus 4n. This narrow smoke does not verify Symbol.toPrimitive, getters, mixed-type exception precedence, callback lifetime or other runtimes.
 
 - C-family JavaScript integer-text conversion now accepts exact magnitudes through 2^53−1 instead of 2^32−1; larger or non-integer text remains explicitly unsupported by this parser. C syntax and AMD64 assembly generation passed; runtime rounding and broader text syntax remain unverified.
+
+- The existing `jsToNumber` object/function path in P and Python/JavaScript, Go, Java, Ruby, Dart, Swift, Kotlin and C# source generation now uses receiver-aware lookup for Symbol.toPrimitive and ordinary conversion methods, aligning it with the newer `jsToNumeric` path. Python source compiled and a generated JavaScript BigInt object smoke still ran; accessor receiver behavior across targets and target compilation remain unverified.
