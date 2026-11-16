@@ -3308,3 +3308,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP and Lua now emit the shared iterable Iterator prototype for modeled Array and String iterators. Only source generation was checked; execution, direct identity, mutation and descriptor behavior remain unverified.
 
 - R and Rust now emit the shared iterable Iterator prototype for modeled Array and String iterators. Only source generation was checked; compilers/interpreters are unavailable, and shared lifetime, direct identity, mutation and descriptor behavior remain unverified.
+
+- A JavaScript source example spreading an Array iterator returned the expected value in P, Node, Java, Go, Ruby, Dart and C. This exercises the iterator's inherited Symbol.iterator; broader identity, mutation, exception and other target behavior remain unverified.
