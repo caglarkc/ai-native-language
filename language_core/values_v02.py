@@ -1395,7 +1395,7 @@ class Heap:
         return DynamicValue(Type('jsnull'),None) if parent is None else self._js_function_backing_values.get(parent,DynamicValue(Type('jsobject'),parent))
     def js_object_set_prototype(self,ref,value):
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype mutation')
+        if obj.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype mutation')
         self._check(Type('dynamic'),value)
         if value.type.kind=='jsnull': parent=None
         elif value.type.kind=='jsobject': parent=value.value;self._js_object(parent)
@@ -2017,7 +2017,7 @@ class Heap:
         return True
     def js_keys_iterator(self,ref,*,all_keys=False):
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
+        if obj.get('intrinsic') is not None and not (obj.get('intrinsic')=='Date' and not all_keys): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
         keys=[key for key in obj['properties'] if all_keys or key not in obj['non_enumerable']]
         indices=sorted((array_index(k),k) for k in keys if array_index(k) is not None)
         ordered=[k for _,k in indices]+[k for k in keys if array_index(k) is None]
