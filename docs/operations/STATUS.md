@@ -2305,3 +2305,5 @@ Kotlin source generation now dispatches dynamic property keys to text or symbol 
 C# source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; no C# compiler was available, so compilation and execution remain unverified. Broader Symbol semantics and shared ABI remain open.
 
 PHP source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; the PHP runtime was unavailable, so parsing and execution remain unverified. Broader Symbol semantics and shared ABI remain open.
+
+Lua source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; Lua parsing and execution remain unverified because its runtime was unavailable. Broader Symbol semantics and shared ABI remain open.
