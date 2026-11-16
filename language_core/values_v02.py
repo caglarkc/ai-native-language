@@ -598,7 +598,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -815,7 +815,7 @@ class Heap:
         function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
         info=self._js_user_functions[function.value.object_id]
         info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
-        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Number','global.Boolean','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,parent)
         self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
@@ -886,6 +886,9 @@ class Heap:
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
             metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
             metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
+            metadata.update({'global.Number.'+name:(name,1) for name in ('isFinite','isNaN','isInteger','isSafeInteger')})
+            for category in ('String','Number','Boolean'):
+                metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
             metadata['global.Map.groupBy']=('groupBy',2)
             for collection in ('Map','Set'):
                 for method in ('get','set','add','has','delete','clear','keys','values','entries','forEach','union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom'):
@@ -906,7 +909,9 @@ class Heap:
             metadata['global.Object.assign']=('assign',2)
             metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
-            if raw.name in ('global.Map','global.Set'):
+            if raw.name in ('global.Number','global.Boolean'):
+                self.js_scalar_constructor(raw.name[7:]);backing=self._js_function_backings.get(raw)
+            elif raw.name in ('global.Map','global.Set'):
                 self.js_collection_constructor(raw.name[7:]);backing=self._js_function_backings.get(raw)
             elif raw.name=='global.String':
                 self.js_string_constructor();backing=self._js_function_backings.get(raw)
@@ -940,6 +945,7 @@ class Heap:
             fail('UNSUPPORTED_FEATURE','JavaScript Symbol static intrinsic not modeled')
         if obj.get('array_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('fromAsync',)}:
             fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic not modeled')
+        if obj.get('number_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('parseInt','parseFloat','fromString')}: fail('UNSUPPORTED_FEATURE','JavaScript Number static intrinsic not modeled')
         if obj.get('map_static_pending') and key.units not in obj['properties'] and key.units==Text.from_string('groupBy').units: fail('UNSUPPORTED_FEATURE','JavaScript Map static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
@@ -1107,6 +1113,13 @@ class Heap:
         if name in ('MapIterator.prototype.next','SetIterator.prototype.next'): return self.js_collection_iterator_next(receiver,name.startswith('Map'))
         if name=='global.JSON.parse': return self.js_json_parse(args)
         if name=='global.JSON.stringify': return self.js_json_stringify(args)
+        if name in ('global.Number','global.Boolean'): return self.js_scalar_value(name[7:],args)
+        if name in ('global.Number.isFinite','global.Number.isNaN','global.Number.isInteger','global.Number.isSafeInteger'):
+            value=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(value)
+            if kind not in ('i32','f64'): return DynamicValue(Type('bool'),False)
+            number=float(raw) if kind=='i32' else raw.to_float();method=name.rsplit('.',1)[1]
+            result=math.isnan(number) if method=='isNaN' else math.isfinite(number) if method=='isFinite' else math.isfinite(number) and number.is_integer() and (method!='isSafeInteger' or abs(number)<=9007199254740991)
+            return DynamicValue(Type('bool'),result)
         if name=='global.String': return self.js_string_call(args)
         if name=='global.String.raw':
             undefined=DynamicValue(Type('jsundefined'),None);template=args[0] if args else undefined
@@ -2167,7 +2180,7 @@ class Heap:
             if category not in expected or method not in ('toString','valueOf','toPrimitive'): fail('UNSUPPORTED_FEATURE','JavaScript primitive builtin')
             if receiver_kind=='jsobject':
                 obj=self._js_object(receiver_value)
-                if obj.get('intrinsic') is not None and not (category=='String' and obj.get('intrinsic')=='String' and obj.get('boxed') is not None): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype receiver')
+                if obj.get('intrinsic') is not None and not (category in ('String','Number','Boolean') and obj.get('intrinsic')==category and obj.get('boxed') is not None): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype receiver')
                 receiver_value=obj.get('boxed')
                 if receiver_value is None: raise VMThrow('javascript.TypeError')
                 receiver_kind,raw=self._js_value(receiver_value)
@@ -2398,7 +2411,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
+            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
     def _js_constructor_prototype(self,new_target,default):
@@ -2413,6 +2426,7 @@ class Heap:
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name in ('global.Number','global.Boolean'): return self.js_scalar_construct(target.name[7:],args,new_target)
             if target.name in ('global.Map','global.Set'): return self.js_collection_construct(target.name[7:],args,new_target)
             if target.name=='global.String': return self.js_string_construct(args,new_target)
             if target.name=='global.Array': return self.js_array_construct(args,new_target)
@@ -3340,6 +3354,39 @@ class Heap:
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
 
+    def js_scalar_value(self,kind,args):
+        if kind=='Boolean': return DynamicValue(Type('bool'),False if not args else self.js_truthy(args[0]))
+        if kind!='Number': fail('INVALID_PROGRAM','JavaScript scalar constructor')
+        if not args: return DynamicValue(Type('f64'),Float64.from_float(0.0))
+        primitive=self.js_to_primitive(args[0],'number');value_kind,raw=self._js_value(primitive)
+        if value_kind=='bigint':
+            try: number=float(raw)
+            except OverflowError: number=float('-inf') if raw<0 else float('inf')
+            return DynamicValue(Type('f64'),Float64.from_float(number))
+        return DynamicValue(Type('f64'),self.js_to_number(primitive))
+
+    def js_scalar_constructor(self,kind):
+        if kind not in ('Number','Boolean'): fail('INVALID_PROGRAM','JavaScript scalar constructor')
+        function=self.js_intrinsic_callable(kind);raw=function.value
+        if raw in self._js_function_backings: return function
+        prototype=self._js_primitive_prototype(kind)
+        backing=self.js_object_new();self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,self.js_function_default_prototype())
+        if kind=='Number': self._js_object(backing)['number_static_pending']=True
+        for key,value,writable,configurable in (('length',DynamicValue(Type('i32'),1),False,True),('name',DynamicValue(Type('text'),Text.from_string(kind)),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
+            self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        if kind=='Number':
+            for name in ('isFinite','isInteger','isNaN','isSafeInteger'):
+                self.js_object_define_data_descriptor(backing,Text.from_string(name),self.js_intrinsic_callable('Number.'+name),True,False,True)
+            for name,bits in (('EPSILON',0x3cb0000000000000),('MAX_SAFE_INTEGER',0x433fffffffffffff),('MAX_VALUE',0x7fefffffffffffff),('MIN_SAFE_INTEGER',0xc33fffffffffffff),('MIN_VALUE',1),('NaN',0x7ff8000000000000),('NEGATIVE_INFINITY',0xfff0000000000000),('POSITIVE_INFINITY',0x7ff0000000000000)):
+                self.js_object_define_data_descriptor(backing,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
+        return function
+
+    def js_scalar_construct(self,kind,args,new_target):
+        value=self.js_scalar_value(kind,args);prototype=self._js_constructor_prototype(new_target,lambda:self._js_primitive_prototype(kind))
+        ref=self.js_to_object(value);self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
+        return DynamicValue(Type('jsobject'),ref)
+
     def js_string_call(self,args):
         if not args: return DynamicValue(Type('text'),Text(()))
         value=args[0];kind,raw=self._js_value(value)
@@ -3375,6 +3422,9 @@ class Heap:
                 key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
                 self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
             self._dict_key_units+=15
+            if category in ('Number','Boolean'):
+                p['boxed']=DynamicValue(Type('f64'),Float64.from_float(0.0)) if category=='Number' else DynamicValue(Type('bool'),False)
+                constructor_key=Text.from_string('constructor').units;p['properties'][constructor_key]=self.js_intrinsic_callable(category);p['data_descriptors'][constructor_key]=(True,False,True);p['non_enumerable'].add(constructor_key);self._dict_key_units+=len(constructor_key)
             if category=='String':
                 p['boxed']=DynamicValue(Type('text'),Text(()))
                 for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd'):
@@ -4100,6 +4150,7 @@ class Heap:
         obj=self._js_object(ref)
         if all_keys:
             if obj.get('array_static_pending') and Text.from_string('fromAsync').units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic enumeration')
+            if obj.get('number_static_pending') and any(Text.from_string(name).units not in obj['properties'] for name in ('parseInt','parseFloat')): fail('UNSUPPORTED_FEATURE','JavaScript Number static intrinsic enumeration')
             if obj.get('map_static_pending') and Text.from_string('groupBy').units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Map static intrinsic enumeration')
             for name in self._JS_OBJECT_STATIC_NAMES+self._JS_SYMBOL_UNMODELED_STATIC_NAMES:
                 key=Text.from_string(name)

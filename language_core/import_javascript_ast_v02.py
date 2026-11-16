@@ -1623,7 +1623,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             cid=object_shapes[shape];result=ident();region.append({'op':'alloc','id':result,'class':cid,'fields':dict(sorted(fields.items()))});return result,'object:'+cid
         if k=='ArrayExpression':
             elements=node.get('elements')
-            if id(node) in dynamic_literal_ids or isinstance(elements,list) and any(x is not None and x.get('type')=='SpreadElement' for x in elements):
+            # Exotic arrays preserve holes, nested object identity and heterogeneous
+            # JavaScript values; typed P arrays remain the closed scalar profile.
+            def array_literal_kind(item):
+                if item is None: return None
+                kind=item.get('type')
+                if kind=='Literal':
+                    value=item.get('value')
+                    if type(value) is bool: return 'bool'
+                    if type(value) is int and item.get('bigint') is None: return 'i32'
+                    if isinstance(value,str) and item.get('bigint') is None: return 'text'
+                    return None
+                if kind=='Identifier' and item.get('name') in scope:
+                    value_kind=scope[item['name']][1]
+                    return value_kind if value_kind in ('i32','bool','text') else None
+                return None
+            literal_kinds={array_literal_kind(x) for x in elements} if isinstance(elements,list) else set()
+            dynamic_elements=None in literal_kinds or len(literal_kinds)>1
+            if id(node) in dynamic_literal_ids or dynamic_elements:
                 if not isinstance(elements,list) or len(elements)>1000000: fail('UNSUPPORTED_FEATURE','JavaScript dynamic array literal')
                 if any(x is not None and x.get('type')=='SpreadElement' for x in elements):
                     result=ident();index=ident();one=ident()
@@ -2337,6 +2354,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if item.get('type')=='AssignmentExpression' and item.get('operator') in ('&&=','||=','??='):
                 target=item.get('left',{});base=target.get('object',{}) if target.get('type')=='MemberExpression' else {}
                 if base.get('type')=='Identifier': dynamic_names.add(base['name'])
+            if item.get('type')=='ArrayExpression':
+                # Values embedded in an ordinary JS array must retain object
+                # identity instead of becoming internal typed P arrays/records.
+                dynamic_names.update(x['name'] for x in item.get('elements',[]) if isinstance(x,dict) and x.get('type')=='Identifier')
             if item.get('type')=='ThrowStatement' and item.get('argument',{}).get('type')=='Identifier': dynamic_names.add(item['argument']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
