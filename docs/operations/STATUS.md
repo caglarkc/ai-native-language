@@ -4406,3 +4406,5 @@ Lua shared-project source now generates a revocable permission- and OpenSSL-dige
 R shared-project source now generates a revocable permission- and OpenSSL-hash-checked local-time adapter for multi-argument Date construction, with GMP i64 checks. Source generation succeeded; R parsing, callback conversion, execution and DST behavior remain unverified locally.
 
 Rust sources now generate a revocable, permission- and sha2-checked local-time callback for multi-argument Date construction; the heap borrow is released before invocation. Single-entry source generation succeeded. The tested shared JavaScript graph still explicitly rejects callback/error combinations, and Rust compilation, callback lifetime and DST behavior remain unverified.
+
+Go Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths, preserving a modeled-key set after deletion while rejecting unimplemented standard Date methods. A generated source example replaced and read getTime. Enumeration, symbols, prototype replacement and broader descriptor transitions remain restricted or unverified.
