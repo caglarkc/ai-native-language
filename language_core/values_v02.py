@@ -911,6 +911,28 @@ class Heap:
         number=float(self._js_array_length_number(value))
         return Float64(0x7ff8000000000000) if math.isnan(number) else Float64.from_float(number)
 
+    def js_to_numeric(self, value):
+        """ECMAScript ToNumeric with the active heap and callback receiver."""
+        kind,raw=self._js_value(value)
+        if kind in ('jsobject','jsfunction'):
+            obj=self._js_function_own_backing(value) if kind=='jsfunction' else raw
+            exotic=self.js_object_get_property_receiver(obj,self.js_symbol_well_known('toPrimitive'),value)
+            exotic_kind,_=self._js_value(exotic)
+            if exotic_kind not in ('jsundefined','jsnull'):
+                if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
+                primitive=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('number'))])
+                if self._js_value(primitive)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                return self.js_to_numeric(primitive)
+            for name in ('valueOf','toString'):
+                method=self.js_object_get_property_receiver(obj,DynamicValue(Type('text'),Text.from_string(name)),value)
+                if self._js_value(method)[0]!='jsfunction': continue
+                primitive=self.js_call(method,value,[])
+                if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self.js_to_numeric(primitive)
+            raise VMThrow('javascript.TypeError')
+        if kind=='bigint': return value
+        number=float(self._js_array_length_number(value))
+        return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if math.isnan(number) else Float64.from_float(number))
+
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable,*,soft=False):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)
