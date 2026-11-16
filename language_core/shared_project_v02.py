@@ -143,6 +143,8 @@ class SharedProject:
         if self._used or self.heap._js_global_this is not None: fail('CONFLICT','JavaScript realm already used or configured')
         value=self.new_javascript_object()
         self.heap.js_object_define_data_descriptor(value.value,Text.from_string('globalThis'),value,True,False,True)
+        from .values_v02 import DynamicValue
+        self.heap.js_object_define_data_descriptor(value.value,Text.from_string('undefined'),DynamicValue(Type('jsundefined'),None),False,False,False)
         self.configure_javascript_global_this(value)
         return value
     def new_javascript_symbol(self,description=None):
