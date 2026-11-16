@@ -2409,3 +2409,5 @@ Ruby emission now lowers primitive prototype lookup with the original receiver a
 Dart emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. A small P example with a strict inherited getter returned the original numeric receiver. Symbol wrappers, intrinsic descriptor mutation, remaining target lowerings and comprehensive behavior remain open.
 
 Swift emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. A compiled P example with a strict inherited getter returned the original numeric receiver. Symbol wrappers, intrinsic descriptor mutation, remaining target lowerings and comprehensive behavior remain open.
+
+C/C++ emission now lowers primitive prototype lookup with the original receiver and shares prototype creation with boxing. Compiled inherited strict-getter examples returned true in C and C++; AMD64 assembly was generated but not linked or executed. Try/error-channel restrictions, Symbol wrappers, intrinsic descriptor mutation and other target lowerings remain open.
