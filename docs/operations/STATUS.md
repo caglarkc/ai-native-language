@@ -4136,3 +4136,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A focused upper-TimeClip Date ISO example (`+275760-09-13T00:00:00.000Z`) ran in generated JavaScript, Go, Java, Ruby, Dart and C. This does not validate the lower endpoint, other UTC methods, unavailable runtimes, local timezone semantics or cross-entry ownership.
 
 - P/Python and JavaScript/TypeScript Date prototypes now support UTC `toUTCString` and return `Invalid Date` for invalid `toString`/`toUTCString` without consulting a local timezone. P/JavaScript smokes covered negative milliseconds and invalid time. Other targets still explicitly reject the missing UTC method, and valid local `toString`, timezone support and broader Date parity remain unimplemented.
+
+- Go, Java, Ruby and Dart Date prototypes now generate `toUTCString` and invalid-date string behavior. Generated Go, Java, Ruby and Dart ran a negative-millisecond UTC-string example. Invalid dates on these runtimes, expanded years, local timezone, mutation and general parity remain unverified.
