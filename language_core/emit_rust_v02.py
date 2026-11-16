@@ -131,15 +131,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             if item.get('op') in ('cfgJump','jsIteratorGuardThrow','jsIteratorGuard') or item.get('op')=='try' and contains_return([item]): has_control=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    pending=[instructions];has_guard=False;ambiguous_guard_errors=False
-    while pending:
-        item=pending.pop()
-        if isinstance(item,dict):
-            if item.get('op') in ('jsIteratorGuardThrow','jsIteratorGuard'): has_guard=True
-            if item.get('op') in ('throwValue','effectCall') or item.get('op')=='throw' and item.get('type') in ('RESOURCE_LIMIT','INVALID_INPUT','UNSUPPORTED_FEATURE'): ambiguous_guard_errors=True
-            pending.extend(item.values())
-        elif isinstance(item,list): pending.extend(item)
-    if has_guard and ambiguous_guard_errors: fail('UNSUPPORTED_FEATURE','Rust iterator guard cannot classify arbitrary external error payloads')
+    # Iterator cleanup distinguishes typed language throws from PError::Fault.
     has_control=has_control or _shared_error_profile=='control'
     has_exception=has_exception or has_control or _shared_error_profile=='exception'
     variants={'bool':'Bool','i32':'I32','i64':'I64','bigint':'Bigint','f64':'F64','text':'Text','unicode':'Unicode','bytes':'Bytes','ref':'Ref','array':'Array','dict':'Dict','address':'Address','dynamic':'Dynamic','exception':'Exception','jsobject':'JSObject','jsiterator':'JSIterator'}
