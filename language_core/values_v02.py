@@ -464,11 +464,12 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             if target_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object target')
             if target_kind!='jsobject': raise VMThrow('javascript.TypeError')
+            if name=='global.Reflect.getPrototypeOf': return self.js_object_get_prototype(target_ref)
             key=self.js_to_property_key_value(args[1] if len(args)>1 else undefined)
             if name=='global.Reflect.has': return DynamicValue(Type('bool'),self.js_object_has_property(target_ref,key))
             if name=='global.Reflect.deleteProperty': return DynamicValue(Type('bool'),self.js_object_delete_property(target_ref,key))
