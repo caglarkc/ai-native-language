@@ -3290,3 +3290,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Lua array-length string parsing now owns its whitespace predicate rather than referring to a later local declaration. Source generation was checked; no Lua runtime is available for execution.
 
 - JavaScript/TypeScript string `for...of` now obtains Symbol.iterator with the original primitive receiver and uses the existing iterator completion/close machinery rather than directly indexing code points. One A+emoji loop returned true in P and Node; custom iterator mutation, abrupt completion and other target runs remain unverified.
+
+- JavaScript/TypeScript spread and for-of now route dynamic values through ToObject and receiver-aware Symbol.iterator lookup. P and Node each passed a string-valued object-property example; function-valued and non-iterable primitive cases, mutation, abrupt completion and other targets remain unsupported or unverified.

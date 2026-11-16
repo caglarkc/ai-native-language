@@ -519,9 +519,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             source=item.get('argument',{})
                             if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
                             obj,kind=object_global(*expression(source,region,scope,depth+1),source,region,scope)
-                            if kind not in ('jsobject','text'): fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
+                            if kind not in ('jsobject','text','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
                             receiver=dynamic_value(obj,kind,region);method=ident();called=ident();iterator_obj=ident();iterator=ident()
-                            if kind=='text':
+                            if kind in ('text','dynamic'):
                                 boxed_obj=ident();symbol=ident()
                                 region.extend([{'op':'jsToObject','id':boxed_obj,'value':receiver},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':receiver}])
                             else: region.append({'op':'jsObjectGetIteratorSymbol','id':method,'object':obj})
@@ -1355,10 +1355,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys receiver')
                         array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
                     else: array,kind=object_global(*expression(source,region,local,depth),source,region,local)
-                    if kind in ('jsobject','text'):
+                    if kind in ('jsobject','text','dynamic'):
                         if not item['userIteratorSafe'] and not item['userIteratorGuardable']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
                         method=ident();receiver=dynamic_value(array,kind,region);result=ident();obj=ident();iterator=ident();cached=ident()
-                        if kind=='text':
+                        if kind in ('text','dynamic'):
                             boxed_obj=ident();symbol=ident()
                             region.extend([{'op':'jsToObject','id':boxed_obj,'value':receiver},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':receiver}])
                         else: region.append({'op':'jsObjectGetIteratorSymbol','id':method,'object':array})
