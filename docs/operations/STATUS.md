@@ -2393,3 +2393,5 @@ Dart emission now implements text-key dynamic accessor receivers and explicit re
 Swift emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Compiled strict primitive and ordinary object getter examples returned true. Sloppy boxing was not separately run in Swift; Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
 
 C/C++ emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling, and multi-entry callback names are isolated. Compiled strict primitive and ordinary object getter examples returned true; a two-entry C project compiled. Legacy accessor redefinition over a dynamic accessor and try with these operations explicitly reject. Symbol keys, nullish sloppy global this, intrinsic descriptor mutation and broad validation remain open.
+
+AMD64 assembly generation succeeded for the strict primitive receiver example through C lowering; the assembly was not linked or executed. C receiver and error-channel limitations apply.
