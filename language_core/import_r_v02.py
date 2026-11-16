@@ -392,6 +392,9 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
                 return {'kind':'sequence','items':[cfg_record(item,depth+1,implicit and index==len(parts)-1) for index,item in enumerate(parts)]}
             if kind=='while_statement':
                 return {'kind':'loop','condition':field(n,'condition'),'body':cfg_record(field(n,'body'),depth+1)}
+            if kind=='repeat_statement':
+                if implicit: fail('UNSUPPORTED_FEATURE','R repeat implicit return')
+                return {'kind':'loop','condition':{'synthetic':'repeatTrue'},'body':cfg_record(field(n,'body'),depth+1)}
             if kind=='if_statement':
                 if implicit: return {'kind':'return','source':n}
                 alternatives=[x['node'] for x in n['children'] if x['field']=='alternative']
@@ -407,12 +410,16 @@ def import_r(source,*,signature,entry_name=None,program_id=None,node=None,timeou
             if item['kind']=='return': return statement(source,local,returns,depth)
             wrapper={'type':'braced_expression','children':[{'field':'body','node':source}]}
             return list_block(wrapper,local,returns,implicit=False)
+        def cfg_expression(node,region,local):
+            if node.get('synthetic')=='repeatTrue':
+                value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
+            return expression(node,region,local)
         pending=[record['body']];has_loop=False
         while pending:
             current=pending.pop()
-            if current['type'] in ('while_statement','if_statement'): has_loop=True;break
+            if current['type'] in ('while_statement','repeat_statement','if_statement'): has_loop=True;break
             pending.extend(children(current))
-        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
+        body=lower_cfg(cfg_record(record['body'],implicit=True),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop else list_block(record['body'],scope,returns) if record['body']['type']=='braced_expression' and len(children(record['body']))>1 else statement(record['body'],scope,returns)
         definitions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
     fid,kinds,returns=functions[entry_name];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
     return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':sorted([{'id':class_ids[name],'name':name,'fields':[{'name':field,'type':descriptor(kind)} for field,kind in fields]} for name,fields in class_fields.items()],key=lambda item:item['id']),'instructions':definitions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})

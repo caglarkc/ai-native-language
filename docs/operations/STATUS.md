@@ -3542,3 +3542,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - The closed Lua source profile now lowers `repeat ... until` with Lua truthiness and the shared post-tested CFG. Body-local declarations are explicitly rejected because their scope extends into the condition and is not yet modeled. One scalar example passed in P and the unsupported local form was rejected; native Lua and other target behavior remain unverified.
 
 - Swift compiler AST `repeat ... while` and Dart analyzer `do ... while` source lowering now use the shared post-tested CFG. A scalar continue example per source passed in P using the existing Swift compiler and Dart analyzer setup. Native target execution, wider language constructs and cleanup parity remain unverified.
+
+- The closed R scalar source profile now lowers `repeat` as a loop with an explicit true condition and ordinary break/next CFG exits. One assignment/break example passed in P; implicit repeat return, R runtime behavior and other targets remain unverified or unsupported.
