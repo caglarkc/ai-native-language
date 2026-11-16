@@ -2419,3 +2419,5 @@ P/Python/JS/TS now model primitive property assignment through inherited receive
 Java emission now lowers primitive assignment through receiver-aware inherited setters; a compiled strict setter example observed the original numeric receiver and returned true. Nullish sloppy this, Symbol keys, non-default descriptors and other target lowerings remain open.
 
 Go emission now lowers primitive assignment through receiver-aware inherited setters; a compiled strict setter example observed the original numeric receiver and returned true. Nullish sloppy this, Symbol keys, non-default descriptors and other target lowerings remain open.
+
+Ruby, Dart and Swift emission now lower primitive assignment through receiver-aware inherited setters. Small strict setter examples returned true in each target. Nullish sloppy this, Symbol keys, non-default descriptors and remaining target lowerings remain open; comprehensive verification is deferred.
