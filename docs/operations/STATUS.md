@@ -2555,3 +2555,5 @@ P, Python and JavaScript/TypeScript now support inline generic descriptors conta
 Java and Go now generate generic descriptor updates while preserving existing data/accessor kinds, checking non-configurable attributes, and supporting Symbol keys. Small generated examples compiled with the local JDK and Go; they were not executed, and accessor attributes, getter/setter identity, the other targets and broad validation remain open.
 
 Ruby now generates generic descriptor updates for string and Symbol keys. A non-enumerable spread example returned true; broader semantics and validation remain open.
+
+Dart and Swift now generate generic descriptor updates for string and Symbol keys, preserving existing property kind and rejecting forbidden non-configurable changes. A generated Dart example passed analysis with existing unused-code warnings, and a generated Swift example compiled; neither was executed. General accessor descriptors, remaining targets, and broader validation remain open.
