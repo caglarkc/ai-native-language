@@ -746,6 +746,10 @@ class Heap:
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
         if name.startswith('global.Reflect.'):
             fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
+        if name=='global.Date.parse':
+            value=args[0] if args else DynamicValue(Type('jsundefined'),None)
+            primitive=self.js_to_primitive(value,'string');text=self.js_primitive_to_string(primitive)
+            return DynamicValue(Type('f64'),self.js_date_parse_extended(text))
         if name=='global.Symbol':
             return self.js_symbol_new(args[0] if args else DynamicValue(Type('jsundefined'),None))
         if name=='global.Object':
@@ -867,6 +871,8 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Date')),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),7),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),False,False,False)
+            parse_builtin=JSBuiltinPlaceholder('global.Date.parse',self._heap_id);self._js_builtin_functions[parse_builtin.name]=parse_builtin
+            self.js_object_define_data_descriptor(backing,Text.from_string('parse'),DynamicValue(Type('jsfunction'),parse_builtin),True,False,True)
             self._js_object(backing)['intrinsic']='DateConstructor'
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):
