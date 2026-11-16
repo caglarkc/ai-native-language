@@ -20,6 +20,10 @@ def emit_go_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state'])
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Go project effect initializers')
     prefix=None;parts=[];names={};function_ids=set();shared_js=True
     pending=[collection['modules']]
     while pending:
@@ -36,7 +40,7 @@ def emit_go_project(collection):
             if public in names.values(): fail('CONFLICT','public entry name collision')
             program=copy.deepcopy(entry['program']);program['classes']=copy.deepcopy(shared_classes)
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_go(program,global_manifest=manifest,_shared_js=shared_js,_callback_graph=graph)
+            source=emit_go(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_shared_js=shared_js,_callback_graph=graph)
             match=re.search(r'\nfunc (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Go emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
@@ -133,4 +137,6 @@ def emit_go_project(collection):
         prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
     init='\nfunc NewInitializedProject() *Project { return NewInitializedProjectWithRealm(nil) }\nfunc NewInitializedProjectWithRealm(setup func(*Project)) *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
     if guard_lifecycle: init=init.replace('if setup!=nil { setup(p) };','p.initializationState=1; defer func() { if failure:=recover(); failure!=nil { p.initializationState=2; panic(failure) } }(); if setup!=nil { setup(p) };',1).replace(' return p }\n',' p.initializationState=0; return p }\n',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result

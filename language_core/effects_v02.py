@@ -98,3 +98,34 @@ def bind_effects(manifest,artifacts,adapters,permissions):
             return value
         wrapped[symbol]=checked
     return wrapped
+
+
+def project_effect_manifests(collection):
+    """Resolve hashed entry provenance to exact, compatible effect contracts.
+
+    Callers must validate the collection first, including sourceManifestHash.
+    Explicit effectManifest permits non-Java source profiles to carry the same
+    contract; when Java build provenance is also present, both must agree.
+    """
+    from .java_build_v02 import effect_manifest_from_build
+    entries={}; contracts={}
+    for module in collection['modules']:
+        for entry in module['exports']:
+            source=entry.get('sourceManifest',{})
+            if not isinstance(source,dict): fail('INVALID_FORMAT','effect source provenance')
+            declared=source.get('effectManifest')
+            build=source.get('build')
+            derived=effect_manifest_from_build(build,entry['program']) if build is not None else None
+            if declared is not None:
+                validate_effect_manifest(entry['program'],declared)
+                if derived is not None and declared!=derived: fail('INCOMPATIBLE_BUNDLE','effect provenance conflict')
+            selected=declared if declared is not None else derived
+            if selected is None:
+                validate_effect_manifest(entry['program'],{'format':'0.1','effects':[]})
+                continue
+            for item in selected['effects']:
+                previous=contracts.get(item['symbol'])
+                if previous is not None and previous!=item: fail('INCOMPATIBLE_BUNDLE','project effect conflict')
+                contracts[item['symbol']]=item
+            if selected['effects']: entries[module['name']+'::'+entry['name']]=selected
+    return entries, {'format':'0.1','effects':[contracts[name] for name in sorted(contracts)]}

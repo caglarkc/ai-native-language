@@ -20,22 +20,9 @@ def emit_java_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();contracts={}
-    from .java_build_v02 import effect_manifest_from_build
-    for module in collection['modules']:
-        for entry in module['exports']:
-            source_manifest=entry.get('sourceManifest',{});build=source_manifest.get('build') if isinstance(source_manifest,dict) else None
-            if build is not None:
-                for item in effect_manifest_from_build(build,entry['program'])['effects']:
-                    if item['symbol'] in contracts and contracts[item['symbol']]!=item: fail('INCOMPATIBLE_BUNDLE','Java project effect conflict')
-                    contracts[item['symbol']]=item
-            else:
-                pending=[entry['program']['instructions']]
-                while pending:
-                    node=pending.pop()
-                    if isinstance(node,dict):
-                        if node.get('op')=='effectCall': fail('UNSUPPORTED_FEATURE','Java project effect provenance required')
-                        pending.extend(node.values())
-                    elif isinstance(node,list): pending.extend(node)
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    contracts={item['symbol']:item for item in effect_union['effects']}
     if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Java project effect initializers')
     effect_manifest={'format':'0.1','effects':[contracts[name] for name in sorted(contracts)]} if contracts else None
     for module in collection['modules']:

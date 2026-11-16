@@ -15,23 +15,9 @@ def emit_python_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     manifest,_=decode_initial_state(collection['state']);names={};parts=[];contracts={}
-    from .java_build_v02 import effect_manifest_from_build
-    for module in collection['modules']:
-        for entry in module['exports']:
-            source=entry.get('sourceManifest',{});build=source.get('build') if isinstance(source,dict) else None
-            if build is not None:
-                effect=effect_manifest_from_build(build,entry['program'])
-                for item in effect['effects']:
-                    if item['symbol'] in contracts and contracts[item['symbol']]!=item: fail('INCOMPATIBLE_BUNDLE','Python project effect conflict')
-                    contracts[item['symbol']]=item
-            else:
-                pending=[entry['program']['instructions']]
-                while pending:
-                    node=pending.pop()
-                    if isinstance(node,dict):
-                        if node.get('op')=='effectCall': fail('UNSUPPORTED_FEATURE','Python project effect provenance required')
-                        pending.extend(node.values())
-                    elif isinstance(node,list): pending.extend(node)
+    from .effects_v02 import project_effect_manifests
+    effect_entries,effect_union=project_effect_manifests(collection)
+    contracts={item['symbol']:item for item in effect_union['effects']}
     if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Python project effect initializers')
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     for module in collection['modules']:
@@ -40,9 +26,7 @@ def emit_python_project(collection):
             if public in names.values(): fail('CONFLICT','public entry name collision')
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
-            build=source_manifest.get('build') if isinstance(source_manifest,dict) else None
-            effect=effect_manifest_from_build(build,entry['program']) if build is not None else None
-            if effect is not None and not effect['effects']: effect=None
+            effect=effect_entries.get(module['name']+'::'+entry['name'])
             source=emit_python(entry['program'],global_manifest=manifest,effect_manifest=effect,_owned_aggregate=owned)
             parts.extend(['_namespace={"__name__":"generated_p_entry"}', 'exec('+repr(source)+', _namespace)', '_entry_'+public+'=_namespace["run"]'])
             names[module['name']+'::'+entry['name']]=public
