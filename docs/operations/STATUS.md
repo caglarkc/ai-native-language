@@ -2703,3 +2703,5 @@ C/C++ now generate stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities a
 Kotlin and C# now emit stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and corresponding non-enumerable Symbol prototype properties. Example source generated; local compilers were unavailable, so parsing and execution remain unverified. Descriptor mutation and general coercion remain incomplete.
 
 PHP now emits stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and corresponding non-enumerable Symbol prototype properties. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Descriptor mutation and general coercion remain incomplete.
+
+Lua and R now emit stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and corresponding non-enumerable Symbol prototype properties. Example source generated; local runtimes were unavailable, so parsing and execution remain unverified. Descriptor mutation and general coercion remain incomplete.
