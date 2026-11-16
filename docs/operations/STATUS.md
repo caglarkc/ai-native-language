@@ -3041,3 +3041,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust Reflect.apply runtime source now includes bounded ECMAScript-style string length conversion with explicit decimal/radix syntax. Shared callback/throw project guard and absent Rust compiler prevent compilation or execution; comprehensive verification and function-object coercion remain open.
 
 - P/JS Reflect.apply now accepts backed callable argument-list objects when length and each accessed index are own properties, preserving callable receiver identity for getters. Missing properties reject explicitly because Function.prototype remains unmodeled. One zero-length callable-list shared-project smoke passed in P/Node; other targets remain unsupported.
+
+- Java, Go and Ruby Reflect.apply now read backed callable argument-list own properties with receiver identity; missing properties reject pending Function.prototype support. One zero-length callable-list project smoke passed on each; broader validation remains deferred.
