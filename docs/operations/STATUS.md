@@ -4564,3 +4564,5 @@ Rust source now generates an early Date constructor descriptor and reuses its bu
 PHP source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; PHP parsing, execution, deletion behavior and remaining target changes are unverified.
 
 Lua source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; parsing, local-variable limits, execution, deletion behavior and remaining target changes are unverified.
+
+R source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; R parsing, execution and deletion behavior remain unverified.
