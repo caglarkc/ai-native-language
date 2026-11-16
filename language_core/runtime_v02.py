@@ -318,6 +318,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsSuperForward':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSuperPrepare':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSuperConstructSpread':
+                record(op,('op','id','constructor','args'))
+                if resolve(scope,op['constructor'])!=Type('dynamic') or resolve(scope,op['args'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript spread super arguments')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsSuperGet','jsSuperSet'):
                 record(op,('op','id','home','receiver','key','value') if kind=='jsSuperSet' else ('op','id','home','receiver','key'))
                 if resolve(scope,op['home'])!=Type('jsobject') or resolve(scope,op['receiver'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or kind=='jsSuperSet' and resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript super property operands')
@@ -1007,6 +1013,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsClassNew': scope[op['id']]=heap.js_class_new(scope[op['constructor']],scope[op['base']])
                 elif kind=='jsClassThis': scope[op['id']]=heap.js_class_this()
                 elif kind=='jsSuperForward': scope[op['id']]=heap.js_super_forward()
+                elif kind=='jsSuperPrepare': scope[op['id']]=heap.js_super_prepare()
+                elif kind=='jsSuperConstructSpread': scope[op['id']]=heap.js_super_construct_spread(scope[op['constructor']],scope[op['args']])
                 elif kind=='jsSuperGet': scope[op['id']]=heap.js_super_get(scope[op['home']],scope[op['receiver']],scope[op['key']])
                 elif kind=='jsSuperSet': scope[op['id']]=heap.js_super_set(scope[op['home']],scope[op['receiver']],scope[op['key']],scope[op['value']])
                 elif kind=='jsSuperConstruct': scope[op['id']]=heap.js_super_construct([scope[x] for x in op['args']])

@@ -743,15 +743,32 @@ class Heap:
         if value is None: raise VMThrow('javascript.ReferenceError')
         return value
 
-    def js_super_construct(self,args):
+    def js_super_prepare(self):
         if not self._js_class_frames or self._js_active_function!=self._js_class_frames[-1]['function']: fail('UNSUPPORTED_FEATURE','super outside constructor frame')
         frame=self._js_class_frames[-1]
         if not frame['derived']: fail('UNSUPPORTED_FEATURE','super in base constructor')
-        super_constructor=self.js_object_get_prototype(self._js_function_own_backing(frame['function']))
-        value=self.js_construct(super_constructor,args,new_target=frame['new_target'])
+        return self.js_object_get_prototype(self._js_function_own_backing(frame['function']))
+
+    def js_super_construct_prepared(self,constructor,args):
+        if not self._js_class_frames or self._js_active_function!=self._js_class_frames[-1]['function']: fail('UNSUPPORTED_FEATURE','super outside constructor frame')
+        frame=self._js_class_frames[-1]
+        if not frame['derived']: fail('UNSUPPORTED_FEATURE','super in base constructor')
+        value=self.js_construct(constructor,args,new_target=frame['new_target'])
         if frame['this'] is not None: raise VMThrow('javascript.ReferenceError')
         frame['this']=value
         return value
+
+    def js_super_construct(self,args):
+        return self.js_super_construct_prepared(self.js_super_prepare(),args)
+
+    def js_super_construct_spread(self,constructor,args):
+        kind,ref=self._js_value(args)
+        if kind!='jsobject' or not self._js_object(ref).get('array_exotic'): fail('INVALID_PROGRAM','JavaScript spread argument array')
+        key=lambda name:DynamicValue(Type('text'),Text.from_string(name))
+        length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),args))
+        if length>65536: fail('RESOURCE_LIMIT','JavaScript spread argument limit')
+        values=[self.js_object_get_property_receiver(ref,key(str(index)),args) for index in range(length)]
+        return self.js_super_construct_prepared(constructor,values)
 
     def js_super_forward(self):
         if not self._js_class_frames or self._js_active_function!=self._js_class_frames[-1]['function']: fail('UNSUPPORTED_FEATURE','super outside constructor frame')

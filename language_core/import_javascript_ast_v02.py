@@ -1099,7 +1099,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     part=pending_default.pop()
                     if isinstance(part,list): pending_default.extend(part);continue
                     if not isinstance(part,dict): continue
-                    if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript default parameter function')
+                    if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
+                        if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('params') or part.get('async') or part.get('generator'): fail('UNSUPPORTED_FEATURE','nested JavaScript default parameter function')
+                        check=[part.get('body')]
+                        while check:
+                            element=check.pop()
+                            if isinstance(element,list): check.extend(element);continue
+                            if not isinstance(element,dict): continue
+                            if element.get('type') in ('Identifier','ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','capturing JavaScript parameter default function')
+                            check.extend(element.values())
+                        continue
                     pending_default.extend(part.values())
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
@@ -1221,7 +1230,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for group in param_bindings[position:]:
                             for name in group: default_scope[name]=(None,'param:tdz')
                         if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
-                        value,kind=expression(default,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
+                        default_value=dict(default,_inferredName=param['name']) if default.get('type')=='ArrowFunctionExpression' else default
+                        value,kind=expression(default_value,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                         blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
                     if fields is not None:
@@ -1456,11 +1466,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node.get('_forwardSuper'):
                 out=ident();region.append({'op':'jsSuperForward','id':out});fields,field_scope=class_field_frames.get(scope['@this'][0],([],{}));emit_instance_fields(fields,region,field_scope,depth+1);return out,'dynamic'
             args=node.get('arguments',[])
-            if len(args)>64 or any(arg.get('type')=='SpreadElement' for arg in args): fail('UNSUPPORTED_FEATURE','JavaScript super spread arguments')
-            values=[]
-            for arg in args:
-                value,kind=expression(arg,region,scope,depth+1);values.append(dynamic_value(value,kind,region))
-            out=ident();region.append({'op':'jsSuperConstruct','id':out,'args':values});fields,field_scope=class_field_frames.get(scope['@this'][0],([],{}));emit_instance_fields(fields,region,field_scope,depth+1);return out,'dynamic'
+            if len(args)>1000: fail('RESOURCE_LIMIT','JavaScript super arguments')
+            # GetSuperConstructor precedes every argument evaluation, including
+            # expressions that mutate the active constructor's prototype.
+            parent=ident();region.append({'op':'jsSuperPrepare','id':parent})
+            array_node={'type':'ArrayExpression','elements':args};dynamic_literal_ids.add(id(array_node));array,kind=expression(array_node,region,scope,depth+1);array=dynamic_value(array,kind,region)
+            out=ident();region.append({'op':'jsSuperConstructSpread','id':out,'constructor':parent,'args':array});fields,field_scope=class_field_frames.get(scope['@this'][0],([],{}));emit_instance_fields(fields,region,field_scope,depth+1);return out,'dynamic'
         if k=='MetaProperty' and node.get('meta',{}).get('name')=='new' and node.get('property',{}).get('name')=='target':
             if '@newtarget' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript new.target binding')
             return scope['@newtarget']
