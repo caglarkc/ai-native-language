@@ -4280,3 +4280,5 @@ Ruby now emits experimental `jsDateConstructor`/`jsConstruct` and provides `boot
 Dart now emits experimental `jsDateConstructor`/`jsConstruct` and provides `bootstrapJSGlobalThisWithDate` for shared projects. Focused generated-Dart checks covered Date text construction, shared global replacement/TypeError and user constructor prototype identity. Complete Date constructor/static/clock and general realm semantics remain open.
 
 Kotlin now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. No compiler is available; tree-sitter reported pre-existing errors elsewhere in generated source but none at the new constructor line. Typechecking, execution, project bootstrap and shared realm semantics remain unverified.
+
+C# now generates experimental `jsDateConstructor`/`jsConstruct` and `BootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime is available, so typechecking, user-constructor and shared bootstrap behavior remain unverified.
