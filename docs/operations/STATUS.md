@@ -2765,3 +2765,5 @@ C/C++ now perform inherited Symbol.toStringTag lookup for Object.prototype.toStr
 Kotlin and C# now generate inherited Symbol.toStringTag lookup for Object.prototype.toString through their accessor paths. Representative sources generated and Python syntax checks passed; target compilation and behavior remain unverified. Function-object and unmodeled intrinsic cases still reject.
 
 PHP, Lua and R now generate inherited Symbol.toStringTag lookup for Object.prototype.toString through their accessor paths and retain UTF-16 units. Representative sources generated and Python syntax checks passed; target execution remains unverified. Function-object and unmodeled intrinsic cases still reject.
+
+Rust now generates inherited Symbol.toStringTag lookup for Object.prototype.toString, releasing heap borrows before invoking an accessor. Both direct builtin and function-call dispatch use the helper. Representative source generated and Python syntax checked; Rust compilation and behavior remain unverified. Function-object and unmodeled intrinsic cases still reject.
