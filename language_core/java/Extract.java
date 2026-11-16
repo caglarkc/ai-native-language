@@ -43,7 +43,6 @@ class Extract {
   static Object initializer(TreePath path, Element currentClass, int depth) {
     if(depth>64) throw new IllegalArgumentException("initializer depth");
     Tree t=path.getLeaf(); String resultType=trees.getTypeMirror(path).toString();
-    if(resultType.equals("float")) throw new IllegalArgumentException("float static initializer");
     if(t instanceof LiteralTree literal && (literal.getValue() instanceof Number || literal.getValue() instanceof Boolean)) return literal.getValue();
     if(t instanceof IdentifierTree) {
       Element target=trees.getElement(path);
@@ -56,6 +55,7 @@ class Extract {
       if(unary.getKind()==Tree.Kind.LOGICAL_COMPLEMENT && operand instanceof Boolean b) return !b;
       if(!(operand instanceof Number)) throw new IllegalArgumentException("initializer unary");
       if(resultType.equals("double")) { double v=((Number)operand).doubleValue(); return switch(unary.getKind()) { case UNARY_PLUS -> v; case UNARY_MINUS -> -v; default -> throw new IllegalArgumentException("initializer floating unary"); }; }
+      if(resultType.equals("float")) { float v=((Number)operand).floatValue(); return switch(unary.getKind()) { case UNARY_PLUS -> v; case UNARY_MINUS -> -v; default -> throw new IllegalArgumentException("initializer float unary"); }; }
       long v=((Number)operand).longValue(); long result=switch(unary.getKind()) { case UNARY_PLUS -> v; case UNARY_MINUS -> -v; case BITWISE_COMPLEMENT -> ~v; default -> throw new IllegalArgumentException("initializer unary"); };
       return resultType.equals("int") ? Integer.valueOf((int)result) : Long.valueOf(result);
     }
@@ -67,6 +67,7 @@ class Extract {
       if(left instanceof Boolean a && right instanceof Boolean b) return switch(binary.getKind()) {
         case CONDITIONAL_AND, AND -> a && b; case CONDITIONAL_OR, OR -> a || b; case XOR -> a ^ b; case EQUAL_TO -> a == b; case NOT_EQUAL_TO -> a != b; default -> throw new IllegalArgumentException("initializer boolean"); };
       if(!(left instanceof Number) || !(right instanceof Number)) throw new IllegalArgumentException("initializer operands");
+      if(!(left instanceof Double) && !(right instanceof Double) && (left instanceof Float || right instanceof Float)) { float a=((Number)left).floatValue(), b=((Number)right).floatValue(); if(resultType.equals("boolean")) return switch(binary.getKind()) { case EQUAL_TO -> a==b; case NOT_EQUAL_TO -> a!=b; case LESS_THAN -> a<b; case LESS_THAN_EQUAL -> a<=b; case GREATER_THAN -> a>b; case GREATER_THAN_EQUAL -> a>=b; default -> throw new IllegalArgumentException("initializer float comparison"); }; if(!resultType.equals("float")) throw new IllegalArgumentException("initializer float result"); return switch(binary.getKind()) { case PLUS -> a+b; case MINUS -> a-b; case MULTIPLY -> a*b; case DIVIDE -> a/b; case REMAINDER -> a%b; default -> throw new IllegalArgumentException("initializer float arithmetic"); }; }
       if(left instanceof Double || right instanceof Double) { double a=((Number)left).doubleValue(), b=((Number)right).doubleValue(); if(resultType.equals("boolean")) return switch(binary.getKind()) { case EQUAL_TO -> a==b; case NOT_EQUAL_TO -> a!=b; case LESS_THAN -> a<b; case LESS_THAN_EQUAL -> a<=b; case GREATER_THAN -> a>b; case GREATER_THAN_EQUAL -> a>=b; default -> throw new IllegalArgumentException("initializer floating comparison"); }; if(!resultType.equals("double")) throw new IllegalArgumentException("initializer floating result"); return switch(binary.getKind()) { case PLUS -> a+b; case MINUS -> a-b; case MULTIPLY -> a*b; case DIVIDE -> a/b; case REMAINDER -> a%b; default -> throw new IllegalArgumentException("initializer floating arithmetic"); }; }
       long a=((Number)left).longValue(), b=((Number)right).longValue();
       if(resultType.equals("boolean")) return switch(binary.getKind()) {
@@ -758,11 +759,12 @@ class Extract {
         for(Tree member:sourceClass.getMembers()) {
           if(member instanceof VariableTree field) {
             Set<Modifier> mods=field.getModifiers().getFlags(); if(!mods.contains(Modifier.STATIC) && objectTopClasses.contains(sourceClass)) continue; if(!mods.contains(Modifier.STATIC) || mods.contains(Modifier.FINAL) || mods.contains(Modifier.VOLATILE) || !field.getModifiers().getAnnotations().isEmpty()) throw new IllegalArgumentException("static field form");
-            TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean","double").contains(ft)) throw new IllegalArgumentException("static field type");
-            Object value; if(ft.equals("boolean")) value=Boolean.FALSE; else if(ft.equals("double")) value=Double.valueOf(0.0); else value=Long.valueOf(0);
+            TreePath fp=new TreePath(classPath,field);Element element=trees.getElement(fp);String ft=element.asType().toString();if(!Set.of("int","long","boolean","double","float").contains(ft)) throw new IllegalArgumentException("static field type");
+            Object value; if(ft.equals("boolean")) value=Boolean.FALSE; else if(ft.equals("double")) value=Double.valueOf(0.0); else if(ft.equals("float")) value=Float.valueOf(0.0f); else value=Long.valueOf(0);
             if(field.getInitializer()!=null) value=initializer(new TreePath(fp,field.getInitializer()),element.getEnclosingElement(),0);
             if(ft.equals("boolean") && !(value instanceof Boolean) || !ft.equals("boolean") && !(value instanceof Number)) throw new IllegalArgumentException("static field initializer type");
             if(ft.equals("double")) value=Double.valueOf(((Number)value).doubleValue());
+            if(ft.equals("float")) value=Float.valueOf(((Number)value).floatValue());
             String name=element.getEnclosingElement().toString()+"::"+element.getSimpleName();staticFields.put(element,name);initializerValues.put(element,value);orderedGlobals.add(element);
           } else if(member instanceof BlockTree block && block.isStatic()) {
             TreePath bp=new TreePath(classPath,block);
@@ -770,12 +772,12 @@ class Extract {
               if(!(statement instanceof ExpressionStatementTree es) || !(es.getExpression() instanceof AssignmentTree assignment) || !(assignment.getVariable() instanceof IdentifierTree)) throw new IllegalArgumentException("static initializer statement");
               TreePath ep=new TreePath(bp,es);TreePath ap=new TreePath(ep,assignment);TreePath target=new TreePath(ap,assignment.getVariable());TreePath value=new TreePath(ap,assignment.getExpression());Element element=trees.getElement(target);
               if(element==null || !element.getEnclosingElement().equals(current) || !initializerValues.containsKey(element) || !exactOrWiden(value,type(target))) throw new IllegalArgumentException("static initializer binding");
-              Object updated=initializer(value,current,0);if(type(target).equals("double")) updated=Double.valueOf(((Number)updated).doubleValue());initializerValues.put(element,updated);
+              Object updated=initializer(value,current,0);if(type(target).equals("double")) updated=Double.valueOf(((Number)updated).doubleValue());if(type(target).equals("float")) updated=Float.valueOf(((Number)updated).floatValue());initializerValues.put(element,updated);
             }
           }
         }
       }
-      for(Element element:orderedGlobals) { Object value=initializerValues.get(element);String initial=element.asType().toString().equals("double") ? String.format("%016x",Double.doubleToRawLongBits(((Number)value).doubleValue())) : value.toString();globals.add("{\"name\":"+q(staticFields.get(element))+",\"type\":"+q(element.asType().toString())+",\"initial\":"+q(initial)+"}"); }
+      for(Element element:orderedGlobals) { Object value=initializerValues.get(element);String initial=Set.of("double","float").contains(element.asType().toString()) ? String.format("%016x",Double.doubleToRawLongBits(((Number)value).doubleValue())) : value.toString();globals.add("{\"name\":"+q(staticFields.get(element))+",\"type\":"+q(element.asType().toString())+",\"initial\":"+q(initial)+"}"); }
       StringJoiner classes=new StringJoiner(",","[","]");
       if(extended) for(CompilationUnitTree sourceUnit:units) {
         ClassTree sourceClass=(ClassTree)sourceUnit.getTypeDecls().get(0);TreePath sourcePath=TreePath.getPath(sourceUnit,sourceClass);
