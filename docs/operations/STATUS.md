@@ -4468,3 +4468,5 @@ Rust source now generates Date.prototype parent replacement, modeled enumerable 
 Rust Date constructor source generation now uses a field initializer for the Date.parse function tag. This repairs a concrete generated Rust syntax error; Rust compilation and execution remain unverified because rustc is unavailable. Shared callback and structured exception combinations remain explicitly rejected: the runtime and project host/initializer error ABIs are not yet uniformly connected.
 
 Rust shared project generation now selects the runtime's PError ABI for host helper return types and initializers even without startup entries, preserving structured errors across those boundaries. Callback/structured exception combinations remain guarded; cross-entry profile unification and the callback dispatch path are not yet established. Generated Rust and host ABI compatibility are unverified without rustc.
+
+Two further Rust Date intrinsic Dynamic field initializers were corrected in generated source. Rust compiler validation remains outstanding.
