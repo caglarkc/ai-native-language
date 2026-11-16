@@ -3650,3 +3650,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart scalar switch-expression guards now support literal OR patterns. A failed guard skips the rest of that arm's alternatives, preserving one guard evaluation per matched arm. Basic P checks covered either alternative and a false guard; guarded wildcard, bindings, native Dart and target parity remain open.
 
 - Closed C# scalar switch expressions now support Boolean guards on literal/OR and discard patterns, with guard evaluation after pattern match and no repeated guard on remaining OR alternatives. Basic P checks covered two alternatives and false fallback. Bindings, complex patterns, native C# and target parity remain open.
+
+- Closed C# scalar switch statements now accept Boolean guards on literal/OR patterns, with guard evaluation after matching and guard failure skipping the remainder of that pattern. Basic P checks covered either alternative and false fallback. Duplicate guarded labels, binding patterns, native C# and target parity remain restricted or unverified.

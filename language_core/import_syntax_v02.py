@@ -1860,24 +1860,37 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 sections=children(body)
                 for section_index,section in enumerate(sections):
                     if section['type']!='switch_section': fail('UNSUPPORTED_FEATURE','C# CFG switch section')
-                    members=children(section);patterns=[x for x in members if x['type']=='constant_pattern'];statements=[x for x in members if x['type']!='constant_pattern']
+                    members=children(section);patterns=[x for x in members if x['type'] in ('constant_pattern','or_pattern')];guards=[x for x in members if x['type']=='when_clause'];statements=[x for x in members if x['type'] not in ('constant_pattern','or_pattern','when_clause')]
+                    if len(guards)>1: fail('UNSUPPORTED_FEATURE','C# CFG switch guard')
+                    guard_nodes=children(guards[0]) if guards else []
+                    if guards and len(guard_nodes)!=1: fail('UNSUPPORTED_FEATURE','C# CFG switch guard')
+                    guard=guard_nodes[0] if guard_nodes else None
                     if not statements and section_index+1==len(sections) or statements and statements[-1]['type'] not in ('break_statement','continue_statement','return_statement'): fail('UNSUPPORTED_FEATURE','C# CFG switch termination')
                     wrapped={'kind':'sequence','items':[convert(part,depth+1,True) for part in statements]}
                     if not patterns:
-                        if default_seen or not re.match(r'default\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG switch default')
+                        if default_seen or guard is not None or not re.match(r'default\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG switch default')
                         default_seen=True;cases.append({'condition':None,'body':wrapped});continue
                     if re.search(r'\bdefault\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG mixed default')
-                    for index,pattern in enumerate(patterns):
+                    def pattern_labels(pattern):
+                        if pattern['type']=='or_pattern':
+                            values=pattern_labels(field(pattern,'left'))+pattern_labels(field(pattern,'right'))
+                            if not re.fullmatch(r'\s*'+r'\s+or\s+'.join(re.escape(text(value)) for value in values)+r'\s*',text(pattern)): fail('UNSUPPORTED_FEATURE','C# CFG switch compound pattern')
+                            return values
                         labels=children(pattern)
-                        if len(labels)!=1: fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
-                        raw_label=text(labels[0])
-                        if labels[0]['type']=='boolean_literal' and raw_label in ('true','false'): value=raw_label;label_kind='bool'
-                        elif labels[0]['type'] in ('integer_literal','prefix_unary_expression') and len(raw_label)<=11 and re.fullmatch(r'-?(?:0|[1-9][0-9]*)',raw_label): value=int(raw_label);label_kind='i32'
+                        if pattern['type']!='constant_pattern' or len(labels)!=1: fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
+                        return labels
+                    labels=[label for pattern in patterns for label in pattern_labels(pattern)];group_end=len(cases)+len(labels)-1
+                    for index,label in enumerate(labels):
+                        raw_label=text(label)
+                        if label['type']=='boolean_literal' and raw_label in ('true','false'): value=raw_label;label_kind='bool'
+                        elif label['type'] in ('integer_literal','prefix_unary_expression') and len(raw_label)<=11 and re.fullmatch(r'-?(?:0|[1-9][0-9]*)',raw_label): value=int(raw_label);label_kind='i32'
                         else: fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
                         if case_kind is not None and case_kind!=label_kind: fail('UNSUPPORTED_FEATURE','C# CFG mixed switch types')
                         case_kind=label_kind
                         if value in seen: fail('UNSUPPORTED_FEATURE','C# CFG duplicate case')
-                        seen.add(value);cases.append({'condition':{'synthetic':'switchEq','name':name,'case':labels[0],'kind':label_kind},'body':wrapped if index+1==len(patterns) else {'kind':'sequence','items':[]}})
+                        seen.add(value);record={'condition':{'synthetic':'switchEq','name':name,'case':label,'kind':label_kind},'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}}
+                        if guard is not None: record['guard']=guard;record['guardGroupEnd']=group_end
+                        cases.append(record)
                 return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'value'),'kind':case_kind}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
