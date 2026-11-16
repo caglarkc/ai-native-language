@@ -102,7 +102,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 fail('UNSUPPORTED_FEATURE','JavaScript mutable intrinsic binding requires realm lookup')
             if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Object' and global_bindings.get('Object',{}).get('scriptIntrinsic'):
                 prop=item.get('property',{});name=prop.get('value') if item.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not item.get('computed') and prop.get('type')=='Identifier' else None
-                if name in {'assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values'}:
+                if isinstance(name,str) and name in {'assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values'}:
                     fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
@@ -433,7 +433,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
         if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('caller','__proto__'):
             units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return dynamic_value(key,'text',region)
-        if node.get('computed') and raw is None:
+        if node.get('computed') and not (isinstance(raw,str) and raw in ('caller','__proto__')):
             value,kind=expression(prop,region,scope,depth+1)
             value=dynamic_value(value,kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
