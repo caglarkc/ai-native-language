@@ -596,7 +596,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('String', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('String', 'String.fromCharCode', 'String.fromCodePoint', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -853,6 +853,8 @@ class Heap:
             metadata['Function.prototype.hasInstance']=('[Symbol.hasInstance]',1)
             metadata['global.Array.isArray']=('isArray',1);metadata['global.Array.from']=('from',1);metadata['global.Array.of']=('of',0);metadata['Array.species']=('get [Symbol.species]',0)
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
+            metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1)
+            metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
             metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
@@ -900,7 +902,7 @@ class Heap:
             fail('UNSUPPORTED_FEATURE','JavaScript Symbol static intrinsic not modeled')
         if obj.get('array_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('fromAsync',)}:
             fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic not modeled')
-        if obj.get('string_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('fromCharCode','fromCodePoint','raw')}:
+        if obj.get('string_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('raw',)}:
             fail('UNSUPPORTED_FEATURE','JavaScript String static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
@@ -1063,7 +1065,22 @@ class Heap:
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
         if name=='global.String': return self.js_string_call(args)
-        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd'):
+        if name in ('global.String.fromCharCode','global.String.fromCodePoint'):
+            units=[]
+            for arg in args:
+                number=self.js_to_number(arg).to_float()
+                if name=='global.String.fromCharCode':
+                    unit=0 if not math.isfinite(number) or number==0 else math.trunc(number)%65536
+                    units.append(unit)
+                else:
+                    if not math.isfinite(number) or number<0 or number>0x10ffff or number!=math.trunc(number): raise VMThrow('javascript.RangeError')
+                    point=int(number)
+                    if point<0x10000: units.append(point)
+                    else:
+                        point-=0x10000;units.extend((0xd800+(point>>10),0xdc00+(point&1023)))
+                if len(units)>1000000: fail('RESOURCE_LIMIT','JavaScript String code point output')
+            return DynamicValue(Type('text'),Text(tuple(units)))
+        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd','String.prototype.trim','String.prototype.trimStart','String.prototype.trimEnd','String.prototype.codePointAt','String.prototype.charCodeAt'):
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
             text=self.js_primitive_to_string(self.js_to_primitive(receiver,'string'));units=text.units;length=len(units)
             undefined=DynamicValue(Type('jsundefined'),None);method=name.rsplit('.',1)[1]
@@ -1104,6 +1121,22 @@ class Heap:
                 source=''.join(map(chr,units));pattern=''.join(map(chr,needle))
                 found=source.find(pattern,position) if method=='indexOf' else source.rfind(pattern,0,min(length,position+len(needle)))
                 return DynamicValue(Type('i32'),found)
+            if method in ('trim','trimStart','trimEnd'):
+                def whitespace(unit): return 9<=unit<=13 or unit in (32,160,5760,8232,8233,8239,8287,12288,65279) or 8192<=unit<=8202
+                start=0;end=length
+                if method!='trimEnd':
+                    while start<end and whitespace(units[start]): start+=1
+                if method!='trimStart':
+                    while end>start and whitespace(units[end-1]): end-=1
+                return DynamicValue(Type('text'),Text(units[start:end]))
+            if method in ('codePointAt','charCodeAt'):
+                index=integer(args[0] if args else undefined)
+                if index<0 or index>=length: return DynamicValue(Type('f64'),Float64(0x7ff8000000000000)) if method=='charCodeAt' else undefined
+                first=units[index]
+                if method=='charCodeAt': return DynamicValue(Type('i32'),first)
+                if 0xd800<=first<=0xdbff and index+1<length and 0xdc00<=units[index+1]<=0xdfff:
+                    first=0x10000+((first-0xd800)<<10)+(units[index+1]-0xdc00)
+                return DynamicValue(Type('i32'),first)
             if method in ('charAt','at'):
                 index=integer(args[0] if args else undefined)
                 if method=='at' and index<0: index+=length
@@ -2624,7 +2657,7 @@ class Heap:
         prototype=self._js_primitive_prototype('String')
         backing=self.js_object_new();self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,self.js_function_default_prototype());self._js_object(backing)['string_static_pending']=True
-        for key,value,writable,configurable in (('name',DynamicValue(Type('text'),Text.from_string('String')),False,True),('length',DynamicValue(Type('i32'),1),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
+        for key,value,writable,configurable in (('name',DynamicValue(Type('text'),Text.from_string('String')),False,True),('length',DynamicValue(Type('i32'),1),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False),('fromCharCode',self.js_intrinsic_callable('String.fromCharCode'),True,True),('fromCodePoint',self.js_intrinsic_callable('String.fromCodePoint'),True,True)):
             self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
         return function
 
@@ -2650,6 +2683,11 @@ class Heap:
                 for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd'):
                     text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
                     self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
+                for method in ('trim','trimStart','trimEnd','codePointAt','charCodeAt'):
+                    text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
+                    self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
+                for alias,target in (('trimLeft','trimStart'),('trimRight','trimEnd')):
+                    text_key=Text.from_string(alias).units;p['properties'][text_key]=p['properties'][Text.from_string(target).units];p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
                 constructor_key=Text.from_string('constructor').units;p['properties'][constructor_key]=self.js_intrinsic_callable('String');p['data_descriptors'][constructor_key]=(True,False,True);p['non_enumerable'].add(constructor_key);self._dict_key_units+=len(constructor_key)
                 length_key=Text.from_string('length').units;p['properties'][length_key]=DynamicValue(Type('i32'),0);p['data_descriptors'][length_key]=(False,False,False);p['non_enumerable'].add(length_key);self._dict_key_units+=len(length_key)
                 if self._dict_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript symbol property limit')
@@ -3365,7 +3403,7 @@ class Heap:
         obj=self._js_object(ref)
         if all_keys:
             if obj.get('array_static_pending') and Text.from_string('fromAsync').units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic enumeration')
-            if obj.get('string_static_pending') and any(Text.from_string(name).units not in obj['properties'] for name in ('fromCharCode','fromCodePoint','raw')): fail('UNSUPPORTED_FEATURE','JavaScript String static intrinsic enumeration')
+            if obj.get('string_static_pending') and any(Text.from_string(name).units not in obj['properties'] for name in ('raw',)): fail('UNSUPPORTED_FEATURE','JavaScript String static intrinsic enumeration')
             for name in self._JS_OBJECT_STATIC_NAMES+self._JS_SYMBOL_UNMODELED_STATIC_NAMES:
                 key=Text.from_string(name)
                 if key.units not in obj['properties']: self._js_reject_missing_object_static(ref,key)

@@ -42,6 +42,23 @@ def read_bounded(path):
     if len(data)>MAX_PACKAGE: raise CoreError('RESOURCE_LIMIT','input too large')
     return data
 
+def read_javascript_graph_sources(manifest,root_path):
+    if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list) or not 1<=len(manifest['sources'])<=100:
+        raise CoreError('INVALID_FORMAT','JavaScript graph manifest')
+    root=Path(root_path).resolve(strict=True)
+    if not root.is_dir(): raise CoreError('INVALID_FORMAT','JavaScript graph source root')
+    sources={};total=0
+    for record in manifest['sources']:
+        if not isinstance(record,dict) or not isinstance(record.get('path'),str): raise CoreError('INVALID_FORMAT','JavaScript source record')
+        name=record['path']
+        if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
+        path=(root/name).resolve(strict=True)
+        if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
+        raw=read_bounded(path);total+=len(raw)
+        if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
+        sources[name]=raw
+    return sources
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description='Experimental 0.1 language core')
     sub=parser.add_subparsers(dest='command',required=True)
@@ -103,19 +120,7 @@ def main(argv=None):
             elif args.command in ('import-javascript-graph-v02','import-javascript-graph-collection-v02'):
                 from .import_javascript_graph_v02 import import_javascript_graph, import_javascript_graph_collection
                 manifest=parse(read_bounded(args.manifest))
-                if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list) or not 1<=len(manifest['sources'])<=100: raise CoreError('INVALID_FORMAT','JavaScript graph manifest')
-                root=Path(args.root).resolve(strict=True)
-                if not root.is_dir(): raise CoreError('INVALID_FORMAT','JavaScript graph source root')
-                sources={};total=0
-                for record in manifest['sources']:
-                    if not isinstance(record,dict) or not isinstance(record.get('path'),str): raise CoreError('INVALID_FORMAT','JavaScript source record')
-                    name=record['path']
-                    if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
-                    path=(root/name).resolve(strict=True)
-                    if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
-                    raw=read_bounded(path);total+=len(raw)
-                    if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
-                    sources[name]=raw
+                sources=read_javascript_graph_sources(manifest,args.root)
                 if args.command=='import-javascript-graph-v02':
                     result=canonical(import_javascript_graph(manifest,sources)['program'])
                 else:
@@ -138,18 +143,7 @@ def main(argv=None):
                 if len(entries)!=1: raise CoreError('UNRESOLVED_BINDING','public entry')
                 manifest=entries[0].get('sourceManifest')
                 if not isinstance(manifest,dict) or not {'format','entryModule','entry','sources','signatures'}<=set(manifest) or not isinstance(manifest['sources'],list) or not 1<=len(manifest['sources'])<=100: raise CoreError('UNSUPPORTED_FEATURE','JavaScript source manifest required')
-                root=Path(args.root).resolve(strict=True)
-                if not root.is_dir(): raise CoreError('INVALID_FORMAT','JavaScript graph source root')
-                sources={};total=0
-                for record in manifest['sources']:
-                    if not isinstance(record,dict) or not isinstance(record.get('path'),str): raise CoreError('INVALID_FORMAT','JavaScript source record')
-                    name=record['path']
-                    if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
-                    path=(root/name).resolve(strict=True)
-                    if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
-                    raw=read_bounded(path);total+=len(raw)
-                    if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
-                    sources[name]=raw
+                sources=read_javascript_graph_sources(manifest,args.root)
                 project.verify_sources(args.module,args.entry,sources)
                 result=canonical({'status':'source-hashes-verified','module':args.module,'entry':args.entry,'sourceManifestHash':entries[0]['sourceManifestHash']})
             elif args.command=='import-java-graph-v02':

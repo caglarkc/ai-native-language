@@ -451,6 +451,33 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if defer: return value,True
             key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
+    def prepare_static_block(items,outer_scope):
+        names=[]
+        for item in items:
+            if item.get('type')=='VariableDeclaration' and item.get('kind')=='var':
+                for declaration in item.get('declarations',[]):
+                    target=declaration.get('id',{})
+                    if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript static var pattern')
+                    name=target['name']
+                    if name not in names: names.append(name)
+            else:
+                pending=[item]
+                while pending:
+                    part=pending.pop()
+                    if isinstance(part,dict):
+                        if part.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): continue
+                        if part.get('type')=='VariableDeclaration' and part.get('kind')=='var': fail('UNSUPPORTED_FEATURE','nested JavaScript static var')
+                        pending.extend(part.values())
+                    elif isinstance(part,list): pending.extend(part)
+        if any(name in outer_scope or name in signatures for name in names): fail('UNSUPPORTED_FEATURE','JavaScript static var shadow')
+        prefix=[{'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':None} for name in names]}] if names else []
+        result=[]
+        for item in items:
+            if item.get('type')=='VariableDeclaration' and item.get('kind')=='var':
+                for declaration in item.get('declarations',[]):
+                    if declaration.get('init') is not None: result.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':declaration['id'],'right':declaration['init']}})
+            else: result.append(item)
+        return prefix+result,names
     class_field_frames={}
     def emit_private_member(receiver,private_key,spec,region,field_scope):
         token=field_scope[private_key][0]
@@ -688,7 +715,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 static_home=ident();region.append({'op':'jsPropertyBase','id':static_home,'value':result});static_scope=dict(class_scope);static_scope['@this']=(result,'dynamic')
                 for name,initializer,private_key in static_fields:
                     if private_key=='@staticBlock':
-                        block={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':initializer},'async':False,'generator':False,'_classMethod':True};block_scope=dict(class_scope);block_scope['@home']=(static_home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                        block_body,var_names=prepare_static_block(initializer,class_scope);block={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':block_body},'async':False,'generator':False,'_classMethod':True,'_staticVarNames':var_names};block_scope=dict(class_scope);block_scope['@home']=(static_home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
                         try: function,kind=expression(block,region,block_scope,depth+1)
                         finally:
                             if old_home is None: mutable.pop('@home',None)
@@ -929,6 +956,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if nested and part.get('type')=='Identifier' and part.get('name') in shadowed|local_lets: nested_captures.add(part['name'])
                 if part.get('type')=='MemberExpression' and not part.get('computed'): todo.append((part.get('object'),nested));continue
                 todo.extend((value,nested) for value in part.values())
+            nested_captures.update(node.get('_staticVarNames',[]))
             prologue=[]
             if new_target_id is not None: prologue.append({'op':'jsNewTarget','id':new_target_id})
             previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
