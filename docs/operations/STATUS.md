@@ -2665,3 +2665,5 @@ Kotlin and C# now emit Symbol boxing with a stable Symbol prototype and descript
 PHP now emits Symbol boxing with a stable Symbol prototype and descriptions for modeled `valueOf`/`toString` methods. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Symbol intrinsic descriptors and broad validation remain open.
 
 Lua and R now emit Symbol boxing with a stable Symbol prototype and descriptions for modeled `valueOf`/`toString` methods. Example source generated; local runtimes were unavailable, so parsing and execution remain unverified. Symbol intrinsic descriptors and broad validation remain open.
+
+Rust now emits Symbol boxing with a stable Symbol prototype and stores descriptions for modeled `valueOf`/`toString` methods. Example source generated; rustc was unavailable, so compilation, borrow checking and execution remain unverified. Try-region restrictions, Symbol intrinsic descriptors and broad validation remain open.
