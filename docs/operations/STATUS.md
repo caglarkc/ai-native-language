@@ -4592,3 +4592,5 @@ C# source now generates Date builtin function name and length descriptors, inclu
 Rust source now generates Date method and static builtin name/length descriptors, including UTC setter arities and the toGMTString alias name. The Date constructor metadata still requires its realm backing to have been initialized. Only source generation was checked; rustc, borrow checking, execution and other target metadata remain unverified or incomplete.
 
 PHP source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, execution and other target metadata remain unverified or incomplete.
+
+Lua source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, local-variable limits, execution and other target metadata remain unverified or incomplete.
