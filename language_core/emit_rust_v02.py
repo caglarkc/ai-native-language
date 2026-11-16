@@ -377,6 +377,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='jsDateSetUTC': t=Type('f64');expression='_js_date_set_utc(_heap, '+v(op['object'])+', '+rust_string(op['method'])+', &['+', '.join(v(x) for x in op['args'])+'],None,true)?'
             elif kind=='jsDateNew': t=Type('jsobject');expression='_js_date_new(_heap, '+v(op['value'])+')?'
             elif kind=='jsObjectNew': t=Type('jsobject');expression='_heap.borrow_mut().js_object_new()?'
+            elif kind=='jsArgumentsMap': out.append(indent+'_heap.borrow_mut().js_arguments_map('+v(op['object'])+', &'+v(op['key'])+', &'+v(op['cell'])+')?;');continue
             elif kind=='jsArrayNew': t=Type('jsobject');expression='_heap.borrow_mut().js_array_new()?'
             elif kind in ('jsObjectGetIteratorSymbol','jsObjectHasIteratorSymbol','jsObjectHasOwnIteratorSymbol','jsObjectDeleteIteratorSymbol'):
                 t=Type('dynamic' if kind=='jsObjectGetIteratorSymbol' else 'bool');method={'jsObjectGetIteratorSymbol':'js_object_get_iterator_symbol','jsObjectHasIteratorSymbol':'js_object_has_iterator_symbol','jsObjectHasOwnIteratorSymbol':'js_object_has_own_iterator_symbol','jsObjectDeleteIteratorSymbol':'js_object_delete_iterator_symbol'}[kind];expression=('_js_object_get_iterator_symbol(_heap, '+v(op['object'])+')?' if kind=='jsObjectGetIteratorSymbol' else '_heap.borrow_mut().'+method+'('+v(op['object'])+')?')
@@ -853,6 +854,29 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     graph_enter=' let previous_graph=heap.borrow_mut().callback_graph.replace('+rust_string(graph_id)+'); let graph_guard=_GraphGuard { heap:heap.clone(),previous:previous_graph };' if global_manifest is not None else ''
     graph_exit=' drop(graph_guard);' if global_manifest is not None else ''
     lines.append('pub fn run('+', '.join(args)+') -> Outcome { '+heap_init+bind+claim+graph_enter+' let result=_execute(&heap'+(' , '+values if values else '')+');'+graph_exit+' let events='+events+'; Outcome { result, events } }')
+    if '"jsArgumentsMap"' in encoded_program:
+        def mapped_patch(prefix,old,new):
+            for index,line in enumerate(lines):
+                if prefix in line:
+                    if old not in line: fail('UNSUPPORTED_FEATURE','Rust mapped arguments runtime shape')
+                    lines[index]=line.replace(old,new,1);return
+            fail('UNSUPPORTED_FEATURE','Rust mapped arguments runtime missing')
+        mapped_patch('struct JSObj {','struct JSObj {','struct JSObj { arguments_map:std::collections::HashMap<Vec<u16>,Rc<RefCell<Arr>>>,')
+        at=next(i for i,line in enumerate(lines) if line.lstrip().startswith('fn js_get_depth('))
+        lines.insert(at, ' fn js_arguments_map(&mut self,id:usize,key:&Option<Rc<Vec<u16>>>,cell:&Option<Rc<RefCell<Arr>>>)->Result<(),String> { let key=key.as_ref().ok_or("INVALID_INPUT")?; let cell=cell.as_ref().ok_or("INVALID_INPUT")?; if !self.arrays.iter().any(|a|Rc::ptr_eq(a,cell)) || cell.borrow().kind!="dynamic" || cell.borrow().values.len()!=1 || Self::js_index(key.as_ref()).is_none() { return Err("INVALID_INPUT".into()) } let obj=self.js_objects.get_mut(&id).ok_or("INVALID_INPUT")?; if obj.array_exotic || obj.intrinsic.is_some() || !matches!(obj.properties.get(key.as_ref()),Some(JSProperty::Data(_))) || obj.data_descriptors.get(key.as_ref()).map_or(false,|a|!a[0]) || obj.arguments_map.contains_key(key.as_ref()) { return Err("INVALID_INPUT".into()) } obj.arguments_map.insert(key.as_ref().clone(),cell.clone()); Ok(()) } fn js_arguments_sync(&mut self,id:usize,key:&Vec<u16>)->Result<(),String> { let cell=self.js_objects.get(&id).ok_or("INVALID_INPUT")?.arguments_map.get(key).cloned(); if let Some(cell)=cell { let value=self.array_load(&Some(cell),0)?; if let Value::Dynamic(value)=value { self.js_objects.get_mut(&id).ok_or("INVALID_INPUT")?.properties.insert(key.clone(),JSProperty::Data(value)); } else { return Err("INVALID_INPUT".into()) } } Ok(()) } fn js_arguments_write(&mut self,id:usize,key:&Vec<u16>,value:Rc<Dynamic>)->Result<(),String> { let cell=self.js_objects.get(&id).ok_or("INVALID_INPUT")?.arguments_map.get(key).cloned(); if let Some(cell)=cell { self.array_store(&Some(cell),0,Value::Dynamic(value))?; } Ok(()) }')
+        mapped_patch('fn js_get_depth(', 'while let Some(x)=cursor { let obj=self.js_objects.get(&x)', 'while let Some(x)=cursor { self.js_arguments_sync(x,key.as_ref())?; let obj=self.js_objects.get(&x)')
+        mapped_patch('fn _js_object_get_receiver(', 'while let Some(x)=cursor { let o=h.js_objects.get(&x)', 'while let Some(x)=cursor { h.js_arguments_sync(x,key.as_ref())?; let o=h.js_objects.get(&x)')
+        mapped_patch('fn _js_object_own_property_descriptor(', 'let (old,attrs)={ let h=heap.borrow(); let o=h.js_objects.get(&id).ok_or("INVALID_INPUT")?; let kind=h.js_kind(key)?;', 'let (old,attrs)={ let mut h=heap.borrow_mut(); let kind=h.js_kind(key)?.to_owned(); if kind=="text" { if let Value::Text(Some(text))=&key.value { h.js_arguments_sync(id,text.as_ref())?; } } let o=h.js_objects.get(&id).ok_or("INVALID_INPUT")?;')
+        mapped_patch('fn js_set_depth(', 'let obj=self.js_objects.get_mut(&id).unwrap(); if fresh {', 'self.js_arguments_write(id,key.as_ref(),value.clone())?; let obj=self.js_objects.get_mut(&id).unwrap(); if fresh {')
+        mapped_patch('fn _js_object_set_receiver(', 'h.js_objects.get_mut(&rid).ok_or("INVALID_INPUT")?.properties.insert(key.as_ref().clone(),JSProperty::Data(value));', 'h.js_arguments_write(rid,key.as_ref(),value.clone())?; h.js_objects.get_mut(&rid).ok_or("INVALID_INPUT")?.properties.insert(key.as_ref().clone(),JSProperty::Data(value));')
+        mapped_patch('fn js_object_define_data(', 'let obj=self.js_objects.get_mut(&id).unwrap(); if fresh {', 'self.js_arguments_write(id,key.as_ref(),value.clone())?; let obj=self.js_objects.get_mut(&id).unwrap(); if fresh {')
+        mapped_patch('fn js_object_update_data_descriptor(', 'self.js_kind(&value)?; let o=self.js_objects.get(&id)', 'self.js_kind(&value)?; self.js_arguments_sync(id,k.as_ref())?; let o=self.js_objects.get(&id)')
+        mapped_patch('fn js_object_define_data_descriptor(', 'self.js_kind(&value)?; let o=self.js_objects.get(&id)', 'self.js_kind(&value)?; self.js_arguments_sync(id,key.as_ref())?; let o=self.js_objects.get(&id)')
+        mapped_patch('fn js_object_define_data_descriptor(', 'let o=self.js_objects.get_mut(&id).unwrap(); if fresh {', 'self.js_arguments_write(id,key.as_ref(),value.clone())?; let o=self.js_objects.get_mut(&id).unwrap(); if !writable { o.arguments_map.remove(key.as_ref()); } if fresh {')
+        mapped_patch('fn js_object_delete(', 'if let Some(old)=obj.properties.remove(key.as_ref()) {', 'if let Some(old)=obj.properties.remove(key.as_ref()) { obj.arguments_map.remove(key.as_ref());')
+        mapped_patch('fn js_object_update_accessor_descriptor(', 'o.properties.insert(k.clone(),next.clone());', 'o.arguments_map.remove(&k); o.properties.insert(k.clone(),next.clone());')
+        for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
+            mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
