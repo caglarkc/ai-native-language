@@ -890,7 +890,7 @@ class Heap:
             metadata.update({'global.Number.'+name:(name,1) for name in ('isFinite','isNaN','isInteger','isSafeInteger')})
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
             metadata['global.BigInt.asIntN']=('asIntN',2);metadata['global.BigInt.asUintN']=('asUintN',2);metadata['BigInt#valueOf']=('valueOf',0);metadata['BigInt#toString']=('toString',1)
-            metadata.update({'RegExp.prototype.symbol.'+name:('[Symbol.'+name+']',1) for name in ('match','search')})
+            metadata.update({'RegExp.prototype.symbol.'+name:('[Symbol.'+name+']',2 if name in ('replace','split') else 1) for name in ('match','search','replace','split')})
             metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
@@ -1185,7 +1185,11 @@ class Heap:
                     base=self._js_function_own_backing(search) if search_kind=='jsfunction' else search.value if search_kind=='jsobject' else self.js_to_object(search)
                     if method=='replaceAll' and search_kind in ('jsobject','jsfunction'):
                         match=self.js_object_get_property_receiver(base,self.js_symbol_well_known('match'),search)
-                        if self._js_value(match)[0]!='jsundefined' and self.js_truthy(match): fail('UNSUPPORTED_FEATURE','RegExp replaceAll')
+                        is_regexp=self.js_truthy(match) if self._js_value(match)[0]!='jsundefined' else search_kind=='jsobject' and 'regexp_pattern' in self._js_object(search.value)
+                        if is_regexp:
+                            flags=self.js_object_get_property_receiver(base,DynamicValue(Type('text'),Text.from_string('flags')),search)
+                            if self._js_value(flags)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+                            if 103 not in self.js_primitive_to_string(self.js_to_primitive(flags,'string')).units: raise VMThrow('javascript.TypeError')
                     symbol=method if method in ('split','match','search') else 'replace'
                     handler=self.js_object_get_property_receiver(base,self.js_symbol_well_known(symbol),search);handler_kind,_=self._js_value(handler)
                     if handler_kind not in ('jsundefined','jsnull'):
@@ -3472,7 +3476,7 @@ class Heap:
 
     def js_regexp_call(self,name,receiver,args):
         undefined=DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(receiver);method=name[len('RegExp.prototype.'):]
-        if method in ('symbol.match','symbol.search'): return self.js_regexp_symbol(method[7:],receiver,args)
+        if method in ('symbol.match','symbol.search','symbol.replace','symbol.split'): return self.js_regexp_symbol(method[7:],receiver,args)
         if method.startswith('symbol.'): fail('UNSUPPORTED_FEATURE','RegExp symbol protocol')
         if method=='toString':
             if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
@@ -3535,6 +3539,8 @@ class Heap:
         def get(k): return self.js_object_get_property_receiver(ref,k,receiver)
         def set_last(value):
             if not self.js_object_set_property_receiver(ref,last,value,receiver): raise VMThrow('javascript.TypeError')
+        if method=='replace': return self.js_regexp_replace(receiver,text,args[1] if len(args)>1 else undefined)
+        if method=='split': return self.js_regexp_split(receiver,text,args[1] if len(args)>1 else undefined)
         if method=='search':
             previous=get(last)
             if not self._js_same_value(previous,zero): set_last(zero)
@@ -3556,6 +3562,124 @@ class Heap:
                 index=self._js_argument_length(get(last));advance=1
                 if full_unicode and index+1<len(text.units) and 0xd800<=text.units[index]<=0xdbff and 0xdc00<=text.units[index+1]<=0xdfff: advance=2
                 set_last(self._js_array_number(index+advance))
+
+    def js_regexp_split(self,receiver,text,limit_value):
+        kind,raw=self._js_value(receiver);undefined=DynamicValue(Type('jsundefined'),None)
+        if kind!='jsobject' or 'regexp_pattern' not in self._js_object(raw): fail('UNSUPPORTED_FEATURE','JavaScript RegExp split receiver')
+        key=lambda name:DynamicValue(Type('text'),Text.from_string(name))
+        def get(obj,name): return self.js_object_get_property_receiver(self.js_property_base(obj),key(name),obj)
+        constructor=get(receiver,'constructor');constructor_kind,_=self._js_value(constructor)
+        if constructor_kind!='jsundefined':
+            if constructor_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            constructor=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
+            if self._js_value(constructor)[0] not in ('jsundefined','jsnull') and not self._js_same_value(constructor,self.js_intrinsic_callable('RegExp')): fail('UNSUPPORTED_FEATURE','JavaScript RegExp split species')
+        flags=self.js_primitive_to_string(self.js_to_primitive(get(receiver,'flags'),'string'))
+        flags_text=''.join(map(chr,flags.units));flags_text=flags_text if 'y' in flags_text else flags_text+'y'
+        match_flag=self.js_object_get_property_receiver(raw,self.js_symbol_well_known('match'),receiver)
+        if self._js_value(match_flag)[0]!='jsundefined' and not self.js_truthy(match_flag): fail('UNSUPPORTED_FEATURE','JavaScript RegExp split matcher override')
+        source=self.js_primitive_to_string(self.js_to_primitive(get(receiver,'source'),'string'))
+        expected=self.js_regexp_call('RegExp.prototype.get.source',receiver,[]).value
+        if source.units!=expected.units: fail('UNSUPPORTED_FEATURE','JavaScript RegExp split source override')
+        splitter=self.js_regexp_create(self._js_object(raw)['regexp_pattern'],flags_text)
+        if self._js_value(limit_value)[0]=='jsundefined': limit=0xffffffff
+        else:
+            n=self.js_to_number(limit_value).to_float();limit=0 if not math.isfinite(n) or n==0 else math.trunc(n)%0x100000000
+        out=self.js_array_new();count=0
+        if limit==0: return DynamicValue(Type('jsobject'),out)
+        def add(value):
+            nonlocal count
+            if count>=1000000: fail('RESOURCE_LIMIT','JavaScript RegExp split length')
+            self.js_object_define_data(out,Text.from_string(str(count)),value);count+=1
+        def set_last(index):
+            if not self.js_object_set_property_receiver(splitter.value,key('lastIndex'),self._js_array_number(index),splitter): raise VMThrow('javascript.TypeError')
+        if not text.units:
+            if self._js_value(self.js_regexp_exec_abstract(splitter,text))[0]=='jsnull': add(DynamicValue(Type('text'),text))
+            return DynamicValue(Type('jsobject'),out)
+        p=0;q=0;steps=0
+        while q<len(text.units):
+            steps+=1
+            if steps>1000000: fail('RESOURCE_LIMIT','JavaScript RegExp split iterations')
+            set_last(q);result=self.js_regexp_exec_abstract(splitter,text)
+            if self._js_value(result)[0]=='jsnull': q+=1;continue
+            end=min(self._js_argument_length(get(splitter,'lastIndex')),len(text.units))
+            if end==p: q+=1;continue
+            add(DynamicValue(Type('text'),Text(text.units[p:q])))
+            if count==limit: return DynamicValue(Type('jsobject'),out)
+            p=end;length=self._js_argument_length(get(result,'length'))
+            if length>10001: fail('RESOURCE_LIMIT','JavaScript RegExp capture count')
+            for index in range(1,length):
+                add(get(result,str(index)))
+                if count==limit: return DynamicValue(Type('jsobject'),out)
+            q=p
+        add(DynamicValue(Type('text'),Text(text.units[p:])))
+        return DynamicValue(Type('jsobject'),out)
+
+    def js_regexp_replace(self,receiver,text,replacement):
+        undefined=DynamicValue(Type('jsundefined'),None);ref=self.js_property_base(receiver)
+        key=lambda name:DynamicValue(Type('text'),Text.from_string(name))
+        def get(obj,name): return self.js_object_get_property_receiver(self.js_property_base(obj),key(name),obj)
+        def set_last(value):
+            if not self.js_object_set_property_receiver(ref,key('lastIndex'),value,receiver): raise VMThrow('javascript.TypeError')
+        functional=self._js_value(replacement)[0]=='jsfunction'
+        replacement_text=None if functional else self.js_primitive_to_string(self.js_to_primitive(replacement,'string'))
+        flags=self.js_primitive_to_string(self.js_to_primitive(get(receiver,'flags'),'string')).units
+        global_=103 in flags;unicode=117 in flags or 118 in flags;results=[]
+        if global_: set_last(DynamicValue(Type('i32'),0))
+        while True:
+            if len(results)>=1000000: fail('RESOURCE_LIMIT','JavaScript RegExp replace count')
+            result=self.js_regexp_exec_abstract(receiver,text)
+            if self._js_value(result)[0]=='jsnull': break
+            results.append(result)
+            if not global_: break
+            matched=self.js_primitive_to_string(self.js_to_primitive(get(result,'0'),'string'))
+            if not matched.units:
+                index=self._js_argument_length(get(receiver,'lastIndex'));advance=1
+                if unicode and index+1<len(text.units) and 0xd800<=text.units[index]<=0xdbff and 0xdc00<=text.units[index+1]<=0xdfff: advance=2
+                set_last(self._js_array_number(index+advance))
+        out=[];end=0
+        def append(units):
+            if len(out)+len(units)>1000000: fail('RESOURCE_LIMIT','JavaScript RegExp replacement length')
+            out.extend(units)
+        for result in results:
+            length=self._js_argument_length(get(result,'length'))
+            if length>10001: fail('RESOURCE_LIMIT','JavaScript RegExp capture count')
+            matched=self.js_primitive_to_string(self.js_to_primitive(get(result,'0'),'string'))
+            number=self.js_to_number(get(result,'index')).to_float()
+            position=0 if math.isnan(number) or number<=0 else len(text.units) if number>=len(text.units) else math.trunc(number)
+            captures=[]
+            for i in range(1,length):
+                capture=get(result,str(i))
+                captures.append(undefined if self._js_value(capture)[0]=='jsundefined' else DynamicValue(Type('text'),self.js_primitive_to_string(self.js_to_primitive(capture,'string'))))
+            groups=get(result,'groups')
+            if self._js_value(groups)[0]!='jsundefined': fail('UNSUPPORTED_FEATURE','JavaScript named RegExp replacement captures')
+            if functional:
+                value=self.js_call(replacement,undefined,[DynamicValue(Type('text'),matched)]+captures+[self._js_array_number(position),DynamicValue(Type('text'),text)])
+                substitution=self.js_primitive_to_string(self.js_to_primitive(value,'string')).units
+            else:
+                source=replacement_text.units;built=[];i=0
+                def sub(units):
+                    if len(built)+len(units)>1000000: fail('RESOURCE_LIMIT','JavaScript RegExp replacement length')
+                    built.extend(units)
+                while i<len(source):
+                    ch=source[i]
+                    if ch==36 and i+1<len(source):
+                        token=source[i+1]
+                        if token==36: sub((36,));i+=2;continue
+                        if token==38: sub(matched.units);i+=2;continue
+                        if token==96: sub(text.units[:position]);i+=2;continue
+                        if token==39: sub(text.units[min(len(text.units),position+len(matched.units)):]);i+=2;continue
+                        if 48<=token<=57:
+                            num=token-48;consumed=2
+                            if i+2<len(source) and 48<=source[i+2]<=57 and 0<num*10+source[i+2]-48<=len(captures): num=num*10+source[i+2]-48;consumed=3
+                            if 0<num<=len(captures):
+                                cap=captures[num-1]
+                                if self._js_value(cap)[0]!='jsundefined': sub(cap.value.units)
+                                i+=consumed;continue
+                    sub((ch,));i+=1
+                substitution=tuple(built)
+            if position>=end:
+                append(text.units[end:position]);append(substitution);end=position+len(matched.units)
+        append(text.units[end:]);return DynamicValue(Type('text'),Text(tuple(out)))
 
     def js_regexp_exec(self,receiver,text):
         kind,ref=self._js_value(receiver)

@@ -2491,6 +2491,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         # Conditional expressions must retain every mutated local across either
         # branch. Reuse the existing captured-variable cells for these bindings.
         numeric_update_names=set()
+        def literal_value_kind(node):
+            if not isinstance(node,dict) or node.get('type')!='Literal' or 'regex' in node: return None
+            if 'bigint' in node: return 'bigint'
+            value=node.get('value')
+            if value is None and node.get('raw')=='null': return 'null'
+            if type(value) is bool: return 'bool'
+            if type(value) in (int,float): return 'number'
+            if isinstance(value,str): return 'text'
+            return None
+        initial_kinds={decl['id']['name']:literal_value_kind(decl.get('init')) for stmt in top if stmt.get('type')=='VariableDeclaration' and stmt.get('kind')=='let' for decl in stmt.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+        initial_kinds.update({param['name']:('number' if scope[param['name']][1] in ('i32','f64') else scope[param['name']][1]) for param in fn['params']})
+        dynamic_type_names=set();pending_types=[top]
+        while pending_types:
+            part=pending_types.pop()
+            if isinstance(part,list): pending_types.extend(part);continue
+            if not isinstance(part,dict): continue
+            if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+            target=part.get('left',{})
+            if part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and target.get('type')=='Identifier':
+                name=target.get('name');kind=literal_value_kind(part.get('right'))
+                if name in initial_kinds and initial_kinds[name] is not None and kind is not None and kind!=initial_kinds[name]: dynamic_type_names.add(name)
+            pending_types.extend(part.values())
+        captured_mutables.update(dynamic_type_names)
         pending_logical=[(top,None)]
         while pending_logical:
             part,parent=pending_logical.pop()
@@ -2522,6 +2545,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             name=param['name']
             if name in captured_mutables:
                 value,t=scope[name];length=ident();zero=ident();cell=ident()
+                if name in dynamic_type_names: value=dynamic_value(value,t,parameter_cells);t='dynamic'
+                elif name in numeric_update_names and t=='i32':
+                    converted=ident();parameter_cells.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                 value=array_box(value,t,parameter_cells)
                 parameter_cells.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[name]=(cell,'cell:'+t)
         def body_list(node):
@@ -2593,7 +2619,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if forward:
                             cell=scope[var][0];value=dynamic_value(value,t,region);zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);continue
                         if var in captured_mutables:
-                            if var in numeric_update_names and t=='i32':
+                            if var in dynamic_type_names: value=dynamic_value(value,t,region);t='dynamic'
+                            elif var in numeric_update_names and t=='i32':
                                 converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                             if t not in ('bool','i32','f64','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
