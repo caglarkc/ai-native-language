@@ -3424,3 +3424,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Go ortak proje dynamic array/dictionary handle sarma/açma, nullable ve element etiketleri ile heap sahipliği eklendi; saklama/girdi sınırlarında yabancı dinamik koleksiyon reddedilir. Temel Go kontrolünde generic P dynamic giriş echo, nested array/dictionary ve foreign heap reddi geçti. JS kaynak JS-kind sınırı, döngüsel grafikler ve kapsamlı ömür doğrulaması açık.
 
 - JavaScript/TypeScript ortak proje dynamic reference/array/dictionary değerleri heap kimliği, nominal/element ve nullable etiketlerine göre doğrulanır; nested host koleksiyon sarma/açma ve global/input yoluna bağlandı. Node temel kontrolünde generic P echo, nested array/dictionary, foreign heap ve yanlış etiket reddi geçti; TypeScript yalnız kaynak üretimi kontrol edildi. JS kaynak girişinin JS-kind sınırı, döngüsel grafikler ve kapsamlı ömür doğrulaması açık.
+
+- JS/TS ortak proje dizi girişleri ve sözlük anahtarları seyrek host dizilerindeki boşlukları doğrulamada atlamaz; Node temel kontrolünde her iki bozuk giriş reddedildi. Kapsamlı doğrulama ertelendi.
