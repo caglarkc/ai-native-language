@@ -2987,3 +2987,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; execution and comprehensive behavior remain unverified.
 
 - Lua emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; execution and comprehensive behavior remain unverified.
+
+- R emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; execution and comprehensive behavior remain unverified.
