@@ -4192,3 +4192,5 @@ Kotlin source generation now supports the numeric UTC setter primitive with exac
 C# source generation now supports numeric UTC setters using BigInteger intermediate calendar calculations. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime was available for verification.
 
 Swift source generation now includes numeric UTC setter slot updates using BigInt and direct binary64 decomposition for exact integer arguments. Generated Swift passed syntax parsing; full typechecking and runtime execution were not available because the required BigInt module is absent locally. Semantics beyond this check remain unverified.
+
+Rust source generation now includes the numeric UTC setter primitive with BigInt intermediate arithmetic and binary64 bit decomposition. Generated Rust passed tree-sitter syntax parsing, but rustc is unavailable, so typechecking, borrow checking and runtime behavior remain unverified.
