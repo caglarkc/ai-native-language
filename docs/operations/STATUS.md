@@ -2425,3 +2425,5 @@ Ruby, Dart and Swift emission now lower primitive assignment through receiver-aw
 C/C++ emission now lowers primitive assignment through receiver-aware inherited setters; compiled strict setter examples returned true in both. Primitive property operations inside try still explicitly reject, and AMD64 execution, Symbol keys, full descriptors and other target lowerings remain unverified or unsupported.
 
 AMD64 assembly generation also succeeded for the primitive setter example through C lowering; the generated assembly was not linked or executed.
+
+Kotlin source emission now includes receiver-aware text-key accessors, explicit receiver get/set and primitive prototype get/set, with strict receivers and sloppy primitive boxing; sloppy nullish this and Symbol receiver keys remain unsupported. A strict setter program generated Kotlin source, but kotlinc was unavailable and the generated code has not been compiled or run. Callback lifetime and full descriptor behavior remain unverified.
