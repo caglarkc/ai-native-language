@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 import secrets
+import struct
 import threading
 import math
 import re
@@ -599,7 +600,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Math.abs','Math.floor','Math.ceil','Math.trunc','Math.sign','Math.min','Math.max','Math.imul','Math.clz32', 'RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Math.round','Math.sqrt','Math.pow','Math.fround','Math.hypot', 'Math.abs','Math.floor','Math.ceil','Math.trunc','Math.sign','Math.min','Math.max','Math.imul','Math.clz32', 'RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+(name[7:] if name in ('Number.parseInt','Number.parseFloat') else name)
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -3432,7 +3433,7 @@ class Heap:
         return value
 
     def js_math_call(self,name,args):
-        if name not in ('abs','floor','ceil','trunc','sign','min','max','imul','clz32'): fail('UNSUPPORTED_FEATURE','JavaScript Math method')
+        if name not in ('abs','floor','ceil','trunc','sign','min','max','imul','clz32','round','sqrt','pow','fround','hypot'): fail('UNSUPPORTED_FEATURE','JavaScript Math method')
         undefined=DynamicValue(Type('jsundefined'),None)
         if name in ('min','max'):
             result=math.inf if name=='min' else -math.inf;is_nan=False
@@ -3443,7 +3444,35 @@ class Heap:
                 elif number==0 and result==0:
                     if name=='min' and math.copysign(1,number)<0 or name=='max' and math.copysign(1,number)>0: result=number
             return DynamicValue(Type('f64'),Float64.from_float(float('nan') if is_nan else result))
+        if name=='hypot':
+            values=[self.js_to_number(arg).to_float() for arg in args]
+            if any(math.isinf(value) for value in values): result=math.inf
+            elif any(math.isnan(value) for value in values): result=float('nan')
+            else:
+                nonzero=[abs(value) for value in values if value!=0]
+                if len(nonzero)>1: fail('UNSUPPORTED_FEATURE','JavaScript Math.hypot rounding')
+                result=nonzero[0] if nonzero else 0.0
+            return DynamicValue(Type('f64'),Float64.from_float(result))
         value=self.js_to_number(args[0] if args else undefined);number=value.to_float()
+        if name=='pow':
+            exponent=self.js_to_number(args[1] if len(args)>1 else undefined).to_float()
+            if exponent==0: result=1.0
+            elif exponent==1: result=number
+            elif exponent==2: result=number*number
+            else: fail('UNSUPPORTED_FEATURE','JavaScript Math.pow rounding')
+            return DynamicValue(Type('f64'),Float64.from_float(result))
+        if name=='sqrt':
+            result=float('nan') if number<0 else math.sqrt(number)
+            return DynamicValue(Type('f64'),Float64.from_float(result))
+        if name=='fround':
+            try: result=struct.unpack('>f',struct.pack('>f',number))[0]
+            except OverflowError: result=math.copysign(math.inf,number)
+            return DynamicValue(Type('f64'),Float64.from_float(result))
+        if name=='round':
+            if math.isfinite(number) and number!=0 and abs(number)<2**52:
+                lower=math.floor(number);rounded=lower+(number-lower>=0.5)
+                number=math.copysign(0.0,number) if rounded==0 else float(rounded)
+            return DynamicValue(Type('f64'),Float64.from_float(number))
         if name=='imul':
             first=js_to_int32(value);second=js_to_int32(self.js_to_number(args[1] if len(args)>1 else undefined));product=(first*second)&0xffffffff
             return DynamicValue(Type('i32'),product-(1<<32) if product>=1<<31 else product)
