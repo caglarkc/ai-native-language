@@ -26,7 +26,7 @@ def emit_swift_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_swift(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_swift(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);match=re.search(r'\nprivate func (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Swift emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -50,6 +50,8 @@ def emit_swift_project(collection):
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='.dynamic(Dynamic("'+repr(Type(value.type.kind))+'",.'+value.type.kind+'))'
         elif kind=='i32': expression='.i32('+('Int32.min' if value==-(1<<31) else str(value))+')'
         elif kind=='i64': expression='.i64('+('Int64.min' if value==-(1<<63) else str(value))+')'
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'):
+            marker='nil' if value['kind']=='goUnsignedSliceNil' else 'slice'+''.join(';'+x for x in value.get('values',[]));expression='.text(Array("'+marker+'".utf16))'
         else: fail('UNSUPPORTED_FEATURE','Swift project global initializer')
         values.append(key+': '+expression)
     def swift(value): return 'String(decoding: ['+', '.join(str(x) for x in value.encode('utf-8'))+'], as: UTF8.self)'
@@ -59,17 +61,20 @@ def emit_swift_project(collection):
             own,_=materialize(entry['program']);classes.update(own);class_mro.update(own.mro)
     api=['public func objectHandle(_ state:ProjectState,_ object:Obj) throws -> ObjectHandle { guard state.heap.objects[ObjectIdentifier(object)] === object else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(object); return ObjectHandle(state.heap,object) }', 'public func objectValue(_ state:ProjectState,_ handle:ObjectHandle) throws -> Value { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(handle.value); return .ref(handle.value) }', 'public func newObject(_ state:ProjectState,_ kind:String,_ fields:[String:Value]) throws -> ObjectHandle {']
     for cid,fields in sorted(classes.items()):
-        if any(t.kind not in ('bool','i32','i64','f64','unicode','ref') or t.nullable and t.kind!='ref' for t in fields.values()): continue
+        if any(t.kind not in ('bool','i32','i64','f64','unicode','ref','array') or t.nullable and t.kind!='ref' or t.kind=='array' and (t.element.kind!='bigint' or t.element.nullable) for t in fields.values()): continue
         keys=', '.join(swift(name) for name in fields)
         api.append('  if kind == '+swift(cid)+' { guard Set(fields.keys)==Set<String>(['+keys+']) else { throw VMError.thrown("INVALID_INPUT") }')
         for name,t in fields.items():
             if t.kind=='ref':
                 allowed=', '.join(swift(child) for child in classes if t.nominal in class_mro[child])
                 api.append('    guard case let .ref(value)? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }; '+('if let value=value { ' if t.nullable else 'guard let value=value else { throw VMError.thrown("INVALID_INPUT") }; ')+'guard state.heap.objects[ObjectIdentifier(value)] === value, ['+allowed+'].contains(value.kind) else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(value)'+(' }' if t.nullable else ''))
+            elif t.kind=='array': api.append('    guard case let .array(value?)? = fields['+swift(name)+'], state.heap.arrays[ObjectIdentifier(value)] === value, value.kind=="bigint" else { throw VMError.thrown("INVALID_INPUT") }')
             elif t.kind=='unicode': api.append('    guard case let .unicode(value)? = fields['+swift(name)+'], let value=value, value.count<=1000000, value.allSatisfy({ $0>=0 && $0<=1114111 }) else { throw VMError.thrown("INVALID_INPUT") }')
             else: api.append('    guard case .'+t.kind+'? = fields['+swift(name)+'] else { throw VMError.thrown("INVALID_INPUT") }')
         api.append('    guard let object=try state.heap.allocate(kind,fields) else { throw VMError.thrown("INVALID_INPUT") }; return ObjectHandle(state.heap,object) }')
     api.extend(['  throw VMError.thrown("UNSUPPORTED_OBJECT_CLASS")','}', 'public func objectFields(_ state:ProjectState,_ handle:ObjectHandle) throws -> [String:Value] { guard handle.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.checkOwnedAlive(handle.value); return handle.value.fields }'])
+    if any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']):
+        api.extend(['public func readUnsignedSliceGlobal(_ state:ProjectState,_ name:String) throws -> ObjectHandle { guard case let .ref(o?)=try state.read(name) else { throw VMError.thrown("INVALID_INPUT") }; return try objectHandle(state,o) }', 'public func writeUnsignedSliceGlobal(_ state:ProjectState,_ name:String,_ value:ObjectHandle) throws { guard value.owner === state.heap else { throw VMError.thrown("INVALID_INPUT") }; try state.write(name,.ref(value.value)) }', 'public func newBigintArray(_ state:ProjectState,_ items:[BigInt]) throws -> ArrayHandle { guard items.count<=1000000, let a=try state.heap.arrayNew("bigint",Int32(items.count)) else { throw VMError.thrown("INVALID_INPUT") }; for (i,value) in items.enumerated() { try state.heap.arrayStore(a,Int32(i),.bigint(_big(value))) }; return ArrayHandle(state.heap,a) }', 'public func bigintArrayValue(_ state:ProjectState,_ handle:ArrayHandle) throws -> Value { guard handle.owner === state.heap, handle.value.kind=="bigint" else { throw VMError.thrown("INVALID_INPUT") }; return .array(handle.value) }', 'public func writeBigintArray(_ state:ProjectState,_ array:ArrayHandle,_ index:Int32,_ value:BigInt) throws { guard array.owner === state.heap, array.value.kind=="bigint" else { throw VMError.thrown("INVALID_INPUT") }; try state.heap.arrayStore(array.value,index,.bigint(_big(value))) }'])
     tag_map=', '.join(swift(repr(Type(k)))+': '+swift(k) for k in ('bool','i32','i64','f64','unicode'))
     kind_map=', '.join(swift(k)+': '+swift(repr(Type(k))) for k in ('bool','i32','i64','f64','unicode'))
     api.extend(['private func _projectValue(_ kind:String,_ value:Value) throws -> Value { switch (kind,value) { case ("bool",.bool), ("i32",.i32), ("i64",.i64), ("f64",.f64): return value; case let ("unicode",.unicode(v?)) where v.count<=1000000 && v.allSatisfy({ $0>=0 && $0<=1114111 }): return value; case let ("dynamic",.dynamic(d)): let tags:[String:String]=['+tag_map+']; guard let kind=tags[d.tag] else { throw VMError.thrown("INVALID_INPUT") }; return .dynamic(Dynamic(d.tag,try _projectValue(kind,d.value))); default: throw VMError.thrown("INVALID_INPUT") } }',
