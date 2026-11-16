@@ -1125,6 +1125,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     for statement in statements:
                         if not isinstance(statement,dict): fail('INVALID_FORMAT','JavaScript async statement')
                         kind=statement.get('type');async_statement_ids.add(id(statement))
+                        if kind in ('WhileStatement','ForStatement'):
+                            loop_body=statement.get('body',{});inspect_async(loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body],True);continue
                         if kind=='IfStatement':
                             for arm in (statement.get('consequent'),statement.get('alternate')):
                                 if arm is not None: inspect_async(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
@@ -1151,13 +1153,29 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     pending_async.extend(part.values())
                 if accepted_awaits:
                     if len(accepted_awaits)>64: fail('RESOURCE_LIMIT','JavaScript async continuation count')
-                    def validate_async_control(statements,in_branch=False):
+                    async_loop_update_names=set()
+                    def validate_async_control(statements,in_branch=False,in_loop=False):
                         for stmt in statements:
                             kind=stmt.get('type')
                             if kind=='IfStatement':
                                 for arm in (stmt.get('consequent'),stmt.get('alternate')):
-                                    if arm is not None: validate_async_control(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                                    if arm is not None: validate_async_control(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True,in_loop)
+                            elif kind in ('WhileStatement','ForStatement'):
+                                if in_loop: fail('UNSUPPORTED_FEATURE','nested JavaScript async loops')
+                                if kind=='ForStatement':
+                                    init=stmt.get('init');update=stmt.get('update')
+                                    if init is not None and (init.get('type')!='AssignmentExpression' or init.get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async for initializer')
+                                    if update is not None and update.get('type') not in ('AssignmentExpression','UpdateExpression'): fail('UNSUPPORTED_FEATURE','JavaScript async for update')
+                                loop_body=stmt.get('body',{});validate_async_control(loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body],True,True)
+                            elif kind in ('BreakStatement','ContinueStatement'):
+                                if not in_loop or stmt.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript async loop transfer')
                             elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript await structured control flow')
+                            if kind=='ExpressionStatement' and stmt.get('expression',{}).get('type')=='UpdateExpression':
+                                target=stmt['expression'].get('argument',{})
+                                if target.get('type')=='Identifier': async_loop_update_names.add(target['name'])
+                            if kind=='ForStatement' and stmt.get('update',{}):
+                                update=stmt['update'];target=update.get('argument',{}) if update.get('type')=='UpdateExpression' else {}
+                                if target.get('type')=='Identifier': async_loop_update_names.add(target['name'])
                     validate_async_control(async_items)
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             default_live_param_names=set()
@@ -1482,20 +1500,40 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     class_field_frames[receiver]=(node.get('_classFields',[]),dict(local))
                     if not node.get('_classDerived'): emit_instance_fields(node.get('_classFields',[]),prologue,dict(local),depth+1)
                 if is_async and accepted_awaits:
+                    captured_mutables.update(await_assigned_names|async_loop_update_names)
                     allowed_decls={id(item) for item in async_items if item.get('type')=='VariableDeclaration'}
                     async_expansion=[0]
-                    def lower_async_sequence(sequence,active_scope,active_mutable):
+                    def lower_async_sequence(sequence,active_scope,active_mutable,loop_context=None):
                         async_expansion[0]+=1
                         if async_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async control expansion')
                         body=[]
                         for index,statement in enumerate(sequence):
                             kind=statement.get('type');await_node=None;target=None;declaration=None
+                            if kind in ('BreakStatement','ContinueStatement'):
+                                if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async loop transfer')
+                                body.extend(async_loop_transfer(active_scope,active_mutable,loop_context,kind=='ContinueStatement'));return body
+                            if kind in ('WhileStatement','ForStatement'):
+                                if loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript async loops')
+                                if kind=='ForStatement' and statement.get('init') is not None:
+                                    body.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
+                                entries=sorted(active_scope.items())
+                                if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript async loop live scope')
+                                names=[name for name,_ in entries];kinds=[binding[1] for _,binding in entries];initial=[binding[0] for _,binding in entries];check_id,exit_id=(ident() for _ in range(2))
+                                def loop_params():
+                                    params=[];inner={}
+                                    for name,scope_kind in zip(names,kinds):
+                                        param=ident();params.append({'id':param,'type':descriptor(scope_kind)});inner[name]=(param,scope_kind)
+                                    return params,inner
+                                exit_params,exit_scope=loop_params();exit_body=lower_async_sequence(sequence[index+1:],exit_scope,dict(active_mutable));definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                                check_params,check_scope=loop_params();check_body=[];condition_node=statement.get('test') or {'type':'Literal','value':True};condition,condition_kind=expression(condition_node,check_body,check_scope,depth+1);condition=truthy(condition,condition_kind,check_body)
+                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
+                                yes=lower_async_sequence(loop_items,dict(check_scope),dict(active_mutable),context);no=async_loop_transfer(dict(check_scope),dict(active_mutable),context,False);check_body.append({'op':'if','condition':condition,'then':yes,'else':no});definitions.append({'op':'function','id':check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body});body.append({'op':'jsAsyncContinue','callee':check_id,'args':initial});return body
                             if kind=='IfStatement':
                                 condition,condition_kind=expression(statement['test'],body,active_scope,depth+1);condition=truthy(condition,condition_kind,body);tail=sequence[index+1:]
                                 yes_node=statement['consequent'];no_node=statement.get('alternate')
                                 yes_items=yes_node.get('body',[]) if yes_node.get('type')=='BlockStatement' else [yes_node]
                                 no_items=[] if no_node is None else no_node.get('body',[]) if no_node.get('type')=='BlockStatement' else [no_node]
-                                yes_body=lower_async_sequence(yes_items+tail,dict(active_scope),dict(active_mutable));no_body=lower_async_sequence(no_items+tail,dict(active_scope),dict(active_mutable));body.append({'op':'if','condition':condition,'then':yes_body,'else':no_body});return body
+                                yes_body=lower_async_sequence(yes_items+tail,dict(active_scope),dict(active_mutable),loop_context);no_body=lower_async_sequence(no_items+tail,dict(active_scope),dict(active_mutable),loop_context);body.append({'op':'if','condition':condition,'then':yes_body,'else':no_body});return body
                             if kind=='ReturnStatement' and isinstance(statement.get('argument'),dict) and statement['argument'].get('type')=='AwaitExpression': await_node=statement['argument'];target='return'
                             elif kind=='ExpressionStatement':
                                 expr=statement.get('expression',{})
@@ -1505,7 +1543,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 init=statement['declarations'][0].get('init')
                                 if isinstance(init,dict) and init.get('type')=='AwaitExpression': await_node=init;declaration=statement
                             if await_node is None:
-                                if kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('name') in await_assigned_names:
+                                if kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('name') in (await_assigned_names|async_loop_update_names):
                                     source=copy.deepcopy(statement);init=source['declarations'][0].get('init')
                                     if init is None: initial=ident();body.append({'op':'jsUndefined','id':initial})
                                     else: initial,initial_kind=expression(init,body,active_scope,depth+1);initial=dynamic_value(initial,initial_kind,body)
@@ -1528,11 +1566,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 elif isinstance(target,dict):
                                     next_scope['@await-value']=(awaited,'dynamic');next_mutable['@await-value']=False
                                     source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':'@await-value'}}};continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop('@await-value',None);next_mutable.pop('@await-value',None)
-                                continued.extend(lower_async_sequence(sequence[index+1:],next_scope,next_mutable))
+                                continued.extend(lower_async_sequence(sequence[index+1:],next_scope,next_mutable,loop_context))
                             definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':captures});return body
-                        if not body or body[-1].get('op') not in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait'):
+                        if loop_context is not None:
+                            body.extend(async_loop_transfer(active_scope,active_mutable,loop_context,True));return body
+                        if not body or body[-1].get('op') not in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue'):
                             undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                         return body
+                    def async_loop_transfer(scope_now,mutable_now,context,again):
+                        region=[]
+                        if again and context['update'] is not None: region.extend(statements([{'type':'ExpressionStatement','expression':context['update']}],scope_now,mutable_now,depth+1))
+                        args=[]
+                        for name,expected in zip(context['names'],context['kinds']):
+                            binding=scope_now.get(name)
+                            if binding is None or binding[1]!=expected: fail('UNSUPPORTED_FEATURE','JavaScript async loop state type')
+                            args.append(binding[0])
+                        region.append({'op':'jsAsyncContinue','callee':context['check'] if again else context['exit'],'args':args});return region
                     body=lower_async_sequence(async_items,local,arrow_mutable)
                 elif items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})

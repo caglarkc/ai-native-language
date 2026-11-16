@@ -56,7 +56,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if not isinstance(name,str) or not name or name in seen: fail('INVALID_PROGRAM','handler type')
             seen.add(name);result.append((name,entry['body'],True,entry.get('bind')))
         return result
-    cfg_stack=[];state_stack=[];await_if_depth=[0]
+    cfg_stack=[];state_stack=[];await_region_depth=[0]
     def check(region,scope,depth=0,expected_return=None):
         nonlocal count
         if not isinstance(region,list) or depth>128: fail('RESOURCE_LIMIT','region depth')
@@ -295,9 +295,15 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsSetFunctionName':
                 record(op,('op','function','key','prefix'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
+            elif kind=='jsAsyncContinue':
+                record(op,('op','callee','args'))
+                if depth!=1+await_region_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript async continuation control context')
+                if not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['args'],list) or len(op['args'])>64: fail('INVALID_PROGRAM','JavaScript async continuation operands')
+                fn=functions[op['callee']];expected=[resolve(scope,x) for x in op['args']]
+                if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript async continuation signature')
             elif kind=='jsAsyncAwait':
                 record(op,('op','value','callee','captures'))
-                if depth!=1+await_if_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
+                if depth!=1+await_region_depth[0] or expected_return!=Type('dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript await control context')
                 if resolve(scope,op['value'])!=Type('dynamic') or not isinstance(op['callee'],str) or op['callee'] not in functions or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript await operands')
                 fn=functions[op['callee']];expected=[Type('dynamic'),Type('bool')]+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript await continuation signature')
@@ -682,17 +688,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     record(item,('id','initial','result'));t=resolve(scope,item['initial']);new_id(item['id']);new_id(item['result']);loop_scope[item['id']]=t;result_types.append(t)
                 check(op['condition'],loop_scope,depth+1,expected_return)
                 if resolve(loop_scope,op['test'])!=Type('bool'): fail('INVALID_PROGRAM','loop condition')
-                body_scope=TypeScope(loop_scope);check(op['body'],body_scope,depth+1,expected_return)
+                body_scope=TypeScope(loop_scope);await_region_depth[0]+=1
+                try: check(op['body'],body_scope,depth+1,expected_return)
+                finally: await_region_depth[0]-=1
                 for key,t in zip(next_values,result_types):
                     if not compatible(resolve(body_scope,key),t): fail('INVALID_PROGRAM','loop next type')
                 for item,t in zip(state,result_types): scope[item['result']]=t
             elif kind=='if':
                 record(op,('op','condition','then','else'))
                 if resolve(scope,op['condition'])!=Type('bool'): fail('INVALID_PROGRAM','condition type')
-                await_if_depth[0]+=1
+                await_region_depth[0]+=1
                 try:
                     check(op['then'],TypeScope(scope),depth+1,expected_return);check(op['else'],TypeScope(scope),depth+1,expected_return)
-                finally: await_if_depth[0]-=1
+                finally: await_region_depth[0]-=1
             elif kind=='jsIteratorGuard':
                 record(op,('op','iterator','continueTarget','body'))
                 if resolve(scope,op['iterator'])!=Type('jsiterator') or not isinstance(op['continueTarget'],str) or not any(op['continueTarget'] in blocks for blocks in cfg_stack): fail('INVALID_PROGRAM','JavaScript iterator completion guard')
@@ -781,7 +789,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         while pending:
             item=pending.pop()
             if isinstance(item,dict):
-                if item.get('op')=='jsAsyncAwait': return True
+                if item.get('op') in ('jsAsyncAwait','jsAsyncContinue'): return True
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         return False
@@ -794,7 +802,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 for key,value in item.items():
                     if isinstance(value,str) and value in await_functions:
                         if key=='id' and item.get('op')=='function': continue
-                        if key=='callee' and item.get('op') in ('jsAsyncFunctionNew','jsAsyncAwait'):
+                        if key=='callee' and item.get('op') in ('jsAsyncFunctionNew','jsAsyncAwait','jsAsyncContinue'):
                             allowed.add(value);continue
                         fail('UNSUPPORTED_FEATURE','JavaScript await function alias')
                     pending.append(value)
@@ -802,7 +810,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif isinstance(item,str) and item in await_functions: fail('UNSUPPORTED_FEATURE','JavaScript await function alias')
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','cfgJump'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','jsAsyncContinue','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op') in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and terminates(op['body']): return True
             if op.get('op')=='jsTry' and (terminates(op['finally']) or terminates(op['body']) and terminates(op['catch'])): return True
@@ -1047,6 +1055,19 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
                 elif kind=='jsTemplateObject': scope[op['id']]=heap.js_template_object(op['site'],op['raw'],op['cooked'])
                 elif kind=='jsSetFunctionName': heap.js_set_function_name(scope[op['function']],scope[op['key']],op['prefix'])
+                elif kind=='jsAsyncContinue':
+                    fn=functions[op['callee']]
+                    def make_continue_callback(fn,call_depth):
+                        def callback(*args):
+                            local={'__types__':value_types}
+                            for param,arg in zip(fn['params'],args): local[param['id']]=arg
+                            outcome=execute(fn['body'],local,call_depth+1)
+                            if outcome.kind=='throw': raise VMThrow(outcome.value)
+                            if outcome.kind!='return': fail('INVALID_PROGRAM','async continuation did not return')
+                            return outcome.value
+                        return callback
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_continue_callback(fn,0)
+                    heap.js_async_continue(callback,tuple(scope[x] for x in op['args']))
                 elif kind=='jsAsyncAwait':
                     fn=functions[op['callee']]
                     def make_await_callback(fn,call_depth):
@@ -1058,7 +1079,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                             if outcome.kind!='return': fail('INVALID_PROGRAM','await continuation did not return')
                             return outcome.value
                         return callback
-                    callback=shared_callback(op['callee']) if _shared_state is not None else make_await_callback(fn,depth)
+                    callback=shared_callback(op['callee']) if _shared_state is not None else make_await_callback(fn,0)
                     heap.js_async_await(scope[op['value']],callback,tuple(scope[x] for x in op['captures']))
                 elif kind=='jsPromiseDrain': scope[op['id']]=heap.js_promise_drain(op['limit'])
                 elif kind=='jsMathObject': scope[op['id']]=heap.js_math_object()

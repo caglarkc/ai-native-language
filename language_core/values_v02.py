@@ -23,6 +23,10 @@ class VMThrow(Exception):
         self.type_name=type_name.type_name if self.exception_value is not None else type_name
         super().__init__(self.type_name)
 
+class JSAsyncTransfer(Exception):
+    def __init__(self,callback,args):
+        self.callback=callback;self.args=args
+
 class JSAsyncSuspension(Exception):
     def __init__(self,value,callback,captures):
         self.value=value;self.callback=callback;self.captures=captures
@@ -3461,15 +3465,25 @@ class Heap:
         self._js_value(value)
         raise JSAsyncSuspension(value,callback,captures)
 
+    def js_async_continue(self,callback,args):
+        if not self._js_async_frames or self._js_active_function!=self._js_async_frames[-1]['active']:
+            fail('UNSUPPORTED_FEATURE','JavaScript async continuation outside active frame')
+        raise JSAsyncTransfer(callback,args)
+
     def js_async_run(self,promise,callback,active):
         self._js_async_frames.append({'active':active})
         try:
-            try:
-                result=callback();self._check(Type('dynamic'),result);self.js_promise_settle(promise,'fulfilled',result)
-            except JSAsyncSuspension as suspension:
-                try: self.js_async_schedule(promise,suspension)
-                except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
-            except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+            while True:
+                try:
+                    result=callback();self._check(Type('dynamic'),result);self.js_promise_settle(promise,'fulfilled',result);break
+                except JSAsyncTransfer as transfer:
+                    callback=lambda transfer=transfer:transfer.callback(*transfer.args)
+                except JSAsyncSuspension as suspension:
+                    try: self.js_async_schedule(promise,suspension)
+                    except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+                    break
+                except VMThrow as error:
+                    self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error));break
         finally: self._js_async_frames.pop()
 
     def js_async_schedule(self,promise,suspension):
