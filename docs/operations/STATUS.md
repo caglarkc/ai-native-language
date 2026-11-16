@@ -2337,3 +2337,5 @@ PHP now generates ordered own-symbol snapshots for object copying, including Sym
 Lua now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; parsing and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
 
 R now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; parsing and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
+
+Rust now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; rustc was unavailable, so borrow checking, compilation and execution remain unverified. Snapshots with try explicitly reject due to the existing error channel. General descriptors and shared Symbol ABI remain open.
