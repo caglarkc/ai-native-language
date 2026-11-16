@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 from .codec import fail
+from .bitwise_lower_v02 import bit_not, bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 
@@ -646,6 +647,14 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 obj,member=field_location(n,region,depth);out=ident();region.append({'op':'load','id':out,'object':obj,'field':member[0]})
                 if member[3]: value=ident();region.append({'op':'load','id':value,'object':out,'field':'value'});out=value
                 return out,member[1]
+            if kind=='UnaryOperator' and n.get('opcode')=='~' and len(children)==1:
+                operand,t=expr(children[0],region,depth+1)
+                if t not in ('i32','i64') or mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C bitwise operand conversion')
+                return bit_not(region,ident,operand,t),t
+            if kind=='BinaryOperator' and n.get('opcode') in ('&','|','^') and len(children)==2:
+                left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C bitwise operand conversion')
+                return bit_binary(region,ident,left,right,lt,{'&':'and','|':'or','^':'xor'}[n['opcode']]),lt
             if kind=='UnaryOperator' and n.get('opcode')=='!' and len(children)==1:
                 operand,t=expr(children[0],region,depth+1,condition=True)
                 if t!='bool': fail('UNSUPPORTED_FEATURE','C logical negation operand')
