@@ -3065,3 +3065,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin and C# Reflect.getOwnPropertyDescriptor source now models data and identity-backed accessor descriptors; legacy/intrinsic accessor identity rejects. Only source generation was checked; compilation and broader validation remain deferred.
 
 - PHP, Lua and R Reflect.getOwnPropertyDescriptor source now models data and identity-backed accessor descriptors; legacy/intrinsic accessor identity rejects. Only source generation was checked; execution and broader validation remain deferred.
+
+- C runtime Reflect.getOwnPropertyDescriptor now emits modeled data and identity-backed accessor reflection; legacy/intrinsic accessor identity rejects. A C project with data/getter identity ran, C++ source compiled and AMD64 source was generated; broader verification remains deferred.
