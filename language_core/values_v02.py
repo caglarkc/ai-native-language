@@ -9,7 +9,7 @@ import secrets
 import math
 import re
 from .codec import fail
-from .javascript_date_v02 import locked_date_iso_millis, extended_date_iso_millis, utc_set_timestamp, UTC_SETTERS
+from .javascript_date_v02 import locked_date_iso_millis, extended_date_iso_millis, utc_set_timestamp, utc_components_timestamp, UTC_SETTERS
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
 
@@ -746,6 +746,10 @@ class Heap:
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
         if name.startswith('global.Reflect.'):
             fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
+        if name=='global.Date.UTC':
+            values=[self.js_to_number(value).to_float() for value in args[:7]]
+            result=utc_components_timestamp(values)
+            return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if result is None else Float64.from_float(float(result)))
         if name=='global.Date.parse':
             value=args[0] if args else DynamicValue(Type('jsundefined'),None)
             primitive=self.js_to_primitive(value,'string');text=self.js_primitive_to_string(primitive)
@@ -873,6 +877,8 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),False,False,False)
             parse_builtin=JSBuiltinPlaceholder('global.Date.parse',self._heap_id);self._js_builtin_functions[parse_builtin.name]=parse_builtin
             self.js_object_define_data_descriptor(backing,Text.from_string('parse'),DynamicValue(Type('jsfunction'),parse_builtin),True,False,True)
+            utc_builtin=JSBuiltinPlaceholder('global.Date.UTC',self._heap_id);self._js_builtin_functions[utc_builtin.name]=utc_builtin
+            self.js_object_define_data_descriptor(backing,Text.from_string('UTC'),DynamicValue(Type('jsfunction'),utc_builtin),True,False,True)
             self._js_object(backing)['intrinsic']='DateConstructor'
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):

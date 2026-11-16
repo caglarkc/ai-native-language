@@ -42,6 +42,21 @@ def utc_set_timestamp(timestamp, method, arguments, fields):
         value=((days*24+hour)*60+minute)*60000+second*1000+ms
     return value if abs(value)<=8640000000000000 else None
 
+
+def utc_components_timestamp(arguments):
+    """Apply Date.UTC defaults and normalize its already-converted numeric arguments."""
+    import math
+    if not arguments or any(not math.isfinite(x) for x in arguments): return None
+    parts=[math.trunc(x) for x in arguments[:7]]
+    parts += [0,0,1,0,0,0,0][len(parts):]
+    year,month,day,hour,minute,second,ms=parts
+    if 0<=year<=99: year+=1900
+    year+=month//12;month=month%12+1
+    y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
+    days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
+    value=((days*24+hour)*60+minute)*60000+second*1000+ms
+    return value if abs(value)<=8640000000000000 else None
+
 def extended_date_iso_millis(text):
     """Parse a deterministic UTC/offset ISO subset; reject ambiguous forms."""
     if not isinstance(text,str): fail('INVALID_PROGRAM','Date ISO text')
