@@ -36,10 +36,10 @@ def emit_python_project(collection):
     for key,public in names.items():
         if key in internal_entries: continue
         lines.extend(['', 'def '+public+'(*args, **kwargs):', '    state=kwargs.get("project_state")', '    if not isinstance(state,SharedProject) or state._initialization!="ready": fail("CONFLICT","project initialization unavailable")', '    return _entry_'+public+'(*args, **kwargs)'])
-    signature='def new_initialized_project(realm_setup=None, *, effect_artifacts, effect_adapters, effect_permissions):' if effect_steps else 'def new_initialized_project(realm_setup=None):'
+    signature='def new_initialized_project(realm_setup=None, *, symbol_agent=None, effect_artifacts, effect_adapters, effect_permissions):' if effect_steps else 'def new_initialized_project(realm_setup=None, *, symbol_agent=None):'
     lines.extend(['',signature])
     if effect_steps: lines.extend(['    from language_core.effects_v02 import bind_effects', '    bind_effects('+repr(effect_union)+', effect_artifacts, effect_adapters, effect_permissions)'])
-    lines.extend(['    state=SharedProject.from_collection(_collection,javascript_realm_setup=realm_setup)', '    state._initialization="running"', '    try:'])
+    lines.extend(['    state=SharedProject.from_collection(_collection,javascript_realm_setup=realm_setup,symbol_agent=symbol_agent)', '    state._initialization="running"', '    try:'])
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
         effect=effect_entries.get(step['module']+'::'+step['name'])
