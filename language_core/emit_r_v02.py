@@ -694,6 +694,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)'+')') for line in lines]
     if _sealed_dynamic: lines=[line.replace('list(run=run,newProject=.new_project', 'list(run=run,claimSlice=.slice_claim,newProject=.new_project') for line in lines]
     for i,line in enumerate(lines):
+        if '.js_object_get_receiver <- function(o,key,receiver)' in line or '.js_object_get <- function(o,key,depth=0L)' in line:
+            guard='owner <- .heap$js_function_backing_values[[as.character(o$id)]]; if(!is.null(owner) && isTRUE(owner$value$builtin) && identical(owner$value$name,"global.Object") && !exists(.js_key(key),envir=o$properties,inherits=FALSE) && any(vapply(c("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"),function(name) identical(as.integer(key),utf8ToInt(name)),logical(1L)))) stop("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
+            line=line.replace('.js_check(o);','.js_check(o); '+guard,1)
         if '.js_intrinsic_callable <- function(name)' in line:
             line=line.replace('c("Object","Symbol")', 'c("Object","Symbol","Object.defineProperty")')
         if '.js_function_own_backing <- function(fn)' in line:
