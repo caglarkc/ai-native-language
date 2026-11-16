@@ -8,7 +8,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
+def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -18,9 +18,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
         global_manifest=parse(canonical(global_manifest))
-        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
+        if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
@@ -411,7 +411,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '  private fun _dynamicRefUnbox(x:Dynamic,tags:Set<String>,allowed:Set<String>):Obj { if(!_dynamicRefIs(x,tags,allowed)) throw VMThrow("python.TypeError"); return x.value as Obj }',
            '  private fun _dynamicUnbox(x:Dynamic,tag:String):Any? { if(x.tag!=tag) throw VMThrow("python.TypeError"); return x.value }',
            '  internal class Dict(val id:Int, val kind:String, val owner:Heap, val values:MutableMap<List<Int>,Any?> = mutableMapOf())',
-           '  internal class Heap {', '    val ownedArrays=mutableSetOf<Arr>(); val ownedDicts=mutableSetOf<Dict>()',
+           '  private class UnsignedSliceInitial(val nil:Boolean,val values:List<java.math.BigInteger>)', '  internal class Heap {', '    val ownedObjects=mutableSetOf<Obj>(); val unsignedHeaders=mutableSetOf<Obj>(); val unsignedRanges=mutableMapOf<Arr,MutableList<Triple<Int,Int,Int>>>(); var unsignedRangeCount=0; val ownedArrays=mutableSetOf<Arr>(); val ownedDicts=mutableSetOf<Dict>()',
            '    var jsGlobalThis:JSObj?=null; var jsRealmUsed=false',
            '    private val jsGetterHandles=java.util.IdentityHashMap<Any,JSReceiverCallback>(); private val jsSetterHandles=java.util.IdentityHashMap<Any,JSReceiverCallback>()',
            '    var callbackGraph:String?=null; fun requireCallbackGraph(graph:String) { if(callbackGraph!=graph) error("UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch") }',
@@ -510,9 +510,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '    val globals=mutableMapOf<String,Any?>()',
            '    fun log(vararg e:Any) { if (events.size>=100000) error("RESOURCE_LIMIT"); events.add(e.toList()) }',
            '    fun objectClass(o:Obj?):String { if(o==null) throw VMThrow("java.lang.NullPointerException"); return o.kind }',
-           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind,this, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; log("allocate",o.id,kind); return o }',
+           '    fun allocate(kind:String,keys:List<String>,values:List<Any?>):Obj { if (sequence>=10000) error("RESOURCE_LIMIT"); val o=Obj(++sequence,kind,this, mutableMapOf()); keys.forEachIndexed { i,k -> o.fields[k]=values[i] }; ownedObjects.add(o); log("allocate",o.id,kind); return o }',
            '    fun load(o:Obj?,field:String):Any? { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); log("load",o.id,field); return o.fields[field] }',
-           '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); require(ownedEdges[o]?.contains(field)!=true || o.fields[field]===value) { "owned subobject cannot be rebound" }; log("store",o.id,field); o.fields[field]=value }',
+           '    fun store(o:Obj?,field:String,value:Any?) { if(o==null) throw VMThrow("java.lang.NullPointerException"); checkOwnedAlive(o); require(!unsignedHeaders.contains(o)) { "protected slice header" }; require(ownedEdges[o]?.contains(field)!=true || o.fields[field]===value) { "owned subobject cannot be rebound" }; log("store",o.id,field); o.fields[field]=value }',
            '    fun dictNew(kind:String):Dict { if(sequence>=10000) error("RESOURCE_LIMIT"); val d=Dict(++sequence,kind,this); ownedDicts.add(d); log("dict_new",d.id); return d }',
            '    fun dictLength(d:Dict?):Int { if(d==null) throw VMThrow("java.lang.NullPointerException"); log("dict_length",d.id); return d.values.size }',
            '    fun dictKeyAt(d:Dict?,i:Int):IntArray { if(d==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=d.values.size) throw VMThrow("python.IndexError"); log("dict_key_at",d.id,i); return d.values.keys.elementAt(i).toIntArray() }',
@@ -539,9 +539,10 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
            '    fun arrayLength(a:Arr?):Int { if(a==null) throw VMThrow("java.lang.NullPointerException"); log("array_length",a.id); return a.values.size }',
            '    fun check(a:Arr?,i:Int):Arr { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(i<0 || i>=a.values.size) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); return a }',
            '    fun arrayLoad(a:Arr?,i:Int):Any? { val x=check(a,i); log("array_load",x.id,i); return x.values[i] }',
-           '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); if(v is Dynamic) { val inner=v.value; if(inner is Arr) require(ownedArrays.contains(inner)); if(inner is Dict) require(ownedDicts.contains(inner)) }; log("array_append",a.id,a.values.size); a.values.add(v); elements++; addressEpoch[a]=epoch(a)+1 }',
-           '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements--; addressEpoch[a]=epoch(a)+1 }',
-           '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); if(v is Dynamic) { val inner=v.value; if(inner is Arr) require(ownedArrays.contains(inner)); if(inner is Dict) require(ownedDicts.contains(inner)) }; log("array_store",x.id,i); x.values[i]=v }',
+           '    fun arrayAppend(a:Arr?,v:Any?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); require(!unsignedRanges.containsKey(a)) { "protected slice backing" }; if(a.values.size>=1000000 || elements>=1000000) error("RESOURCE_LIMIT"); if(v is Dynamic) { val inner=v.value; if(inner is Arr) require(ownedArrays.contains(inner)); if(inner is Dict) require(ownedDicts.contains(inner)) }; log("array_append",a.id,a.values.size); a.values.add(v); elements++; addressEpoch[a]=epoch(a)+1 }',
+           '    fun arrayPop(a:Arr?) { if(a==null) throw VMThrow("java.lang.NullPointerException"); require(!unsignedRanges.containsKey(a)) { "protected slice backing" }; if(a.values.isEmpty()) throw VMThrow("java.lang.ArrayIndexOutOfBoundsException"); log("array_pop",a.id,a.values.size-1); a.values.removeAt(a.values.size-1); elements--; addressEpoch[a]=epoch(a)+1 }',
+           '    fun claimUnsignedSlice(o:Obj,nominal:String,width:Int):Obj { require(o.owner===this && ownedObjects.contains(o) && o.kind==nominal && width in setOf(8,16,32,64)); val f=o.fields; require(f.keys==setOf("data","length","capacity","offset","isNil")); val a=f["data"] as? Arr ?: error("invalid slice"); val n=f["length"] as? Int ?: error("invalid slice"); val cap=f["capacity"] as? Int ?: error("invalid slice"); val off=f["offset"] as? Int ?: error("invalid slice"); val nil=f["isNil"] as? Boolean ?: error("invalid slice"); require(ownedArrays.contains(a) && a.kind=="bigint" && n>=0 && cap>=n && off>=0 && off.toLong()+cap<=a.values.size && (!nil || cap==0)); require(a.values.subList(off,off+cap).all { it is java.math.BigInteger && it.signum()>=0 && it.bitLength()<=width }); val ranges=unsignedRanges.getOrPut(a) { mutableListOf() }; val entry=Triple(off,off+cap,width); if(entry !in ranges) { check(unsignedRangeCount<1000000); ranges.add(entry); unsignedRangeCount++ }; unsignedHeaders.add(o); return o }',
+           '    fun arrayStore(a:Arr?,i:Int,v:Any?) { val x=check(a,i); unsignedRanges[x]?.forEach { (start,end,width) -> if(i>=start && i<end) require(v is java.math.BigInteger && v.signum()>=0 && v.bitLength()<=width) { "unsigned slice element" } }; if(v is Dynamic) { val inner=v.value; if(inner is Arr) require(ownedArrays.contains(inner)); if(inner is Dict) require(ownedDicts.contains(inner)) }; log("array_store",x.id,i); x.values[i]=v }',
            '  }',
            '  private fun _matches(value:String,caught:String):Boolean { var t:String?=value; while(t!=null) { if(t==caught) return true; t=when(t) { "javascript.ReferenceError", "javascript.TypeError" -> "javascript.Error"; "java.lang.ArithmeticException", "java.lang.NullPointerException", "java.lang.NegativeArraySizeException" -> "java.lang.RuntimeException"; "java.lang.ArrayIndexOutOfBoundsException", "java.lang.StringIndexOutOfBoundsException" -> "java.lang.IndexOutOfBoundsException"; "java.lang.IndexOutOfBoundsException" -> "java.lang.RuntimeException"; "java.lang.RuntimeException" -> "java.lang.Exception"; "java.lang.Exception" -> "java.lang.Throwable"; else -> null } }; return false }',
            '  private fun _text(s:String?):String = s ?: throw VMThrow("java.lang.NullPointerException")',
@@ -586,6 +587,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 for k,typ in [('bool','Boolean'),('i32','Int'),('i64','Long'),('f64','F64'),('bigint','java.math.BigInteger'),('text','String')]:
                     lines.append('      if(d.tag=='+text(repr(Type(k)))+' && d.value is '+typ+') { '+('_big(d.value); ' if k=='bigint' else 'require(d.value.length<=1000000); ' if k=='text' else '')+'return d }')
                 lines.append('      error("unsupported dynamic global")')
+            elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:'):
+                nominal=text(t['nominal']);width=declaration['constraint'][16:]
+                lines.append('      val o=if(value is UnsignedSliceInitial) { val a=heap.arrayNew("bigint",value.values.size); value.values.forEachIndexed { i,v -> heap.arrayStore(a,i,v) }; heap.allocate('+nominal+',listOf("data","length","capacity","offset","isNil"),listOf(a,value.values.size,value.values.size,0,value.nil)) } else value as? Obj ?: error("invalid slice global"); return heap.claimUnsignedSlice(o,'+nominal+','+width+')')
             elif kind=='f64': lines.append('      require(value is F64); return value')
             elif kind=='bigint':
                 unsigned=declaration.get('constraint','');check=' require(value.signum()>=0 && value.bitLength()<='+unsigned[10:]+');' if unsigned.startswith('unsigned:') else ''
