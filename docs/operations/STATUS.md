@@ -3518,3 +3518,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A basic P shared-project check of labeled `break` across two host iterators observed close order inner then outer. Other abrupt paths, failure precedence and target runtimes are not comprehensively validated.
 
 - Java's javac-resolved importer now maps labels on supported while/for loops and labeled break/continue into shared CFG targets; labeled non-loop statements remain explicitly unsupported. Basic nested labeled break passed in P, and labeled continue passed in P/generated JavaScript using the existing local JDK 17. Broader Java control-flow/cleanup and all-target parity remain unverified.
+
+- The Go parser/type-resolved importer now maps labels on supported `for`/`range` loops and labeled break/continue into shared CFG targets; goto and labels on unsupported statements remain rejected. Basic nested labeled break passed in P, and labeled continue passed in P/generated JavaScript. Range labels, complex cleanup and cross-target behavior remain unverified.
