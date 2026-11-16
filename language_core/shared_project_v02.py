@@ -48,10 +48,11 @@ class SharedProject:
         if 'state' not in collection: fail('UNRESOLVED_BINDING','stored global state')
         manifest,initial=decode_initial_state(collection['state'])
         return cls(collection,manifest,initial,**options)
-    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096):
+    def __init__(self,collection,manifest,initial_values,*,max_objects=10000,max_events=100000,max_bigint_digits=4096,javascript_realm_setup=None):
         validate_collection(collection,allow_initializers=True);collection=copy.deepcopy(collection)
         if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list) or not isinstance(initial_values,dict): fail('INVALID_FORMAT','global manifest')
         if type(max_bigint_digits) is not int or not 1<=max_bigint_digits<=4096: fail('RESOURCE_LIMIT','bigint digit policy')
+        if javascript_realm_setup is not None and not callable(javascript_realm_setup): fail('INVALID_FORMAT','JavaScript realm setup')
         self._max_bigint_digits=max_bigint_digits
         if 'state' in collection and decode_initial_state(collection['state'])[0]!=manifest: fail('INCOMPATIBLE_BUNDLE','stored global contract')
         self._types={};self._constraints={};self._values={};self._entries={};self._programs={};self._source_effects={};self._owned_c_entries=set();classes={};parents={}
@@ -96,6 +97,7 @@ class SharedProject:
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
             self._check_global(name,t,initial_values[name])
             self._values[name]=initial_values[name]
+        if javascript_realm_setup is not None: javascript_realm_setup(self)
         if 'initializers' in collection:
             results=self.initialize(collection['initializers'])
             if results and results[-1][0].kind=='throw': fail('INITIALIZATION_FAILED',str(results[-1][0].value))

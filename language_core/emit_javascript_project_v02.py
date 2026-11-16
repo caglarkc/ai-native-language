@@ -43,7 +43,7 @@ def emit_javascript_project(collection,*,typescript=False):
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression=json.dumps({'tag':repr(value.type),'value':None},separators=(',',':'))
         else: fail('UNSUPPORTED_FEATURE','JavaScript project global initializer')
         values.append('['+json.dumps(name,ensure_ascii=True)+','+expression+']')
-    lines=parts+['function newInitializedProject() {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+']));']
+    lines=parts+['function newInitializedProject(realmSetup=null) {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+']));', '  if(realmSetup!==null) { if(typeof realmSetup!=="function") throw new TypeError("invalid JavaScript realm setup"); realmSetup(p); }']
     for step in collection.get('initializers',[]):
         suffix=names[step['module']+'::'+step['name']].removeprefix('run_')
         lines.append('  { const r=_entry_'+suffix+'.run(p); if(r.result.kind==="throw") throw new _entry_'+suffix+'.VMThrow(r.result.value); }')
