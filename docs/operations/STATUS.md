@@ -3364,3 +3364,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart ortak proje dinamik girişleri var olan host değer ve heap denetiminden geçirilir, realm işareti doğrulama sonrasına alınır. Script nesne kimliği ve foreign heap reddi temel Dart çalışmasında geçti; bağımsız üretimde dinamik girişler açıkça reddedilir ve kapsamlı doğrulama yapılmadı.
 
 - Swift ortak proje dinamik girişleri mevcut JavaScript host doğrulamasına ve heap kimliğine bağlandı; realm etkinleştirmesi giriş denetimini izler. Script nesne kimliği ve foreign heap reddi temel Swift çalışmasında geçti. Diğer dinamik türler ve bağımsız üretim açıkça kısıtlıdır; kapsamlı test yapılmadı.
+
+- Kotlin ortak proje dinamik giriş/çıktısı host DynamicHandle ve proje heap doğrulamasına bağlandı; realm etkinleştirmesi giriş denetimini izler. Temel kaynak üretimi kontrol edildi; yerel Kotlin derleyicisi bulunmadığından derleme/çalıştırma doğrulanmadı, bağımsız dinamik girişler halen açık ret.

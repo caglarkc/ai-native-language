@@ -8,7 +8,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -22,7 +22,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Kotlin array input ABI')
@@ -601,7 +601,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         lines.append('  private fun _f'+fn['id']+'(_heap: Heap'+''.join(', '+p for p in params)+'): '+typename(fn['returns'])+' {');lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[v(op['id'])+': '+typename(op['type']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('  private fun _execute(_heap: Heap'+''.join(', '+a for a in args)+'): Any? {');lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])) for op in inputs]
+    args=[v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else 'DynamicHandle' if _project_dynamic and op['type'].kind=='dynamic' else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['project:Project']
     if effect_manifest is not None: args+=['effectArtifacts:Map<String,ByteArray>','effectAdapters:Map<String,(List<Any>)->Any>','effectPermissions:Set<String>']
     lines.append('  fun run('+', '.join(args)+'): Result {')
@@ -613,8 +613,8 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             lines.append('    require('+arg+' == null || '+arg+'.'+('length' if kind=='text' else 'size')+' <= 1000000)')
             if kind=='bytes': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 255 })')
             if kind=='unicode': lines.append('    require('+arg+' == null || '+arg+'.all { it >= 0 && it <= 1114111 })')
-    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id'])+('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else v(op['id']) for op in inputs)
-    if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; heap.jsRealmUsed=true; val eventStart=heap.events.size')
+    inputs_values=', '.join((v(op['id'])+'?.clone()') if op['type'].kind in ('unicode','bytes') else v(op['id'])+('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
+    if global_manifest is not None: lines.append('    require(project.contract=='+text(contract)+'); val heap=project.heap; val eventStart=heap.events.size')
     else: lines.append('    val heap=Heap()')
     for op in inputs:
         if op['type'].kind=='ref':
@@ -629,11 +629,15 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    require('+ (arg+' == null || ' if op['type'].nullable else '')+arg+'.owner === heap && heap.addressIs('+arg+'.value,'+text(op['type'].element.kind)+'))')
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('    val _checked_'+v(op['id'])+'=jsHostValue(project,'+v(op['id'])+')')
+    if global_manifest is not None: lines.append('    heap.jsRealmUsed=true')
     if effect_manifest is not None: lines.append('    val previousEffects=heap.effects; heap.effects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions)')
     if _owned_aggregate:
         roots=[v(op['id'])+'?.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    heap.claimOwned(listOf('+', '.join(roots)+'))')
     if global_manifest is not None: lines.append('    val previousGraph=heap.callbackGraph; heap.callbackGraph='+text(graph_id))
-    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }', ('    finally { '+('heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'  }','}'])
+    lines.extend([ ('    return try { val value=_execute(heap'+(' , '+inputs_values if inputs_values else '')+'); Result("return", '+('if(value is Dynamic) DynamicHandle(value) else if(value is Obj) ObjectHandle(heap,value) else if(value is Dict) DictionaryHandle(heap,value) else if(value is Arr) ArrayHandle(heap,value) else if(value is Addr) AddressHandle(heap,value) else value' if global_manifest is not None else 'value')+', heap.events.toList()) }'), '    catch (e: VMThrow) { Result("throw", e.payload ?: e.type, heap.events.toList()) }', ('    finally { '+('heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'  }','}'])
     if global_manifest is not None: lines=[line.replace('heap.events.toList()', 'heap.events.drop(eventStart)') for line in lines]
     return '\n'.join(lines)+'\n'
