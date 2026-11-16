@@ -152,6 +152,8 @@ class DynamicValue:
     def __post_init__(self):
         if not isinstance(self.type,Type) or self.type.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic value tag')
 
+_JS_DESCRIPTOR_ABSENT = object()
+
 @dataclass(frozen=True)
 class JSForwardAccessor:
     """Accessor whose body forwards through a property on its actual receiver."""
@@ -932,6 +934,46 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_object_update_accessor_descriptor(self,ref,key,getter=_JS_DESCRIPTOR_ABSENT,setter=_JS_DESCRIPTOR_ABSENT,enumerable=None,configurable=None):
+        """Atomically apply an accessor descriptor using stable accessor identities."""
+        if any(x is not None and type(x) is not bool for x in (enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript accessor attributes')
+        valid=(JSCallableAccessor,JSReceiverCallableAccessor)
+        if any(x is not _JS_DESCRIPTOR_ABSENT and x is not None and not isinstance(x,valid) for x in (getter,setter)): fail('INVALID_PROGRAM','JavaScript accessor identity')
+        kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
+        if kind=='text':
+            self._js_check_wrapper_key_mutation(obj,raw);k=raw.units;old=obj['properties'].get(k)
+            if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
+            attrs=(False,False,False) if old is None else obj['data_descriptors'].get(k,(True,k not in obj['non_enumerable'],True))
+        else:
+            self._js_reject_wrapper_mutation(obj);iterator=raw==self._js_symbol_iterator
+            old=obj['iterator_symbol'] if iterator else obj['symbol_properties'].get(raw)
+            attrs=(False,False,False) if old is None else obj['symbol_descriptors'].get(raw,(True,True,True))
+        fresh=old is None;prior=old if isinstance(old,JSForwardAccessor) else JSForwardAccessor()
+        next_get=prior.getter if getter is _JS_DESCRIPTOR_ABSENT else getter
+        next_set=prior.setter if setter is _JS_DESCRIPTOR_ABSENT else setter
+        e=attrs[1] if enumerable is None else enumerable;c=attrs[2] if configurable is None else configurable
+        if not fresh and not attrs[2]:
+            if c or e!=attrs[1] or not isinstance(old,JSForwardAccessor): raise VMThrow('javascript.TypeError')
+            if getter is not _JS_DESCRIPTOR_ABSENT and getter is not prior.getter: raise VMThrow('javascript.TypeError')
+            if setter is not _JS_DESCRIPTOR_ABSENT and setter is not prior.setter: raise VMThrow('javascript.TypeError')
+        previous=_js_accessor_size(prior.getter)+_js_accessor_size(prior.setter)
+        size=_js_accessor_size(next_get)+_js_accessor_size(next_set)
+        if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
+        units=len(raw.units) if kind=='text' else 1
+        if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+units>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
+        descriptor=JSForwardAccessor(next_get,next_set)
+        if kind=='text':
+            self._log(('js_accessor_define',ref.object_id,k));obj['properties'][k]=descriptor;obj['data_descriptors'][k]=(False,e,c)
+            if e: obj['non_enumerable'].discard(k)
+            else: obj['non_enumerable'].add(k)
+        else:
+            self._log(('js_symbol_accessor',ref.object_id,raw.symbol_id))
+            if iterator: obj['iterator_symbol']=descriptor
+            else: obj['symbol_properties'][raw]=descriptor
+            obj['symbol_descriptors'][raw]=(False,e,c)
+            if fresh: obj['symbol_order'].append(None if iterator else raw)
+        if fresh: self._dict_key_units+=units
+        self._js_accessor_units+=size-previous
     def js_object_update_generic_descriptor(self,ref,key,enumerable,configurable):
         if any(x is not None and type(x) is not bool for x in (enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript generic descriptor')
         kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
