@@ -3021,3 +3021,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby Reflect.apply now converts modeled object and string lengths, including ECMAScript whitespace and numeric literal forms; generated examples for a hexadecimal string and an ordinary-object length ran. Function-object coercion and comprehensive verification remain open.
 
 - Dart Reflect.apply now converts modeled object and string lengths, including ECMAScript whitespace and numeric literal forms; generated examples for a hexadecimal string and an ordinary-object length ran. Function-object coercion and comprehensive verification remain open.
+
+- Swift Reflect.apply now converts modeled object and string lengths, including ECMAScript whitespace and numeric literal forms; generated examples for a hexadecimal string and an ordinary-object length compiled and ran. Function-object coercion and comprehensive verification remain open.
