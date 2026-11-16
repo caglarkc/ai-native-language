@@ -4352,3 +4352,5 @@ Go shared projects now expose `ConfigureJSClock` with a typed no-argument i64 ca
 Java shared projects now expose `configureJSClock` with typed `LongSupplier`, explicit permission and SHA-256 artifact verification. Date.now and zero-argument Date construction use the installed project-lifetime clock; a generated Java shared project compiled and ran one fixed-clock example. Callback determinism, revocation and broader checks remain open.
 
 Ruby shared projects now provide a permission- and SHA-256-checked project clock; Date.now and zero-argument construction invoke a checked i64/no-argument callback. A generated project ran one fixed-clock example. Callback determinism, revocation and broader behavior remain unverified.
+
+Kotlin shared-project source now generates permission- and SHA-256-checked project clock binding and connects Date.now and zero-argument construction. Source generation succeeded; Kotlin compilation, execution and previously noted parser errors remain unverified.
