@@ -14,7 +14,7 @@ def identities(value):
         node=stack.pop()
         if isinstance(node,dict):
             for key,v in node.items():
-                if key in ('id','result','catchId','programId','revision') and isinstance(v,str) and ID.fullmatch(v): result.add(v)
+                if (key in ('id','result','catchId','programId','revision') or key=='site' and node.get('op')=='jsTemplateObject') and isinstance(v,str) and ID.fullmatch(v): result.add(v)
                 stack.append(v)
         elif isinstance(node,list): stack.extend(node)
     return result

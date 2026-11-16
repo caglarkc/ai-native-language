@@ -2768,7 +2768,11 @@ class Heap:
         try: parsed=json.loads(source,object_pairs_hook=Pairs,parse_int=float,parse_float=float,parse_constant=invalid)
         except RecursionError: fail('RESOURCE_LIMIT','JSON structure depth')
         except (ValueError,OverflowError): raise VMThrow('javascript.SyntaxError') from None
-        if self._js_value(reviver)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JSON reviver')
+        reviver_kind,reviver_raw=self._js_value(reviver)
+        if reviver_kind=='jsfunction':
+            if not isinstance(reviver_raw,JSUserFunction): fail('UNSUPPORTED_FEATURE','JSON reviver context')
+            info=self._js_user_functions[reviver_raw.object_id]
+            if info.get('variadic') or 'bound_target' in info or info['arity']>2: fail('UNSUPPORTED_FEATURE','JSON reviver context')
         count=0
         def materialize(value,depth):
             nonlocal count
@@ -2787,13 +2791,66 @@ class Heap:
                 for index,item in enumerate(value): self.js_object_define_data(obj,Text.from_string(str(index)),materialize(item,depth+1))
                 return DynamicValue(Type('jsobject'),obj)
             fail('INVALID_PROGRAM','JSON parser value')
-        return materialize(parsed,0)
+        result=materialize(parsed,0)
+        if reviver_kind!='jsfunction': return result
+        root=self.js_object_new();self.js_object_set_prototype(root,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(root,Text(()),result);walked=0
+        def internalize(holder,key,depth):
+            nonlocal walked
+            walked+=1
+            if walked>1000000 or depth>128: fail('RESOURCE_LIMIT','JSON reviver traversal')
+            current=self.js_object_get_property_receiver(holder,key,DynamicValue(Type('jsobject'),holder));kind,ref=self._js_value(current)
+            if kind in ('jsobject','jsfunction'):
+                objref=self.js_property_base(current);obj=self._js_object(objref)
+                if obj.get('array_exotic'):
+                    length=self._js_argument_length(self.js_object_get_property_receiver(objref,DynamicValue(Type('text'),Text.from_string('length')),current))
+                    if length>1000000: fail('RESOURCE_LIMIT','JSON reviver length')
+                    keys=[DynamicValue(Type('text'),Text.from_string(str(index))) for index in range(length)]
+                else:
+                    iterator=self.js_keys_iterator(objref);keys=[]
+                    while True:
+                        member=self.js_iterator_next(iterator)
+                        if self.js_iterator_done(iterator): break
+                        keys.append(member)
+                for member in keys:
+                    new_value=internalize(objref,member,depth+1)
+                    if self._js_value(new_value)[0]=='jsundefined': self.js_object_delete_property(objref,member)
+                    else:
+                        try: self.js_object_update_property_data_descriptor(objref,member,new_value,True,True,True,True)
+                        except VMThrow as error:
+                            if error.type_name!='javascript.TypeError': raise
+            return self.js_call(reviver,DynamicValue(Type('jsobject'),holder),[key,current])
+        return internalize(root,DynamicValue(Type('text'),Text(())),0)
 
     def js_json_stringify(self,args):
         undefined=DynamicValue(Type('jsundefined'),None);value=args[0] if args else undefined
         replacer=args[1] if len(args)>1 else undefined;replacer_kind,replacer_raw=self._js_value(replacer)
-        if replacer_kind=='jsfunction' or replacer_kind=='jsobject' and self._js_object(replacer_raw).get('array_exotic'): fail('UNSUPPORTED_FEATURE','JSON replacer')
-        if len(args)>2 and self._js_value(args[2])[0]!='jsundefined': fail('UNSUPPORTED_FEATURE','JSON indentation')
+        replacer_fn=replacer if replacer_kind=='jsfunction' else None;property_list=None
+        key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+        if replacer_kind=='jsobject' and self._js_object(replacer_raw).get('array_exotic'):
+            length=self._js_argument_length(self.js_object_get_property_receiver(replacer_raw,key('length'),replacer))
+            if length>1000000: fail('RESOURCE_LIMIT','JSON replacer length')
+            property_list=[];seen=set()
+            for index in range(length):
+                entry=self.js_object_get_property_receiver(replacer_raw,key(str(index)),replacer);kind,raw=self._js_value(entry)
+                if kind=='jsobject':
+                    boxed=self._js_object(raw).get('boxed')
+                    if boxed is None or self._js_value(boxed)[0] not in ('text','i32','f64'): continue
+                elif kind not in ('text','i32','f64'): continue
+                name=self.js_primitive_to_string(self.js_to_primitive(entry,'string'))
+                if name.units not in seen: seen.add(name.units);property_list.append(DynamicValue(Type('text'),name))
+        space=args[2] if len(args)>2 else undefined;space_kind,space_raw=self._js_value(space)
+        if space_kind=='jsobject':
+            boxed=self._js_object(space_raw).get('boxed')
+            if boxed is not None and self._js_value(boxed)[0] in ('i32','f64'):
+                space=DynamicValue(Type('f64'),self.js_to_number(space));space_kind='f64';space_raw=space.value
+            elif boxed is not None and self._js_value(boxed)[0]=='text':
+                space=DynamicValue(Type('text'),self.js_primitive_to_string(self.js_to_primitive(space,'string')));space_kind='text';space_raw=space.value
+        if space_kind in ('i32','f64'):
+            number=space_raw if space_kind=='i32' else space_raw.to_float()
+            gap=(32,)*(0 if math.isnan(number) or number<=0 else 10 if not math.isfinite(number) or number>=10 else math.trunc(number))
+        elif space_kind=='text': gap=space_raw.units[:10]
+        else: gap=()
         result=[];active=set();visited=0
         def append(units):
             if len(result)+len(units)>1000000: fail('RESOURCE_LIMIT','JSON output length')
@@ -2811,18 +2868,27 @@ class Heap:
                 else: append((unit,))
                 i+=1
             append((34,))
-        def write(item,depth):
+        def newline(depth):
+            if gap: append((10,));append(gap*depth)
+        def write(holder,item_key,depth):
             nonlocal visited
             visited+=1
             if visited>1000000 or depth>128: fail('RESOURCE_LIMIT','JSON structure limit')
-            kind,raw=self._js_value(item)
-            if kind in ('jsobject','jsfunction'):
-                ref=self.js_property_base(item);obj=self._js_object(ref)
-                hook=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('toJSON')),item)
-                if self._js_value(hook)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JSON toJSON')
-                if kind=='jsobject' and obj.get('boxed') is not None:
-                    boxed=obj['boxed'];boxed_kind,_=self._js_value(boxed)
-                    if boxed_kind in ('bool','i32','f64','text','bigint'): return write(boxed,depth+1)
+            item=self.js_object_get_property_receiver(holder,item_key,DynamicValue(Type('jsobject'),holder));kind,raw=self._js_value(item)
+            if kind in ('jsobject','jsfunction','bigint'):
+                ref=self.js_property_base(item) if kind!='bigint' else self.js_to_object(item)
+                hook=self.js_object_get_property_receiver(ref,key('toJSON'),item)
+                if self._js_value(hook)[0]=='jsfunction': item=self.js_call(hook,item,[item_key]);kind,raw=self._js_value(item)
+            if replacer_fn is not None:
+                item=self.js_call(replacer_fn,DynamicValue(Type('jsobject'),holder),[item_key,item]);kind,raw=self._js_value(item)
+            if kind=='jsobject':
+                obj=self._js_object(raw);boxed=obj.get('boxed')
+                if boxed is not None:
+                    boxed_kind,boxed_raw=self._js_value(boxed)
+                    if boxed_kind in ('i32','f64'): item=DynamicValue(Type('f64'),self.js_to_number(item))
+                    elif boxed_kind=='text': item=DynamicValue(Type('text'),self.js_primitive_to_string(self.js_to_primitive(item,'string')))
+                    elif boxed_kind in ('bool','bigint'): item=boxed
+                    kind,raw=self._js_value(item)
             if kind in ('jsundefined','jsfunction','jssymbol'): return False
             if kind=='jsnull': literal('null');return True
             if kind=='bool': literal('true' if raw else 'false');return True
@@ -2832,36 +2898,43 @@ class Heap:
                 number=raw.to_float();literal('null' if not math.isfinite(number) else js_number_to_string(raw));return True
             if kind=='text': quote(raw);return True
             if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JSON value')
+            ref=raw;obj=self._js_object(ref)
             if ref.object_id in active: raise VMThrow('javascript.TypeError')
             active.add(ref.object_id)
             try:
                 if obj.get('array_exotic'):
-                    length=self._js_argument_length(self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('length')),item))
+                    length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),item))
                     if length>1000000: fail('RESOURCE_LIMIT','JSON array length')
                     append((91,))
                     for index in range(length):
                         if index: append((44,))
-                        element=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string(str(index))),item)
-                        if not write(element,depth+1): literal('null')
+                        newline(depth+1)
+                        if not write(ref,key(str(index)),depth+1): literal('null')
+                    if length: newline(depth)
                     append((93,))
                 else:
-                    iterator=self.js_keys_iterator(ref);keys=[]
-                    while True:
-                        key=self.js_iterator_next(iterator)
-                        if self.js_iterator_done(iterator): break
-                        keys.append(key)
+                    if property_list is not None: keys=property_list
+                    else:
+                        iterator=self.js_keys_iterator(ref);keys=[]
+                        while True:
+                            member=self.js_iterator_next(iterator)
+                            if self.js_iterator_done(iterator): break
+                            keys.append(member)
                     append((123,));first=True
-                    for key in keys:
-                        member=self.js_object_get_property_receiver(ref,key,item)
+                    for member in keys:
                         before=len(result)
                         if not first: append((44,))
-                        quote(key.value);append((58,))
-                        if write(member,depth+1): first=False
+                        newline(depth+1);quote(member.value);append((58,))
+                        if gap: append((32,))
+                        if write(ref,member,depth+1): first=False
                         else: del result[before:]
+                    if not first: newline(depth)
                     append((125,))
             finally: active.remove(ref.object_id)
             return True
-        if not write(value,0): return undefined
+        root=self.js_object_new();self.js_object_set_prototype(root,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(root,Text(()),value)
+        if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
 
     def js_string_call(self,args):
