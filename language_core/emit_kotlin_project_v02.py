@@ -67,6 +67,17 @@ def emit_kotlin_project(collection):
     api.append('  fun dynamicValue(kind:String,value:Any?):DynamicHandle { val tag=when(kind) { '+kind_cases+'; else -> error("invalid dynamic kind") }; return DynamicHandle(Dynamic(tag,_objectValue(kind,value))) }')
     api.append('  fun dynamicContents(handle:DynamicHandle):Any? { val value=handle.value.value; return if(value is IntArray) value.clone() else value }')
     api.append('  private fun _ownedValue(project:Project,kind:String,value:Any?):Any? { val v=_objectValue(kind,value); if(v is Obj) require(v.owner === project.heap); if(v is Dynamic && v.value is Obj) require(v.value.owner === project.heap); return v }')
+    api.extend([
+      '  fun newJSSymbol(project:Project,description:String?=null):DynamicHandle { val d=if(description==null) Dynamic('+kt(repr(Type('jsundefined')))+',null) else { require(description.length<=1000000); Dynamic('+kt(repr(Type('text')))+',description) }; return DynamicHandle(project.heap.jsSymbolNew(d)) }',
+      '  fun jsIteratorSymbol(project:Project):DynamicHandle = DynamicHandle(project.heap.jsSymbolIterator())',
+      '  fun newJSObject(project:Project):DynamicHandle { val h=project.heap; val o=h.jsObjectNew(); h.jsSetPrototype(o,Dynamic('+kt(repr(Type('jsobject')))+',h.jsObjectDefaultPrototype())); return DynamicHandle(Dynamic('+kt(repr(Type('jsobject')))+',o)) }',
+      '  private fun jsHostObject(project:Project,objectValue:DynamicHandle):JSObj { val d=objectValue.value; require(project.heap.jsKind(d)=="jsobject"); return d.value as JSObj }',
+      '  private fun jsHostKey(project:Project,key:Any):Dynamic { if(key is String) { require(key.length<=1000000); return Dynamic('+kt(repr(Type('text')))+',key) }; require(key is DynamicHandle && project.heap.jsKind(key.value)=="jssymbol"); return key.value }',
+      '  private fun jsHostValue(project:Project,value:DynamicHandle):Dynamic { val d=value.value; val kind=project.heap.jsKind(d); if(kind in setOf("jsobject","jsfunction","jssymbol")) return d; if(kind in setOf("jsnull","jsundefined")) { require(d.value==null); return d }; if(kind=="text") { require(d.value is String && d.value.length<=1000000); return d }; return _ownedValue(project,"dynamic",value) as Dynamic }',
+      '  fun jsGetProperty(project:Project,objectValue:DynamicHandle,key:Any):DynamicHandle = DynamicHandle(project.heap.jsObjectGetProperty(jsHostObject(project,objectValue),jsHostKey(project,key)))',
+      '  fun jsHasProperty(project:Project,objectValue:DynamicHandle,key:Any,own:Boolean=false):Boolean = project.heap.jsObjectHasProperty(jsHostObject(project,objectValue),jsHostKey(project,key),own)',
+      '  fun jsSetProperty(project:Project,objectValue:DynamicHandle,key:Any,value:DynamicHandle,define:Boolean=false) { val o=jsHostObject(project,objectValue); val k=jsHostKey(project,key); val v=jsHostValue(project,value); project.heap.jsObjectSetProperty(o,k,v,define) }',
+      '  fun jsDeleteProperty(project:Project,objectValue:DynamicHandle,key:Any):Boolean = project.heap.jsObjectDeleteProperty(jsHostObject(project,objectValue),jsHostKey(project,key))'])
     api.append('  fun referenceKind(nominal:String):String {')
     for cid in sorted(classes): api.append('    if(nominal=='+kt(cid)+') return '+kt(repr(Type('ref',cid))))
     api.extend(['    error("unknown nominal")','  }'])

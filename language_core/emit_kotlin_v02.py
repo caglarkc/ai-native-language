@@ -479,7 +479,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 lines.append('      val d=if(value is DynamicHandle) value.value else value; require(d is Dynamic)')
                 if declaration.get('constraint')=='js-object-or-nullish': lines.append('      require(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsnull','jsundefined'))+'))')
                 lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsnull','jsundefined'))+')) { require(d.value==null); return d }')
-                lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction'))+')) { heap.jsKind(d); return d }')
+                lines.append('      if(d.tag in setOf('+', '.join(text(repr(Type(k))) for k in ('jsobject','jsfunction','jssymbol'))+')) { heap.jsKind(d); return d }')
                 for k,typ in [('bool','Boolean'),('i32','Int'),('i64','Long'),('f64','F64'),('bigint','java.math.BigInteger'),('text','String')]:
                     lines.append('      if(d.tag=='+text(repr(Type(k)))+' && d.value is '+typ+') { '+('_big(d.value); ' if k=='bigint' else 'require(d.value.length<=1000000); ' if k=='text' else '')+'return d }')
                 lines.append('      error("unsupported dynamic global")')
