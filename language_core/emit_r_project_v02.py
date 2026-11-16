@@ -94,6 +94,7 @@ def emit_r_project(collection):
       'newJSSymbol=function(p,description=NULL) '+host+'(p,"symbol",list(description))',
       'jsIteratorSymbol=function(p) '+host+'(p,"iteratorSymbol")',
       'newJSObject=function(p) '+host+'(p,"object")',
+      'configureJSGlobalThis=function(p,value) '+host+'(p,"configureGlobalThis",list(value))',
       'jsBool=function(p,value) '+host+'(p,"bool",list(value))',
       'jsText=function(p,value) '+host+'(p,"text",list(value))',
       'jsGetProperty=function(p,object,key) '+host+'(p,"get",list(object,key))',
