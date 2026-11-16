@@ -4554,3 +4554,5 @@ Dart generated heaps now install the Date constructor descriptor during prototyp
 C/C++ generated heaps now install the Date constructor descriptor during prototype creation and retain its identity when linking the realm constructor, without recreating a user-deleted property. Generated C and C++ heaps compiled against the existing local GMP and passed identity/deletion smokes; AMD64 assembly was generated but not executed. Remaining targets and broader source behavior are unverified or incomplete.
 
 Swift source now generates an early Date constructor descriptor and retains the constructor identity during later realm linkage without recreating a deleted property. Syntax parsing passed; type checking, execution, deletion behavior and remaining target changes are unverified.
+
+Kotlin source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; compilation, execution, deletion behavior and remaining target changes are unverified.
