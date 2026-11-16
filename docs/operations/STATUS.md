@@ -4780,3 +4780,5 @@ Go now emits `jsRelational` using callback-aware primitive conversion, UTF-16 or
 Java now emits `jsRelational`, using UTF-16 string comparison and exact BigInteger/binary64 comparison after callback-aware primitive conversion. Four narrow generated programs compiled and ran for object conversion, string order, malformed BigInt text and the 2^53 boundary. Callback side effects, exceptional IEEE values and cross-entry contexts remain unverified.
 
 Ruby now emits `jsRelational` with UTF-16 ordering, callback-aware primitive conversion and mixed BigInt/Number handling. Four narrow generated programs ran for object conversion, text order, malformed BigInt text and the 2^53 boundary. IEEE extremes, coercion side effects and shared-project behavior remain unverified.
+
+Dart now emits `jsRelational` with UTF-16 order, callback-aware coercion and exact mixed BigInt/binary64 comparison using an integer plus fractional comparison. Four narrow generated programs ran for object conversion, string order, malformed BigInt text and the 2^53 boundary; exceptional IEEE values, side effects and shared contexts remain unverified.
