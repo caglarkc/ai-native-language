@@ -2673,3 +2673,5 @@ P, Python and JavaScript/TypeScript now model the non-enumerable Symbol prototyp
 Java and Go now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Small boxed `Symbol("x").description` examples returned true. Configurable descriptor mutation, symbol-keyed intrinsics, remaining targets and broad validation remain open.
 
 Ruby, Dart and Swift now model the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Small boxed `Symbol("x").description` examples returned true. Configurable descriptor mutation, symbol-keyed intrinsics, remaining targets and broad validation remain open.
+
+Corrected C/C++ text property allocation to initialize every descriptor and accessor field, including the newly added identity fields. Previously the allocator returned uninitialized memory, so later descriptor checks could read indeterminate state. Source correction recorded; broad regression validation remains deferred.
