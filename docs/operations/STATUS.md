@@ -3095,3 +3095,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Lua runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; execution, intrinsic methods/mutations and broader verification remain open.
 
 - R runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; execution, intrinsic methods/mutations and broader verification remain open.
+
+- Rust runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. The shared callback/throw project profile still explicitly rejects the example and no Rust compiler is available; execution, intrinsic methods/mutations and broader verification remain open.
