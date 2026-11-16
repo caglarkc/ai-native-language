@@ -1057,6 +1057,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if outcome.kind!='return': fail('INVALID_PROGRAM','shared JavaScript callback did not return')
             return outcome.value
         finally: callback_depth[0]-=1
+    if _shared_state is not None: _shared_state._used=True
     previous_active=heap._js_callable_active;previous_dispatch=heap._js_shared_dispatch
     heap._js_callable_active=True
     if _shared_state is not None: heap._js_shared_dispatch=dispatch_shared

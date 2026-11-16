@@ -371,7 +371,6 @@ class SharedProject:
             if not isinstance(actual,list) or len(actual)!=len(inputs): fail('INVALID_PROGRAM','input arity')
             for t,value in zip(inputs,actual): self._check_value(t,value)
             self.heap.claim_object_graphs([value for t,value in zip(inputs,actual) if t.kind=='ref' and t.nullable and value is not None])
-        self._used=True
         return self._run_entry(key,arguments,max_steps,handlers)
     def globals(self): return copy.deepcopy(self._values)
 

@@ -29,7 +29,7 @@ def emit_python_project(collection):
     lines=['from language_core.shared_project_v02 import SharedProject', 'from language_core.values_v02 import VMThrow', 'from language_core.codec import fail', '_collection='+repr(stored)]+parts
     for key,public in names.items():
         if key in internal_entries: continue
-        lines.extend(['', 'def '+public+'(*args, **kwargs):', '    state=kwargs.get("project_state")', '    if not isinstance(state,SharedProject) or state._initialization!="ready": fail("CONFLICT","project initialization unavailable")', '    state._used=True', '    return _entry_'+public+'(*args, **kwargs)'])
+        lines.extend(['', 'def '+public+'(*args, **kwargs):', '    state=kwargs.get("project_state")', '    if not isinstance(state,SharedProject) or state._initialization!="ready": fail("CONFLICT","project initialization unavailable")', '    return _entry_'+public+'(*args, **kwargs)'])
     lines.extend(['', 'def new_initialized_project(realm_setup=None):', '    state=SharedProject.from_collection(_collection,javascript_realm_setup=realm_setup)', '    state._initialization="running"', '    try:'])
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]

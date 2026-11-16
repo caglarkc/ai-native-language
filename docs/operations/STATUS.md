@@ -3426,3 +3426,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JavaScript/TypeScript ortak proje dynamic reference/array/dictionary değerleri heap kimliği, nominal/element ve nullable etiketlerine göre doğrulanır; nested host koleksiyon sarma/açma ve global/input yoluna bağlandı. Node temel kontrolünde generic P echo, nested array/dictionary, foreign heap ve yanlış etiket reddi geçti; TypeScript yalnız kaynak üretimi kontrol edildi. JS kaynak girişinin JS-kind sınırı, döngüsel grafikler ve kapsamlı ömür doğrulaması açık.
 
 - JS/TS ortak proje dizi girişleri ve sözlük anahtarları seyrek host dizilerindeki boşlukları doğrulamada atlamaz; Node temel kontrolünde her iki bozuk giriş reddedildi. Kapsamlı doğrulama ertelendi.
+
+- P ve Python ortak proje invocation işareti tüm giriş denetimleri sonrasına taşındı; geçersiz dynamic giriş realm yapılandırmasını tek başına kilitlemez. Hem P hem üretilmiş Python için temel invalid-input kontrolü geçti; initializer/effect ve eşzamanlı durumların kapsamlı doğrulaması ertelendi.
