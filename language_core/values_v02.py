@@ -417,6 +417,10 @@ class Heap:
     def _js_object(self,ref):
         self._check(Type('jsobject'),ref)
         return self._js_objects[ref.object_id]
+    def js_arguments_mark(self,ref):
+        obj=self._js_object(ref)
+        if obj.get('array_exotic') or obj.get('intrinsic') is not None or obj.get('boxed') is not None or 'date_time' in obj or obj.get('arguments_exotic'): fail('INVALID_PROGRAM','JavaScript arguments object')
+        obj['arguments_exotic']=True
     def js_arguments_map(self,ref,key,cell):
         if not isinstance(key,Text) or array_index(key.units) is None: fail('INVALID_PROGRAM','JavaScript arguments index')
         obj=self._js_object(ref);element,values=self._array(cell)
@@ -959,6 +963,7 @@ class Heap:
                 objref=receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
                 obj=self._js_object(objref);boxed=obj.get('boxed')
                 if 'date_time' in obj: label='Date'
+                if obj.get('arguments_exotic'): label='Arguments'
                 label=({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
                 tag=self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag'))
                 if tag.type.kind=='text':
