@@ -39,6 +39,7 @@ def emit_c_project(collection,*,cpp=False):
         elif isinstance(node,list): pending.extend(node)
     primitive_dynamic=unsigned_slice and has_dynamic_input and not has_js_ops
     shared_js=has_js_ops or (has_dynamic_input and not primitive_dynamic)
+    need_date_constructor |= has_js_call
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
