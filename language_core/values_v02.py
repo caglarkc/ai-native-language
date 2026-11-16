@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Optional
 import secrets
 import math
+import re
 from .codec import fail
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 
@@ -492,6 +493,25 @@ class Heap:
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
         result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
+    def _js_argument_length(self,value):
+        kind,raw=self._js_value(value)
+        if kind in ('jsnull','jsundefined'): return 0
+        if kind=='bool': return int(raw)
+        if kind=='i32': return max(0,raw)
+        if kind=='f64': n=raw.to_float()
+        elif kind=='text':
+            # ECMAScript StringNumericLiteral whitespace is deliberately explicit.
+            text=''.join(chr(x) for x in raw.units).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+            if not text: return 0
+            if re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text):
+                digits=text[2:].lstrip('0')
+                if len(digits)>20: return 1000001
+                n=int(text,0)
+            elif re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): n=float(text)
+            else: return 0
+        elif kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
+        else: fail('UNSUPPORTED_FEATURE','JavaScript argument-list length conversion')
+        return 0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
     def js_call_builtin(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -508,15 +528,7 @@ class Heap:
             if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function argument-list object')
             if kind!='jsobject': raise VMThrow('javascript.TypeError')
             length_value=self.js_object_get(ref,Text.from_string('length'))
-            kind,length=self._js_value(length_value)
-            if kind in ('jsnull','jsundefined'): count=0
-            elif kind=='bool': count=int(length)
-            elif kind=='i32': count=max(0,length)
-            elif kind=='f64':
-                n=length.to_float()
-                count=0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
-            elif kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
-            else: fail('UNSUPPORTED_FEATURE','JavaScript argument-list length conversion')
+            count=self._js_argument_length(length_value)
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
             values=[self.js_object_get(ref,Text.from_string(str(i))) for i in range(count)]
             return self.js_call(target,receiver,values)

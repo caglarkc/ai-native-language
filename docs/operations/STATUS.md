@@ -3007,3 +3007,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP, Lua and R runtimes generate the bounded Reflect.apply array-like path; only source generation was checked. Callable list objects and string/object length conversion remain unsupported; execution and comprehensive verification are deferred.
 
 - Rust runtime source now generates the bounded Reflect.apply array-like path; the shared callback/throw project profile still explicitly rejects the smoke example. Rust compilation and comprehensive verification are deferred.
+
+- Reflect.apply now converts primitive string lengths in P and JavaScript, including ECMAScript numeric literal forms and whitespace, within the existing resource bound. One P/Node shared-project smoke passed; object coercion and non-JavaScript target string conversion remain unsupported and broader verification is deferred.
