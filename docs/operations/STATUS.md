@@ -3530,3 +3530,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Shared CFG now supports labeled non-loop blocks as break targets while distinguishing loop-only continue targets; JavaScript and Java source importers use it for supported labeled statements. Basic JavaScript labeled-block and for-of exit checks passed in P/generated JavaScript, and a Java labeled-block check passed in P with local JDK 17. Nested labels, all abrupt/cleanup cases and other targets remain open. A C syntax-only compilation also passed for the preceding nested-state example; C runtime behavior was not checked.
 
 - JavaScript nested labels now bind all labels to the same loop for labeled continue, or nest breakable block scopes for non-loop statements. One outer-label continue example passed in P/generated JavaScript. Nested labels in Java and broader cleanup/target parity remain unverified or rejected.
+
+- Nested Java labels now lower as separate breakable scopes, preserving Java's directly-labeled-loop rule for continue through javac validation. One nested-label break passed in P using local JDK 17; complex cleanup and generated targets remain unverified.

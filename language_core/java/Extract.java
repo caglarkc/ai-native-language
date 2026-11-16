@@ -408,7 +408,6 @@ class Extract {
     if(t instanceof ContinueTree c) return "{\"kind\":\"continue\""+(c.getLabel()==null?"":",\"label\":"+q(c.getLabel().toString()))+"}";
     if(t instanceof LabeledStatementTree labeled) {
       StatementTree body=labeled.getStatement();
-      if(body instanceof LabeledStatementTree) throw new IllegalArgumentException("nested label");
       return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
     }
     if(t instanceof IfTree branch) {
