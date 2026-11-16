@@ -2847,3 +2847,5 @@ Kotlin and C# emit Object/Symbol intrinsic callable identity and dynamic call pa
 PHP, Lua and R emit Object/Symbol intrinsic callable identity and dynamic call paths; basic sources generated. Their runtimes were unavailable, so syntax, execution and R dispatcher behavior remain unverified. Global bootstrap and constructor properties remain open.
 
 C and C++ now emit realm-local Object/Symbol callable identities and dynamic calls; minimal Object() outputs compiled, and AMD64 assembly generated via C lowering. Execution, Symbol behavior and shared-project lifetime remain unverified; new intrinsic operations inside try explicitly reject. Global bootstrap and constructor properties remain open.
+
+Rust now generates Object/Symbol intrinsic callable identities and dynamic call paths, with try-region runtime-error restrictions retained. A basic source generated, but rustc was unavailable: borrow checking, compilation, execution and shared-project behavior remain unverified. All 17 targets now have source lowering for this small P operation; that is not full intrinsic or target support.
