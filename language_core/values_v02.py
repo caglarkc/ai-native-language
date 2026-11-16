@@ -848,8 +848,12 @@ class Heap:
             cursor=obj['prototype']
         if receiver.type.kind!='jsobject': return False
         target=self._js_object(receiver.value);existing=target['properties'].get(key.units)
-        if isinstance(existing,(JSForwardAccessor,JSProtoAccessor,JSBuiltinPlaceholder)): return False
-        self.js_object_define_data(receiver.value,key,value);return True
+        if isinstance(existing,(JSForwardAccessor,JSProtoAccessor)): return False
+        if isinstance(existing,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','builtin descriptor explicit receiver')
+        non_enumerable=key.units in target['non_enumerable']
+        self.js_object_define_data(receiver.value,key,value)
+        if non_enumerable: target['non_enumerable'].add(key.units)
+        return True
     def js_object_define_data(self,ref,key,value):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
