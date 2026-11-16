@@ -36,7 +36,8 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
       final pattern=guarded.pattern,tests=<Map<String,Object?>>[];Map<String,Object?>? guard;
       if(guarded.whenClause!=null) { guard=expression(guarded.whenClause!.expression,vars,functions,depth+1);if(guard['type']!='bool') reject(); }
       if(pattern is WildcardPattern) {
-        if(pattern.type!=null || pattern.keyword!=null || guard!=null || hasDefault || index+1!=expr.cases.length) reject();hasDefault=true;
+        if(pattern.type!=null || pattern.keyword!=null || hasDefault) reject();
+        if(guard==null) { if(index+1!=expr.cases.length) reject();hasDefault=true; }
       } else {
         final values=literals(pattern);
         for(final literal in values) {
@@ -143,11 +144,14 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
     var hasGuard=false;
     for(final member in stmt.members) {
       if(member.labels.isNotEmpty) reject();
-      final tests=<Expression>[];Map<String,Object?>? guard;
+      final tests=<Expression>[];Map<String,Object?>? guard;var wildcard=false;
       if(member is SwitchCase) { tests.add(member.expression); }
       else if(member is SwitchPatternCase) {
         final guarded=member.guardedPattern;
-        tests.addAll(literals(guarded.pattern));
+        if(guarded.pattern is WildcardPattern) {
+          final pattern=guarded.pattern as WildcardPattern;
+          if(pattern.type!=null || pattern.keyword!=null) reject();wildcard=true;
+        } else { tests.addAll(literals(guarded.pattern)); }
         if(guarded.whenClause!=null) {
           guard=expression(guarded.whenClause!.expression,vars,functions,depth+1);
           if(guard['type']!='bool') reject();hasGuard=true;
@@ -155,6 +159,11 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
       } else if(member is SwitchDefault) { hasDefault=true; } else { reject(); }
       final body=<Map<String,Object?>>[];for(final part in member.statements) { body.add(statement(part,vars,functions,depth+1)); }
       if(body.isNotEmpty) body.add({'kind':'break'});
+      if(wildcard) {
+        if(guard==null) { hasDefault=true;cases.add({'condition':null,'body':{'kind':'sequence','items':body}}); }
+        else { cases.add({'condition':{'kind':'literal','type':'bool','value':true},'guard':guard,'body':{'kind':'sequence','items':body}}); }
+        continue;
+      }
       if(tests.isEmpty) { cases.add({'condition':null,'body':{'kind':'sequence','items':body}});continue; }
       final groupEnd=cases.length+tests.length-1;
       for(var i=0;i<tests.length;i++) {
