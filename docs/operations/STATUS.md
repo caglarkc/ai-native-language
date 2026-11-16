@@ -3077,3 +3077,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Go runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic generated Go identity/call and cycle examples passed; unimplemented intrinsic properties/mutations, other targets and broader verification remain open.
 
 - Ruby runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic generated Ruby identity/call and cycle examples passed; unimplemented intrinsic properties/mutations, other targets and broader verification remain open.
+
+- Dart runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic generated Dart identity/call and cycle examples passed; unimplemented intrinsic properties/mutations, other targets and broader verification remain open.
