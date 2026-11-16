@@ -2649,3 +2649,5 @@ Rust now emits dynamic-receiver functions with strict primitive retention and su
 P, Python and JavaScript/TypeScript now box Symbol primitives with a stable Symbol prototype and preserve Symbol identity through `valueOf`; the modeled `toString` uses the stored description. JS/TS `Object(symbol)` source is accepted. Small Python and Node valueOf and toString examples returned true. Symbol prototype description/other intrinsic descriptors, other targets, nullish global this and broad validation remain open.
 
 Java now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example compiled and returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
+
+Go now boxes Symbol primitives with a stable Symbol prototype and retains descriptions for the modeled `valueOf`/`toString` methods. An `Object(Symbol("x")).toString()` example returned true. Symbol intrinsic descriptors, other targets and broad validation remain open.
