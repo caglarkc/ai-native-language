@@ -220,6 +220,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         fa=ident();fb=ident();number=ident();numberout=ident();nbody=[{'op':'dynamicUnbox','id':fa,'value':left,'type':{'kind':'f64'}},{'op':'dynamicUnbox','id':fb,'value':right,'type':{'kind':'f64'}},{'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE','%':'f64RemIEEE'}[operator],'id':number,'left':fa,'right':fb},{'op':'dynamicBox','id':numberout,'value':number}]
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':lb,'trueTarget':left_big,'trueArgs':[],'falseTarget':right_check,'falseArgs':[]}},{'id':left_big,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':both,'trueArgs':[],'falseTarget':mixed_left,'falseArgs':[]}},{'id':right_check,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':mixed_right,'trueArgs':[],'falseTarget':numeric,'falseArgs':[]}},{'id':both,'params':[],'body':bigbody,'term':{'kind':'yield','value':bigout}},{'id':mixed_left,'params':[],'body':lbody,'term':{'kind':'yield','value':dummy}},{'id':mixed_right,'params':[],'body':rbody,'term':{'kind':'yield','value':dummy}},{'id':numeric,'params':[],'body':nbody,'term':{'kind':'yield','value':numberout}}]
         blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
+    def dynamic_update(value,operator,region):
+        numeric=ident();is_big=ident();region.extend([{'op':'jsToNumeric','id':numeric,'value':value},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
+        entry,yes,no,one=(ident() for _ in range(4));big,bb,small,sf,fb=(ident() for _ in range(5))
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':big,'type':{'kind':'bigint'},'value':'1'},{'op':'dynamicBox','id':bb,'value':big}],'term':{'kind':'yield','value':bb}},{'id':no,'params':[],'body':[{'op':'const','id':small,'type':{'kind':'i32'},'value':'1'},{'op':'i32ToF64','id':sf,'value':small},{'op':'dynamicBox','id':fb,'value':sf}],'term':{'kind':'yield','value':fb}}]
+        blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':one,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
+        return numeric,dynamic_numeric_arithmetic(numeric,one,'+' if operator=='++' else '-',region)
     def dynamic_bitwise(left,right,operator,region):
         ln=ident();rn=ident();lb=ident();rb=ident();dummy=ident()
         region.extend([{'op':'jsToNumeric','id':ln,'value':left},{'op':'jsToNumeric','id':rn,'value':right},{'op':'dynamicIs','id':lb,'value':ln,'type':{'kind':'bigint'}},{'op':'dynamicIs','id':rb,'value':rn,'type':{'kind':'bigint'}},{'op':'jsUndefined','id':dummy}])
@@ -623,10 +629,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if binding is not None and (not binding[1].startswith('cell:') or not mutable.get(name,False)): fail('UNSUPPORTED_FEATURE','JavaScript local update binding')
             if binding is None and name not in global_bindings: fail('UNRESOLVED_BINDING','JavaScript update binding')
             old,kind=expression(target,region,scope,depth+1)
-            if kind not in ('f64','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript local update requires f64 or bigint binding')
-            one=ident();region.append({'op':'const','id':one,'type':{'kind':'bigint' if kind=='bigint' else 'i32'},'value':'1'})
-            if kind=='f64': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':one});one=converted
-            value=ident();region.append({'op':('add' if node['operator']=='++' else 'sub') if kind=='bigint' else ('f64Add' if node['operator']=='++' else 'f64Sub'),'id':value,'left':old,'right':one})
+            if kind=='dynamic': old,value=dynamic_update(old,node['operator'],region)
+            elif kind in ('f64','bigint'):
+                one=ident();region.append({'op':'const','id':one,'type':{'kind':'bigint' if kind=='bigint' else 'i32'},'value':'1'})
+                if kind=='f64': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':one});one=converted
+                value=ident();region.append({'op':('add' if node['operator']=='++' else 'sub') if kind=='bigint' else ('f64Add' if node['operator']=='++' else 'f64Sub'),'id':value,'left':old,'right':one})
+            else: fail('UNSUPPORTED_FEATURE','JavaScript local update binding type')
             temp='@update-value:'+ident();local=dict(scope);local[temp]=(value,kind);local_mutable=dict(mutable);local_mutable[temp]=False
             source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':temp}}};region.extend(statements([source],local,local_mutable,depth+1))
             return (value if node.get('prefix') else old),kind
@@ -666,14 +674,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 calculation={'type':'BinaryExpression','operator':node['operator'][:-1],'left':{'type':'Identifier','name':temp},'right':node['right']}
                 value,value_kind=expression(calculation,region,local,depth+1);result=value;result_kind=value_kind;value=dynamic_value(value,value_kind,region)
             if k=='UpdateExpression':
-                old=ident();numeric=ident();is_big=ident()
+                old=ident()
                 if private_key: region.append({'op':'jsPrivateGet','id':old,'object':receiver,'name':scope[private_key][0]})
                 elif super_target: region.append({'op':'jsSuperGet','id':old,'home':scope['@home'][0],'receiver':receiver,'key':key})
                 else: region.append({'op':'jsObjectGetPropertyReceiver','id':old,'object':obj,'key':key,'receiver':receiver})
-                region.extend([{'op':'jsToNumeric','id':numeric,'value':old},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
-                entry,yes,no,one=(ident() for _ in range(4));big,bb,small,sf,fb=(ident() for _ in range(5))
-                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':big,'type':{'kind':'bigint'},'value':'1'},{'op':'dynamicBox','id':bb,'value':big}],'term':{'kind':'yield','value':bb}},{'id':no,'params':[],'body':[{'op':'const','id':small,'type':{'kind':'i32'},'value':'1'},{'op':'i32ToF64','id':sf,'value':small},{'op':'dynamicBox','id':fb,'value':sf}],'term':{'kind':'yield','value':fb}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':one,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
-                value=dynamic_numeric_arithmetic(numeric,one,'+' if node['operator']=='++' else '-',region);result=value if node.get('prefix') else numeric;result_kind='dynamic'
+                numeric,value=dynamic_update(old,node['operator'],region);result=value if node.get('prefix') else numeric;result_kind='dynamic'
             if private_key: region.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
             else:
                 if k=='UpdateExpression' or node.get('operator')!='=':
@@ -2413,6 +2418,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             item=pending.pop()
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
+            if item.get('type')=='AssignmentExpression' and item.get('operator')=='=' and item.get('left',{}).get('type')=='Identifier':
+                rhs=item.get('right',{})
+                if rhs.get('type') in ('ObjectExpression','ArrayExpression'): global_literal_ids.add(id(rhs))
+                elif rhs.get('type')=='Identifier': dynamic_names.add(rhs['name'])
             if item.get('type')=='AssignmentExpression' and item.get('left',{}).get('type')=='Identifier' and global_bindings.get(item['left'].get('name'),{}).get('kind')=='dynamic':
                 rhs=item.get('right',{})
                 if rhs.get('type') in ('ObjectExpression','ArrayExpression'): global_literal_ids.add(id(rhs))
@@ -2511,7 +2520,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             target=part.get('left',{})
             if part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and target.get('type')=='Identifier':
                 name=target.get('name');kind=literal_value_kind(part.get('right'))
-                if name in initial_kinds and initial_kinds[name] is not None and kind is not None and kind!=initial_kinds[name]: dynamic_type_names.add(name)
+                if name in initial_kinds:
+                    if kind is not None and initial_kinds[name] is not None and kind!=initial_kinds[name]: dynamic_type_names.add(name)
+                    elif kind is None:
+                        # Unknown RHS can change the binding type. Preserve the
+                        # existing typed self-update path when it reads itself.
+                        pending_rhs=[part.get('right')];self_reference=False
+                        while pending_rhs:
+                            candidate=pending_rhs.pop()
+                            if isinstance(candidate,list): pending_rhs.extend(candidate);continue
+                            if not isinstance(candidate,dict): continue
+                            if candidate.get('type')=='Identifier' and candidate.get('name')==name: self_reference=True;break
+                            pending_rhs.extend(candidate.values())
+                        if not self_reference: dynamic_type_names.add(name)
             pending_types.extend(part.values())
         captured_mutables.update(dynamic_type_names)
         pending_logical=[(top,None)]

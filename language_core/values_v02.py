@@ -885,7 +885,7 @@ class Heap:
             metadata['Function.prototype.hasInstance']=('[Symbol.hasInstance]',1)
             metadata['global.Array.isArray']=('isArray',1);metadata['global.Array.from']=('from',1);metadata['global.Array.of']=('of',0);metadata['Array.species']=('get [Symbol.species]',0)
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
-            metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata.update({'String.prototype.'+method:(method,1) for method in ('match','search')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
+            metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd','toUpperCase','toLowerCase')});metadata.update({'String.prototype.'+method:(method,1) for method in ('match','search')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
             metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
             metadata.update({'global.Number.'+name:(name,1) for name in ('isFinite','isNaN','isInteger','isSafeInteger')})
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
@@ -1175,7 +1175,7 @@ class Heap:
                         point-=0x10000;units.extend((0xd800+(point>>10),0xdc00+(point&1023)))
                 if len(units)>1000000: fail('RESOURCE_LIMIT','JavaScript String code point output')
             return DynamicValue(Type('text'),Text(tuple(units)))
-        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd','String.prototype.trim','String.prototype.trimStart','String.prototype.trimEnd','String.prototype.codePointAt','String.prototype.charCodeAt','String.prototype.split','String.prototype.replace','String.prototype.replaceAll','String.prototype.match','String.prototype.search'):
+        if name in ('String.prototype.charAt','String.prototype.at','String.prototype.slice','String.prototype.includes','String.prototype.startsWith','String.prototype.endsWith','String.prototype.indexOf','String.prototype.lastIndexOf','String.prototype.substring','String.prototype.concat','String.prototype.repeat','String.prototype.padStart','String.prototype.padEnd','String.prototype.trim','String.prototype.trimStart','String.prototype.trimEnd','String.prototype.codePointAt','String.prototype.charCodeAt','String.prototype.split','String.prototype.replace','String.prototype.replaceAll','String.prototype.match','String.prototype.search','String.prototype.toUpperCase','String.prototype.toLowerCase'):
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
             undefined=DynamicValue(Type('jsundefined'),None);method=name.rsplit('.',1)[1]
             if method in ('split','replace','replaceAll','match','search'):
@@ -1200,6 +1200,15 @@ class Heap:
                 regexp=self.js_regexp_construct([search],self.js_intrinsic_callable('RegExp'))
                 handler=self.js_object_get_property_receiver(regexp.value,self.js_symbol_well_known(method),regexp)
                 return self.js_call(handler,regexp,[DynamicValue(Type('text'),text)])
+            if method in ('toUpperCase','toLowerCase'):
+                converted=[]
+                for index,unit in enumerate(units):
+                    if unit>127 and not 0xd800<=unit<=0xdfff: fail('UNSUPPORTED_FEATURE','JavaScript Unicode case mapping')
+                    if 0xd800<=unit<=0xdbff and index+1<length and 0xdc00<=units[index+1]<=0xdfff: fail('UNSUPPORTED_FEATURE','JavaScript Unicode case mapping')
+                    if method=='toUpperCase' and 97<=unit<=122: unit-=32
+                    elif method=='toLowerCase' and 65<=unit<=90: unit+=32
+                    converted.append(unit)
+                return DynamicValue(Type('text'),Text(tuple(converted)))
             def integer(value):
                 number=self.js_to_number(value).to_float()
                 return 0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
@@ -3922,7 +3931,7 @@ class Heap:
                 for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd'):
                     text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
                     self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
-                for method in ('trim','trimStart','trimEnd','codePointAt','charCodeAt','split','replace','replaceAll','match','search'):
+                for method in ('trim','trimStart','trimEnd','codePointAt','charCodeAt','split','replace','replaceAll','match','search','toUpperCase','toLowerCase'):
                     text_key=Text.from_string(method).units;builtin=JSBuiltinPlaceholder('String.prototype.'+method,self._heap_id)
                     self._js_builtin_functions[builtin.name]=builtin;p['properties'][text_key]=DynamicValue(Type('jsfunction'),builtin);p['data_descriptors'][text_key]=(True,False,True);p['non_enumerable'].add(text_key);self._dict_key_units+=len(text_key)
                 for alias,target in (('trimLeft','trimStart'),('trimRight','trimEnd')):
