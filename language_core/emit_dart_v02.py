@@ -711,6 +711,14 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     lines.extend([ ('  try { final value=_execute('+', '.join(('_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']))+(('?._value' if op['type'].nullable else '._value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)+'); return {"kind":"return", "value":'+(('value is Dynamic && _isDynamicCollection(value) ? CollectionDynamicHandle._(value) : ' if _project_dynamic else '')+'value is Obj ? ObjectHandle._(_heap,value) : value is Dict ? DictionaryHandle._(_heap,value) : value is Arr ? ArrayHandle._(_heap,value) : value is Addr ? AddressHandle._(_heap,value) : value' if global_manifest is not None else 'value')+', "events":List.of(_heap.events)}; }'), '  on VMThrow catch(e) { return {"kind":"throw", "value":e.payload ?? e.type, "events":List.of(_heap.events)}; }', ('  finally { '+('callbackHeap.callbackDispatch=previousDispatch; _running=false; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '}', '}'])
     lines.append('Map<String,Object?> run('+', '.join(args)+') => Program().run('+values+');')
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('bool jsObjectSetReceiver(JSObj o,List<int> key', 'bool jsObjectDelete(JSObj o,List<int> key', 'void jsObjectDefineDataDescriptor(JSObj o,List<int> key')):
+            line=line.replace('jsCheck(o);','jsCheck(o); jsGuardObjectStatic(o,key);',1)
+        if 'void jsObjectDefineData(JSObj o,List<int> key' in line:
+            line=line.replace('jsRequireReconfigurable(o,key);', 'jsGuardObjectStatic(o,key); jsRequireReconfigurable(o,key);',1)
+        if 'bool jsObjectSetReceiver(JSObj o,List<int> key' in line:
+            line=line.replace('final target=receiver.value as JSObj;', 'final target=receiver.value as JSObj; jsGuardObjectStatic(target,key);',1)
+        if 'void jsObjectApplyDescriptor(JSObj o,Dynamic key' in line:
+            line=line.replace('final kind=jsKind(key);', 'final kind=jsKind(key); if(kind=="text") jsGuardObjectStatic(o,key.value as List<int>);',1)
         if 'Dynamic jsObjectGetReceiver(JSObj o,List<int> key,Dynamic receiver)' in line or 'Dynamic jsObjectGet(JSObj o,List<int> key,[int depth=0])' in line or 'bool jsObjectHas(JSObj o,List<int> key,bool own)' in line:
             guard='final owner=jsFunctionBackingValues[o]; final builtin=owner?.value; final objectKey=String.fromCharCodes(key); if(builtin is JSBuiltin && builtin.name=="global.Object" && !o.properties.containsKey(objectKey) && <String>{"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}.contains(objectKey)) throw StateError("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
             line=line.replace('jsCheck(o);','jsCheck(o); '+guard,1)
@@ -748,5 +756,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             setup='if(name=="global.Object.defineProperty") { final result=jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',null),args); if(result.value!=true) throw VMThrow("javascript.TypeError"); return args[0]; } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'bool jsObjectHas(JSObj o,List<int> key,bool own)' in line:
+            lines.insert(i,'  void jsGuardObjectStatic(JSObj o,List<int> key) { final owner=jsFunctionBackingValues[o], builtin=owner?.value, objectKey=String.fromCharCodes(key); if(builtin is JSBuiltin && builtin.name=="global.Object" && !o.properties.containsKey(objectKey) && <String>{"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}.contains(objectKey)) throw StateError("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
+            break
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'

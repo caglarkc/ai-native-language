@@ -570,6 +570,14 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines.append('    @_running=true; _previous_dispatch=@heap.callback_dispatch; _callback_heap=@heap; _callback_heap.callback_dispatch=->(origin,name,values) { raise "UNSUPPORTED_FEATURE: shared JavaScript callback function graph mismatch" unless origin=='+text(graph_id)+'; method(name).call(*values) }')
     lines.extend(['    begin', '      value=_execute('+', '.join(args)+')', ('      value=project_state.wrap_dynamic_collection(value) if project_state.dynamic_collection?(value); value=project_state.wrap_object(value) if @heap.owns_object?(value); value=project_state.wrap_array(value) if @heap.owns_array?(value); value=project_state.wrap_address(value) if @heap.owns_address?(value)' if global_manifest is not None else '      # no project handles'), ('      {kind:"return", value:value, events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"return", value:value, events:@heap.events}'), '    rescue VMThrow => e', ('      {kind:"throw", value:(e.payload || e.type), events:@heap.events[_event_start..]}' if global_manifest is not None else '      {kind:"throw", value:(e.payload || e.type), events:@heap.events}'), *(['    ensure', '      _callback_heap.callback_dispatch=_previous_dispatch; @_running=false'] if global_manifest is not None else []), '    end', '  end', 'end'])
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('def js_object_set_receiver(o,key,value,receiver)', 'def js_object_delete(o,key)', 'def js_object_define_data_descriptor(o,key,value,writable,enumerable,configurable)')):
+            line=line.replace('js_check(o);','js_check(o); js_guard_object_static(o,key);',1)
+        if 'def js_object_define_data(o,key,v)' in line:
+            line=line.replace('fresh=js_property_fresh(o,key);','js_guard_object_static(o,key); fresh=js_property_fresh(o,key);',1)
+        if 'def js_object_set_receiver(o,key,value,receiver)' in line:
+            line=line.replace('target=receiver.value;', 'target=receiver.value; js_guard_object_static(target,key);',1)
+        if 'def js_object_apply_descriptor(o,key,fields)' in line:
+            line=line.replace('kind=js_kind(key);','kind=js_kind(key); js_guard_object_static(o,key.value) if kind=="text";',1)
         if 'def js_object_get_receiver(o,key,receiver)' in line or 'def js_object_get(o,key,depth=0)' in line or 'def js_object_has(o,key,own=false)' in line:
             guard='owner=(@js_function_backing_values || {})[o.object_id]; if owner && owner.value.is_a?(JSBuiltin) && owner.value.name=="global.Object" && !o.properties.key?(key) && %w[assign create defineProperties entries freeze fromEntries getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols getPrototypeOf groupBy hasOwn is isExtensible isFrozen isSealed keys preventExtensions seal setPrototypeOf values].any? { |name| name.bytes==key }; raise "UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"; end; '
             line=line.replace('js_check(o);','js_check(o); '+guard,1)
@@ -604,4 +612,8 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             setup='if name=="global.Object.defineProperty"; result=js_call_builtin(js_intrinsic_callable("Reflect.defineProperty"),Dynamic.new('+text(repr(Type('jsundefined')))+',nil).freeze,args); raise VMThrow.new("javascript.TypeError") unless result.value==true; return args[0]; end; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'def js_object_has(o,key,own=false)' in line:
+            lines.insert(i,'    def js_guard_object_static(o,key); owner=(@js_function_backing_values || {})[o.object_id]; if owner && owner.value.is_a?(JSBuiltin) && owner.value.name=="global.Object" && !o.properties.key?(key) && %w[assign create defineProperties entries freeze fromEntries getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols getPrototypeOf groupBy hasOwn is isExtensible isFrozen isSealed keys preventExtensions seal setPrototypeOf values].any? { |name| name.bytes==key }; raise "UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"; end; end')
+            break
     return '\n'.join(lines)+'\n'

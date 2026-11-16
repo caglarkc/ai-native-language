@@ -764,6 +764,14 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         claim='try heap.claimOwned(['+', '.join(roots)+']); '
     lines.extend([ '    do { '+claim+'let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('func jsObjectSetReceiver(_ o:JSObj,_ key:[UInt16]', 'func jsObjectDelete(_ o:JSObj,_ key:[UInt16]', 'func jsObjectDefineDataDescriptor(_ o:JSObj,_ key:[UInt16]')):
+            line=line.replace('try jsCheck(o);', 'try jsCheck(o); try jsGuardObjectStatic(o,key);',1)
+        if 'func jsObjectDefineData(_ o:JSObj,_ key:[UInt16]' in line:
+            line=line.replace('try jsRequireReconfigurable(o,key);', 'try jsGuardObjectStatic(o,key); try jsRequireReconfigurable(o,key);',1)
+        if 'func jsObjectSetReceiver(_ o:JSObj,_ key:[UInt16]' in line:
+            line=line.replace('case let .jsobject(target)=receiver.value else { return false };', 'case let .jsobject(target)=receiver.value else { return false }; try jsGuardObjectStatic(target,key);',1)
+        if 'func jsObjectApplyDescriptor(_ o:JSObj,_ key:Dynamic' in line:
+            line=line.replace('let kind=try jsKind(key);', 'let kind=try jsKind(key); if case let .text(text?)=key.value { try jsGuardObjectStatic(o,text) };',1)
         if 'func jsObjectGetReceiver(_ o:JSObj,_ key:[UInt16],_ receiver:Dynamic)' in line or 'func jsObjectGet(_ o:JSObj,_ key:[UInt16],_ depth:Int=0)' in line or 'func jsObjectHas(_ o:JSObj,_ key:[UInt16],_ own:Bool)' in line:
             guard='if let owner=jsFunctionBackingValues[ObjectIdentifier(o)], case let .jsfunction(f)=owner.value, let builtin=f as? JSBuiltin, builtin.name=="global.Object", o.properties[key]==nil, ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"].contains(String(decoding:key,as:UTF16.self)) { throw VMError.unsupported("JavaScript Object static intrinsic not modeled") }; '
             line=line.replace('try jsCheck(o);', 'try jsCheck(o); '+guard,1)
@@ -800,5 +808,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             setup='if f.name=="global.Object.defineProperty" { let result=try jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),args); guard case .bool(true)=result.value else { throw VMError.thrown("javascript.TypeError") }; return args[0] }; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'func jsObjectHas(_ o:JSObj,_ key:[UInt16],_ own:Bool)' in line:
+            lines.insert(i,'    func jsGuardObjectStatic(_ o:JSObj,_ key:[UInt16]) throws { if let owner=jsFunctionBackingValues[ObjectIdentifier(o)], case let .jsfunction(f)=owner.value, let builtin=f as? JSBuiltin, builtin.name=="global.Object", o.properties[key]==nil, ["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"].contains(String(decoding:key,as:UTF16.self)) { throw VMError.unsupported("JavaScript Object static intrinsic not modeled") } }')
+            break
     if global_manifest is not None: lines=[line.replace('events:heap.events)', 'events:Array(heap.events[eventStart...]))') for line in lines]
     return '\n'.join(lines)+'\n'
