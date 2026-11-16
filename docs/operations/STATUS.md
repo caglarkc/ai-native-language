@@ -2775,3 +2775,5 @@ JS/TS source can now read unshadowed `globalThis` via a new realm-global-object 
 Java, Go and Ruby project APIs now offer minimal bootstrap of the writable, non-enumerable, configurable globalThis self-property before initialization. Java/Go generated projects compiled and Ruby initialization smoke passed. This does not install other intrinsic globals or script var bindings.
 
 Dart, Swift, Kotlin and C# project APIs now provide the minimal globalThis self-property bootstrap before initialization. Dart and Swift initializer smoke passed; Kotlin and C# source generation was checked only. Other intrinsic globals and script var bindings remain open.
+
+C/C++/AMD64, PHP, Lua, R and Rust project APIs now also generate the minimal globalThis self-property bootstrap. Representative C and C++ sources compiled; other emitted target code and AMD64 execution were not verified. This remains only one intrinsic global; the rest of realm bootstrapping and script global live binding are open.
