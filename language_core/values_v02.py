@@ -893,7 +893,7 @@ class Heap:
                 metadata[collection+'.prototype.size']=('get size',0);metadata[collection+'Iterator.prototype.next']=('next',0);metadata[collection+'.species']=('get [Symbol.species]',0)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
-            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
+            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata['Array.prototype.splice']=('splice',2);metadata['Array.prototype.toSpliced']=('toSpliced',2);metadata['Array.prototype.sort']=('sort',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
             metadata['Error.prototype.toString']=('toString',0)
             metadata['global.Symbol.for']=('for',1); metadata['global.Symbol.keyFor']=('keyFor',1)
             metadata['global.Object.defineProperty']=('defineProperty',3)
@@ -1454,6 +1454,71 @@ class Heap:
             result=self._js_date_utc_fields(timestamp)[offsets[method]]
             return DynamicValue(Type('i32'),result-1 if method=='getUTCMonth' else result)
 
+        if name in ('Array.prototype.splice','Array.prototype.toSpliced','Array.prototype.sort'):
+            mode=name.rsplit('.',1)[1];undefined=DynamicValue(Type('jsundefined'),None)
+            if mode=='sort':
+                comparator=args[0] if args else undefined;comparator_kind,_=self._js_value(comparator)
+                if comparator_kind not in ('jsundefined','jsfunction'): raise VMThrow('javascript.TypeError')
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            def get(index): return self.js_object_get_property_receiver(ref,key(str(index)),this)
+            def has(index): return self.js_object_has_property(ref,key(str(index)))
+            def set_index(index,value):
+                if not self.js_object_set_property_receiver(ref,key(str(index)),value,this): raise VMThrow('javascript.TypeError')
+            def delete(index):
+                if not self.js_object_delete_property(ref,key(str(index))): raise VMThrow('javascript.TypeError')
+            if mode=='sort':
+                from functools import cmp_to_key
+                values=[get(index) for index in range(length) if has(index)]
+                def compare(left,right):
+                    lk=self._js_value(left)[0];rk=self._js_value(right)[0]
+                    if lk=='jsundefined' or rk=='jsundefined': return 0 if lk==rk else 1 if lk=='jsundefined' else -1
+                    if comparator_kind=='jsfunction':
+                        result=self.js_to_number(self.js_call(comparator,undefined,[left,right])).to_float()
+                        return 0 if math.isnan(result) or result==0 else -1 if result<0 else 1
+                    a=self.js_primitive_to_string(self.js_to_primitive(left,'string')).units
+                    b=self.js_primitive_to_string(self.js_to_primitive(right,'string')).units
+                    return -1 if a<b else 1 if a>b else 0
+                values.sort(key=cmp_to_key(compare))
+                for index,value in enumerate(values): set_index(index,value)
+                for index in range(len(values),length): delete(index)
+                return this
+            def integer(value):
+                number=self.js_to_number(value).to_float()
+                return 0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
+            start=integer(args[0] if args else undefined);start=max(length+start,0) if start<0 else min(start,length)
+            removed=0 if not args else length-start if len(args)==1 else max(0,min(integer(args[1]),length-start))
+            insert=args[2:] if len(args)>2 else [];insert_count=len(insert);new_length=length-removed+insert_count
+            if new_length>1000000: fail('RESOURCE_LIMIT','JavaScript array splice length')
+            if mode=='toSpliced':
+                out=self.js_array_new();write=0
+                for index in range(start): self.js_object_define_data(out,Text.from_string(str(write)),get(index));write+=1
+                for value in insert: self.js_object_define_data(out,Text.from_string(str(write)),value);write+=1
+                for index in range(start+removed,length): self.js_object_define_data(out,Text.from_string(str(write)),get(index));write+=1
+                return DynamicValue(Type('jsobject'),out)
+            out=self.js_array_species_create(this,removed);out_ref=self.js_property_base(out)
+            for index in range(removed):
+                at=start+index
+                if has(at): self.js_object_update_property_data_descriptor(out_ref,key(str(index)),get(at),True,True,True,True)
+            if not self.js_object_set_property_receiver(out_ref,key('length'),self._js_array_number(removed),out): raise VMThrow('javascript.TypeError')
+            if insert_count<removed:
+                for index in range(start,length-removed):
+                    source=index+removed;target=index+insert_count
+                    if has(source): set_index(target,get(source))
+                    else: delete(target)
+                for index in range(length,new_length,-1): delete(index-1)
+            elif insert_count>removed:
+                for index in range(length-removed,start,-1):
+                    source=index+removed-1;target=index+insert_count-1
+                    if has(source): set_index(target,get(source))
+                    else: delete(target)
+            for index,value in enumerate(insert): set_index(start+index,value)
+            if not self.js_object_set_property_receiver(ref,key('length'),self._js_array_number(new_length),this): raise VMThrow('javascript.TypeError')
+            return out
         if name in ('Array.prototype.every','Array.prototype.some','Array.prototype.find','Array.prototype.findIndex','Array.prototype.findLast','Array.prototype.findLastIndex','Array.prototype.reverse'):
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
             ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
@@ -2644,7 +2709,7 @@ class Heap:
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
             self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('Array'),True,False,True)
             obj['array_exotic']=True
-            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat','map','filter','forEach','reduce','reduceRight','every','some','find','findIndex','findLast','findLastIndex','reverse'):
+            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat','map','filter','forEach','reduce','reduceRight','every','some','find','findIndex','findLast','findLastIndex','reverse','splice','toSpliced','sort'):
                 method=JSBuiltinPlaceholder('Array.prototype.'+name,self._heap_id);self._js_builtin_functions[method.name]=method
                 value=DynamicValue(Type('jsfunction'),method)
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),value,True,False,True)

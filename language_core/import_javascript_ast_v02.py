@@ -609,6 +609,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='Identifier':
+            target=node['left'];name=target['name'];binding=scope.get(name)
+            if binding is not None and not binding[1].startswith('cell:'):
+                fail('UNSUPPORTED_FEATURE','JavaScript assignment expression requires captured or global binding')
+            if binding is None and name not in global_bindings: fail('UNRESOLVED_BINDING','JavaScript assignment expression binding')
+            value,kind=expression(node['right'],region,scope,depth+1)
+            expected=(binding[1][5:] if binding is not None else global_bindings[name]['kind'])
+            if expected in ('tdz-let','tdz-const'): expected='dynamic'
+            if expected=='dynamic': value=dynamic_value(value,kind,region);kind='dynamic'
+            elif expected=='f64' and kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,kind=converted,'f64'
+            if kind!=expected: fail('UNSUPPORTED_FEATURE','JavaScript assignment expression type change')
+            temp='@assignment-value:'+ident();local=dict(scope);local[temp]=(value,kind);local_mutable=dict(mutable);local_mutable[temp]=False
+            source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':temp}}}
+            region.extend(statements([source],local,local_mutable,depth+1));return value,kind
         if k=='AssignmentExpression' and node.get('operator') in ('&&=','||=','??='):
             target=node.get('left',{});operator=node['operator'];write_scope=dict(scope);write=[];assign_name=None;local_kind=None;private_key=None;super_target=False;object_target=False
             # A conditional RHS may not mutate another unboxed local without an
@@ -2367,6 +2381,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         search.append(part.get('object'));continue
                     search.extend(part.values())
             pending.extend(item.values())
+        # Conditional expressions must retain every mutated local across either
+        # branch. Reuse the existing captured-variable cells for these bindings.
+        pending_logical=[(top,None)]
+        while pending_logical:
+            part,parent=pending_logical.pop()
+            if isinstance(part,list): pending_logical.extend((child,parent) for child in part);continue
+            if not isinstance(part,dict): continue
+            if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+            if part.get('type')=='AssignmentExpression' and part.get('operator') in ('&&=','||=','??='):
+                target=part.get('left',{})
+                if parent!='ExpressionStatement' and target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
+                search=[part.get('right')]
+                while search:
+                    item=search.pop()
+                    if isinstance(item,list): search.extend(item);continue
+                    if not isinstance(item,dict): continue
+                    if item.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+                    assigned=item.get('left') if item.get('type')=='AssignmentExpression' else item.get('argument') if item.get('type')=='UpdateExpression' else None
+                    if isinstance(assigned,dict) and assigned.get('type')=='Identifier' and assigned.get('name') in let_names: captured_mutables.add(assigned['name'])
+                    search.extend(item.values())
+            pending_logical.extend((child,part.get('type')) for child in part.values())
         if captured_mutables and complex_control: fail('UNSUPPORTED_FEATURE','mutable accessor capture across control flow')
         parameter_cells=[]
         for param in fn['params']:
@@ -2444,7 +2479,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if forward:
                             cell=scope[var][0];value=dynamic_value(value,t,region);zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);continue
                         if var in captured_mutables:
-                            if t not in ('bool','i32','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
+                            if t not in ('bool','i32','f64','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression':

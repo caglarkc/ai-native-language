@@ -36,10 +36,10 @@ from .targets_v02 import capabilities, emit_source, emit_collection_entry_source
 from .region_inventory_v02 import inventory
 from .source_project import capabilities as source_capabilities
 
-def read_bounded(path):
+def read_bounded(path,limit=MAX_PACKAGE):
     with open(path,'rb') as f:
-        data=f.read(MAX_PACKAGE+1)
-    if len(data)>MAX_PACKAGE: raise CoreError('RESOURCE_LIMIT','input too large')
+        data=f.read(limit+1)
+    if len(data)>limit: raise CoreError('RESOURCE_LIMIT','input too large')
     return data
 
 def read_javascript_graph_sources(manifest,root_path):
@@ -54,7 +54,7 @@ def read_javascript_graph_sources(manifest,root_path):
         if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
         path=(root/name).resolve(strict=True)
         if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
-        raw=read_bounded(path);total+=len(raw)
+        raw=read_bounded(path,1024*1024);total+=len(raw)
         if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
         sources[name]=raw
     return sources
