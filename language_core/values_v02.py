@@ -290,7 +290,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
@@ -627,6 +627,31 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
+        if name=='Date.prototype.toPrimitive':
+            if receiver_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            hint=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(hint)
+            if kind!='text': raise VMThrow('javascript.TypeError')
+            hint_text=''.join(map(chr,raw.units))
+            if hint_text not in ('default','string','number'): raise VMThrow('javascript.TypeError')
+            return self.js_ordinary_to_primitive(receiver,'number' if hint_text=='number' else 'string')
+        if name.startswith('Date.prototype.'):
+            if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
+            obj=self._js_object(receiver_value)
+            if 'date_time' not in obj: raise VMThrow('javascript.TypeError')
+            timestamp=obj['date_time'];method=name.split('.',2)[2]
+            if method=='toString': fail('UNSUPPORTED_FEATURE','Date local timezone formatting requires host timezone')
+            if method=='toISOString':
+                if timestamp is None: raise VMThrow('javascript.RangeError')
+                year,month,day,_,hour,minute,second,millisecond=self._js_date_utc_fields(timestamp)
+                y=f'{year:04d}' if 0<=year<=9999 else ('+' if year>=0 else '-')+f'{abs(year):06d}'
+                return DynamicValue(Type('text'),Text.from_string(f'{y}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:{second:02d}.{millisecond:03d}Z'))
+            if method in ('getTime','valueOf'): return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if timestamp is None else Float64.from_float(float(timestamp)))
+            offsets={'getUTCFullYear':0,'getUTCMonth':1,'getUTCDate':2,'getUTCDay':3,'getUTCHours':4,'getUTCMinutes':5,'getUTCSeconds':6,'getUTCMilliseconds':7}
+            if method not in offsets: fail('UNSUPPORTED_FEATURE','JavaScript Date method')
+            if timestamp is None: return DynamicValue(Type('f64'),Float64(0x7ff8000000000000))
+            result=self._js_date_utc_fields(timestamp)[offsets[method]]
+            return DynamicValue(Type('i32'),result-1 if method=='getUTCMonth' else result)
+
         if name in ('Array.prototype.values','Array.prototype.keys','Array.prototype.entries'): return self.js_array_iterator_new(receiver,name.rsplit('.',1)[1])
         if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
         if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
@@ -760,6 +785,7 @@ class Heap:
                 if receiver_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object toStringTag')
                 objref=receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
                 obj=self._js_object(objref);boxed=obj.get('boxed')
+                if 'date_time' in obj: label='Date'
                 label=({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
                 tag=self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag'))
                 if tag.type.kind=='text':
@@ -789,6 +815,30 @@ class Heap:
         return self._js_global_this
     def js_object_new(self):
         identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None,'extensible':True};return Ref(self._heap_id,identifier)
+    def js_date_default_prototype(self):
+        if self._js_date_prototype is None:
+            ref=self.js_object_new();obj=self._js_object(ref);obj['date_time']=None
+            self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            names=('getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds','toISOString','toString')
+            for name in names:
+                builtin=JSBuiltinPlaceholder('Date.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+                self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+            builtin=JSBuiltinPlaceholder('Date.prototype.toPrimitive',self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toPrimitive'),DynamicValue(Type('jsfunction'),builtin),True,False,False,True)
+            obj['intrinsic']='Date';self._js_date_prototype=ref
+        return self._js_date_prototype
+    def js_date_new(self, value):
+        if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')
+        number=value.to_float();timestamp=math.trunc(number) if math.isfinite(number) and abs(number)<=8640000000000000 else None
+        prototype=self.js_date_default_prototype();ref=self.js_object_new();self._js_object(ref)['date_time']=timestamp
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype));return ref
+    @staticmethod
+    def _js_date_utc_fields(timestamp):
+        days,within=divmod(timestamp,86400000);z=days+719468;era=z//146097;doe=z-era*146097
+        yoe=(doe-doe//1460+doe//36524-doe//146096)//365;year=yoe+era*400;doy=doe-(365*yoe+yoe//4-yoe//100)
+        mp=(5*doy+2)//153;day=doy-(153*mp+2)//5+1;month=mp+3 if mp<10 else mp-9;year+=int(month<=2)
+        hour,within=divmod(within,3600000);minute,within=divmod(within,60000);second,millisecond=divmod(within,1000)
+        return year,month,day,(days+4)%7,hour,minute,second,millisecond
     def _js_array_number(self,length):
         return DynamicValue(Type('i32'),length) if length < (1<<31) else DynamicValue(Type('f64'),Float64.from_float(float(length)))
     def js_array_default_prototype(self):
@@ -1221,7 +1271,7 @@ class Heap:
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
+            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')

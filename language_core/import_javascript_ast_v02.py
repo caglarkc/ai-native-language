@@ -19,8 +19,9 @@ from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
 
 
-def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed"):
+def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed"):
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
+    if date_profile not in ('closed','locked-utc'): fail('INVALID_FORMAT','JavaScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -40,6 +41,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     else:
         if not isinstance(_tree,dict): fail('INVALID_FORMAT','JavaScript AST')
         tree=_tree
+    if date_profile=='locked-utc':
+        # This opt-in profile binds Date to a locked realm intrinsic. Never
+        # silently compile references or writes to the mutable global binding.
+        pending_date=[(tree,None,None)]
+        while pending_date:
+            item,parent,key=pending_date.pop()
+            if isinstance(item,dict):
+                if item.get('type')=='Identifier' and item.get('name')=='Date' and not (isinstance(parent,dict) and parent.get('type')=='NewExpression' and key=='callee'): fail('UNSUPPORTED_FEATURE','JavaScript Date binding requires locked constructor')
+                if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript Date profile excludes mutable globalThis')
+                pending_date.extend((v,item,k) for k,v in item.items())
+            elif isinstance(item,list): pending_date.extend((v,parent,key) for v in item)
     if global_bindings is None: global_bindings={}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
     # Mutable realm names cannot be compiled as fixed intrinsic operations.
@@ -1012,6 +1024,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if values: description=dynamic_value(*values[0],region)
             else: description=ident();region.append({'op':'jsUndefined','id':description})
             out=ident();region.append({'op':'jsSymbolNew','id':out,'description':description});return out,'symbol'
+        if k=='NewExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Date':
+            if date_profile!='locked-utc' or not unshadowed_builtin('Date',scope): fail('UNSUPPORTED_FEATURE','JavaScript Date requires locked UTC profile')
+            arguments=node.get('arguments',[])
+            if len(arguments)!=1 or arguments[0].get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript Date requires one numeric timestamp')
+            value,kind=expression(arguments[0],region,scope,depth+1)
+            if kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
+            elif kind!='f64': fail('UNSUPPORTED_FEATURE','JavaScript Date timestamp must be numeric')
+            result=ident();region.append({'op':'jsDateNew','id':result,'value':value});return result,'jsobject'
         if k in ('CallExpression','NewExpression') and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
             arguments=node.get('arguments',[])
             if any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor spread')
