@@ -4,7 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
-from .bitwise_lower_v02 import bigint_shift_constant, bit_not, bigint_bit_binary
+from .bitwise_lower_v02 import bigint_shift_constant, bigint_shift_dynamic, bit_not, bigint_bit_binary
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -541,12 +541,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if lt!=rt or lt!='bigint': fail('UNSUPPORTED_FEATURE','Python bitwise operands')
             return bigint_bit_binary(region,ident,left,right,{ast.BitAnd:'and',ast.BitOr:'or',ast.BitXor:'xor'}[type(node.op)]),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.LShift,ast.RShift)):
-            count=node.right.value if isinstance(node.right,ast.Constant) and type(node.right.value) is int else None
-            if type(count) is not int or not 0<=count<=256 or integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python bigint shift count')
-            value,kind=expr(node.left,region,scope,depth+1)
+            if integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python bigint shift profile')
+            value,kind=expr(node.left,region,scope,depth+1);count,count_kind=expr(node.right,region,scope,depth+1)
             if kind=='bool': value=bool_as_integer(value,'bigint',region);kind='bigint'
-            if kind!='bigint': fail('UNSUPPORTED_FEATURE','Python shift operand')
-            return bigint_shift_constant(region,ident,value,count,'left' if isinstance(node.op,ast.LShift) else 'right'),'bigint'
+            if count_kind=='bool': count=bool_as_integer(count,'bigint',region);count_kind='bigint'
+            if kind!='bigint' or count_kind!='bigint': fail('UNSUPPORTED_FEATURE','Python shift operands')
+            zero=ident();negative=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'lt','id':negative,'left':count,'right':zero},{'op':'if','condition':negative,'then':exception_payload('ValueError',['Exception','BaseException'],'negative shift count'),'else':[]}])
+            return bigint_shift_dynamic(region,ident,value,count,'left' if isinstance(node.op,ast.LShift) else 'right',reverse_negative=False),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):

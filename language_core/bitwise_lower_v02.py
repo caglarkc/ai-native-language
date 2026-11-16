@@ -139,3 +139,22 @@ def checked_shift_count(region, ident, value, kind, width, exception_type):
     if kind=='i64': actual=ident();yes_body.append({'op':'i64ToI32','id':actual,'value':value})
     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':below,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':yes_body,'term':{'kind':'yield','value':actual}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':cap}}]
     blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':out,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks});return out
+
+
+def bigint_shift_dynamic(region, ident, value, count, mode, *, reverse_negative):
+    """Dynamic signed-count bigint shift; caller checks negatives when needed."""
+    if mode not in ('left','right') or type(reverse_negative) is not bool: fail('INVALID_PROGRAM','bigint shift mode')
+    def choose(body,condition,yes,no,typ):
+        entry,a,b,out=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':a,'trueArgs':[],'falseTarget':b,'falseArgs':[]}},{'id':a,'params':[],'body':[],'term':{'kind':'yield','value':yes}},{'id':b,'params':[],'body':[],'term':{'kind':'yield','value':no}}];blocks.sort(key=lambda x:x['id']);body.append({'op':'cfg','id':out,'type':{'kind':typ},'entry':entry,'args':[],'blocks':blocks});return out
+    zero,one,two,minus,negative,neg_count=(ident() for _ in range(6));region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':one,'type':{'kind':'bigint'},'value':'1'},{'op':'const','id':two,'type':{'kind':'bigint'},'value':'2'},{'op':'const','id':minus,'type':{'kind':'bigint'},'value':'-1'},{'op':'lt','id':negative,'left':count,'right':zero},{'op':'sub','id':neg_count,'left':zero,'right':count}])
+    remaining0=choose(region,negative,neg_count,count,'bigint') if reverse_negative else count
+    is_left=ident();region.append({'op':'not','id':is_left,'value':negative}) if mode=='left' and reverse_negative else None
+    if mode=='right' and reverse_negative: is_left=negative
+    elif not reverse_negative: region.append({'op':'const','id':is_left,'type':{'kind':'bool'},'value':mode=='left'})
+    current,remaining,result,remaining_result,is_zero,is_minus,right_done,done,count_positive,test=(ident() for _ in range(10))
+    condition=[{'op':'eq','id':is_zero,'left':current,'right':zero},{'op':'eq','id':is_minus,'left':current,'right':minus}]
+    right_done=choose(condition,is_zero,is_zero,is_minus,'bool');done=choose(condition,is_left,is_zero,right_done,'bool')
+    condition.extend([{'op':'lt','id':count_positive,'left':zero,'right':remaining},{'op':'not','id':test,'value':done}]);active=choose(condition,count_positive,test,count_positive,'bool')
+    entry,left_block,right_block,next_value,doubled,halved,next_count=(ident() for _ in range(7));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_left,'trueTarget':left_block,'trueArgs':[],'falseTarget':right_block,'falseArgs':[]}},{'id':left_block,'params':[],'body':[{'op':'mul','id':doubled,'left':current,'right':two}],'term':{'kind':'yield','value':doubled}},{'id':right_block,'params':[],'body':[{'op':'floorDiv','id':halved,'left':current,'right':two}],'term':{'kind':'yield','value':halved}}];blocks.sort(key=lambda x:x['id'])
+    body=[{'op':'cfg','id':next_value,'type':{'kind':'bigint'},'entry':entry,'args':[],'blocks':blocks},{'op':'sub','id':next_count,'left':remaining,'right':one}]
+    region.append({'op':'loop','state':[{'id':current,'initial':value,'result':result},{'id':remaining,'initial':remaining0,'result':remaining_result}],'condition':condition,'test':active,'body':body,'next':[next_value,next_count]});return result
