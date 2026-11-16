@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from .codec import fail
+from .bitwise_lower_v02 import bit_not, bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .values_v02 import Text
@@ -254,6 +255,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             value,t=expression(x['value'],region,scope,depth+1)
             if t!='i64' or typ!='i32': fail('INVALID_PROGRAM','Java numeric cast')
             result=ident();region.append({'op':'i64ToI32','id':result,'value':value});return result,'i32'
+        if kind=='bitNot':
+            value,t=expression(x['value'],region,scope,depth+1)
+            if t!=typ: fail('INVALID_PROGRAM','Java bitwise type')
+            return bit_not(region,ident,value,t),t
         if kind=='not':
             value,t=expression(x['value'],region,scope,depth+1)
             if t!='bool': fail('INVALID_PROGRAM','boolean operand')
@@ -281,6 +286,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if {lt,rt}!={'i32','i64'}: fail('UNSUPPORTED_FEATURE','Java conversion')
                 if lt=='i32': left=coerce(left,lt,'i64',region)
                 if rt=='i32': right=coerce(right,rt,'i64',region)
+            if x['op'] in ('bitAnd','bitOr','bitXor'):
+                return bit_binary(region,ident,left,right,typ,{'bitAnd':'and','bitOr':'or','bitXor':'xor'}[x['op']]),typ
             op='concat' if typ=='text' and x['op']=='add' else x['op'];result=ident();region.append({'op':op,'id':result,'left':left,'right':right});return result,typ
         if kind=='textIsEmpty':
             value,t=expression(x['text'],region,scope,depth+1)

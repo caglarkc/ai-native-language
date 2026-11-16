@@ -171,6 +171,9 @@ class Extract {
       Object v=l.getValue(); if(!(v instanceof Integer || v instanceof Long || v instanceof Boolean || (extended && v instanceof String))) throw new IllegalArgumentException("literal");
       return "{\"kind\":\"literal\",\"type\":"+q(ty)+",\"value\":"+q(v.toString())+"}";
     }
+    if(extended && t instanceof UnaryTree u && u.getKind()==Tree.Kind.BITWISE_COMPLEMENT && Set.of("int","long").contains(ty)) {
+      return "{\"kind\":\"bitNot\",\"type\":"+q(ty)+",\"value\":"+expression(new TreePath(path,u.getExpression()),depth+1)+"}";
+    }
     if(extended && t instanceof UnaryTree u && u.getKind()==Tree.Kind.LOGICAL_COMPLEMENT) {
       return "{\"kind\":\"not\",\"type\":\"boolean\",\"value\":"+expression(new TreePath(path,u.getExpression()),depth+1)+"}";
     }
@@ -247,8 +250,9 @@ class Extract {
       return "{\"kind\":\"parameter\",\"type\":"+q(ty)+",\"name\":"+q(e.getSimpleName().toString())+"}";
     }
     if(t instanceof BinaryTree b) {
-      String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; default -> throw new IllegalArgumentException("binary operator");};
+      String op=switch(t.getKind()) {case PLUS -> "add"; case MINUS -> "sub"; case MULTIPLY -> "mul"; case DIVIDE -> "div"; case EQUAL_TO -> "eq"; case LESS_THAN -> "lt"; case AND -> "bitAnd"; case OR -> "bitOr"; case XOR -> "bitXor"; default -> throw new IllegalArgumentException("binary operator");};
       TreePath lp=new TreePath(path,b.getLeftOperand()), rp=new TreePath(path,b.getRightOperand());
+      if(op.startsWith("bit") && (!extended || !Set.of("int","long").contains(ty))) throw new IllegalArgumentException("bitwise operand type");
       if(!type(lp).equals(type(rp)) && !(Set.of("int","long").contains(type(lp)) && Set.of("int","long").contains(type(rp))) && !(ty.equals("java.lang.String") && op.equals("add") && Set.of("java.lang.String","int","long","boolean").contains(type(lp)) && Set.of("java.lang.String","int","long","boolean").contains(type(rp)))) throw new IllegalArgumentException("implicit numeric promotion");
       if(type(lp).equals("java.lang.String") && !op.equals("add")) throw new IllegalArgumentException("string identity operator");
       return "{\"kind\":\"binary\",\"type\":"+q(ty)+",\"op\":"+q(op)+",\"left\":"+expression(lp,depth+1)+",\"right\":"+expression(rp,depth+1)+"}";
