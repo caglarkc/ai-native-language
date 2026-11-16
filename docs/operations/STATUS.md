@@ -3207,3 +3207,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift JS array length lowering now converts primitive Boolean, null, undefined and numeric strings, and raises a TypeError for BigInt/Symbol; object-to-primitive conversion remains explicitly unsupported. The emitted source compiled in a minimal Swift module smoke; conversion cases have not been independently executed or comprehensively tested.
 
 - C/C++ JS array length conversion now handles Boolean, null and undefined and rejects BigInt/Symbol with the JavaScript error category; strings and object coercion still explicitly reject. A minimal C emission compiled; these conversion paths and C++ emission have not been independently executed.
+
+- PHP array length now handles Boolean, null and undefined and assigns JavaScript TypeError to BigInt/Symbol; text and object conversion explicitly reject. Only source generation was checked; PHP is unavailable locally and execution remains unverified.
