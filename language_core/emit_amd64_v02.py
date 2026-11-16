@@ -27,6 +27,7 @@ typedef long double max_align_t;
 #define INT64_C(x) x##L
 #define UINT64_C(x) x##UL
 #define UINT64_MAX 18446744073709551615UL
+#define SIZE_MAX ((size_t)-1)
 #define FLT_RADIX __FLT_RADIX__
 #define FLT_MANT_DIG __FLT_MANT_DIG__
 #define FLT_MAX_EXP __FLT_MAX_EXP__
@@ -38,6 +39,7 @@ extern void *realloc(void *,size_t);
 extern void free(void *);
 extern void qsort(void *,size_t,size_t,int (*)(const void *,const void *));
 extern void *memcpy(void *,const void *,size_t);
+extern int memcmp(const void *,const void *,size_t);
 extern void *memset(void *,int,size_t);
 extern int strcmp(const char *,const char *);
 extern int strncmp(const char *,const char *,size_t);
