@@ -1048,6 +1048,12 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines.insert(i,declarations)
                 break
     for i,line in enumerate(lines):
+        if 'static bool _js_object_has(Context *c,JSObj *o,const Text *key,bool own) {' in line:
+            line=line.replace('bool found=false;', 'if(!_js_guard_object_static(c,o,key)) return false; bool found=false;',1)
+        if 'static Dynamic *_js_object_own_property_descriptor(Context *c,JSObj *o,Dynamic *key) {' in line:
+            line=line.replace('const Text *text=key->value.data.t;', 'const Text *text=key->value.data.t; if(!_js_guard_object_static(c,o,text)) return NULL;',1)
+        if 'static JSIter *_js_object_own_string_keys(Context *c,JSObj *o) {' in line:
+            line=line.replace('if(!_js_check(c,o)) return NULL;', 'if(!_js_check(c,o) || !_js_guard_object_static_keys(c,o)) return NULL;',1)
         if 'static Dynamic *_js_object_get_receiver(Context *c,JSObj *o,const Text *key,Dynamic *receiver) {' in line or 'static Dynamic *_js_get_depth(Context *c,JSObj *o,const Text *key,int depth) {' in line:
             guard='if(o && key && o->function_value && _js_kind(c,o->function_value)==8 && o->function_value->value.data.f->name && strcmp(o->function_value->value.data.f->name,"global.Object")==0 && !_js_find(o,key)) { static const char *names[]={"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}; for(size_t j=0;j<sizeof(names)/sizeof(names[0]);j++) { size_t n=strlen(names[j]); if(n!=key->size) continue; bool match=true; for(size_t k=0;k<n;k++) if(key->units[k]!=(unsigned char)names[j][k]) { match=false; break; } if(match) { c->error="UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"; return NULL; } } } '
             line=line.replace('for(JSObj *x=o;x;x=x->prototype) {', guard+'for(JSObj *x=o;x;x=x->prototype) {',1)
@@ -1069,6 +1075,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             setup='if(strcmp(name,"global.Object.defineProperty")==0) { Dynamic *method=_js_intrinsic_callable(c,"Reflect.defineProperty"); Dynamic *missing=_dynamic_box(c,'+c_string(repr(Type('jsundefined')))+',_zero()); if(c->error) return NULL; Dynamic *result=_js_call_builtin(c,method,missing,args,count); if(c->error) return NULL; if(!result->value.data.b) { c->error="javascript.TypeError"; return NULL; } return arg; } '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'static Dynamic *_js_object_own_property_descriptor(Context *c,JSObj *o,Dynamic *key) {' in line:
+            lines.insert(i,'static const char *_js_object_static_names[]={"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"}; static bool _js_guard_object_static(Context *c,JSObj *o,const Text *key) { if(!o || !key || !o->function_value || _js_kind(c,o->function_value)!=8 || !o->function_value->value.data.f->name || strcmp(o->function_value->value.data.f->name,"global.Object")!=0 || _js_find(o,key)) return c->error==NULL; for(size_t i=0;i<sizeof(_js_object_static_names)/sizeof(_js_object_static_names[0]);i++) { const char *name=_js_object_static_names[i]; size_t n=strlen(name); if(n!=key->size) continue; bool same=true; for(size_t j=0;j<n;j++) if(key->units[j]!=(unsigned char)name[j]) { same=false;break; } if(same) { c->error="UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"; return false; } } return true; } static bool _js_guard_object_static_keys(Context *c,JSObj *o) { for(size_t i=0;i<sizeof(_js_object_static_names)/sizeof(_js_object_static_names[0]);i++) { const char *name=_js_object_static_names[i]; size_t n=strlen(name); uint32_t units[64]; for(size_t j=0;j<n;j++) units[j]=(unsigned char)name[j]; Text key={n,units}; if(!_js_guard_object_static(c,o,&key)) return false; } return true; }')
+            break
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
