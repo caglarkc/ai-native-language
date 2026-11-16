@@ -3025,3 +3025,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift Reflect.apply now converts modeled object and string lengths, including ECMAScript whitespace and numeric literal forms; generated examples for a hexadecimal string and an ordinary-object length compiled and ran. Function-object coercion and comprehensive verification remain open.
 
 - Kotlin and C# Reflect.apply runtime sources now include modeled object and string length conversion; only generated source was inspected. Compilation, execution, function-object coercion and comprehensive verification remain open.
+
+- PHP and Lua Reflect.apply runtime sources now include modeled object and string length conversion. Source generation succeeded; an initial content assertion used an inapplicable marker and was corrected. Execution, function-object coercion and comprehensive verification remain open.
