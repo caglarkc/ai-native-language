@@ -183,6 +183,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectSetIteratorSymbol': lines.append(prefix+'_heap.js_object_set_iterator_symbol('+v(op['object'])+', '+v(op['value'])+')')
             elif kind=='jsObjectDefineIteratorSymbol': lines.append(prefix+'_heap.js_object_define_iterator_symbol('+v(op['object'])+', '+v(op['value'])+')')
             elif kind=='jsToObject': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_to_object('+v(op['value'])+')')
+            elif kind=='jsPropertyBase': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_property_base('+v(op['value'])+')')
             elif kind in ('jsPrimitiveGet','jsPrimitiveGetReceiver'): scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.'+('js_primitive_get' if kind=='jsPrimitiveGet' else 'js_primitive_get_receiver')+'('+v(op['value'])+', '+v(op['key'])+')')
             elif kind=='jsPrimitiveSetReceiver': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_primitive_set_receiver('+v(op['receiver'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='jsRequireObject': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_require_object('+v(op['value'])+')')

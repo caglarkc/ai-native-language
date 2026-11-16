@@ -421,7 +421,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if resolve(scope,op['object'])!=Type('jsobject') or op['mode'] not in ('get','set') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript symbol accessor descriptor')
                 fn=functions[op['callee']];expected=[Type('jsobject')]+([Type('dynamic')] if op['mode']=='set' else [])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if op['mode']=='get' else 'unit'): fail('INVALID_PROGRAM','JavaScript symbol accessor signature')
-            elif kind=='jsToObject':
+            elif kind in ('jsToObject','jsPropertyBase'):
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript ToObject value')
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
@@ -922,6 +922,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=heap.js_object_get_symbol(obj,key) if kind=='jsObjectGetSymbol' else heap.js_object_has_symbol(obj,key,own=kind=='jsObjectHasOwnSymbol') if kind in ('jsObjectHasSymbol','jsObjectHasOwnSymbol') else heap.js_object_delete_symbol(obj,key)
                 elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'): heap.js_object_set_symbol(scope[op['object']],scope[op['key']],scope[op['value']],define=kind=='jsObjectDefineSymbolData')
                 elif kind=='jsToObject': scope[op['id']]=heap.js_to_object(scope[op['value']])
+                elif kind=='jsPropertyBase': scope[op['id']]=heap.js_property_base(scope[op['value']])
                 elif kind in ('jsPrimitiveGet','jsPrimitiveGetReceiver'): scope[op['id']]=(heap.js_primitive_get if kind=='jsPrimitiveGet' else heap.js_primitive_get_receiver)(scope[op['value']],scope[op['key']])
                 elif kind=='jsPrimitiveSetReceiver': scope[op['id']]=heap.js_primitive_set_receiver(scope[op['receiver']],scope[op['key']],scope[op['value']])
                 elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])

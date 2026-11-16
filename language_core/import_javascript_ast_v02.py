@@ -1198,7 +1198,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     raw_key,key_kind=expression(node.get('property',{}),region,scope,depth+1)
                     if key_kind in ('symbol','dynamic','jsobject'):
                         boxed,result=ident(),ident()
-                        region.append({'op':'jsToObject','id':boxed,'value':value})
+                        region.append({'op':'jsPropertyBase','id':boxed,'value':value})
                         if key_kind in ('dynamic','jsobject'):
                             raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                         else: key=raw_key
@@ -1281,7 +1281,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if kind=='dynamic' and not target.get('optional'):
                     if target.get('computed'): raw_key,key_kind=expression(target.get('property',{}),region,scope,depth+1)
                     else: raw_key,key_kind=js_property_key(target,region,scope,depth),'text'
-                    boxed=ident();region.append({'op':'jsToObject','id':boxed,'value':obj})
+                    boxed=ident();region.append({'op':'jsPropertyBase','id':boxed,'value':obj})
                     raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                     out=ident();region.append({'op':'jsObjectDeleteProperty','id':out,'object':boxed,'key':key})
                     if fn_strict:
@@ -1960,7 +1960,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             else: raw_key,key_kind=js_property_key(target,region,scope,depth),'text'
                             if key_kind in ('symbol','dynamic','jsobject'):
                                 value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
-                                boxed=ident();region.append({'op':'jsToObject','id':boxed,'value':receiver})
+                                boxed=ident();region.append({'op':'jsPropertyBase','id':boxed,'value':receiver})
                                 if key_kind in ('dynamic','jsobject'): raw_key=dynamic_value(raw_key,key_kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
                                 else: key=raw_key
                                 applied=ident();region.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':boxed,'receiver':receiver,'key':key,'value':value})

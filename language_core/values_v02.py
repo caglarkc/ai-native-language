@@ -1796,6 +1796,9 @@ class Heap:
         if kind!='jssymbol': raise VMThrow('javascript.TypeError')
         desc=self._js_symbols[raw.symbol_id]
         return DynamicValue(Type('jsundefined'),None) if desc is None else DynamicValue(Type('text'),desc)
+    def js_property_base(self,value):
+        kind,_=self._js_value(value)
+        return self._js_function_own_backing(value) if kind=='jsfunction' else self.js_to_object(value)
     def js_to_object(self,value):
         kind,raw=self._js_value(value)
         if kind=='jsobject': return raw
@@ -1819,7 +1822,7 @@ class Heap:
             self._dict_key_units+=6+sum(map(len,keys))
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
-        if obj.get('intrinsic')=='Date': return
+        if obj.get('intrinsic') in ('Date','Function'): return
         if obj.get('intrinsic') is not None:
             known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
