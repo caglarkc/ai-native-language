@@ -85,6 +85,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if isinstance(candidate,dict):
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Reflect' and candidate['callee'].get('property',{}).get('name') in ('get','set'): has_reflect_receiver=True
+            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='defineProperty': has_reflect_receiver=True
             if candidate.get('type')=='MemberExpression' and candidate.get('object',{}).get('name')=='Symbol' and candidate.get('property',{}).get('name')=='iterator': has_iterator_symbol=True
             if candidate.get('type')=='Property' and candidate.get('computed') and candidate.get('kind') in ('get','set') and candidate.get('key',{}).get('type')=='MemberExpression' and candidate['key'].get('object',{}).get('name')=='Symbol' and candidate['key'].get('property',{}).get('name')=='iterator': has_symbol_accessor=True
             pending_symbols.extend(candidate.values())
@@ -491,8 +492,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
             if kind=='dynamic':
                 key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
-            if kind in ('text','bool','i32') and node.get('computed'):
-                key=js_property_key(node,region,scope,depth);value=dynamic_value(value,kind,region);result=ident();region.append({'op':'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
+            if kind in ('text','bool','i32') and (node.get('computed') or has_reflect_receiver):
+                key=js_property_key(node,region,scope,depth);value=dynamic_value(value,kind,region);result=ident();region.append({'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind.startswith('object:'):
                 obj,name,t=object_member(node,scope,region,base_value,depth);result=ident();region.append({'op':'load','id':result,'object':obj,'field':name});return result,t
             if kind=='jsobject':
@@ -593,6 +594,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
+            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='defineProperty':
+                arguments=node.get('arguments',[])
+                if len(arguments)!=3 or any(arg.get('type')=='SpreadElement' for arg in arguments) or arguments[2].get('type')!='ObjectExpression': fail('UNSUPPORTED_FEATURE','JavaScript inline accessor descriptor')
+                target,tt=expression(arguments[0],region,scope,depth+1);key,kt=expression(arguments[1],region,scope,depth+1)
+                if tt!='jsobject' or kt in ('symbol','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript descriptor target or key')
+                props=arguments[2].get('properties',[]);fields={}
+                for item in props:
+                    name=item.get('key',{}).get('name') if item.get('key',{}).get('type')=='Identifier' else item.get('key',{}).get('value')
+                    if item.get('type')!='Property' or item.get('computed') or item.get('kind')!='init' or name not in ('get','set','enumerable','configurable') or name in fields: fail('UNSUPPORTED_FEATURE','JavaScript descriptor fields')
+                    fields[name]=item.get('value',{})
+                if any(fields.get(flag,{}).get('type')!='Literal' or fields[flag].get('value') is not True for flag in ('enumerable','configurable')) or not any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript descriptor attributes')
+                for name in ('get','set'):
+                    if name not in fields: continue
+                    fn=fields[name]
+                    if fn.get('type')!='FunctionExpression' or fn.get('async') or fn.get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript descriptor function')
+                    synthetic={'type':'ObjectExpression','properties':[{'type':'Property','kind':name,'computed':False,'method':False,'key':{'type':'Identifier','name':'__p_receiver'},'value':fn}]}
+                    scratch=[];expression(synthetic,scratch,scope,depth+1)
+                    descriptors=[x for x in scratch if x.get('op')=='jsObjectDefineReceiverAccessor']
+                    if len(descriptors)!=1 or any(x.get('op') not in ('jsObjectNew','jsObjectDefaultPrototype','dynamicBox','jsObjectSetPrototype','text','jsObjectDefineReceiverAccessor') for x in scratch): fail('UNSUPPORTED_FEATURE','JavaScript descriptor lowering')
+                    descriptor_op=descriptors[0];descriptor_op['object']=target;descriptor_op['key']=property_key_value(key,kt,region);region.append(descriptor_op)
+                return target,'jsobject'
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Reflect' and unshadowed_builtin('Reflect',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('get','set'):
                 method=prop['name'];arguments=node.get('arguments',[])
                 if len(arguments)!=(3 if method=='get' else 4) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Reflect receiver arguments')
