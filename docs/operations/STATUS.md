@@ -2603,3 +2603,5 @@ JavaScript/TypeScript now emit dynamic descriptor-object conversion in descripto
 Java now emits function-valued and explicit-undefined accessor updates using heap-local identity caches for getters and setters. A generated reused-function example compiled with the local JDK but was not run. Dynamic descriptor objects, primitive receivers, remaining targets and broad validation remain open.
 
 Java now emits dynamic descriptor-object conversion with ordered property reads, immediate accessor validation and mixed-descriptor rejection. A generated example compiled with the local JDK but was not run. Primitive descriptor coercion, remaining targets and broad validation remain open.
+
+Go now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Small reused-function and dynamic data descriptor examples returned true. Primitive receivers, the other targets and broad validation remain open.
