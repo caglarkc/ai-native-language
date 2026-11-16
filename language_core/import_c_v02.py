@@ -179,7 +179,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if name in seen: fail('UNSUPPORTED_FEATURE','C recursive public struct layout')
         seen=seen|{name};complex_layout=False
         anchor=next((field for field,kind,_,boxed in structs[name][1] if kind in ('bool','i32','i64') and not boxed),None)
-        if anchor is None: fail('UNSUPPORTED_FEATURE','C public struct lifetime anchor')
+        # Aggregate-only wrappers have no direct scalar field. Their nested
+        # objects are still traversed below, so a load checks the wrapper's
+        # ownership/lifetime before probing each descendant's scalar anchor.
         public_anchors[name]=anchor
         for _,kind,_,boxed in structs[name][1]:
             if kind in ('bool','i32','i64'): complex_layout |= boxed
@@ -204,7 +206,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             subobjects=public_subobjects(name)
             if len(subobjects)!=len(set(subobjects)): fail('UNSUPPORTED_FEATURE','C public aggregate repeated subobject type')
     def probe_public(name,obj,region):
-        probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':public_anchors[name]})
+        if public_anchors[name] is not None:
+            probe=ident();region.append({'op':'addressFromField','id':probe,'object':obj,'field':public_anchors[name]})
         for field,kind,_,boxed in structs[name][1]:
             if boxed:
                 cell=ident();probe=ident();region.extend([{'op':'load','id':cell,'object':obj,'field':field},{'op':'addressFromField','id':probe,'object':cell,'field':'value'}])
