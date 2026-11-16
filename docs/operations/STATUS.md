@@ -3055,3 +3055,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust runtime source now generates backed callable argument-list own-property reads for Reflect.apply, releasing heap borrows before callbacks and rejecting missing properties pending Function.prototype support. Shared callback/throw guard and unavailable compiler prevent project execution; broader validation remains deferred.
 
 - P and JS/TS script runtimes now support Reflect.getOwnPropertyDescriptor for modeled string/Symbol data descriptors and identity-backed accessors, including callable own properties. Legacy accessor and intrinsic accessor identities explicitly reject. Two simple P/Node shared-project smokes passed; other targets and comprehensive verification remain open.
+
+- Java/Go runtimes now emit Reflect.getOwnPropertyDescriptor for modeled own data and identity-backed accessor descriptors; legacy/intrinsic accessors reject. One data/missing-property project smoke passed on each; accessor identity, other targets and comprehensive verification remain open.
