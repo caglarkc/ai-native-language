@@ -4794,3 +4794,5 @@ C# source now generates `jsRelational` with UTF-16 ordering, callback-aware prim
 PHP source now generates `jsRelational` with UTF-16 order, callback-aware primitive conversion and GMP-backed BigInt comparisons. BigInt and object examples generated source only; PHP/GMP were unavailable, so syntax, execution, numeric edge cases and callback behavior remain unverified.
 
 Rust source now generates `jsRelational` with callback-aware primitive conversion, UTF-16 order and BigInt comparisons in the existing BigInt profile. Heap borrows are released before conversion callbacks. BigInt and object source generation succeeded; rustc was unavailable and the existing generated Rust runtime has known parser issues, so compilation, execution, exception handling and semantics remain unverified.
+
+Lua source now generates `jsRelational` with UTF-16 ordering, callback-aware primitive conversion and bint-backed BigInt comparisons. Two examples produced source only; Lua/bint were unavailable, so syntax, local-variable limits, execution, IEEE edges and reentrant callbacks remain unverified.
