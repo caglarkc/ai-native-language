@@ -407,12 +407,13 @@ class Heap:
         if a in ('jsundefined','jsnull'): return True
         if a=='jsfunction': return x is y if isinstance(x,JSBuiltinPlaceholder) else x==y
         return x==y
-    def js_function_new(self,arity,callback,captures):
+    def js_function_new(self,arity,callback,captures,this_mode=None):
         if type(arity) is not int or not 0<=arity<=64 or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript function')
+        if this_mode not in (None,'strict','sloppy'): fail('INVALID_PROGRAM','JavaScript function this mode')
         units=1+len(captures)
         if self._js_function_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript function limit')
         identifier=self._js_allocate_id();ref=JSUserFunction(self._heap_id,identifier)
-        self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
+        self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures,'this_mode':this_mode};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
     def js_symbol_new(self,description):
         kind,_=self._js_value(description)
         if kind=='jssymbol': raise VMThrow('javascript.TypeError')
@@ -432,10 +433,17 @@ class Heap:
         if isinstance(target,JSBuiltinPlaceholder): return self.js_call_builtin(function,receiver,args)
         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript function frame')
         receiver_kind,receiver_value=self._js_value(receiver)
-        if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript user function receiver')
-        info=self._js_user_functions[target.object_id];arguments=list(args[:info['arity']])
+        info=self._js_user_functions[target.object_id];mode=info.get('this_mode')
+        if mode is None:
+            if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript user function receiver')
+            actual=receiver_value
+        elif mode=='strict': actual=receiver
+        elif receiver_kind in ('jsnull','jsundefined'): fail('UNSUPPORTED_FEATURE','sloppy global this')
+        elif receiver_kind=='jsobject': actual=receiver
+        else: actual=DynamicValue(Type('jsobject'),self.js_to_object(receiver))
+        arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
-        result=info['callback'](receiver_value,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
+        result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
     def js_call_builtin(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
