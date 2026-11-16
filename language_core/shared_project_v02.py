@@ -183,6 +183,12 @@ class SharedProject:
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
         for name in ('Object','Symbol','Array','String','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),self.heap.js_intrinsic_callable(name),True,False,True)
+        json_object=self.new_javascript_object()
+        self.heap.js_object_set_prototype(json_object.value,DynamicValue(Type('jsobject'),self.heap.js_object_default_prototype()))
+        for name in ('parse','stringify'):
+            self.heap.js_object_define_data_descriptor(json_object.value,Text.from_string(name),self.heap.js_intrinsic_callable('JSON.'+name),True,False,True)
+        self.heap.js_object_update_property_data_descriptor(json_object.value,self.heap.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('JSON')),True,False,False,True)
+        self.heap.js_object_define_data_descriptor(value.value,Text.from_string('JSON'),json_object,True,False,True)
         reflect=self.new_javascript_object()
         for name in ('apply', 'construct', 'defineProperty', 'deleteProperty', 'get', 'getOwnPropertyDescriptor', 'getPrototypeOf', 'has', 'isExtensible', 'ownKeys', 'preventExtensions', 'set', 'setPrototypeOf'):
             self.heap.js_object_define_data_descriptor(reflect.value,Text.from_string(name),self.heap.js_intrinsic_callable('Reflect.'+name),True,False,True)

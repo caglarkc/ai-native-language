@@ -391,7 +391,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if not isinstance(table,dict) or set(table)!=expected: fail('INVALID_FORMAT','JavaScript function signatures')
         for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
     global_bindings={};combined=[]
-    error_names={'Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String'};used_errors=set();pending=list(trees.values())
+    error_names={'Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String','JSON'};used_errors=set();pending=list(trees.values())
     while pending:
         node=pending.pop()
         if isinstance(node,dict):

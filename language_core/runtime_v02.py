@@ -285,6 +285,13 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsDateConstructor':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsTemplateObject':
+                record(op,('op','id','site','raw','cooked'))
+                if not isinstance(op['site'],str) or not ID.fullmatch(op['site']) or not isinstance(op['raw'],list) or not isinstance(op['cooked'],list) or not op['raw'] or len(op['raw'])!=len(op['cooked']): fail('INVALID_PROGRAM','JavaScript template schema')
+                def template_part(value): return isinstance(value,list) and all(type(unit) is int and 0<=unit<=65535 for unit in value)
+                if any(not template_part(part) for part in op['raw']) or any(part is not None and not template_part(part) for part in op['cooked']): fail('INVALID_PROGRAM','JavaScript template text')
+                if len(op['raw'])>1000000 or sum(len(part) for part in op['raw'])+sum(len(part) for part in op['cooked'] if part is not None)>1000000: fail('RESOURCE_LIMIT','JavaScript template limit')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsSetFunctionName':
                 record(op,('op','function','key','prefix'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
@@ -398,7 +405,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsIntrinsicCallable':
                 record(op,('op','id','name'))
-                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'JSON.parse', 'JSON.stringify', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
@@ -982,6 +989,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsArgumentsIterator': scope[op['id']]=heap.js_arguments_iterator()
                 elif kind=='jsArgumentsThrower': scope[op['id']]=heap.js_arguments_thrower()
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
+                elif kind=='jsTemplateObject': scope[op['id']]=heap.js_template_object(op['site'],op['raw'],op['cooked'])
                 elif kind=='jsSetFunctionName': heap.js_set_function_name(scope[op['function']],scope[op['key']],op['prefix'])
                 elif kind=='jsPrivateName': scope[op['id']]=heap.js_private_name()
                 elif kind=='jsPrivateAccessorDefine': heap.js_private_accessor_define(scope[op['object']],scope[op['name']],scope[op['getter']],scope[op['setter']])

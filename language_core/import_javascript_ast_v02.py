@@ -593,6 +593,40 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='TaggedTemplateExpression':
+            # The heap interns the frozen cooked/raw arrays per source site.
+            def lower_tagged_template():
+                tag=node.get('tag',{});quasi=node.get('quasi',{});parts=quasi.get('quasis');substitutions=quasi.get('expressions')
+                if quasi.get('type')!='TemplateLiteral' or not isinstance(parts,list) or not isinstance(substitutions,list) or len(parts)!=len(substitutions)+1 or len(substitutions)>63: fail('INVALID_FORMAT','JavaScript tagged template')
+                if tag.get('type')=='MemberExpression':
+                    if tag.get('optional') or tag.get('object',{}).get('type')=='Super': fail('UNSUPPORTED_FEATURE','JavaScript tagged template receiver')
+                    base,kind=expression(tag['object'],region,scope,depth+1);receiver=dynamic_value(base,kind,region);temporary='@template:'+ident();local=dict(scope);local[temporary]=(base,kind);function,kind=expression(dict(tag,object={'type':'Identifier','name':temporary}),region,local,depth+1)
+                elif tag.get('type')=='ChainExpression': fail('UNSUPPORTED_FEATURE','JavaScript tagged optional receiver')
+                else:
+                    function,kind=expression(tag,region,scope,depth+1);receiver=ident();region.append({'op':'jsUndefined','id':receiver})
+                function=dynamic_value(function,kind,region);raw=[];cooked=[]
+                def units(text):
+                    encoded=text.encode('utf-16-le','surrogatepass');return [encoded[i]|encoded[i+1]<<8 for i in range(0,len(encoded),2)]
+                for part in parts:
+                    values=part.get('value',{}) if isinstance(part,dict) else {};raw_part=values.get('raw');cooked_part=values.get('cooked')
+                    if not isinstance(raw_part,str) or cooked_part is not None and not isinstance(cooked_part,str): fail('INVALID_FORMAT','JavaScript tagged template element')
+                    raw.append(units(raw_part));cooked.append(None if cooked_part is None else units(cooked_part))
+                template=ident();region.append({'op':'jsTemplateObject','id':template,'site':ident(),'raw':raw,'cooked':cooked});args=[template]
+                for part in substitutions:
+                    value,kind=expression(part,region,scope,depth+1);args.append(dynamic_value(value,kind,region))
+                result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args});return result,'dynamic'
+            return lower_tagged_template()
+        if k=='TemplateLiteral':
+            quasis=node.get('quasis');expressions=node.get('expressions')
+            if not isinstance(quasis,list) or not isinstance(expressions,list) or len(quasis)!=len(expressions)+1 or len(expressions)>4096: fail('INVALID_FORMAT','JavaScript template literal')
+            def template_text(quasi):
+                value=quasi.get('value',{}).get('cooked') if isinstance(quasi,dict) else None
+                if not isinstance(value,str): fail('UNSUPPORTED_FEATURE','JavaScript invalid untagged template escape')
+                raw=value.encode('utf-16-le','surrogatepass');out=ident();region.append({'op':'text','id':out,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]});return out
+            result=template_text(quasis[0])
+            for index,part in enumerate(expressions):
+                value,kind=expression(part,region,scope,depth+1);value=dynamic_value(value,kind,region);primitive,text_value,joined=(ident() for _ in range(3));region.extend([{'op':'jsToPrimitiveHint','id':primitive,'value':value,'hint':'string'},{'op':'jsPrimitiveToString','id':text_value,'value':primitive},{'op':'concat','id':joined,'left':result,'right':text_value}]);tail=template_text(quasis[index+1]);result=ident();region.append({'op':'concat','id':result,'left':joined,'right':tail})
+            return result,'text'
         if k=='ClassExpression':
             self_name=node.get('_classSelfName') or (node.get('id') or {}).get('name')
             if self_name is not None and not isinstance(self_name,str): fail('INVALID_FORMAT','JavaScript class name')

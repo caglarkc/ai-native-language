@@ -336,6 +336,7 @@ class Heap:
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
+        self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
         self._js_new_target=None
         self._js_active_function=None;self._js_class_frames=[]
         self._js_error_prototypes={}
@@ -596,7 +597,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -623,6 +624,35 @@ class Heap:
         backing=self._js_function_own_backing(function);obj=self._js_object(backing);name_key=Text.from_string('name')
         if name_key.units not in obj['properties'] or not obj['data_descriptors'].get(name_key.units,(True,True,True))[2]: fail('INVALID_PROGRAM','function name descriptor')
         self.js_object_define_data_descriptor(backing,name_key,DynamicValue(Type('text'),Text(units)),False,False,True)
+
+    def js_template_object(self,site,raw,cooked):
+        if not isinstance(site,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',site): fail('INVALID_PROGRAM','JavaScript template site')
+        if not isinstance(raw,list) or not isinstance(cooked,list) or not raw or len(raw)!=len(cooked): fail('INVALID_PROGRAM','JavaScript template segments')
+        def valid(part): return isinstance(part,list) and all(type(unit) is int and 0<=unit<=65535 for unit in part)
+        if any(not valid(part) for part in raw) or any(part is not None and not valid(part) for part in cooked): fail('INVALID_PROGRAM','JavaScript template text')
+        signature=(tuple(tuple(part) for part in raw),tuple(None if part is None else tuple(part) for part in cooked))
+        previous=self._js_template_sites.get(site)
+        if previous is not None:
+            if previous[0]!=signature: fail('CONFLICT','JavaScript template site collision')
+            return previous[1]
+        units=sum(map(len,raw))+sum(len(part) for part in cooked if part is not None)
+        if len(self._js_template_sites)>=10000 or self._js_template_segments+len(raw)>1000000 or self._js_template_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript template limit')
+        raw_ref=self.js_array_new();cooked_ref=self.js_array_new()
+        for index,(raw_part,cooked_part) in enumerate(zip(raw,cooked)):
+            key=Text.from_string(str(index))
+            self.js_object_define_data(raw_ref,key,DynamicValue(Type('text'),Text(tuple(raw_part))))
+            value=DynamicValue(Type('jsundefined'),None) if cooked_part is None else DynamicValue(Type('text'),Text(tuple(cooked_part)))
+            self.js_object_define_data(cooked_ref,key,value)
+        self.js_object_define_data_descriptor(cooked_ref,Text.from_string('raw'),DynamicValue(Type('jsobject'),raw_ref),False,False,False)
+        for ref in (raw_ref,cooked_ref):
+            for index in range(len(raw)):
+                key=Text.from_string(str(index));value=self.js_object_get(ref,key,own=True)
+                self.js_array_define_data_descriptor(ref,key,value,False,True,False)
+            self.js_array_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(len(raw)),False,False,False)
+            self._js_object(ref)['extensible']=False
+        value=DynamicValue(Type('jsobject'),cooked_ref)
+        self._js_template_sites[site]=(signature,value);self._js_template_units+=units;self._js_template_segments+=len(raw)
+        return value
 
     def js_private_name(self):
         if len(self._js_private_names)>=10000: fail('RESOURCE_LIMIT','JavaScript private name limit')
@@ -854,7 +884,7 @@ class Heap:
             metadata['global.Array.isArray']=('isArray',1);metadata['global.Array.from']=('from',1);metadata['global.Array.of']=('of',0);metadata['Array.species']=('get [Symbol.species]',0)
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
             metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
-            metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1)
+            metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
             metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
@@ -1062,6 +1092,8 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
+        if name=='global.JSON.parse': return self.js_json_parse(args)
+        if name=='global.JSON.stringify': return self.js_json_stringify(args)
         if name=='global.String': return self.js_string_call(args)
         if name=='global.String.raw':
             undefined=DynamicValue(Type('jsundefined'),None);template=args[0] if args else undefined
@@ -2724,6 +2756,114 @@ class Heap:
                     builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin;obj['properties'][key]=builtin
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref
         return self._js_default_prototype
+    def js_json_parse(self,args):
+        import json
+        undefined=DynamicValue(Type('jsundefined'),None);value=args[0] if args else undefined
+        text=self.js_primitive_to_string(self.js_to_primitive(value,'string'))
+        reviver=args[1] if len(args)>1 else undefined
+        if len(text.units)>1000000: fail('RESOURCE_LIMIT','JSON input length')
+        source=''.join(map(chr,text.units))
+        class Pairs(list): pass
+        def invalid(_): raise ValueError('JSON constant')
+        try: parsed=json.loads(source,object_pairs_hook=Pairs,parse_int=float,parse_float=float,parse_constant=invalid)
+        except RecursionError: fail('RESOURCE_LIMIT','JSON structure depth')
+        except (ValueError,OverflowError): raise VMThrow('javascript.SyntaxError') from None
+        if self._js_value(reviver)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JSON reviver')
+        count=0
+        def materialize(value,depth):
+            nonlocal count
+            count+=1
+            if count>1000000 or depth>128: fail('RESOURCE_LIMIT','JSON structure limit')
+            if value is None: return DynamicValue(Type('jsnull'),None)
+            if type(value) is bool: return DynamicValue(Type('bool'),value)
+            if type(value) is float: return DynamicValue(Type('f64'),Float64.from_float(value))
+            if isinstance(value,str): return DynamicValue(Type('text'),Text.from_string(value))
+            if isinstance(value,Pairs):
+                obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+                for key,item in value: self.js_object_define_data(obj,Text.from_string(key),materialize(item,depth+1))
+                return DynamicValue(Type('jsobject'),obj)
+            if isinstance(value,list):
+                obj=self.js_array_new()
+                for index,item in enumerate(value): self.js_object_define_data(obj,Text.from_string(str(index)),materialize(item,depth+1))
+                return DynamicValue(Type('jsobject'),obj)
+            fail('INVALID_PROGRAM','JSON parser value')
+        return materialize(parsed,0)
+
+    def js_json_stringify(self,args):
+        undefined=DynamicValue(Type('jsundefined'),None);value=args[0] if args else undefined
+        replacer=args[1] if len(args)>1 else undefined;replacer_kind,replacer_raw=self._js_value(replacer)
+        if replacer_kind=='jsfunction' or replacer_kind=='jsobject' and self._js_object(replacer_raw).get('array_exotic'): fail('UNSUPPORTED_FEATURE','JSON replacer')
+        if len(args)>2 and self._js_value(args[2])[0]!='jsundefined': fail('UNSUPPORTED_FEATURE','JSON indentation')
+        result=[];active=set();visited=0
+        def append(units):
+            if len(result)+len(units)>1000000: fail('RESOURCE_LIMIT','JSON output length')
+            result.extend(units)
+        def literal(value): append(tuple(map(ord,value)))
+        def quote(text):
+            append((34,));i=0
+            while i<len(text.units):
+                unit=text.units[i]
+                if unit in (34,92): append((92,unit))
+                elif unit in (8,9,10,12,13): append((92,{8:98,9:116,10:110,12:102,13:114}[unit]))
+                elif unit<32 or 0xd800<=unit<=0xdfff and not (0xd800<=unit<=0xdbff and i+1<len(text.units) and 0xdc00<=text.units[i+1]<=0xdfff): literal('\\u%04x'%unit)
+                elif 0xd800<=unit<=0xdbff:
+                    append((unit,text.units[i+1]));i+=1
+                else: append((unit,))
+                i+=1
+            append((34,))
+        def write(item,depth):
+            nonlocal visited
+            visited+=1
+            if visited>1000000 or depth>128: fail('RESOURCE_LIMIT','JSON structure limit')
+            kind,raw=self._js_value(item)
+            if kind in ('jsobject','jsfunction'):
+                ref=self.js_property_base(item);obj=self._js_object(ref)
+                hook=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('toJSON')),item)
+                if self._js_value(hook)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JSON toJSON')
+                if kind=='jsobject' and obj.get('boxed') is not None:
+                    boxed=obj['boxed'];boxed_kind,_=self._js_value(boxed)
+                    if boxed_kind in ('bool','i32','f64','text','bigint'): return write(boxed,depth+1)
+            if kind in ('jsundefined','jsfunction','jssymbol'): return False
+            if kind=='jsnull': literal('null');return True
+            if kind=='bool': literal('true' if raw else 'false');return True
+            if kind=='bigint': raise VMThrow('javascript.TypeError')
+            if kind=='i32': literal(str(raw));return True
+            if kind=='f64':
+                number=raw.to_float();literal('null' if not math.isfinite(number) else js_number_to_string(raw));return True
+            if kind=='text': quote(raw);return True
+            if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JSON value')
+            if ref.object_id in active: raise VMThrow('javascript.TypeError')
+            active.add(ref.object_id)
+            try:
+                if obj.get('array_exotic'):
+                    length=self._js_argument_length(self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('length')),item))
+                    if length>1000000: fail('RESOURCE_LIMIT','JSON array length')
+                    append((91,))
+                    for index in range(length):
+                        if index: append((44,))
+                        element=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string(str(index))),item)
+                        if not write(element,depth+1): literal('null')
+                    append((93,))
+                else:
+                    iterator=self.js_keys_iterator(ref);keys=[]
+                    while True:
+                        key=self.js_iterator_next(iterator)
+                        if self.js_iterator_done(iterator): break
+                        keys.append(key)
+                    append((123,));first=True
+                    for key in keys:
+                        member=self.js_object_get_property_receiver(ref,key,item)
+                        before=len(result)
+                        if not first: append((44,))
+                        quote(key.value);append((58,))
+                        if write(member,depth+1): first=False
+                        else: del result[before:]
+                    append((125,))
+            finally: active.remove(ref.object_id)
+            return True
+        if not write(value,0): return undefined
+        return DynamicValue(Type('text'),Text(tuple(result)))
+
     def js_string_call(self,args):
         if not args: return DynamicValue(Type('text'),Text(()))
         value=args[0];kind,raw=self._js_value(value)
