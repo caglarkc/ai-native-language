@@ -444,7 +444,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def arguments_property_key(node,region,scope,depth):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
-        if type(raw) is int and raw>=0 or isinstance(raw,str) and (raw=='length' or raw.isascii() and raw.isdecimal()):
+        if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('callee','caller','__proto__'):
             units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return key
         if node.get('computed') and raw is None:
             value,kind=expression(prop,region,scope,depth+1)
