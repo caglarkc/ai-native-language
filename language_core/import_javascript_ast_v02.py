@@ -74,7 +74,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     has_date_setter=True
                     if not isinstance(parent,dict) or parent.get('type')!='CallExpression' or key!='callee' or parent.get('optional') or item.get('optional'): fail('UNSUPPORTED_FEATURE','Date setter requires direct method call')
                     args=parent.get('arguments',[])
-                    if len(args)>UTC_SETTERS[item['property']['name']]: fail('UNSUPPORTED_FEATURE','Date setter extra arguments')
                     if any(arg.get('type')=='SpreadElement' for arg in args): fail('UNSUPPORTED_FEATURE','Date setter spread arguments')
                 pending_setter.extend((v,item,k) for k,v in item.items())
             elif isinstance(item,list): pending_setter.extend((v,parent,key) for v in item)
@@ -856,7 +855,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 # JavaScript evaluates every argument before ToNumber runs.
                 evaluated=[expression(arg,region,scope,depth+1) for arg in node.get('arguments',[])]
                 values=[]
-                for value,kind in evaluated:
+                # Excess arguments are evaluated but Date setters do not coerce them.
+                for value,kind in evaluated[:UTC_SETTERS[prop['name']]]:
                     if kind=='i32':
                         converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
                     elif kind!='f64':
