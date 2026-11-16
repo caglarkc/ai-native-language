@@ -283,7 +283,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 from .javascript_date_v02 import UTC_SETTERS
                 record(op,('op','id','object','method','args'))
                 method=op['method'];args=op['args']
-                if method not in UTC_SETTERS or not isinstance(args,list) or len(args)>UTC_SETTERS[method] or resolve(scope,op['object'])!=Type('jsobject') or any(resolve(scope,arg)!=Type('f64') for arg in args): fail('INVALID_PROGRAM','JavaScript Date UTC setter')
+                if not isinstance(method,str) or method not in UTC_SETTERS or not isinstance(args,list) or len(args)>UTC_SETTERS[method] or resolve(scope,op['object'])!=Type('jsobject') or any(resolve(scope,arg)!=Type('f64') for arg in args): fail('INVALID_PROGRAM','JavaScript Date UTC setter')
                 new_id(op['id']);scope[op['id']]=Type('f64')
             elif kind=='jsDateNew':
                 record(op,('op','id','value'))

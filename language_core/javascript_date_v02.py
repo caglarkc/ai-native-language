@@ -22,7 +22,7 @@ UTC_SETTERS = {'setTime':1,'setUTCFullYear':3,'setUTCMonth':2,'setUTCDate':1,'se
 def utc_set_timestamp(timestamp, method, arguments, fields):
     """Apply numeric UTC setters after their arguments have been converted."""
     import math
-    if method not in UTC_SETTERS or len(arguments)>UTC_SETTERS[method]: fail('INVALID_PROGRAM','Date UTC setter')
+    if not isinstance(method,str) or method not in UTC_SETTERS or len(arguments)>UTC_SETTERS[method]: fail('INVALID_PROGRAM','Date UTC setter')
     if not arguments or any(not math.isfinite(x) for x in arguments): return None
     values=[math.trunc(x) for x in arguments]
     if method=='setTime':
