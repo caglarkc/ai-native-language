@@ -659,7 +659,7 @@ class Heap:
                 return self.js_call(target,this,[])
             local_getters=('getFullYear','getMonth','getDate','getDay','getHours','getMinutes','getSeconds','getMilliseconds','getYear','getTimezoneOffset')
             local_setters={'setFullYear':'setUTCFullYear','setMonth':'setUTCMonth','setDate':'setUTCDate','setHours':'setUTCHours','setMinutes':'setUTCMinutes','setSeconds':'setUTCSeconds','setMilliseconds':'setUTCMilliseconds'}
-            supported=('toString','toUTCString','toISOString','getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds')
+            supported=('toString','toDateString','toUTCString','toISOString','getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds')
             if method not in supported and method not in UTC_SETTERS and method not in local_getters and method not in local_setters: fail('UNSUPPORTED_FEATURE','JavaScript Date method')
             if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
             obj=self._js_object(receiver_value)
@@ -694,7 +694,12 @@ class Heap:
                 if method=='getMonth': result-=1
                 elif method=='getYear': result-=1900
                 return DynamicValue(Type('i32'),result)
-            if method in ('toString','toUTCString') and timestamp is None: return DynamicValue(Type('text'),Text.from_string('Invalid Date'))
+            if method in ('toString','toDateString','toUTCString') and timestamp is None: return DynamicValue(Type('text'),Text.from_string('Invalid Date'))
+            if method=='toDateString':
+                if self._js_timezone_to_local_adapter is None: fail('UNSUPPORTED_FEATURE','Date local formatting requires an authorized UTC-to-local adapter')
+                year,month,day,weekday,_,_,_,_=self._js_date_utc_fields(self._js_timezone_to_local_adapter(timestamp))
+                y=('-' if year<0 else '')+str(abs(year)).rjust(4,'0')
+                return DynamicValue(Type('text'),Text.from_string(f"{('Sun','Mon','Tue','Wed','Thu','Fri','Sat')[weekday]} {('Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec')[month-1]} {day:02d} {y}"))
             if method=='toString': fail('UNSUPPORTED_FEATURE','Date local timezone formatting requires host timezone')
             if method=='toUTCString':
                 year,month,day,weekday,hour,minute,second,_=self._js_date_utc_fields(timestamp)
