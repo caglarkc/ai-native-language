@@ -320,11 +320,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     for item in state:
         if item.get('constraint')=='js-object-or-nullish' and not global_vars[next(key for key,binding in global_vars.items() if binding['name']==item['name'])].get('objectOnly'):
             del item['constraint']
-    visiting=set();done=set();order=[]
+    visiting=set();done=set();order=[];cycle_found=[False]
     def visit(path):
         if path in visiting:
-            if manifest.get('runtimeInitialization',False): fail('UNSUPPORTED_FEATURE','JavaScript cyclic module initialization')
-            return
+            cycle_found[0]=True;return
         if path in done: return
         visiting.add(path)
         for dep in import_order[path]: visit(dep)
@@ -334,6 +333,14 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     if root not in trees: fail('UNRESOLVED_BINDING','JavaScript runtime root')
     visit(root);reachable=set(done)
     if manifest.get('runtimeInitialization',False) and reachable!=set(trees): fail('UNSUPPORTED_FEATURE','JavaScript runtime initializer requires reachable graph')
+    if cycle_found[0] and manifest.get('runtimeInitialization',False):
+        # Only class bindings have runtime initialization flags today. Other
+        # top-level bindings are preinitialized, which would erase cyclic TDZ.
+        if any(not binding.get('lexicalFlag') for path in names for binding in module_globals[path].values()): fail('UNSUPPORTED_FEATURE','JavaScript cyclic lexical initialization')
+        for path in names:
+            for step in module_steps[path]:
+                target=step.get('left',{}) if step.get('type')=='AssignmentExpression' else {}
+                if target.get('type')!='Identifier' or not module_globals[path].get(target.get('name'),{}).get('lexicalInitializer'): fail('UNSUPPORTED_FEATURE','JavaScript cyclic initializer effects')
     for path in names: visit(path)
     # Validate the supplied signature table before adding private wrappers.
     for path in names:

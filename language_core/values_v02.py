@@ -854,7 +854,7 @@ class Heap:
             metadata['global.Array.isArray']=('isArray',1);metadata['global.Array.from']=('from',1);metadata['global.Array.of']=('of',0);metadata['Array.species']=('get [Symbol.species]',0)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
-            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1)
+            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
             metadata['Error.prototype.toString']=('toString',0)
             metadata['global.Symbol.for']=('for',1); metadata['global.Symbol.keyFor']=('keyFor',1)
             metadata['global.Object.defineProperty']=('defineProperty',3)
@@ -1224,25 +1224,84 @@ class Heap:
             result=self._js_date_utc_fields(timestamp)[offsets[method]]
             return DynamicValue(Type('i32'),result-1 if method=='getUTCMonth' else result)
 
+        if name in ('Array.prototype.every','Array.prototype.some','Array.prototype.find','Array.prototype.findIndex','Array.prototype.findLast','Array.prototype.findLastIndex','Array.prototype.reverse'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            mode=name.rsplit('.',1)[1];undefined=DynamicValue(Type('jsundefined'),None)
+            if mode=='reverse':
+                for lower in range(length//2):
+                    upper=length-lower-1;lower_key=key(str(lower));upper_key=key(str(upper))
+                    lower_has=self.js_object_has_property(ref,lower_key)
+                    lower_value=self.js_object_get_property_receiver(ref,lower_key,this) if lower_has else undefined
+                    upper_has=self.js_object_has_property(ref,upper_key)
+                    upper_value=self.js_object_get_property_receiver(ref,upper_key,this) if upper_has else undefined
+                    if lower_has and upper_has:
+                        if not self.js_object_set_property_receiver(ref,lower_key,upper_value,this): raise VMThrow('javascript.TypeError')
+                        if not self.js_object_set_property_receiver(ref,upper_key,lower_value,this): raise VMThrow('javascript.TypeError')
+                    elif not lower_has and upper_has:
+                        if not self.js_object_set_property_receiver(ref,lower_key,upper_value,this): raise VMThrow('javascript.TypeError')
+                        if not self.js_object_delete_property(ref,upper_key): raise VMThrow('javascript.TypeError')
+                    elif lower_has and not upper_has:
+                        if not self.js_object_delete_property(ref,lower_key): raise VMThrow('javascript.TypeError')
+                        if not self.js_object_set_property_receiver(ref,upper_key,lower_value,this): raise VMThrow('javascript.TypeError')
+                return this
+            callback=args[0] if args else undefined
+            if self._js_value(callback)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            this_arg=args[1] if len(args)>1 else undefined;backward=mode in ('findLast','findLastIndex');index=length-1 if backward else 0
+            while 0<=index<length:
+                index_key=key(str(index))
+                if mode not in ('every','some') or self.js_object_has_property(ref,index_key):
+                    value=self.js_object_get_property_receiver(ref,index_key,this)
+                    matched=self.js_truthy(self.js_call(callback,this_arg,[value,self._js_array_number(index),this]))
+                    if mode=='every' and not matched: return DynamicValue(Type('bool'),False)
+                    if mode=='some' and matched: return DynamicValue(Type('bool'),True)
+                    if mode in ('find','findLast') and matched: return value
+                    if mode in ('findIndex','findLastIndex') and matched: return self._js_array_number(index)
+                index+=-1 if backward else 1
+            if mode in ('every','some'): return DynamicValue(Type('bool'),mode=='every')
+            if mode in ('findIndex','findLastIndex'): return DynamicValue(Type('i32'),-1)
+            return undefined
+        if name in ('Array.prototype.map','Array.prototype.filter','Array.prototype.forEach','Array.prototype.reduce','Array.prototype.reduceRight'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            undefined=DynamicValue(Type('jsundefined'),None);callback=args[0] if args else undefined
+            if self._js_value(callback)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            mode=name.rsplit('.',1)[1];result=self.js_array_species_create(this,length if mode=='map' else 0) if mode in ('map','filter') else None
+            receiver_arg=args[1] if len(args)>1 and mode not in ('reduce','reduceRight') else undefined
+            accumulator=args[1] if mode in ('reduce','reduceRight') and len(args)>1 else None;index=length-1 if mode=='reduceRight' else 0;out_index=0
+            while 0<=index<length:
+                item_key=key(str(index))
+                if self.js_object_has_property(ref,item_key):
+                    value=self.js_object_get_property_receiver(ref,item_key,this)
+                    if mode in ('reduce','reduceRight'):
+                        if accumulator is None: accumulator=value
+                        else: accumulator=self.js_call(callback,undefined,[accumulator,value,self._js_array_number(index),this])
+                    else:
+                        mapped=self.js_call(callback,receiver_arg,[value,self._js_array_number(index),this])
+                        if mode=='map' or mode=='filter' and self.js_truthy(mapped):
+                            at=index if mode=='map' else out_index
+                            self.js_object_update_property_data_descriptor(self.js_property_base(result),key(str(at)),mapped if mode=='map' else value,True,True,True,True)
+                            if mode=='filter': out_index+=1
+                index+=-1 if mode=='reduceRight' else 1
+            if mode in ('reduce','reduceRight'):
+                if accumulator is None: raise VMThrow('javascript.TypeError')
+                return accumulator
+            return result if mode in ('map','filter') else undefined
         if name in ('Array.prototype.slice','Array.prototype.concat'):
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
             ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
             this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
             key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
             undefined=DynamicValue(Type('jsundefined'),None)
-            def create(length):
-                if self._js_object(ref).get('array_exotic'):
-                    constructor=self.js_object_get_property_receiver(ref,key('constructor'),this);kind,_=self._js_value(constructor)
-                    if kind in ('jsobject','jsfunction'):
-                        constructor=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
-                        kind,_=self._js_value(constructor)
-                        if kind=='jsnull': constructor=undefined;kind='jsundefined'
-                    if kind!='jsundefined':
-                        self._js_require_constructor(constructor)
-                        return self.js_construct(constructor,[self._js_array_number(length)])
-                out=self.js_array_new()
-                self.js_array_define_data_descriptor(out,Text.from_string('length'),self._js_array_number(length),True,False,False)
-                return DynamicValue(Type('jsobject'),out)
+            def create(length): return self.js_array_species_create(this,length)
             def put(out,index,value):
                 self.js_object_update_property_data_descriptor(self.js_property_base(out),key(str(index)),value,True,True,True,True)
             def finish(out,length):
@@ -2069,6 +2128,22 @@ class Heap:
         self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),builtin),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
         return function
 
+    def js_array_species_create(self,original,length):
+        kind,raw=self._js_value(original)
+        if kind=='jsobject' and self._js_object(raw).get('array_exotic'):
+            key=DynamicValue(Type('text'),Text.from_string('constructor'))
+            constructor=self.js_object_get_property_receiver(raw,key,original);constructor_kind,_=self._js_value(constructor)
+            if constructor_kind in ('jsobject','jsfunction'):
+                constructor=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
+                constructor_kind,_=self._js_value(constructor)
+                if constructor_kind=='jsnull': constructor=DynamicValue(Type('jsundefined'),None);constructor_kind='jsundefined'
+            if constructor_kind!='jsundefined':
+                self._js_require_constructor(constructor)
+                return self.js_construct(constructor,[self._js_array_number(length)])
+        out=self.js_array_new()
+        self.js_array_define_data_descriptor(out,Text.from_string('length'),self._js_array_number(length),True,False,False)
+        return DynamicValue(Type('jsobject'),out)
+
     def js_array_construct(self,args,new_target):
         prototype=self._js_constructor_prototype(new_target,self.js_array_default_prototype)
         ref=self.js_array_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
@@ -2086,7 +2161,7 @@ class Heap:
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
             self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('Array'),True,False,True)
             obj['array_exotic']=True
-            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat'):
+            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat','map','filter','forEach','reduce','reduceRight','every','some','find','findIndex','findLast','findLastIndex','reverse'):
                 method=JSBuiltinPlaceholder('Array.prototype.'+name,self._heap_id);self._js_builtin_functions[method.name]=method
                 value=DynamicValue(Type('jsfunction'),method)
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),value,True,False,True)

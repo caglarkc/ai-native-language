@@ -157,7 +157,7 @@ class MultiProject:
         elif {'format','entryPackage','entry','byteStrings','sources'}<=set(manifest) and not set(manifest)-{'format','entryPackage','entry','byteStrings','sources','runtimeInitialization','runtimeRoot'}:
             from .import_go_graph_v02 import verify_go_graph_sources
             verify_go_graph_sources(manifest,sources)
-        elif {'format','entryModule','entry','sources','signatures'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','signatures','runtimeInitialization','runtimeRoot'}:
+        elif {'format','entryModule','entry','sources','signatures'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','signatures','runtimeInitialization','runtimeRoot','numberProfile','numericCoercion','dateProfile','effectManifest'}:
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','JavaScript graph source set')
             names=[]
@@ -167,7 +167,7 @@ class MultiProject:
                 if not isinstance(raw,bytes) or hashlib.sha256(raw).hexdigest()!=record['sha256']: fail('INTEGRITY_FAILURE','JavaScript source artifact')
                 names.append(name)
             if names!=sorted(set(names)) or set(sources)!=set(names): fail('INVALID_FORMAT','JavaScript graph source set')
-        elif {'format','entryModule','entry','sources'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','runtimeInitialization','runtimeRoot'} and manifest.get('sources') and set(manifest['sources'][0])=={'path','sha256'}:
+        elif {'format','entryModule','entry','sources'}<=set(manifest) and not set(manifest)-{'format','entryModule','entry','sources','runtimeInitialization','runtimeRoot','numberProfile','numericCoercion','dateProfile','effectManifest'} and manifest.get('sources') and set(manifest['sources'][0])=={'path','sha256'}:
             records=manifest['sources']
             if not isinstance(records,list) or not isinstance(sources,dict): fail('INVALID_FORMAT','TypeScript graph source set')
             names=[]
