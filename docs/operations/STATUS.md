@@ -2977,3 +2977,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby emitted runtime now tracks extensibility and applies it to property definition, receiver writes and prototype changes for the modeled object subset. One generated Ruby project smoke passed; comprehensive behavior remains unverified.
 
 - Dart emitted runtime now tracks extensibility and applies it to property definition, receiver writes and prototype changes for the modeled object subset. One generated Dart project smoke passed; comprehensive behavior remains unverified.
+
+- Swift emitted runtime now tracks extensibility and applies it to property definition, receiver writes and prototype changes for the modeled object subset. One generated Swift project smoke passed; comprehensive behavior remains unverified.
