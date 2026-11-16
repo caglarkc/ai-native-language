@@ -2617,3 +2617,5 @@ C/C++ now emit function-identity-aware accessor updates, explicit undefined gett
 Kotlin and C# now emit function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Example source generated, but local compilers were unavailable; parsing and execution remain unverified. Primitive receivers and broad validation remain open.
 
 PHP now emits function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Primitive receivers and broad validation remain open.
+
+Lua and R now emit function-identity-aware accessor updates, explicit undefined getter/setter removal, and ordered dynamic descriptor-object conversion. R uses the active heap dispatcher for cached function handles. Example source generated, but local runtimes were unavailable; parsing, shared callback behavior and execution remain unverified. Primitive receivers and broad validation remain open.
