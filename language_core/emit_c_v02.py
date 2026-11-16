@@ -13,7 +13,7 @@ from .values_v02 import Type
 
 def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
-    if type(_primitive_project_dynamic) is not bool or _primitive_project_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None or _shared_js): fail('INVALID_FORMAT','C primitive dynamic project options')
+    if type(_primitive_project_dynamic) is not bool or _primitive_project_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or _shared_js): fail('INVALID_FORMAT','C primitive dynamic project options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse

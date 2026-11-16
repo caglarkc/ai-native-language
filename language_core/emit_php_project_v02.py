@@ -21,7 +21,6 @@ def emit_php_project(collection):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
-    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','PHP sealed slice project effects')
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','PHP effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
@@ -67,7 +66,7 @@ def emit_php_project(collection):
             node=stack.pop()
             if isinstance(node,dict):
                 op=node.get('op')
-                if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose effects or JavaScript')
+                if isinstance(op,str) and op.startswith('js'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose JavaScript')
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         setup=['$__sealedStates=new WeakMap(); $__sealedHandles=new WeakMap();', '$__sealedState=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); return $__sealedStates[$token]; };',
@@ -118,9 +117,13 @@ def emit_php_project(collection):
             refs+=' '.join('$args['+str(i)+']=new ArrayHandle($p->heap,$__sealedArray($p,$args['+str(i)+'],"'+t.element.kind+'"));' for i,t in enumerate(input_specs[key]) if t.kind=='array')
             refs+=' '.join('$args['+str(i)+']=new DictionaryHandle($p->heap,$__sealedDict($p,$args['+str(i)+'],"'+t.element.kind+'"));' for i,t in enumerate(input_specs[key]) if t.kind=='dict')
             refs+=' '.join('$args['+str(i)+']=$__sealedDynamicResolve($p,$args['+str(i)+']);' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
-            setup.append(local+'=static function(...$args) use ($__sealedState,$__sealedPublic,$__sealedHandles,$__sealedArray,$__sealedDict,$__sealedEvents,$__sealedDynamicResolve,$__sealedDynamicStore) { if(count($args)!=='+str(count+1)+') throw new InvalidArgumentException("invalid input count"); $p=$__sealedState(array_pop($args)); '+converters+' '+refs+' $args[]=$p; try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>($r["value"] instanceof Dynamic ? $__sealedDynamicStore($p,$r["value"]) : $__sealedPublic($r["value"])),"events"=>$__sealedEvents($r["events"])]; };')
+            state_arg='$p=$__sealedState($args['+str(count)+']); $args['+str(count)+']=$p;' if effect_manifest is not None else '$p=$__sealedState(array_pop($args));'
+            append_state='' if effect_manifest is not None else '$args[]=$p;'
+            setup.append(local+'=static function(...$args) use ($__sealedState,$__sealedPublic,$__sealedHandles,$__sealedArray,$__sealedDict,$__sealedEvents,$__sealedDynamicResolve,$__sealedDynamicStore) { if(count($args)!=='+str(count+1+(3 if effect_manifest is not None else 0))+') throw new InvalidArgumentException("invalid input count"); '+state_arg+' '+converters+' '+refs+' '+append_state+' try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>($r["value"] instanceof Dynamic ? $__sealedDynamicStore($p,$r["value"]) : $__sealedPublic($r["value"])),"events"=>$__sealedEvents($r["events"])]; };')
             exports.append('"'+public+'"=>'+local)
-        return {'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':names,'status':'unverified'}
+        result={'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':names,'status':'unverified'}
+        if effect_manifest is not None: result['effectManifest']=effect_manifest
+        return result
     def php(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     classes={};class_mro={}
     for module in collection['modules']:

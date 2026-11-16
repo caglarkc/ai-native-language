@@ -22,7 +22,6 @@ def emit_c_project(collection,*,cpp=False):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
-    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','C sealed slice project effects')
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','C effect initializer requires private lifecycle entries')
     pending=[collection['modules']]
     while pending:
@@ -33,6 +32,7 @@ def emit_c_project(collection,*,cpp=False):
                 if node['op']=='input' and node.get('type',{}).get('kind')=='dynamic': has_dynamic_input=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
+    if effect_manifest is not None and unsigned_slice and has_js_ops: fail('UNSUPPORTED_FEATURE','C sealed slice JavaScript effects')
     primitive_dynamic=unsigned_slice and has_dynamic_input and not has_js_ops
     shared_js=has_js_ops or (has_dynamic_input and not primitive_dynamic)
     for module in collection['modules']:
@@ -299,7 +299,7 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
     if unsigned_slice:
         for key,public in names.items():
             types=entry_inputs[key]
-            if key in internal_entries or not any(t.kind in ('ref','array','dict','address','dynamic') for t in types) or any(t.kind not in ('bool','i32','i64','f64','bigint','text','unicode','bytes','ref','array','dict','address','dynamic') for t in types): continue
+            if key in internal_entries or any(t.kind not in ('bool','i32','i64','f64','bigint','text','unicode','bytes','ref','array','dict','address','dynamic') for t in types): continue
             checks=[];args=[];init=[];big_cleanup=[];has_big=any(t.kind=='bigint' for t in types);has_text=any(t.kind in ('text','unicode','bytes') for t in types);has_dynamic=any(t.kind=='dynamic' for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a'),'dict':(10,'m'),'address':(13,'p')}
             if has_dynamic and not primitive_dynamic: continue
             for i,t in enumerate(types):
@@ -320,9 +320,12 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
                 else:
                     checks.append('  if(values['+str(i)+'].tag!='+str(tag)+') return bad;');args.append('values['+str(i)+'].data.'+field)
             suffix='_handles'+('_big' if has_big else '')+('_text' if has_text else '')+('_primitive' if has_dynamic else '');extra=(',const char *const *bigints' if has_big else '')+(',const Text *const *texts' if has_text else '')+(',const DynamicInput *dynamics' if has_dynamic else '')
-            call=public+'('+', '.join(args+['p'])+')'
+            effect_args=['effectBindings','effectCount'] if effect_manifest is not None else []
+            call=public+'('+', '.join(args+['p']+effect_args)+')'
             result=('  Result result='+call+';\n'+'\n'.join(big_cleanup)+'\n  return result;' if has_big else '  return '+call+';')
-            api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;\n'+'\n'.join(checks+init)+'\n'+result+' }')
+            effect_params=',const EffectBinding *effectBindings,size_t effectCount' if effect_manifest is not None else ''
+            effect_check=' if(!_validate_effects(effectBindings,effectCount)) { bad.error="INVALID_EFFECT_BINDING"; return bad; }' if effect_manifest is not None else ''
+            api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count'+effect_params+') { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;'+effect_check+'\n'+'\n'.join(checks+init)+'\n'+result+' }')
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)
     if unsigned_slice: realm_body=realm_body.replace('  if(!p) return NULL;', '  if(!p) return NULL; if(!_sliceRegister(p)) { project_release(p); return NULL; }',1)
