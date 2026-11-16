@@ -58,6 +58,7 @@ def main(argv=None):
     j2=sub.add_parser('import-java-v02'); j2.add_argument('source'); j2.add_argument('--java'); j2.add_argument('--entry'); j2.add_argument('--output',required=True)
     jgraph=sub.add_parser('import-java-graph-v02'); jgraph.add_argument('manifest'); jgraph.add_argument('entries'); jgraph.add_argument('--root',required=True); jgraph.add_argument('--jar',action='append',default=[]); jgraph.add_argument('--java'); jgraph.add_argument('--output',required=True)
     script=sub.add_parser('import-javascript-script-v02'); script.add_argument('source'); script.add_argument('signatures'); script.add_argument('entries'); script.add_argument('--output',required=True)
+    ts_script=sub.add_parser('import-typescript-script-v02'); ts_script.add_argument('source'); ts_script.add_argument('entries'); ts_script.add_argument('--number-profile',choices=('i32','f64'),default='i32'); ts_script.add_argument('--output',required=True)
     entry_emit=sub.add_parser('emit-entry-v02'); entry_emit.add_argument('collection'); entry_emit.add_argument('--module',required=True); entry_emit.add_argument('--entry',required=True); entry_emit.add_argument('--target',required=True); entry_emit.add_argument('--output',required=True)
     jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--output',required=True)
     tse2=sub.add_parser('emit-typescript-v02'); tse2.add_argument('program'); tse2.add_argument('--output',required=True)
@@ -89,6 +90,11 @@ def main(argv=None):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
                 result=canonical(import_javascript_script_collection(source,signatures=parse(read_bounded(args.signatures)),entries=parse(read_bounded(args.entries))))
+            elif args.command=='import-typescript-script-v02':
+                from .import_typescript_script_v02 import import_typescript_script_collection
+                try: source=read_bounded(args.source).decode('utf-8')
+                except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
+                result=canonical(import_typescript_script_collection(source,entries=parse(read_bounded(args.entries)),number_profile=args.number_profile))
             elif args.command=='import-java-graph-v02':
                 from .import_java_graph_v02 import import_java_graph_collection
                 manifest=parse(read_bounded(args.manifest));entries=parse(read_bounded(args.entries))
