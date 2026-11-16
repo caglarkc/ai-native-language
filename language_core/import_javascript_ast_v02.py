@@ -428,10 +428,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
         if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('caller','__proto__'):
-            units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return key
+            units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return dynamic_value(key,'text',region)
         if node.get('computed') and raw is None:
             value,kind=expression(prop,region,scope,depth+1)
-            if kind=='i32': return property_key_value(value,kind,region)
+            value=dynamic_value(value,kind,region);key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
     def expression(node,region,scope,depth=0):
         nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
@@ -1173,7 +1173,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             base=node.get('object',{});prop=node.get('property',{})
             if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope:
                 if '@argumentsObject' in scope:
-                    key_id=arguments_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGetReceiver','id':result,'value':scope['@argumentsObject'][0],'key':key_id});return result,'dynamic'
+                    key_id=arguments_property_key(node,region,scope,depth);obj=ident();result=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectGetProperty','id':result,'object':obj,'key':key_id}]);return result,'dynamic'
                 index=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
                 key='@arguments:'+str(index)
                 if node.get('optional') or type(index) is not int or index<0 or key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript arguments object profile')
@@ -1257,7 +1257,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node['operator']=='delete' and node.get('argument',{}).get('type')=='MemberExpression':
                 target=node['argument'];base=target.get('object',{})
                 if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
-                    key=arguments_property_key(target,region,scope,depth);obj=ident();out=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectDelete','id':out,'object':obj,'key':key}])
+                    key=arguments_property_key(target,region,scope,depth);obj=ident();out=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectDeleteProperty','id':out,'object':obj,'key':key}])
                     if fn_strict:
                         failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                     return out,'bool'
@@ -1897,7 +1897,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if target.get('type')=='MemberExpression':
                         base_node=target.get('object',{})
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
-                            key=arguments_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident();region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':scope['@argumentsObject'][0],'key':key,'value':value})
+                            key=arguments_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);obj=ident();applied=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'receiver':scope['@argumentsObject'][0],'key':key,'value':value}])
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             continue
