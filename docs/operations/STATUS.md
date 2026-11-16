@@ -2693,3 +2693,5 @@ P, Python and JavaScript/TypeScript now represent stable `Symbol.toPrimitive` an
 Java and Go now generate stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. Small boxed Symbol-toStringTag examples returned true in both. Other target emitters, descriptor mutation and general coercion remain incomplete.
 
 Ruby now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true. Other target emitters, descriptor mutation and general coercion remain incomplete.
+
+Dart now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true. Other target emitters, descriptor mutation and general coercion remain incomplete.
