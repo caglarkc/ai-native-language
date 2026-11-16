@@ -427,7 +427,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def arguments_property_key(node,region,scope,depth):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
-        if type(raw) is int and raw>=0 or isinstance(raw,str) and (raw not in ('callee','caller','__proto__') or raw=='callee' and '@argumentsCalleeSelf' in scope):
+        if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('caller','__proto__'):
             units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return key
         if node.get('computed') and raw is None:
             value,kind=expression(prop,region,scope,depth+1)
@@ -662,6 +662,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     iterator_symbol_id,iterator_method=(ident() for _ in range(2));prologue.extend([{'op':'jsSymbolIterator','id':iterator_symbol_id},{'op':'jsArgumentsIterator','id':iterator_method},{'op':'jsObjectUpdatePropertyDataDescriptor','object':obj,'key':iterator_symbol_id,'value':iterator_method,'hasValue':True,'writable':True,'enumerable':False,'configurable':True}])
                     if mapped_arguments:
                         callee_index,callee,callee_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':callee_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':callee,'array':local['@argumentsCalleeSelf'][0],'index':callee_index},{'op':'text','id':callee_key,'units':list(map(ord,'callee'))},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':callee_key,'value':callee,'writable':True,'enumerable':False,'configurable':True}])
+                    else:
+                        callee_key,callee_key_box,thrower=(ident() for _ in range(3));prologue.extend([{'op':'text','id':callee_key,'units':list(map(ord,'callee'))},{'op':'dynamicBox','id':callee_key_box,'value':callee_key},{'op':'jsArgumentsThrower','id':thrower},{'op':'jsObjectUpdateAccessorValueDescriptor','object':obj,'key':callee_key_box,'getter':thrower,'setter':thrower,'enumerable':False,'configurable':False}])
                     if mapped_arguments:
                         for slot in sorted((name for name in local if name.startswith('@argmap:')),key=lambda name:int(name.split(':')[1])):
                             index=int(slot.split(':')[1]);zero,live,index_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':local['@arglive:'+str(index)][0],'index':zero},{'op':'text','id':index_key,'units':list(map(ord,str(index)))},{'op':'if','condition':live,'then':[{'op':'jsArgumentsMap','object':obj,'key':index_key,'cell':local[slot][0]}],'else':[]}])
