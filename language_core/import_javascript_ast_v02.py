@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -681,11 +681,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
             if operator=='>>>':
                 right_node=node['right'];amount=right_node.get('value') if right_node.get('type')=='Literal' else None
-                if type(amount) is not int or not 0<=amount<=2147483647 or amount%32==0: fail('UNSUPPORTED_FEATURE','JavaScript unsigned shift result outside i32 profile')
-                left,lt=expression(node['left'],region,scope,depth+1)
-                if lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
-                count=ident();region.append({'op':'const','id':count,'type':{'kind':'i32'},'value':str(amount%32)})
-                return bit_shift(region,ident,left,count,'i32','unsignedRight'),'i32'
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
+                count=masked_shift_count(region,ident,right,32);result=bit_shift(region,ident,left,count,'i32','unsignedRight')
+                if type(amount) is int and 0<=amount<=2147483647 and amount%32!=0: return result,'i32'
+                value=unsigned_i32_f64(region,ident,result);boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed,'dynamic'
             if operator in ('<<','>>'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt==rt=='bigint': return bigint_shift_dynamic(region,ident,left,right,'left' if operator=='<<' else 'right',reverse_negative=True),'bigint'
