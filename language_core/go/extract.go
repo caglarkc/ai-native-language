@@ -32,7 +32,7 @@ func kind(t types.Type) string {
             return "struct:"+named.Obj().Pkg().Path()+"."+named.Obj().Name()
         }
     }
-    if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
+    if slice,ok:=t.(*types.Slice); ok { element:=kind(slice.Elem()); if element!="i32" && element!="i64" && element!="u8" && element!="u16" && element!="u32" && element!="u64" && element!="bool" && element!="bytes" { reject() }; return "slice:"+element }
     switch { case types.Identical(t,types.Typ[types.Bool]) || types.Identical(t,types.Typ[types.UntypedBool]): return "bool"; case types.Identical(t,types.Typ[types.Uint8]): return "u8"; case types.Identical(t,types.Typ[types.Uint16]): return "u16"; case types.Identical(t,types.Typ[types.Uint32]): return "u32"; case types.Identical(t,types.Typ[types.Uint64]): return "u64"; case types.Identical(t,types.Typ[types.Int32]): return "i32"; case types.Identical(t,types.Typ[types.Int64]): return "i64"; case types.Identical(t,types.Typ[types.String]) || types.Identical(t,types.Typ[types.UntypedString]): return "bytes" }; reject(); return ""
 }
 // Address-taken struct locals keep a stable P heap cell across assignments.
