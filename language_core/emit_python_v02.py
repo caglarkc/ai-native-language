@@ -123,6 +123,9 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 scope[op['id']]=Type('dynamic' if kind=='jsFunctionOwnGet' else 'bool');method={'jsFunctionOwnGet':'js_function_own_get','jsFunctionOwnHas':'js_function_own_has','jsFunctionOwnDelete':'js_function_own_delete'}[kind];lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['function'])+', '+v(op['key'])+')')
             elif kind=='jsFunctionOwnSet': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_function_own_set('+v(op['function'])+', '+v(op['key'])+', '+v(op['value'])+')')
             elif kind=='jsFunctionOwnDefineData': lines.append(prefix+'_heap.js_function_own_define_data('+v(op['function'])+', '+v(op['key'])+', '+v(op['value'])+', '+', '.join(repr(op[x]) for x in ('writable','enumerable','configurable'))+')')
+            elif kind=='jsFunctionOwnUpdateAccessor':
+                attrs=[mode+'='+v(op[mode]) for mode in ('getter','setter') if op[mode] is not None]
+                lines.append(prefix+'_heap.js_function_own_update_accessor('+v(op['function'])+', '+v(op['key'])+', enumerable='+repr(op['enumerable'])+', configurable='+repr(op['configurable'])+', '+', '.join(attrs)+')')
             elif kind=='jsSymbolNew':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_new('+v(op['description'])+')')
             elif kind=='jsGlobalObject': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_global_this().value')

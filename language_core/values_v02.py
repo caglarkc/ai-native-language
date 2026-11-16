@@ -449,6 +449,8 @@ class Heap:
         return self.js_object_set_property_receiver(backing,key,value,receiver)
     def js_function_own_define_data(self,function,key,value,writable,enumerable,configurable):
         self.js_object_update_property_data_descriptor(self._js_function_own_backing(function),key,value,True,writable,enumerable,configurable)
+    def js_function_own_update_accessor(self,function,key,getter=_JS_DESCRIPTOR_ABSENT,setter=_JS_DESCRIPTOR_ABSENT,enumerable=None,configurable=None):
+        self.js_object_update_accessor_value_descriptor(self._js_function_own_backing(function),key,getter=getter,setter=setter,enumerable=enumerable,configurable=configurable)
     def js_function_own_has(self,function,key):
         return self.js_object_has_property(self._js_function_own_backing(function),key,own=True)
     def js_function_own_delete(self,function,key):

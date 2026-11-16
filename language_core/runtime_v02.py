@@ -290,6 +290,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if kind in ('jsFunctionOwnSet','jsFunctionOwnDefineData') and resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript function property value')
                 if kind=='jsFunctionOwnDefineData' and any(type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript function property descriptor')
                 if kind!='jsFunctionOwnDefineData': new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsFunctionOwnGet' else 'bool')
+            elif kind=='jsFunctionOwnUpdateAccessor':
+                record(op,('op','function','key','getter','setter','enumerable','configurable'))
+                if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or any(op[x] is not None and type(op[x]) is not bool for x in ('enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript function accessor descriptor')
+                if op['getter'] is None and op['setter'] is None: fail('INVALID_PROGRAM','empty function accessor descriptor')
+                if any(op[x] is not None and resolve(scope,op[x])!=Type('dynamic') for x in ('getter','setter')): fail('INVALID_PROGRAM','JavaScript function accessor value')
             elif kind=='jsSymbolNew':
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
@@ -810,6 +815,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=method(scope[op['function']],scope[op['key']])
                 elif kind=='jsFunctionOwnSet': scope[op['id']]=heap.js_function_own_set(scope[op['function']],scope[op['key']],scope[op['value']])
                 elif kind=='jsFunctionOwnDefineData': heap.js_function_own_define_data(scope[op['function']],scope[op['key']],scope[op['value']],op['writable'],op['enumerable'],op['configurable'])
+                elif kind=='jsFunctionOwnUpdateAccessor':
+                    attrs={mode:scope[op[mode]] for mode in ('getter','setter') if op[mode] is not None}
+                    heap.js_function_own_update_accessor(scope[op['function']],scope[op['key']],enumerable=op['enumerable'],configurable=op['configurable'],**attrs)
                 elif kind in ('jsCallBuiltin','jsCall'):
                     call=heap.js_call_builtin if kind=='jsCallBuiltin' else heap.js_call
                     scope[op['id']]=call(scope[op['function']],scope[op['receiver']],[scope[x] for x in op['args']])
