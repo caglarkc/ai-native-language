@@ -4260,3 +4260,5 @@ C/C++ and AMD64 now generate the bounded extended Date ISO parser through the C 
 Swift now generates the bounded extended Date ISO parser. Full source passed syntax parsing; the parser helper was independently typechecked and executed on an offset example, but full Swift runtime typechecking still requires the unavailable BigInt module and remains unverified.
 
 PHP and R now generate the bounded extended Date ISO parser. PHP source passed tree-sitter syntax parsing; R source was generated without an available R parser or runtime. PHP/R execution, capture-group behavior and broad parsing correctness remain unverified.
+
+Lua and Rust now generate the bounded extended Date ISO parser; their generated sources passed tree-sitter syntax parsing. Neither runtime/compiler was available, so execution and Rust typechecking remain unverified. One dynamic parser example now generates source for all 17 registered targets; this is an emission check, not complete ECMAScript Date parsing or target conformance.
