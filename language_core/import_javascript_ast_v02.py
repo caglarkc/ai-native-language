@@ -508,6 +508,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             cid=object_shapes[shape];result=ident();region.append({'op':'alloc','id':result,'class':cid,'fields':dict(sorted(fields.items()))});return result,'object:'+cid
         if k=='ArrayExpression':
             elements=node.get('elements')
+            if id(node) in dynamic_literal_ids:
+                if not isinstance(elements,list) or len(elements)>1000000 or any(x is not None and x.get('type')=='SpreadElement' for x in elements): fail('UNSUPPORTED_FEATURE','JavaScript dynamic array literal')
+                result=ident();region.append({'op':'jsArrayNew','id':result})
+                for index,item in enumerate(elements):
+                    if item is None: continue
+                    if item.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(item))
+                    value,kind=expression(item,region,scope,depth+1);value=dynamic_value(value,kind,region);key=ident()
+                    region.append({'op':'text','id':key,'units':list(map(ord,str(index)))})
+                    region.append({'op':'jsObjectDefineData','object':result,'key':key,'value':value})
+                key=ident();length=ident();boxed=ident();region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'const','id':length,'type':{'kind':'i32'},'value':str(len(elements))},{'op':'dynamicBox','id':boxed,'value':length},{'op':'jsObjectSet','object':result,'key':key,'value':boxed}])
+                return result,'jsobject'
             if not isinstance(elements,list) or len(elements)>1000000 or any(x is None or x.get('type')=='SpreadElement' for x in elements): fail('UNSUPPORTED_FEATURE','JavaScript array literal')
             values=[expression(x,region,scope,depth+1) for x in elements]
             if any(t not in ('i32','bool','text','dynamic','jsobject') for _,t in values): fail('UNSUPPORTED_FEATURE','JavaScript array element type')
@@ -782,7 +793,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsPrimitiveGetReceiver','id':function,'value':base,'key':key})
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript dynamic call arguments')
-                dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type')=='ObjectExpression')
+                dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type') in ('ObjectExpression','ArrayExpression'))
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':base,'args':values});return result,'dynamic'
             if kind=='jsobject':
