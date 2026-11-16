@@ -3256,3 +3256,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP and Lua targets now emit the modeled primitive String iterator used by array spread. Only source generation was checked; local interpreters were unavailable, and surrogate handling, mutation and iterator prototype behavior remain unverified there.
 
 - R target now emits the modeled primitive String iterator used by array spread. Only source generation was checked; R is unavailable locally, and shared invocation lifetime, surrogate handling, mutation and iterator prototype behavior remain unverified.
+
+- Rust target now emits the modeled primitive String iterator used by array spread. Only source generation was checked; rustc is unavailable, shared callback guards can reject project emission, and borrowing, surrogate handling, mutation and iterator prototype behavior remain unverified.
