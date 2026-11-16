@@ -3252,3 +3252,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C-family generator now models primitive String iteration for array spread, including UTF-16 surrogate pairs and the primitive receiver. A generated C A+emoji example compiled and returned true; C++/AMD64 generation and mutation, iterator prototype completeness and broader behavior remain unverified.
 
 - Kotlin and C# targets now emit the modeled primitive String iterator used by array spread. Only source generation was checked; compilers were unavailable, and surrogate handling, mutation and iterator prototype behavior remain unverified there.
+
+- PHP and Lua targets now emit the modeled primitive String iterator used by array spread. Only source generation was checked; local interpreters were unavailable, and surrogate handling, mutation and iterator prototype behavior remain unverified there.
