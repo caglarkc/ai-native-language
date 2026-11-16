@@ -33,14 +33,6 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
-    if _sealed_dynamic:
-        pending=[instructions]
-        while pending:
-            item=pending.pop()
-            if isinstance(item,dict):
-                if isinstance(item.get('op'),str) and item['op'].startswith('js'): fail('UNSUPPORTED_FEATURE','PHP sealed dynamic profile excludes JavaScript and effects')
-                pending.extend(item.values())
-            elif isinstance(item,list): pending.extend(item)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','PHP address input requires project state')
@@ -505,7 +497,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if _sealed_dynamic:
         refs=', '.join(text(repr(Type('ref',d['type']['nominal'])))+'=>'+text(d['type']['nominal']) for d in global_manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:'))
         primitive=', '.join(text(repr(Type(k)))+'=>'+text(k) for k in ('bool','i32','bigint','f64','text','jsnull','jsundefined'))
-        lines.append('function _sealedNativeDynamic($project,$d) { if(!($d instanceof Dynamic)) throw new InvalidArgumentException("invalid dynamic"); if(_collectionSpec($d->tag())!==null) return _ownedCollection($project->heap,$d); $refs=['+refs+']; $tag=$d->tag(); $v=$d->value(); if(isset($refs[$tag])) { if(!($v instanceof Obj) || ($project->heap->objects[spl_object_id($v)]??null)!==$v || $v->kind!==$refs[$tag]) throw new InvalidArgumentException("foreign dynamic reference"); return $d; } $tags=['+primitive+']; if(!isset($tags[$tag])) throw new InvalidArgumentException("unsupported dynamic"); $k=$tags[$tag]; if($k==="bool" && is_bool($v) || $k==="f64" && $v instanceof F64 || ($k==="jsnull" || $k==="jsundefined") && $v===null) return $d; if(($k==="bigint" || $k==="i32") && $v instanceof GMP) { if($k==="bigint") _big($v); elseif(gmp_cmp($v,gmp_neg(gmp_pow(2,31)))<0 || gmp_cmp($v,gmp_pow(2,31))>=0) throw new InvalidArgumentException(); return $d; } if($k==="text" && is_array($v) && array_is_list($v) && count($v)<=1000000) { foreach($v as $u) if(!is_int($u) || $u<0 || $u>65535) throw new InvalidArgumentException(); return $d; } throw new InvalidArgumentException("invalid dynamic value"); }')
+        lines.append('function _sealedNativeDynamic($project,$d) { if(!($d instanceof Dynamic)) throw new InvalidArgumentException("invalid dynamic"); if(_collectionSpec($d->tag())!==null) return _ownedCollection($project->heap,$d); $refs=['+refs+']; $tag=$d->tag(); $v=$d->value(); if(isset($refs[$tag])) { if(!($v instanceof Obj) || ($project->heap->objects[spl_object_id($v)]??null)!==$v || $v->kind!==$refs[$tag]) throw new InvalidArgumentException("foreign dynamic reference"); return $d; } if(in_array($tag,['+text(repr(Type('jsobject')))+','+text(repr(Type('jsfunction')))+','+text(repr(Type('jssymbol')))+'],true)) { $project->heap->jsKind($d); return $d; } $tags=['+primitive+']; if(!isset($tags[$tag])) throw new InvalidArgumentException("unsupported dynamic"); $k=$tags[$tag]; if($k==="bool" && is_bool($v) || $k==="f64" && $v instanceof F64 || ($k==="jsnull" || $k==="jsundefined") && $v===null) return $d; if(($k==="bigint" || $k==="i32") && $v instanceof GMP) { if($k==="bigint") _big($v); elseif(gmp_cmp($v,gmp_neg(gmp_pow(2,31)))<0 || gmp_cmp($v,gmp_pow(2,31))>=0) throw new InvalidArgumentException(); return $d; } if($k==="text" && is_array($v) && array_is_list($v) && count($v)<=1000000) { foreach($v as $u) if(!is_int($u) || $u<0 || $u>65535) throw new InvalidArgumentException(); return $d; } throw new InvalidArgumentException("invalid dynamic value"); }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()

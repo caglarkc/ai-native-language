@@ -61,14 +61,6 @@ def emit_php_project(collection):
     if unsigned_slice:
         slice_nominals={d['type']['nominal'] for d in manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')}
         if (collection.get('initializers') and not guard_lifecycle) or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
-        stack=[collection['modules']]
-        while stack:
-            node=stack.pop()
-            if isinstance(node,dict):
-                op=node.get('op')
-                if isinstance(op,str) and op.startswith('js'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose JavaScript')
-                stack.extend(node.values())
-            elif isinstance(node,list): stack.extend(node)
         startup=[]
         for step in collection.get('initializers',[]):
             call=names[step['module']+'::'+step['name']]
