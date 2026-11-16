@@ -2915,3 +2915,5 @@ P and JavaScript/TypeScript now allow Reflect.get, has and deleteProperty on exp
 Java and Go Reflect.get/has/deleteProperty now accept backed callable own-property targets with explicit receiver handling; unknown inherited lookups and callable Reflect.set/prototype operations still reject. Generated Java and Go Reflect.get(function,"name") projects executed and returned true. Wider target behavior remains unverified.
 
 Ruby, Dart and Swift Reflect.get/has/deleteProperty now accept backed callable own-property targets. Generated projects executed Reflect.get(function,"name") successfully; unknown inherited lookup and callable Reflect.set/prototype operations remain explicit unsupported.
+
+Kotlin, C#, PHP, Lua and R now generate backed callable Reflect.get/has/deleteProperty own-property paths. Example sources generated; local compilers/runtimes were unavailable, so syntax, execution and receiver behavior remain unverified. Inherited lookup and callable set/prototype operations still reject.
