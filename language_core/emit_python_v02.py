@@ -113,9 +113,16 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind=='jsStrictEqual' else v(op['value'])
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
-            elif kind in ('jsFunctionNew','jsFunctionNewReceiver'):
+            elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):
                 scope[op['id']]=Type('dynamic');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
-                lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+(', '+repr(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')')
+                if kind=='jsFunctionNewObject':
+                    lines.append(prefix+v(op['id'])+' = _heap.js_function_new_object('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+', '+repr(op['name'])+', '+repr(op['constructible'])+')')
+                else:
+                    lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+(', '+repr(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')')
+            elif kind in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete'):
+                scope[op['id']]=Type('dynamic' if kind=='jsFunctionOwnGet' else 'bool');method={'jsFunctionOwnGet':'js_function_own_get','jsFunctionOwnHas':'js_function_own_has','jsFunctionOwnDelete':'js_function_own_delete'}[kind];lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+v(op['function'])+', '+v(op['key'])+')')
+            elif kind=='jsFunctionOwnSet': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_function_own_set('+v(op['function'])+', '+v(op['key'])+', '+v(op['value'])+')')
+            elif kind=='jsFunctionOwnDefineData': lines.append(prefix+'_heap.js_function_own_define_data('+v(op['function'])+', '+v(op['key'])+', '+v(op['value'])+', '+', '.join(repr(op[x]) for x in ('writable','enumerable','configurable'))+')')
             elif kind=='jsSymbolNew':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_new('+v(op['description'])+')')
             elif kind=='jsGlobalObject': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_global_this().value')

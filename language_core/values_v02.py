@@ -226,7 +226,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -421,6 +421,38 @@ class Heap:
         if self._js_function_units+units>1000000: fail('RESOURCE_LIMIT','JavaScript function limit')
         identifier=self._js_allocate_id();ref=JSUserFunction(self._heap_id,identifier)
         self._js_user_functions[identifier]={'arity':arity,'callback':callback,'captures':captures,'this_mode':this_mode};self._js_function_units+=units;self._log(('js_function_new',identifier));return DynamicValue(Type('jsfunction'),ref)
+    def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
+        if not isinstance(name,str) or len(name)>4096 or type(constructible) is not bool: fail('INVALID_PROGRAM','JavaScript function object metadata')
+        function=self.js_function_new(arity,callback,captures,this_mode)
+        backing=self.js_object_new();self._js_function_backings[function.value]=backing
+        self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,True)
+        self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(name)),False,False,True)
+        if constructible:
+            prototype=self.js_object_new();self.js_object_set_prototype(prototype,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
+            self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
+        return function
+    def _js_function_own_backing(self,function):
+        kind,raw=self._js_value(function)
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        backing=self._js_function_backings.get(raw)
+        if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
+        return backing
+    def js_function_own_get(self,function,key):
+        backing=self._js_function_own_backing(function)
+        if not self.js_object_has_property(backing,key,own=True): return DynamicValue(Type('jsundefined'),None)
+        return self.js_object_get_property_receiver(backing,key,function)
+    def js_function_own_set(self,function,key,value):
+        backing=self._js_function_own_backing(function);kind,raw=self._js_property_key_value(key);obj=self._js_object(backing)
+        descriptor=obj['properties'].get(raw.units) if kind=='text' else (obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw))
+        receiver=function if isinstance(descriptor,JSForwardAccessor) else DynamicValue(Type('jsobject'),backing)
+        return self.js_object_set_property_receiver(backing,key,value,receiver)
+    def js_function_own_define_data(self,function,key,value,writable,enumerable,configurable):
+        self.js_object_update_property_data_descriptor(self._js_function_own_backing(function),key,value,True,writable,enumerable,configurable)
+    def js_function_own_has(self,function,key):
+        return self.js_object_has_property(self._js_function_own_backing(function),key,own=True)
+    def js_function_own_delete(self,function,key):
+        return self.js_object_delete_property(self._js_function_own_backing(function),key)
     def js_symbol_new(self,description):
         kind,_=self._js_value(description)
         if kind=='jssymbol': raise VMThrow('javascript.TypeError')
