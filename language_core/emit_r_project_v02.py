@@ -89,5 +89,19 @@ def emit_r_project(collection):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
         startup.append('r <- .entry_'+entry+'$run(p); if(r$kind!="return") { if(is.list(r$value)) stop(structure(list(message=r$value$type,kind=r$value$type,payload=r$value),class=c("pthrow","error","condition"))) else stop(structure(list(message=r$value,kind=r$value),class=c("pthrow","error","condition"))) }')
     first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function() { p <- .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); '+ ('; '.join(startup)+'; ' if startup else '')+'p }','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    host='.entry_'+first+'$host'
+    fields.extend([
+      'newJSSymbol=function(p,description=NULL) '+host+'(p,"symbol",list(description))',
+      'jsIteratorSymbol=function(p) '+host+'(p,"iteratorSymbol")',
+      'newJSObject=function(p) '+host+'(p,"object")',
+      'jsBool=function(p,value) '+host+'(p,"bool",list(value))',
+      'jsText=function(p,value) '+host+'(p,"text",list(value))',
+      'jsGetProperty=function(p,object,key) '+host+'(p,"get",list(object,key))',
+      'jsHasProperty=function(p,object,key,own=FALSE) '+host+'(p,"has",list(object,key,own))',
+      'jsSetProperty=function(p,object,key,value,define=FALSE) '+host+'(p,"set",list(object,key,value,define))',
+      'jsDeleteProperty=function(p,object,key) '+host+'(p,"delete",list(object,key))',
+      'jsReadBool=function(p,value) '+host+'(p,"readBool",list(value))',
+      'jsReadGlobal=function(p,name) '+host+'(p,"readGlobal",list(name))',
+      'jsWriteGlobal=function(p,name,value) '+host+'(p,"writeGlobal",list(name,value))'])
     for public in names.values(): fields.append(public+'=.entry_'+public.removeprefix('run_')+'$run')
     return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
