@@ -108,16 +108,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='jsuseriterator': return {'kind':'jsiterator'}
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
         if kind=='text': return {'kind':'text','nullable':False}
-        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:]=='text' else kind[5:]},'nullable':False}
+        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:] in ('text','jsobject','symbol') else kind[5:]},'nullable':False}
         if kind.startswith('array:'):
             _,element,_=kind.split(':');return {'kind':'array','element':{'kind':'dynamic' if element=='text' else element},'nullable':False}
         return {'kind':kind}
     def array_box(value,element,region):
-        if element!='text': return value
+        if element not in ('text','jsobject'): return value
         boxed=ident();region.append({'op':'dynamicBox','id':boxed,'value':value});return boxed
     def array_unbox(value,element,region):
-        if element!='text': return value
-        unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor('text')});return unboxed
+        if element not in ('text','jsobject'): return value
+        unboxed=ident();region.append({'op':'dynamicUnbox','id':unboxed,'value':value,'type':descriptor(element)});return unboxed
     def dynamic_value(value,kind,region):
         if kind in ('dynamic','symbol'): return value
         if kind not in ('i32','bigint','bool','text','jsobject'): fail('UNSUPPORTED_FEATURE','JavaScript dynamic value')
@@ -1054,8 +1054,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         value,t=expression(declaration['init'],region,scope);mutable[var]=item['kind']=='let'
                         if var in captured_mutables:
-                            if t not in ('bool','i32','bigint','text','dynamic'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
-                            length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
+                            if t not in ('bool','i32','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
+                            length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
                     expression(item['expression'],region,scope)
