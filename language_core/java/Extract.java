@@ -508,7 +508,7 @@ class Extract {
     if(t instanceof ExpressionStatementTree es) {
       Tree expr=es.getExpression();TreePath ep=new TreePath(path,expr);Tree target=null;Tree rhs=null;String operator=null;
       if(expr instanceof AssignmentTree a) { target=a.getVariable();rhs=a.getExpression(); }
-      else if(expr instanceof CompoundAssignmentTree a && Set.of(Tree.Kind.PLUS_ASSIGNMENT,Tree.Kind.MINUS_ASSIGNMENT,Tree.Kind.MULTIPLY_ASSIGNMENT).contains(expr.getKind())) { target=a.getVariable();rhs=a.getExpression();operator=expr.getKind()==Tree.Kind.PLUS_ASSIGNMENT?"add":expr.getKind()==Tree.Kind.MINUS_ASSIGNMENT?"sub":"mul"; }
+      else if(expr instanceof CompoundAssignmentTree a && Set.of(Tree.Kind.PLUS_ASSIGNMENT,Tree.Kind.MINUS_ASSIGNMENT,Tree.Kind.MULTIPLY_ASSIGNMENT,Tree.Kind.DIVIDE_ASSIGNMENT,Tree.Kind.REMAINDER_ASSIGNMENT).contains(expr.getKind())) { target=a.getVariable();rhs=a.getExpression();operator=switch(expr.getKind()) { case PLUS_ASSIGNMENT -> "add"; case MINUS_ASSIGNMENT -> "sub"; case MULTIPLY_ASSIGNMENT -> "mul"; case DIVIDE_ASSIGNMENT -> "div"; case REMAINDER_ASSIGNMENT -> "rem"; default -> throw new IllegalArgumentException("CFG compound operator"); }; }
       else if(expr instanceof UnaryTree u && Set.of(Tree.Kind.PREFIX_INCREMENT,Tree.Kind.POSTFIX_INCREMENT,Tree.Kind.PREFIX_DECREMENT,Tree.Kind.POSTFIX_DECREMENT).contains(expr.getKind())) { target=u.getExpression();operator=expr.getKind()==Tree.Kind.PREFIX_INCREMENT || expr.getKind()==Tree.Kind.POSTFIX_INCREMENT?"add":"sub"; }
       if(target instanceof IdentifierTree) {
         TreePath tp=new TreePath(ep,target);Element e=trees.getElement(tp);
@@ -516,8 +516,8 @@ class Extract {
           String typ=type(tp),value;
           if(operator==null) { TreePath rp=new TreePath(ep,rhs);if(!exactOrWiden(rp,typ)) throw new IllegalArgumentException("CFG assignment conversion");value=expression(rp,0); }
           else {
-            if(!Set.of("int","long").contains(typ)) throw new IllegalArgumentException("CFG arithmetic type");
-            String right;if(rhs==null) right="{\"kind\":\"literal\",\"type\":"+q(typ)+",\"value\":\"1\"}";
+            if(!Set.of("int","long","float","double").contains(typ)) throw new IllegalArgumentException("CFG arithmetic type");
+            String right;if(rhs==null) right="{\"kind\":\"literal\",\"type\":"+q(Set.of("float","double").contains(typ)?"int":typ)+",\"value\":\"1\"}";
             else { TreePath rp=new TreePath(ep,rhs);if(!exactOrWiden(rp,typ)) throw new IllegalArgumentException("CFG arithmetic conversion");right=expression(rp,0); }
             value="{\"kind\":\"binary\",\"type\":"+q(typ)+",\"op\":"+q(operator)+",\"left\":"+expression(tp,0)+",\"right\":"+right+"}";
           }
