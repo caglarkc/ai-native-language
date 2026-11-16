@@ -913,6 +913,15 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         for name in ('fn js_object_define_forward_accessor(', 'fn js_object_define_callable_accessor('):
             mapped_patch(name,'obj.properties.insert(key.as_ref().clone(),next);','obj.arguments_map.remove(key.as_ref()); obj.properties.insert(key.as_ref().clone(),next);')
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('fn js_object_delete(&mut self,id:usize,key:', 'fn js_object_define_data(&mut self,id:usize,key:', 'fn js_object_define_data_descriptor(&mut self,id:usize,key:')):
+            line=line.replace('let key=key.as_ref().ok_or("INVALID_INPUT")?;', 'let key=key.as_ref().ok_or("INVALID_INPUT")?; self.js_guard_object_static(id,key.as_ref())?;',1)
+        if 'fn _js_object_set_receiver(heap:' in line:
+            line=line.replace('->Result<bool,String> {', '->Result<bool,String> { _js_reject_missing_object_static(heap,id,key)?;',1)
+            line=line.replace('let is_array=heap.borrow().js_objects.get(&rid)', 'heap.borrow().js_guard_object_static(rid,key.as_ref())?; let is_array=heap.borrow().js_objects.get(&rid)',1)
+        if 'fn _js_object_set(heap:' in line:
+            line=line.replace('->Result<(),String> {', '->Result<(),String> { _js_reject_missing_object_static(heap,id,key)?;',1)
+        if 'fn _js_object_apply_descriptor(heap:' in line:
+            line=line.replace('->Result<(),String> {', '->Result<(),String> { if let Value::Text(Some(text))=&key.value { heap.borrow().js_guard_object_static(id,text.as_ref())?; }',1)
         if 'fn js_object_has(&mut self,id:usize,key:' in line:
             line=line.replace('let key=key.as_ref().ok_or("INVALID_INPUT")?;', 'let key=key.as_ref().ok_or("INVALID_INPUT")?; self.js_guard_object_static(id,key.as_ref())?;',1)
         if 'fn js_object_own_string_keys(&mut self,id:usize)' in line:
