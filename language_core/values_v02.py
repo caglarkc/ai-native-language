@@ -646,6 +646,17 @@ class Heap:
             return self.js_ordinary_to_primitive(receiver,'number' if hint_text=='number' else 'string')
         if name.startswith('Date.prototype.'):
             method=name.split('.',2)[2]
+            if method=='toJSON':
+                if receiver_kind=='jsfunction':
+                    obj=self._js_function_own_backing(receiver);this=receiver
+                else:
+                    obj=self.js_to_object(receiver);this=DynamicValue(Type('jsobject'),obj)
+                primitive=self.js_to_primitive(this,'number');kind,number=self._js_value(primitive)
+                if kind=='f64' and not math.isfinite(number.to_float()): return DynamicValue(Type('jsnull'),None)
+                key=DynamicValue(Type('text'),Text.from_string('toISOString'))
+                target=self.js_object_get_property_receiver(obj,key,this)
+                if self._js_value(target)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+                return self.js_call(target,this,[])
             supported=('toString','toUTCString','toISOString','getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds')
             if method not in supported and method not in UTC_SETTERS: fail('UNSUPPORTED_FEATURE','JavaScript Date method')
             if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
