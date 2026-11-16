@@ -1125,6 +1125,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     for statement in statements:
                         if not isinstance(statement,dict): fail('INVALID_FORMAT','JavaScript async statement')
                         kind=statement.get('type');async_statement_ids.add(id(statement))
+                        if kind=='LabeledStatement':
+                            label_body=statement
+                            while label_body.get('type')=='LabeledStatement': label_body=label_body.get('body',{})
+                            if label_body.get('type') not in ('WhileStatement','ForStatement'): fail('UNSUPPORTED_FEATURE','JavaScript async labelled statement')
+                            inspect_async([label_body],in_branch);continue
                         if kind in ('WhileStatement','ForStatement'):
                             loop_body=statement.get('body',{});inspect_async(loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body],True);continue
                         if kind=='TryStatement':
@@ -1188,8 +1193,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if kind=='IfStatement':
                                 for arm in (stmt.get('consequent'),stmt.get('alternate')):
                                     if arm is not None: validate_async_control(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True,in_loop)
+                            elif kind=='LabeledStatement':
+                                labelled=stmt;labels=[]
+                                while labelled.get('type')=='LabeledStatement':
+                                    label=labelled.get('label',{})
+                                    if label.get('type')!='Identifier' or label.get('name') in labels: fail('UNSUPPORTED_FEATURE','JavaScript async loop label')
+                                    labels.append(label['name']);labelled=labelled.get('body',{})
+                                if labelled.get('type') not in ('WhileStatement','ForStatement'): fail('UNSUPPORTED_FEATURE','JavaScript async labelled statement')
+                                labelled['_asyncLabels']=labels;validate_async_control([labelled],in_branch,in_loop)
                             elif kind in ('WhileStatement','ForStatement'):
-                                if in_loop: fail('UNSUPPORTED_FEATURE','nested JavaScript async loops')
                                 if kind=='ForStatement':
                                     init=stmt.get('init');update=stmt.get('update')
                                     if init is not None and (init.get('type')!='AssignmentExpression' or init.get('left',{}).get('type')!='Identifier'): fail('UNSUPPORTED_FEATURE','JavaScript async for initializer')
@@ -1212,7 +1224,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                     if arm is not None: validate_cleanup(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
                                                 continue
                                             if kind in ('BreakStatement','ContinueStatement'):
-                                                if not in_loop or item.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
+                                                if not in_loop or item.get('label') is not None and item['label'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
                                                 continue
                                             if kind=='VariableDeclaration':
                                                 declarations=item.get('declarations',[])
@@ -1229,7 +1241,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     for block in ([handler.get('body')] if handler else [])+([finalizer] if finalizer else []):
                                         if not isinstance(block,dict) or block.get('type')!='BlockStatement' or any(item.get('type') not in ('ExpressionStatement','ReturnStatement','ThrowStatement') for item in block.get('body',[])): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup profile')
                             elif kind in ('BreakStatement','ContinueStatement'):
-                                if not in_loop or stmt.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript async loop transfer')
+                                if not in_loop or stmt.get('label') is not None and stmt['label'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async loop transfer')
                             elif kind not in ('VariableDeclaration','ExpressionStatement','ReturnStatement') or in_branch and kind=='VariableDeclaration': fail('UNSUPPORTED_FEATURE','JavaScript await structured control flow')
                             if kind=='ExpressionStatement' and stmt.get('expression',{}).get('type')=='UpdateExpression':
                                 target=stmt['expression'].get('argument',{})
@@ -1564,12 +1576,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     captured_mutables.update(await_assigned_names|async_loop_update_names|async_cleanup_assigned_names)
                     allowed_decls={id(item) for item in async_items if item.get('type')=='VariableDeclaration'}
                     async_expansion=[0]
+                    def async_loop_target(context,label):
+                        while context is not None:
+                            if label is None or label in context['labels']: return context
+                            context=context['parent']
+                        fail('UNSUPPORTED_FEATURE','JavaScript async loop target')
+                    def async_transfer_code(context,target,again):
+                        depth=0
+                        while context is not target:
+                            context=context['parent'];depth+=1
+                            if context is None: fail('UNSUPPORTED_FEATURE','JavaScript async loop target')
+                        return 3+2*depth+(1 if again else 0)
                     def lower_async_sequence(sequence,active_scope,active_mutable,loop_context=None):
                         async_expansion[0]+=1
                         if async_expansion[0]>256: fail('RESOURCE_LIMIT','JavaScript async control expansion')
                         body=[]
                         for index,statement in enumerate(sequence):
                             kind=statement.get('type');await_node=None;target=None;declaration=None
+                            if kind=='LabeledStatement':
+                                labelled=statement
+                                while labelled.get('type')=='LabeledStatement': labelled=labelled['body']
+                                body.extend(lower_async_sequence([labelled]+sequence[index+1:],active_scope,active_mutable,loop_context));return body
                             if kind=='TryStatement':
                                 handler=statement.get('handler');finalizer=statement.get('finalizer');try_items=statement['block']['body'];catch_items=handler['body']['body'] if handler else [];final_items=finalizer['body'] if finalizer else []
                                 extended=len(try_items)!=1 or contains_async_await(catch_items) or contains_async_await(final_items) or any(item.get('type')=='IfStatement' for item in catch_items+final_items) or contains_loop_transfer(statement)
@@ -1615,18 +1642,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if phase=='try' and catch_id is not None: caught=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(sc)+[catch_value]}]
                                         else: caught=send_finish(sc,2,catch_value,[])
                                         region.append({'op':'jsTry','body':evaluated,'catchId':catch_value,'catch':caught,'finally':[]});out=ident();region.append({'op':'arrayLoad','id':out,'array':slot,'index':zero});return out
-                                    def cleanup_loop_transfer(sc,again):
-                                        if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
+                                    def cleanup_loop_transfer(sc,again,target_context):
+                                        if target_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
                                         visible=dict(sc)
-                                        for name in loop_context['names']:
+                                        for name in target_context['names']:
                                             if name==catch_name and catch_outer in sc: visible[name]=sc[catch_outer]
                                             elif shadow_keys(sc,name): visible[name]=sc[shadow_keys(sc,name)[0]]
-                                        return async_loop_transfer(visible,dict(active_mutable),loop_context,again)
+                                        return async_loop_transfer(visible,dict(active_mutable),target_context,again)
                                     def dispatch_completion(sc,code,saved,region):
                                         one,two,is_return,is_throw=(ident() for _ in range(4));region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'i32'},'value':'2'},{'op':'eq','id':is_return,'left':code,'right':one},{'op':'eq','id':is_throw,'left':code,'right':two}])
-                                        normal=[{'op':'jsAsyncContinue','callee':tail_id,'args':scope_args(sc)}]
-                                        if loop_context is not None:
-                                            three,four,is_break,is_continue=(ident() for _ in range(4));region.extend([{'op':'const','id':three,'type':{'kind':'i32'},'value':'3'},{'op':'const','id':four,'type':{'kind':'i32'},'value':'4'},{'op':'eq','id':is_break,'left':code,'right':three},{'op':'eq','id':is_continue,'left':code,'right':four}]);normal=[{'op':'if','condition':is_break,'then':cleanup_loop_transfer(sc,False),'else':[{'op':'if','condition':is_continue,'then':cleanup_loop_transfer(sc,True),'else':normal}]}]
+                                        normal=[{'op':'jsAsyncContinue','callee':tail_id,'args':scope_args(sc)}];target_loop=loop_context;depth_index=0
+                                        while target_loop is not None:
+                                            if depth_index>=32: fail('RESOURCE_LIMIT','JavaScript async loop depth')
+                                            break_code,continue_code,is_break,is_continue=(ident() for _ in range(4));region.extend([{'op':'const','id':break_code,'type':{'kind':'i32'},'value':str(3+2*depth_index)},{'op':'const','id':continue_code,'type':{'kind':'i32'},'value':str(4+2*depth_index)},{'op':'eq','id':is_break,'left':code,'right':break_code},{'op':'eq','id':is_continue,'left':code,'right':continue_code}]);normal=[{'op':'if','condition':is_break,'then':cleanup_loop_transfer(sc,False,target_loop),'else':[{'op':'if','condition':is_continue,'then':cleanup_loop_transfer(sc,True,target_loop),'else':normal}]}];target_loop=target_loop['parent'];depth_index+=1
                                         region.append({'op':'if','condition':is_return,'then':[{'op':'return','value':saved}],'else':[{'op':'if','condition':is_throw,'then':[{'op':'jsThrow','value':saved}],'else':normal}]});return region
                                     def cleanup_assignment(expr,sc,region,phase):
                                         name=expr['left']['name'];binding=sc.get(name)
@@ -1708,7 +1736,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
                                         if kind in ('BreakStatement','ContinueStatement'):
                                             if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
-                                            region.extend(cleanup_loop_transfer(sc,kind=='ContinueStatement'));return region
+                                            label=item.get('label');target_loop=async_loop_target(loop_context,label.get('name') if label else None);region.extend(cleanup_loop_transfer(sc,kind=='ContinueStatement',target_loop));return region
                                         if kind=='@asyncCleanupScopeBegin':
                                             inner=begin_cleanup_scope(item,sc,region);region.extend(final_steps(items[1:],inner,code,saved));return region
                                         if kind=='@asyncCleanupScopeEnd':
@@ -1746,7 +1774,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
                                         if kind in ('BreakStatement','ContinueStatement'):
                                             if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup loop transfer')
-                                            return send_finish(sc,3 if kind=='BreakStatement' else 4,None,region)
+                                            label=item.get('label');target_loop=async_loop_target(loop_context,label.get('name') if label else None);return send_finish(sc,async_transfer_code(loop_context,target_loop,kind=='ContinueStatement'),None,region)
                                         if kind=='@asyncCleanupScopeBegin':
                                             inner=begin_cleanup_scope(item,sc,region);region.extend(phase_steps(items[1:],inner,phase));return region
                                         if kind=='@asyncCleanupScopeEnd':
@@ -1829,9 +1857,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 continued.extend(lower_async_sequence(sequence[index+1:],next_scope,dict(active_mutable),loop_context));definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':captures});return body
                             if kind in ('BreakStatement','ContinueStatement'):
                                 if loop_context is None: fail('UNSUPPORTED_FEATURE','JavaScript async loop transfer')
-                                body.extend(async_loop_transfer(active_scope,active_mutable,loop_context,kind=='ContinueStatement'));return body
+                                label=statement.get('label');target_loop=async_loop_target(loop_context,label.get('name') if label else None);body.extend(async_loop_transfer(active_scope,active_mutable,target_loop,kind=='ContinueStatement'));return body
                             if kind in ('WhileStatement','ForStatement'):
-                                if loop_context is not None: fail('UNSUPPORTED_FEATURE','nested JavaScript async loops')
                                 if kind=='ForStatement' and statement.get('init') is not None:
                                     body.extend(statements([{'type':'ExpressionStatement','expression':statement['init']}],active_scope,active_mutable,depth+1))
                                 entries=sorted(active_scope.items())
@@ -1842,9 +1869,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     for name,scope_kind in zip(names,kinds):
                                         param=ident();params.append({'id':param,'type':descriptor(scope_kind)});inner[name]=(param,scope_kind)
                                     return params,inner
-                                exit_params,exit_scope=loop_params();exit_body=lower_async_sequence(sequence[index+1:],exit_scope,dict(active_mutable));definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
+                                exit_params,exit_scope=loop_params();exit_body=lower_async_sequence(sequence[index+1:],exit_scope,dict(active_mutable),loop_context);definitions.append({'op':'function','id':exit_id,'params':exit_params,'returns':{'kind':'dynamic'},'body':exit_body})
                                 check_params,check_scope=loop_params();check_body=[];condition_node=statement.get('test') or {'type':'Literal','value':True};condition,condition_kind=expression(condition_node,check_body,check_scope,depth+1);condition=truthy(condition,condition_kind,check_body)
-                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
+                                context={'names':names,'kinds':kinds,'check':check_id,'exit':exit_id,'update':statement.get('update') if kind=='ForStatement' else None,'labels':statement.get('_asyncLabels',[]),'parent':loop_context};loop_body=statement.get('body',{});loop_items=loop_body.get('body',[]) if loop_body.get('type')=='BlockStatement' else [loop_body]
                                 yes=lower_async_sequence(loop_items,dict(check_scope),dict(active_mutable),context);no=async_loop_transfer(dict(check_scope),dict(active_mutable),context,False);check_body.append({'op':'if','condition':condition,'then':yes,'else':no});definitions.append({'op':'function','id':check_id,'params':check_params,'returns':{'kind':'dynamic'},'body':check_body});body.append({'op':'jsAsyncContinue','callee':check_id,'args':initial});return body
                             if kind=='IfStatement':
                                 condition,condition_kind=expression(statement['test'],body,active_scope,depth+1);condition=truthy(condition,condition_kind,body);tail=sequence[index+1:]
