@@ -1261,7 +1261,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                roots=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);pending=list(roots);iterator_declarations=set();stateful=False
+                roots=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);pending=list(roots);iterator_declarations=set();stateful=False;stateful_names=set()
                 while pending:
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
@@ -1277,12 +1277,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             target=candidate.get('left',{})
                             if target.get('type')=='Identifier':
                                 if target['name'] not in global_bindings and target['name'] not in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
-                                if target['name'] in locals_declared and target['name'] not in captured_mutables: stateful=True
+                                if target['name'] in locals_declared and target['name'] not in captured_mutables: stateful=True;stateful_names.add(target['name'])
                             elif target.get('type')!='MemberExpression': fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 handlers=[{'type':'javascript.Error','body':cfg_record(handler['body'],depth+1,handled)}] if handler is not None else []
-                return {'kind':'try','stateful':stateful,'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
+                return {'kind':'try','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind=='ForOfStatement':

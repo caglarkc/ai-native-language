@@ -66,7 +66,8 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
             if kind=='try':
                 names=list(scope);join,joined=block_for(scope);slots=_slots;expr_fn=expression;leaf_fn=leaf;state=[]
                 owns_slots=item.get('stateful',False) and not _slots
-                if item.get('stateful',False) and _slots and any(name not in _slots for name in names): fail('UNSUPPORTED_FEATURE','nested CFG try local state')
+                changed=item.get('statefulNames',names)
+                if item.get('stateful',False) and _slots and any(name in scope and name not in _slots for name in changed): fail('UNSUPPORTED_FEATURE','nested CFG try local state')
                 if owns_slots:
                     slots={name:ident() for name in names}
                     state=[{'id':slots[name],'type':descriptor(scope[name][1]),'initial':scope[name][0]} for name in names]
