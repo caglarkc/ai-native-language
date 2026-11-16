@@ -79,13 +79,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
         signatures[name]=(ident(),args,returns)
     object_shapes={};object_fields={}
-    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False;has_reflect_receiver=False
+    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False;has_reflect_receiver=False;has_define_property=False;has_object_assign=False
     while pending_symbols:
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Reflect' and candidate['callee'].get('property',{}).get('name') in ('get','set'): has_reflect_receiver=True
-            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='defineProperty': has_reflect_receiver=True
+            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='defineProperty': has_reflect_receiver=True;has_define_property=True
+            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='assign': has_object_assign=True
             if candidate.get('type')=='MemberExpression' and candidate.get('object',{}).get('name')=='Symbol' and candidate.get('property',{}).get('name')=='iterator': has_iterator_symbol=True
             if candidate.get('type')=='Property' and candidate.get('computed') and candidate.get('kind') in ('get','set') and candidate.get('key',{}).get('type')=='MemberExpression' and candidate['key'].get('object',{}).get('name')=='Symbol' and candidate['key'].get('property',{}).get('name')=='iterator': has_symbol_accessor=True
             pending_symbols.extend(candidate.values())
@@ -600,6 +601,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='defineProperty':
+                if has_object_assign: fail('UNSUPPORTED_FEATURE','JavaScript defineProperty with Object.assign')
                 arguments=node.get('arguments',[])
                 if len(arguments)!=3 or any(arg.get('type')=='SpreadElement' for arg in arguments) or arguments[2].get('type')!='ObjectExpression': fail('UNSUPPORTED_FEATURE','JavaScript inline accessor descriptor')
                 target,tt=expression(arguments[0],region,scope,depth+1);key,kt=expression(arguments[1],region,scope,depth+1)
@@ -611,8 +613,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 props=arguments[2].get('properties',[]);fields={}
                 for item in props:
                     name=item.get('key',{}).get('name') if item.get('key',{}).get('type')=='Identifier' else item.get('key',{}).get('value')
-                    if item.get('type')!='Property' or item.get('computed') or item.get('kind')!='init' or name not in ('get','set','enumerable','configurable') or name in fields: fail('UNSUPPORTED_FEATURE','JavaScript descriptor fields')
+                    if item.get('type')!='Property' or item.get('computed') or item.get('kind')!='init' or name not in ('get','set','value','writable','enumerable','configurable') or name in fields: fail('UNSUPPORTED_FEATURE','JavaScript descriptor fields')
                     fields[name]=item.get('value',{})
+                if 'value' in fields or 'writable' in fields or not any(name in fields for name in ('get','set')):
+                    if property_key or any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript data descriptor key or mixed fields')
+                    flags={}
+                    for flag in ('writable','enumerable','configurable'):
+                        node_flag=fields.get(flag)
+                        if node_flag is None: flags[flag]=False
+                        elif node_flag.get('type')=='Literal' and type(node_flag.get('value')) is bool: flags[flag]=node_flag['value']
+                        else: fail('UNSUPPORTED_FEATURE','JavaScript data descriptor flag')
+                    if 'value' in fields:
+                        value,vt=expression(fields['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
+                    else:
+                        value=ident();region.append({'op':'jsUndefined','id':value})
+                    region.append({'op':'jsObjectDefineDataDescriptor','object':target,'key':key,'value':value,**flags});return target,'jsobject'
                 if any(fields.get(flag,{}).get('type')!='Literal' or fields[flag].get('value') is not True for flag in ('enumerable','configurable')) or not any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript descriptor attributes')
                 for name in ('get','set'):
                     if name not in fields: continue
@@ -900,7 +915,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if base_value[1]=='jsobject':
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
                             symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key,kt=(None,None) if symbol else object_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
-                            region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':{'symbol':'jsObjectSetSymbol','property':'jsObjectSetProperty','text':'jsObjectSet'}[kt],'object':base_value[0],'key':key,'value':value});continue
+                            if has_reflect_receiver:
+                                receiver=dynamic_value(base_value[0],'jsobject',region);applied=ident()
+                                if symbol:
+                                    key=ident();region.append({'op':'jsSymbolIterator','id':key});kt='symbol'
+                                region.append({'op':'jsObjectSetReceiver' if kt=='text' else 'jsObjectSetPropertyReceiver','id':applied,'object':base_value[0],'key':key,'value':value,'receiver':receiver})
+                                if fn_strict:
+                                    failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                            else: region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':{'symbol':'jsObjectSetSymbol','property':'jsObjectSetProperty','text':'jsObjectSet'}[kt],'object':base_value[0],'key':key,'value':value})
+                            continue
                         if has_reflect_receiver and base_value[1] in ('dynamic','text','bool','i32','bigint'):
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
                             key=js_property_key(target,region,scope,depth);receiver=dynamic_value(base_value[0],base_value[1],region);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident()
