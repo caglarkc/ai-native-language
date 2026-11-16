@@ -187,7 +187,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 values=case['tests'];arm_region=[];arm_value,arm_type=expression(case['value'],arm_region,dict(scope),depth+1)
                 arm_value=coerce(arm_value,arm_type,typ,arm_region);arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
                 if not values:
-                    if default is not None or case_index+1!=len(x['cases']): fail('UNSUPPORTED_FEATURE','Java switch expression default order')
+                    if default is not None: fail('UNSUPPORTED_FEATURE','Java switch expression duplicate default')
                     default=arm_id
                 else: tests.extend((value,arm_id) for value in values)
             if default is None: fail('UNSUPPORTED_FEATURE','Java switch expression exhaustiveness')
