@@ -33,6 +33,7 @@ def emit_rust_project(collection):
     # Select one error representation before emitting any entry; otherwise a
     # callback created by one entry and invoked by another can disagree on ABI.
     encoded_entries=canonical(collection['modules'])
+    shared_bigint=b'"bigint"' in encoded_entries
     shared_error_profile=('control' if operations.intersection({'try','cfgJump','jsIteratorGuard','jsIteratorGuardThrow'}) else 'exception' if operations.intersection({'exceptionNew','exceptionMessage','exceptionIs','throwValue'}) or b'"bind":' in encoded_entries else None)
     callback_creators={'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineReceiverSymbolAccessor'}
     error_flow={'try','throw','throwValue','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump','exceptionNew','exceptionMessage','exceptionIs'}
@@ -45,7 +46,7 @@ def emit_rust_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_rust(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True,_realm_clock=realm_clock,_shared_error_profile=shared_error_profile);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_rust(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True,_realm_clock=realm_clock,_shared_error_profile=shared_error_profile,_shared_bigint=shared_bigint);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Rust emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head

@@ -11,9 +11,10 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False, _realm_clock=False, _shared_error_profile=None):
+def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False, _realm_clock=False, _shared_error_profile=None, _shared_bigint=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if _shared_error_profile not in (None, 'exception', 'control') or _shared_error_profile is not None and global_manifest is None: fail('INVALID_FORMAT','Rust shared error profile')
+    if type(_shared_bigint) is not bool or _shared_bigint and global_manifest is None: fail('INVALID_FORMAT','Rust shared bigint profile')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -38,7 +39,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Rust shared global type')
     import json
     has_exception=any(('"'+name+'"') in json.dumps(program,sort_keys=True) for name in ('exceptionNew','exceptionMessage','exceptionIs','throwValue')) or '"bind":' in json.dumps(program,sort_keys=True)
-    has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
+    has_bigint=_shared_bigint or '"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
