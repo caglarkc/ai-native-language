@@ -4400,3 +4400,5 @@ C# shared project source now generates a revocable, permission- and SHA-256-chec
 Swift dynamic-realm source now generates a revocable permission- and SHA-256-checked local-time adapter for multi-argument Date construction. Generated source passed syntax parsing; BigInt module absence prevents full type checking or execution, and host DST behavior is unverified.
 
 PHP shared-project source now generates a revocable permission- and SHA-256-checked local-time adapter for multi-argument Date construction. Shared source generation succeeded; PHP syntax, GMP integration, execution and DST behavior remain unverified locally.
+
+Lua shared-project source now generates a revocable permission- and OpenSSL-digest-checked local-time adapter for multi-argument Date construction. Source generation succeeded. Lua integer parsing, bint interoperability, OpenSSL binding, syntax and execution remain unverified because the environment is unavailable; missing dependencies explicitly reject.
