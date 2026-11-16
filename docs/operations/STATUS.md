@@ -2983,3 +2983,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; compilation and comprehensive behavior remain unverified.
 
 - C# emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; compilation and comprehensive behavior remain unverified.
+
+- PHP emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; execution and comprehensive behavior remain unverified.
