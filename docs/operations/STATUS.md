@@ -4858,3 +4858,5 @@ Rust source now emits `jsFunctionNewVariadic`, deferring actual-argument array a
 PHP source now emits `jsFunctionNewVariadic`, allocating actual arguments in the active heap and retaining the callback graph guard. A rest example generated source; PHP/GMP were unavailable, so syntax, execution, lifetime and resource behavior remain unverified.
 
 Lua source now emits `jsFunctionNewVariadic`, constructing an actual-argument array in the callback heap and retaining the shared graph guard. One rest example generated source; Lua runtime was unavailable, so syntax, local-variable limits, dispatcher lifetime and execution remain unverified.
+
+R source now emits `jsFunctionNewVariadic`, constructing the actual-argument array through the callback's heap and retaining the existing graph dispatcher. One rest example generated source; R was unavailable, so syntax, runtime, shared-dispatch lifetime and resource behavior are unverified. The new operation now has source lowering in all 17 target names, subject to their existing explicit profile gates and substantial verification gaps.
