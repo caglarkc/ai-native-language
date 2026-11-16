@@ -2629,3 +2629,5 @@ P, Python and JavaScript/TypeScript now support a separate dynamic-receiver func
 JS/TS source methods using `this` in the defineProperty profile now use dynamic receiver functions, preserving strict primitive receivers and boxing supported sloppy primitives. A strict `Reflect.get` example with an i32 receiver returned true in Python and Node. Other emitters reject this function operation; sloppy nullish global this, Symbol boxing and broader source/behavior validation remain open.
 
 Java now emits dynamic-receiver functions: strict calls retain primitive receivers and sloppy calls box supported primitives, while sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver compiled and returned true. Symbol boxing, other targets and broad validation remain open.
+
+Go now emits dynamic-receiver functions: strict calls retain primitive receivers and sloppy calls box supported primitives, while sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
