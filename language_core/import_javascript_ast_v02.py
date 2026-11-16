@@ -160,21 +160,25 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         kind=node.get('type')
         if kind=='BlockStatement': return all(guardable_user_iterator_body(x) for x in node.get('body',[]))
         if kind=='IfStatement': return guardable_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or guardable_user_iterator_body(node['alternate']))
-        if kind in ('WhileStatement','ForStatement','ForOfStatement'): return guardable_user_iterator_body(node.get('body',{}))
+        if kind in ('WhileStatement','ForStatement','ForOfStatement','LabeledStatement'): return guardable_user_iterator_body(node.get('body',{}))
         if kind=='TryStatement':
             pieces=[node.get('block',{})]+([node['handler']['body']] if node.get('handler') else [])+([node['finalizer']] if node.get('finalizer') else [])
             return all(guardable_user_iterator_body(part) for part in pieces)
-        if kind in ('BreakStatement','ContinueStatement'): return node.get('label') is None
+        if kind in ('BreakStatement','ContinueStatement'): return node.get('label') is None or node['label'].get('type')=='Identifier'
         return kind in ('EmptyStatement','ExpressionStatement','VariableDeclaration','ThrowStatement','ReturnStatement')
     def iterator_body_needs_completion_guard(node):
-        pending=[(node,False)]
+        # Close after the entire body completion has unwound. In particular,
+        # a failing iterator return() must not be caught by a guard that then
+        # invokes that same return() a second time.
+        pending=[node]
         while pending:
-            part,in_try=pending.pop()
+            part=pending.pop()
             if isinstance(part,dict):
                 kind=part.get('type')
-                if in_try and kind in ('ReturnStatement','BreakStatement','ContinueStatement'): return True
-                pending.extend((value,in_try or kind=='TryStatement') for value in part.values())
-            elif isinstance(part,list): pending.extend((value,in_try) for value in part)
+                if kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): continue
+                if kind in ('ReturnStatement','BreakStatement','ContinueStatement'): return True
+                pending.extend(part.values())
+            elif isinstance(part,list): pending.extend(part)
         return False
     def copy_object_data(target,source,region,*,define=False):
         symbol_iterator=ident();region.append({'op':'jsObjectSymbolKeys','id':symbol_iterator,'object':source})
