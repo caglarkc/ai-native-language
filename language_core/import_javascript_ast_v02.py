@@ -416,6 +416,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
+    def arguments_mapped_index(node,scope):
+        if not any(name.startswith('@argmap:') for name in scope): return None
+        prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
+        if node.get('computed') and raw is None: fail('UNSUPPORTED_FEATURE','computed mapped JavaScript arguments index')
+        if type(raw) is int and raw>=0: index=raw
+        elif isinstance(raw,str) and raw.isascii() and raw.isdecimal() and (raw=='0' or not raw.startswith('0')) and len(raw)<10: index=int(raw)
+        else: return None
+        return index if '@argmap:'+str(index) in scope else None
+    def arguments_live(region,scope,index):
+        zero=ident();live=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':scope['@arglive:'+str(index)][0],'index':zero}]);return zero,live
     def arguments_property_key(node,region,scope,depth):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
@@ -499,7 +509,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if part.get('type')=='MemberExpression' and not part.get('computed'): argument_search.append(part.get('object'));continue
                     argument_search.extend(part.values())
             non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures)
-            if uses_own_arguments and not function_strict and not non_simple: fail('UNSUPPORTED_FEATURE','mapped JavaScript arguments object')
+            mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
@@ -512,7 +522,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 else: actual_parameters.append(pid)
                 if not is_arrow and not uses_own_arguments and (function_strict or parameter_length!=len(parameters) or rest_name is not None): local['@arguments:'+str(index)]=(pid,'dynamic')
             if not is_arrow: local['@this']=(receiver,'dynamic')
-            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not name.startswith('@arguments')) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
+            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:'))) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
             if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
             if len(captured)+(1 if function_name is not None and function_name not in shadowed else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
             for name,value,kind in captured:
@@ -544,6 +554,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     for index,pid in enumerate(actual_parameters):
                         offset=ident();present=ident();prologue.extend([{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'lt','id':present,'left':offset,'right':actual_length}])
                         entry,yes,no,loaded,undefined=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'arrayLoad','id':loaded,'array':actual_array,'index':offset}],'term':{'kind':'yield','value':loaded}},{'id':no,'params':[],'body':[{'op':'jsUndefined','id':undefined}],'term':{'kind':'yield','value':undefined}}];blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':pid,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
+                if mapped_arguments:
+                    for index,param in enumerate(parameters):
+                        value,_=local[param['name']];length,zero,cell,offset,present,live=(ident() for _ in range(6));prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'lt','id':present,'left':offset,'right':actual_length},{'op':'arrayNew','id':live,'element':{'kind':'bool'},'length':length},{'op':'arrayStore','array':live,'index':zero,'value':present}]);local[param['name']]=(cell,'cell:dynamic');local['@argmap:'+str(index)]=(cell,'cell:dynamic');local['@arglive:'+str(index)]=(live,'cell:bool');arrow_mutable['@argmap:'+str(index)]=False;arrow_mutable['@arglive:'+str(index)]=False
                 if uses_own_arguments:
                     obj,parent,parent_box,key,length_box,index0,one,cursor,finish,test,item,key_box,key_value,next_cursor,obj_box=(ident() for _ in range(15))
                     prologue.extend([{'op':'jsObjectNew','id':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box},{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':length_box,'value':actual_length},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':length_box,'writable':True,'enumerable':False,'configurable':True},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
@@ -583,6 +596,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     condition=[{'op':'lt','id':test,'left':cursor,'right':actual_length}];loop_body=[{'op':'arrayLoad','id':item,'array':actual_array,'index':cursor},{'op':'sub','id':index,'left':cursor,'right':start},{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKeyValue','id':key,'value':key_box},{'op':'jsObjectDefinePropertyData','object':array,'key':key,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}]
                     prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':start,'result':finish}],'condition':condition,'test':test,'body':loop_body,'next':[next_cursor]},{'op':'dynamicBox','id':boxed,'value':array}]);local[rest_name]=(boxed,'dynamic')
                 for name in shadowed & nested_captures:
+                    if local[name][1].startswith('cell:'): continue
                     value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
                 lexical_names=lexical_names|local_lexicals
                 if items is None:
@@ -914,7 +928,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             base=node.get('object',{});prop=node.get('property',{})
             if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope:
                 if '@argumentsObject' in scope:
-                    key_id=arguments_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGetReceiver','id':result,'value':scope['@argumentsObject'][0],'key':key_id});return result,'dynamic'
+                    key_id=arguments_property_key(node,region,scope,depth);mapped=arguments_mapped_index(node,scope);result=ident()
+                    if mapped is None: region.append({'op':'jsPrimitiveGetReceiver','id':result,'value':scope['@argumentsObject'][0],'key':key_id})
+                    else:
+                        zero,live=arguments_live(region,scope,mapped);entry,yes,no,mapped_value,object_value=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':live,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'arrayLoad','id':mapped_value,'array':scope['@argmap:'+str(mapped)][0],'index':zero}],'term':{'kind':'yield','value':mapped_value}},{'id':no,'params':[],'body':[{'op':'jsPrimitiveGetReceiver','id':object_value,'value':scope['@argumentsObject'][0],'key':key_id}],'term':{'kind':'yield','value':object_value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
+                    return result,'dynamic'
                 index=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
                 key='@arguments:'+str(index)
                 if node.get('optional') or type(index) is not int or index<0 or key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript arguments object profile')
@@ -999,6 +1017,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 target=node['argument'];base=target.get('object',{})
                 if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                     key=arguments_property_key(target,region,scope,depth);obj=ident();out=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectDelete','id':out,'object':obj,'key':key}])
+                    mapped=arguments_mapped_index(target,scope)
+                    if mapped is not None:
+                        zero=ident();false=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':false,'type':{'kind':'bool'},'value':False},{'op':'if','condition':out,'then':[{'op':'arrayStore','array':scope['@arglive:'+str(mapped)][0],'index':zero,'value':false}],'else':[]}])
                     if fn_strict:
                         failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                     return out,'bool'
@@ -1639,6 +1660,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         base_node=target.get('object',{})
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                             key=arguments_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident();region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':scope['@argumentsObject'][0],'key':key,'value':value})
+                            mapped=arguments_mapped_index(target,scope)
+                            if mapped is not None:
+                                zero,live=arguments_live(region,scope,mapped);region.append({'op':'if','condition':applied,'then':[{'op':'if','condition':live,'then':[{'op':'arrayStore','array':scope['@argmap:'+str(mapped)][0],'index':zero,'value':value}],'else':[]}],'else':[]})
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             continue
