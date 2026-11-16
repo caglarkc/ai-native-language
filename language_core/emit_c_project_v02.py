@@ -262,16 +262,23 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
     if unsigned_slice:
         for key,public in names.items():
             types=entry_inputs[key]
-            if key in internal_entries or not any(t.kind in ('ref','array') for t in types) or any(t.kind not in ('bool','i32','i64','f64','ref','array') for t in types): continue
-            checks=[];args=[];tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a')}
+            if key in internal_entries or not any(t.kind in ('ref','array') for t in types) or any(t.kind not in ('bool','i32','i64','f64','bigint','ref','array') for t in types): continue
+            checks=[];args=[];init=[];big_cleanup=[];has_big=any(t.kind=='bigint' for t in types);tag_map={'bool':(1,'b'),'i32':(2,'i'),'i64':(3,'l'),'f64':(9,'d'),'ref':(6,'o'),'array':(7,'a')}
             for i,t in enumerate(types):
+                if t.kind=='bigint':
+                    checks.append('  if(!bigints || !bigints['+str(i)+']) return bad; { const char *s=bigints['+str(i)+']; if(*s==45) s++; size_t n=0; while(n<=4096 && s[n]) { if(s[n]<48 || s[n]>57) return bad; n++; } if(!n || n>4096) return bad; }')
+                    init.append('  BigInt big'+str(i)+'; mpz_init(big'+str(i)+'.value); if(mpz_set_str(big'+str(i)+'.value,bigints['+str(i)+'],10)!=0) abort();')
+                    big_cleanup.append('  mpz_clear(big'+str(i)+'.value);');args.append('&big'+str(i));continue
                 tag,field=tag_map[t.kind]
                 if t.kind in ('ref','array'):
                     checks.append('  Value arg'+str(i)+'; if(!_sliceResolveValue(id,handles['+str(i)+'],&arg'+str(i)+') || arg'+str(i)+'.tag!='+str(tag)+') return bad;')
                     args.append('arg'+str(i)+'.data.'+field)
                 else:
                     checks.append('  if(values['+str(i)+'].tag!='+str(tag)+') return bad;');args.append('values['+str(i)+'].data.'+field)
-            api.append(link+'Result '+public+'_handles(uint64_t id,const Value *values,const uint64_t *handles,size_t count) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;\n'+'\n'.join(checks)+'\n  return '+public+'('+', '.join(args+['p'])+'); }')
+            suffix='_handles_big' if has_big else '_handles';extra=',const char *const *bigints' if has_big else ''
+            call=public+'('+', '.join(args+['p'])+')'
+            result=('  Result result='+call+';\n'+'\n'.join(big_cleanup)+'\n  return result;' if has_big else '  return '+call+';')
+            api.append(link+'Result '+public+suffix+'(uint64_t id,const Value *values,const uint64_t *handles'+extra+',size_t count) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; Project *p=_sliceProject(id); if(!p || count!='+str(len(types))+' || (count && (!values || !handles))) return bad;\n'+'\n'.join(checks+init)+'\n'+result+' }')
     realm_body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n  if(!p) return NULL;\n  if(setup && !setup(p,user)) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; *failure=bad; project_release(p); return NULL; }\n'+'\n'.join(startup)+'\n  return p;'
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)
     if unsigned_slice: realm_body=realm_body.replace('  if(!p) return NULL;', '  if(!p) return NULL; if(!_sliceRegister(p)) { project_release(p); return NULL; }',1)
