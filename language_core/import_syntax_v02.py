@@ -1803,7 +1803,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return convert(parts[0],depth+1,nested,tail_value)
             if kind=='match_expression':
                 if implicit: fail('UNSUPPORTED_FEATURE','Rust match expression result')
-                name='@rust_match_'+ident();body=field(item,'body');arms=children(body);cases=[];default_seen=False
+                name='@rust_match_'+ident();body=field(item,'body');arms=children(body);cases=[];default_seen=False;bool_patterns=set();only_bool=True
                 if body['type']!='match_block' or not arms: fail('UNSUPPORTED_FEATURE','Rust match body')
                 for arm_index,arm in enumerate(arms):
                     if arm['type']!='match_arm': fail('UNSUPPORTED_FEATURE','Rust match arm')
@@ -1820,11 +1820,17 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if not labels or any(label['type'] not in ('integer_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
                         if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
+                        for label in labels:
+                            if label['type']=='boolean_literal' and text(label) in ('true','false'): bool_patterns.add(text(label))
+                            else: only_bool=False
                     wrapped={'kind':'sequence','items':[convert(value,depth+1,True),{'kind':'switchExit'}]}
                     for index,label in enumerate(labels):
                         cases.append({'condition':None if label is None else {'synthetic':'rustMatchEq','name':name,'case':label},'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}})
-                if not default_seen: fail('UNSUPPORTED_FEATURE','Rust match exhaustiveness')
-                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'rustMatchInit','name':name,'value':field(item,'value')}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
+                exhaustive=not default_seen and only_bool and bool_patterns=={'true','false'}
+                if not default_seen and not exhaustive: fail('UNSUPPORTED_FEATURE','Rust match exhaustiveness')
+                operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
+                if exhaustive: operation['exhaustiveLast']=len(cases)-1
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'rustMatchInit','name':name,'value':field(item,'value'),'booleanOnly':exhaustive}},operation]}
             if kind=='while_expression':
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
@@ -1906,7 +1912,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             source=item['source']
             if source.get('synthetic')=='rustMatchInit':
                 refresh_mutable(local);region=[];value,t=expression(source['value'],region,local)
-                if t not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Rust match selector type')
+                if t not in ('bool','i32','i64') or source.get('booleanOnly') and t!='bool': fail('UNSUPPORTED_FEATURE','Rust match selector type')
                 local[source['name']]=(value,t);return region
             if source.get('synthetic','').startswith('rustArrayFor'):
                 meta=source['meta'];kind=source['synthetic'];region=[]
@@ -1991,7 +1997,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if kind=='when_expression':
                 subjects=[part for part in parts if part['type']=='when_subject'];entries=[part for part in parts if part['type']=='when_entry']
                 if len(subjects)!=1 or len(subjects)+len(entries)!=len(parts) or len(children(subjects[0]))!=1: fail('UNSUPPORTED_FEATURE','Kotlin when subject')
-                name='@kotlin_when_'+ident();cases=[];default_seen=False
+                name='@kotlin_when_'+ident();cases=[];default_seen=False;bool_patterns=set();only_bool=True
                 for entry in entries:
                     if default_seen: fail('UNSUPPORTED_FEATURE','Kotlin when default order')
                     labels=[part['node'] for part in entry['children'] if part['field']=='condition'];bodies=[part['node'] for part in entry['children'] if part['field'] is None]
@@ -2002,8 +2008,13 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         default_seen=True;cases.append({'condition':None,'body':body});continue
                     for index,label in enumerate(labels):
                         if label['type'] not in ('number_literal','boolean_literal','identifier') or label['type']=='identifier' and text(label) not in ('true','false'): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
+                        if text(label) in ('true','false'): bool_patterns.add(text(label))
+                        else: only_bool=False
                         cases.append({'condition':{'synthetic':'kotlinWhenEq','name':name,'case':label},'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
-                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'kotlinWhenInit','name':name,'value':children(subjects[0])[0]}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
+                exhaustive=not default_seen and only_bool and bool_patterns=={'true','false'}
+                operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
+                if exhaustive: operation['exhaustiveLast']=len(cases)-1
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'kotlinWhenInit','name':name,'value':children(subjects[0])[0],'booleanOnly':exhaustive}},operation]}
             if kind=='try_expression':
                 if len(parts)!=2 or parts[0]['type']!='block' or parts[1]['type']!='finally_block': fail('UNSUPPORTED_FEATURE','Kotlin CFG catch or try form')
                 cleanup=children(parts[1])
@@ -2033,7 +2044,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             source=item['source']
             if source.get('synthetic')=='kotlinWhenInit':
                 region=[];value,t=expression(source['value'],region,local)
-                if t not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Kotlin when subject type')
+                if t not in ('bool','i32','i64') or source.get('booleanOnly') and t!='bool': fail('UNSUPPORTED_FEATURE','Kotlin when subject type')
                 local[source['name']]=(value,t);return region
             wrapper={'type':'block','children':[{'field':None,'node':source}]}
             return kotlin_block(wrapper,local,mutable,returns,depth)
@@ -2059,7 +2070,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 pending.extend(children(item))
             rust_mutable={name:record['parameterMutable'].get(name,False) or name=='@this' and record['receiverMutable'] for name in scope}
             lowered=rust_cfg(body,scope,rust_mutable,returns) if has_loop else rust_block(body,scope,rust_mutable,returns)
-        elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and len(children(parts[0]))>1:
+        elif language=='kotlin' and body['type']=='function_body' and len(parts)==1 and parts[0]['type']=='block' and (len(children(parts[0]))>1 or any(item['type']=='when_expression' for item in children(parts[0]))):
             pending=[parts[0]];has_loop=False
             while pending:
                 item=pending.pop()

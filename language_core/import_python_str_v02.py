@@ -916,7 +916,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         def cfg_record(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
             if isinstance(item,ast.Match):
-                name='@python_match_'+ident();cases=[];wildcard=False
+                name='@python_match_'+ident();cases=[];wildcard=False;bool_patterns=set();only_bool=True
                 for index,case in enumerate(item.cases):
                     if case.guard is not None: fail('UNSUPPORTED_FEATURE','Python match guard')
                     pattern=case.pattern
@@ -927,11 +927,15 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     body={'kind':'sequence','items':[{'kind':'sequence','items':[cfg_record(x,depth+1) for x in case.body]},{'kind':'switchExit'}]}
                     for position,part in enumerate(patterns):
                         if part is None: condition=None
-                        elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool: condition={'synthetic':'pythonMatchBool','name':name,'value':part.value}
-                        elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int): condition={'synthetic':'pythonMatchInt','name':name,'value':part.value}
+                        elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool:
+                            bool_patterns.add(part.value);condition={'synthetic':'pythonMatchBool','name':name,'value':part.value}
+                        elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int):
+                            only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value}
                         else: fail('UNSUPPORTED_FEATURE','Python match pattern')
                         cases.append({'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}})
-                return {'kind':'sequence','items':[{'kind':'local','synthetic':'pythonMatchInit','name':name,'source':item.subject},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
+                operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
+                exhaustive=not wildcard and only_bool and bool_patterns=={True,False}
+                return {'kind':'sequence','items':[{'kind':'local','synthetic':'pythonMatchInit','name':name,'source':item.subject,'exhaustive':exhaustive,'operation':operation},operation]}
             if isinstance(item,ast.Try):
                 def local_writes(items):
                     return {n.id for stmt in items for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings}
@@ -1048,6 +1052,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 if synthetic=='pythonMatchInit':
                     value,t=expr(item['source'],region,local,depth)
                     if t not in ('bool','i32','bigint'): fail('UNSUPPORTED_FEATURE','Python match subject type')
+                    if t=='bool' and item['exhaustive']: item['operation']['exhaustiveLast']=len(item['operation']['cases'])-1
                     local[item['name']]=(value,t);return region
                 if synthetic=='rangeValidate':
                     for name in item['names']:
