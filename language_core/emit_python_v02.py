@@ -172,6 +172,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsDateNew': scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_date_new('+v(op['value'])+')')
             elif kind=='jsObjectNew':
                 scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_object_new()')
+            elif kind=='jsArgumentsMap': lines.append(prefix+'_heap.js_arguments_map('+v(op['object'])+', '+v(op['key'])+', '+v(op['cell'])+')')
             elif kind=='jsArrayNew':
                 scope[op['id']]=Type('jsobject');lines.append(prefix+v(op['id'])+' = _heap.js_array_new()')
             elif kind in ('jsObjectGetIteratorSymbol','jsObjectHasIteratorSymbol','jsObjectHasOwnIteratorSymbol','jsObjectDeleteIteratorSymbol'):

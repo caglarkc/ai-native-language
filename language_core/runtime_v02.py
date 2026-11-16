@@ -303,6 +303,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype','jsArrayNew'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype','jsArrayNew') else 'dynamic')
+            elif kind=='jsArgumentsMap':
+                record(op,('op','object','key','cell'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['cell'])!=Type('array',element=Type('dynamic')): fail('INVALID_PROGRAM','JavaScript arguments mapping')
             elif kind=='jsOrdinaryToPrimitive':
                 record(op,('op','id','value','hint'))
                 if op['hint'] not in ('number','string') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','ordinary JavaScript primitive hint')
@@ -920,6 +923,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsIteratorFromObject':
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsArgumentsMap': heap.js_arguments_map(scope[op['object']],scope[op['key']],scope[op['cell']])
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
                 elif kind=='jsConstruct': scope[op['id']]=heap.js_construct(scope[op['function']],[scope[x] for x in op['args']])
                 elif kind=='jsDateEnableSetters': scope[op['id']]=heap.js_date_enable_setters()
