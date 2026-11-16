@@ -152,7 +152,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('_kind') in ('while_stmt','repeat_while_stmt','defer_stmt'): has_loop=True
+                    if item.get('_kind') in ('while_stmt','repeat_while_stmt','defer_stmt','switch_stmt'): has_loop=True
                     if item.get('_kind')=='var_decl':
                         name=item.get('name',{}).get('base_name',{}).get('name')
                         if not isinstance(name,str) or name in local_names: fail('UNSUPPORTED_FEATURE','Swift local shadowing')
@@ -177,6 +177,24 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                             out.append({'kind':'local','binding':part,'variable':elements[index+1]});index+=2;continue
                         out.append(cfg_record(part,depth+1));index+=1
                     return {'kind':'sequence','items':out}
+                if kind=='switch_stmt':
+                    name='@switch_'+ident();cases=[];subject=item.get('subject_expr')
+                    if not isinstance(subject,dict) or typ(subject.get('type')) not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch selector')
+                    for case in item.get('cases',[]):
+                        labels=case.get('case_label_items',[])
+                        if case.get('_kind')!='case_stmt' or not labels or not isinstance(case.get('body'),dict): fail('UNSUPPORTED_FEATURE','Swift switch case')
+                        body=cfg_record(case['body'],depth+1);body={'kind':'sequence','items':[body,{'kind':'break'}]}
+                        for index,label in enumerate(labels):
+                            if label.get('_kind')!='case_label_item' or 'where_expr' in label: fail('UNSUPPORTED_FEATURE','Swift switch guard')
+                            if label.get('default') is True: condition=None
+                            else:
+                                pattern=label.get('pattern',{});match=pattern.get('match_expr',{});args=match.get('args',{}).get('args',[])
+                                if pattern.get('_kind')!='pattern_expr' or match.get('_kind')!='binary_expr' or match.get('fn',{}).get('decl',{}).get('decl_usr')!='s:s2teoiySbx_xtSQRzlF' or len(args)!=2: fail('UNSUPPORTED_FEATURE','Swift switch pattern')
+                                value=args[0].get('expr',{})
+                                if value.get('_kind')!='integer_literal_expr' or value.get('type')!=subject.get('type'): fail('UNSUPPORTED_FEATURE','Swift switch literal')
+                                condition={'synthetic':'switchEq','name':name,'case':value}
+                            cases.append({'condition':condition,'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                    return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':subject},{'kind':'switch','cases':cases,'dropNames':[name]}]}
                 if kind=='while_stmt':
                     conditions=item.get('conditions',[])
                     if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift loop condition')
@@ -196,6 +214,8 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                 if kind=='assign_expr': return {'kind':'local','source':item}
                 fail('UNSUPPORTED_FEATURE','Swift CFG statement')
             def cfg_leaf(item,local,depth):
+                if item.get('synthetic')=='switchInit':
+                    region=[];value,t=expr(item['source'],region,local,depth);local[item['name']]=(value,t);return region
                 if 'binding' in item:
                     binding=item['binding'];variable=item['variable'];entries=binding.get('pattern_entries',[])
                     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Swift local binding')
@@ -215,7 +235,13 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                 region=[];value,t=expr(source['src'],region,local,depth)
                 if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','Swift assignment type')
                 local[name]=(value,t);return region
-            body=lower_cfg(cfg_record(fn['body']),scope,ident=ident,expression=expr,leaf=cfg_leaf) if has_loop else statement(fn['body'],scope,returns)
+            def cfg_expression(node,region,local):
+                if node.get('synthetic')=='switchEq':
+                    left,t=local[node['name']];right,rt=expr(node['case'],region,local)
+                    if t!=rt or t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch case type')
+                    value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
+                return expr(node,region,local)
+            body=lower_cfg(cfg_record(fn['body']),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf) if has_loop else statement(fn['body'],scope,returns)
             functions.append({'op':'function','id':fid,'params':params,'returns':{'kind':returns},'body':body})
         selected=entries[0];fid,kinds,returns,name=signatures[selected['usr']];inputs=[{'op':'input','id':ident(),'type':{'kind':t}} for t in kinds];out=ident()
         return validate({'programId':program_id,'revision':revision,'entryName':name,'classes':[],'instructions':functions+inputs+[{'op':'call','id':out,'callee':fid,'args':[x['id'] for x in inputs]},{'op':'return','value':out}]})
