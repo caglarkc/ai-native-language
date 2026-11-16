@@ -3059,3 +3059,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java/Go runtimes now emit Reflect.getOwnPropertyDescriptor for modeled own data and identity-backed accessor descriptors; legacy/intrinsic accessors reject. One data/missing-property project smoke passed on each; accessor identity, other targets and comprehensive verification remain open.
 
 - Ruby Reflect.getOwnPropertyDescriptor supports modeled data and identity-backed accessor descriptors; legacy/intrinsic accessor identity rejects. One data/getter-identity project smoke passed; broader validation and other targets remain open.
+
+- Dart and Swift Reflect.getOwnPropertyDescriptor support modeled data and identity-backed accessor descriptors; legacy/intrinsic accessor identity rejects. One data/getter-identity project smoke passed on each; broader validation and other targets remain open.
