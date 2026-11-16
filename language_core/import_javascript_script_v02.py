@@ -107,6 +107,9 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         item=pending.pop()
         if isinstance(item,dict):
             if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in fn_names: function_properties=True
+            if item.get('type')=='CallExpression' and item.get('callee',{}).get('type')=='MemberExpression' and item['callee'].get('object',{}).get('name')=='Reflect':
+                arguments=item.get('arguments',[])
+                if arguments and arguments[0].get('type')=='Identifier' and arguments[0].get('name') in fn_names: function_properties=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     # The bounded realm profile only exposes declared globals and scalar intrinsics.
