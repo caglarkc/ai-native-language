@@ -782,6 +782,34 @@ class Heap:
         elif kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
         else: fail('UNSUPPORTED_FEATURE','JavaScript argument-list length conversion')
         return 0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
+    def js_ordinary_has_instance(self,receiver,argument):
+        if self._js_value(receiver)[0]!='jsfunction': return DynamicValue(Type('bool'),False)
+        argument_kind,_=self._js_value(argument)
+        if argument_kind not in ('jsobject','jsfunction'): return DynamicValue(Type('bool'),False)
+        constructor=self._js_function_own_backing(receiver)
+        prototype=self.js_object_get_receiver(constructor,Text.from_string('prototype'),receiver)
+        prototype_kind,prototype_value=self._js_value(prototype)
+        if prototype_kind=='jsfunction': prototype_value=self._js_function_own_backing(prototype)
+        elif prototype_kind!='jsobject': raise VMThrow('javascript.TypeError')
+        current=self._js_function_own_backing(argument) if argument_kind=='jsfunction' else argument.value
+        seen=set()
+        while True:
+            current=self._js_object(current)['prototype']
+            if current is None: return DynamicValue(Type('bool'),False)
+            if current==prototype_value: return DynamicValue(Type('bool'),True)
+            if current in seen: fail('INVALID_PROGRAM','JavaScript prototype cycle')
+            seen.add(current)
+
+    def js_instanceof(self,left,right):
+        kind,_=self._js_value(right)
+        if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        base=self.js_property_base(right)
+        method=self.js_object_get_property_receiver(base,self.js_symbol_well_known('hasInstance'),right)
+        method_kind,_=self._js_value(method)
+        if method_kind not in ('jsundefined','jsnull'):
+            return self.js_truthy(self.js_call(method,right,[left]))
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        return self.js_ordinary_has_instance(right,left).value
     def js_call_builtin(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -790,25 +818,7 @@ class Heap:
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
-        if name=='Function.prototype.hasInstance':
-            if receiver_kind!='jsfunction': return DynamicValue(Type('bool'),False)
-            argument=args[0] if args else DynamicValue(Type('jsundefined'),None)
-            argument_kind,_=self._js_value(argument)
-            if argument_kind not in ('jsobject','jsfunction'): return DynamicValue(Type('bool'),False)
-            constructor=self._js_function_own_backing(receiver)
-            prototype=self.js_object_get_receiver(constructor,Text.from_string('prototype'),receiver)
-            prototype_kind,prototype_value=self._js_value(prototype)
-            if prototype_kind=='jsfunction': prototype_value=self._js_function_own_backing(prototype)
-            elif prototype_kind!='jsobject': raise VMThrow('javascript.TypeError')
-            current=self._js_function_own_backing(argument) if argument_kind=='jsfunction' else argument.value
-            seen=set()
-            while True:
-                current=self._js_object(current)['prototype']
-                if current is None: return DynamicValue(Type('bool'),False)
-                if current==prototype_value: return DynamicValue(Type('bool'),True)
-                if current in seen: fail('INVALID_PROGRAM','JavaScript prototype cycle')
-                seen.add(current)
-
+        if name=='Function.prototype.hasInstance': return self.js_ordinary_has_instance(receiver,args[0] if args else DynamicValue(Type('jsundefined'),None))
         if name=='Date.prototype.toPrimitive':
             if receiver_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             hint=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(hint)

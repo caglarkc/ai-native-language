@@ -1318,6 +1318,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(yes_type),'entry':entry,'args':[],'blocks':blocks});return out,yes_type
         if k=='BinaryExpression':
             operator=node['operator']
+            if operator=='instanceof':
+                left,lt=expression(node['left'],region,scope,depth+1)
+                right,rt=expression(node['right'],region,scope,depth+1)
+                left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,region)
+                out=ident();region.append({'op':'jsInstanceOf','id':out,'left':left,'right':right});return out,'bool'
             if operator=='in':
                 if iterator_symbol(node['left'],scope):
                     obj,ot=expression(node['right'],region,scope,depth+1)

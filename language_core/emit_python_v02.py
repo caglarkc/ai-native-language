@@ -120,8 +120,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsOrdinaryToPrimitive': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_ordinary_to_primitive('+v(op['value'])+', '+repr(op['hint'])+')')
             elif kind=='jsPrimitiveToString': scope[op['id']]=Type('text');lines.append(prefix+v(op['id'])+' = _heap.js_primitive_to_string('+v(op['value'])+')')
             elif kind=='jsRelational': scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_relational('+v(op['left'])+', '+v(op['right'])+', '+repr(op['operator'])+')')
-            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsAbstractEqual','jsToPropertyKey'):
-                scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsAbstractEqual':'js_abstract_equal','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind in ('jsStrictEqual','jsAbstractEqual') else v(op['value'])
+            elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsAbstractEqual','jsInstanceOf','jsToPropertyKey'):
+                scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool');method={'jsTruthy':'js_truthy','jsTypeof':'js_typeof','jsStrictEqual':'js_strict_equal','jsAbstractEqual':'js_abstract_equal','jsInstanceOf':'js_instanceof','jsToPropertyKey':'js_to_property_key'}[kind];arguments=(v(op['left'])+', '+v(op['right'])) if kind in ('jsStrictEqual','jsAbstractEqual','jsInstanceOf') else v(op['value'])
                 lines.append(prefix+v(op['id'])+' = _heap.'+method+'('+arguments+')')
             elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic'):
                 scope[op['id']]=Type('dynamic');captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
