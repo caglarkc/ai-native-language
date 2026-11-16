@@ -13,7 +13,7 @@ from .values_v02 import Type
 
 def emit_c_project(collection,*,cpp=False):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
-    need_date_constructor=any(marker in canonical(collection) for marker in (b'"jsDateConstructor"',b'"jsConstruct"'))
+    need_date_constructor=any(marker in canonical(collection) for marker in (b'"jsDateConstructor"',b'"jsConstruct"',b'"dynamic-realm"'))
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
@@ -43,7 +43,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic,_force_date_construct=need_date_constructor);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head

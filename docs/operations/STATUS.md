@@ -4300,3 +4300,5 @@ The shared Date intrinsic now exposes a partial `Date.parse` function in P/Pytho
 Ruby and Dart shared Date constructors now expose the bounded `Date.parse` intrinsic with string-hint conversion. Focused generated shared-project examples ran on both; invalid-format NaN behavior, intrinsic descriptor mutation and broad coercion remain unverified or explicitly unsupported.
 
 Kotlin, C# and Swift now generate the partial shared `Date.parse` intrinsic. C# passed tree-sitter syntax parsing and Swift passed syntax parsing; Kotlin's full generated source still has previously observed parser errors. Compiler/runtime validation and wider coercion behavior remain unverified.
+
+C and C++ shared Date constructors now expose the bounded `Date.parse` intrinsic, including string-hint primitive conversion. Projects using the `dynamic-realm` profile generate the Date bootstrap even when no entry constructs a Date. A parse-only shared project compiled and ran for C and C++; AMD64 project assembly was generated only. Unsupported or invalid ISO forms still reject, general descriptor mutation and full ECMAScript parsing remain incomplete, and broader behavior is unverified.
