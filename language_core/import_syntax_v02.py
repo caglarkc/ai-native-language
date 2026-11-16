@@ -1556,7 +1556,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 update={'kind':'local','source':{'synthetic':'forUpdate','meta':meta}}
                 cleanup={'kind':'local','source':{'synthetic':'forCleanup','meta':meta}}
                 return {'kind':'sequence','items':[init,{'kind':'loop','condition':{'synthetic':'forCondition','meta':meta},'body':{'kind':'sequence','items':[sync,convert(body,depth+1)]},'post':update},cleanup]}
-            if kind=='while_statement': return {'kind':'loop','condition':field(item,'condition'),'body':convert(loop_body(item),depth+1)}
+            if kind in ('while_statement','do_statement') and (kind!='do_statement' or language=='php'): return {'kind':'loop','condition':field(item,'condition'),'body':convert(loop_body(item),depth+1),'postTest':kind=='do_statement'}
             if kind=='if_statement':
                 alternatives=[x['node'] for x in item['children'] if x['field']=='alternative']
                 if len(alternatives)>1: fail('UNSUPPORTED_FEATURE','source CFG branch')
@@ -1681,10 +1681,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if candidate['type'] in ('return_statement','break_statement','continue_statement'): fail('UNSUPPORTED_FEATURE','C# CFG finally control')
                     pending.extend(children(candidate))
                 return {'kind':'try','stateful':stateful,'body':convert(field(item,'body'),depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
-            if kind=='while_statement':
+            if kind in ('while_statement','do_statement'):
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','C# CFG loop body')
-                return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True)}
+                return {'kind':'loop','condition':field(item,'condition'),'body':convert(body,depth+1,True),'postTest':kind=='do_statement'}
             if kind=='for_statement':
                 def one(name):
                     values=[x['node'] for x in item['children'] if x['field']==name]
@@ -1901,10 +1901,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if candidate['type']=='assignment': stateful=True
                     pending.extend(children(candidate))
                 return {'kind':'try','stateful':stateful,'body':convert(parts[0],depth+1,True),'finally':convert(cleanup[0],depth+1,True)}
-            if kind=='while_statement':
+            if kind in ('while_statement','do_while_statement'):
                 condition=field(item,'condition');bodies=[x for x in parts if x is not condition]
                 if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin CFG loop body')
-                return {'kind':'loop','condition':condition,'body':convert(bodies[0],depth+1,True)}
+                return {'kind':'loop','condition':condition,'body':convert(bodies[0],depth+1,True),'postTest':kind=='do_while_statement'}
             if kind=='if_expression':
                 condition=field(item,'condition');arms=[x for x in parts if x is not condition]
                 if len(arms) not in (1,2): fail('UNSUPPORTED_FEATURE','Kotlin CFG branch')
@@ -1938,14 +1938,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[parts[0]];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','try_expression'): has_loop=True;break
+                if item['type'] in ('while_statement','do_while_statement','try_expression'): has_loop=True;break
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
         elif language=='csharp' and body['type']=='block' and (len(parts)>1 or record['constructor']):
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_statement','for_statement','try_statement'): has_loop=True;break
+                if item['type'] in ('while_statement','do_statement','for_statement','try_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=csharp_cfg(body,scope,{name:True for name in scope},returns) if has_loop else csharp_block(body,scope,{name:True for name in scope},returns)
         elif language=='lua' and body['type']=='block' and any(item['type'] in ('variable_declaration','while_statement','if_statement','for_statement','function_call') for item in parts):
@@ -1961,7 +1961,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type']=='while_statement' or language=='php' and item['type'] in ('try_statement','if_statement'): has_loop=True;break
+                if item['type']=='while_statement' or language=='php' and item['type'] in ('do_statement','try_statement','if_statement'): has_loop=True;break
                 pending.extend(children(item))
             lowered=dynamic_cfg(body,scope,returns) if has_loop else return_region(body,scope,returns)
         else: lowered=return_region(body,scope,returns)

@@ -3536,3 +3536,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Shared CFG supports post-tested loops; JavaScript and javac-resolved Java `do/while` source now enters the body before testing and routes continue to the condition. A basic false-condition/continue example passed in P for both sources and in generated JavaScript for the JS source. Complex abrupt cleanup, expression effects and other target behavior remain unverified.
 
 - Clang-resolved C and C++ `do/while` now use shared post-tested CFG lowering. A false-condition loop with continue and assignment passed in P for both source languages; broader C/C++ lifetime, undefined behavior, cleanup and generated target behavior remain unverified.
+
+- The existing tree-sitter C#, Kotlin and PHP source profiles now lower supported block-bodied do/while forms through shared post-tested CFG, including continue-to-condition. One typed scalar example per source passed in P; these are closed syntax profiles, not complete language/type semantics, and native toolchain/target behavior remains unverified.
