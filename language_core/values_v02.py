@@ -1524,54 +1524,63 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name=='global.Date': return
-            if target.name=='global.Object': fail('UNSUPPORTED_FEATURE','Object constructor newTarget')
+            if target.name in ('global.Date','global.Object'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
+    def _js_constructor_prototype(self,new_target,default):
+        key=DynamicValue(Type('text'),Text.from_string('prototype'))
+        prototype=self.js_object_get_property_receiver(self._js_function_own_backing(new_target),key,new_target)
+        kind,value=self._js_value(prototype)
+        if kind=='jsfunction': return self._js_function_own_backing(prototype)
+        return value if kind=='jsobject' else default()
     def js_construct(self,function,args,new_target=None):
         self._js_require_constructor(function)
         if new_target is None: new_target=function
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='global.Object':
+                if self._js_value(new_target)[1]==target:
+                    return self.js_call_builtin(function,DynamicValue(Type('jsundefined'),None),args)
+                prototype=self._js_constructor_prototype(new_target,self.js_object_default_prototype)
+                obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),prototype))
+                return DynamicValue(Type('jsobject'),obj)
             if target.name!='global.Date': fail('UNSUPPORTED_FEATURE','JavaScript builtin constructor')
-            if self._js_value(new_target)[1]!=target: fail('UNSUPPORTED_FEATURE','Date constructor newTarget')
             if not args:
                 if self._js_clock_adapter is None: fail('UNSUPPORTED_FEATURE','Date constructor requires an authorized clock adapter')
-                return DynamicValue(Type('jsobject'),self.js_date_new(Float64.from_float(float(self._js_clock_adapter()))))
-            if len(args)>1:
+                number=Float64.from_float(float(self._js_clock_adapter()))
+            elif len(args)>1:
                 values=[self.js_to_number(value).to_float() for value in args[:7]]
                 local=utc_components_timestamp(values,clip=False)
-                if local is None: return DynamicValue(Type('jsobject'),self.js_date_new(Float64(0x7ff8000000000000)))
-                if self._js_timezone_adapter is None: fail('UNSUPPORTED_FEATURE','Date constructor requires an authorized local-time adapter')
-                if not -(1<<63)<=local<(1<<63): fail('UNSUPPORTED_FEATURE','Date local-time adapter input outside i64')
-                utc=self._js_timezone_adapter(local)
-                return DynamicValue(Type('jsobject'),self.js_date_new(Float64.from_float(float(utc))))
-            value=args[0];value_kind,raw=self._js_value(value)
-            if value_kind=='jsobject' and 'date_time' in self._js_object(raw):
-                stamp=self._js_object(raw)['date_time'];number=Float64(0x7ff8000000000000) if stamp is None else Float64.from_float(float(stamp))
+                if local is None: number=Float64(0x7ff8000000000000)
+                else:
+                    if self._js_timezone_adapter is None: fail('UNSUPPORTED_FEATURE','Date constructor requires an authorized local-time adapter')
+                    if not -(1<<63)<=local<(1<<63): fail('UNSUPPORTED_FEATURE','Date local-time adapter input outside i64')
+                    number=Float64.from_float(float(self._js_timezone_adapter(local)))
             else:
-                primitive=self.js_to_primitive(value,'default');primitive_kind,raw=self._js_value(primitive)
-                number=self.js_date_parse_extended(raw) if primitive_kind=='text' else self.js_to_number(primitive)
-            return DynamicValue(Type('jsobject'),self.js_date_new(number))
+                value=args[0];value_kind,raw=self._js_value(value)
+                if value_kind=='jsobject' and 'date_time' in self._js_object(raw):
+                    stamp=self._js_object(raw)['date_time'];number=Float64(0x7ff8000000000000) if stamp is None else Float64.from_float(float(stamp))
+                else:
+                    primitive=self.js_to_primitive(value,'default');primitive_kind,raw=self._js_value(primitive)
+                    number=self.js_date_parse_extended(raw) if primitive_kind=='text' else self.js_to_number(primitive)
+            prototype=self._js_constructor_prototype(new_target,self.js_date_default_prototype)
+            return DynamicValue(Type('jsobject'),self.js_date_new(number,prototype=prototype))
         info=self._js_user_functions[target.object_id]
         if 'bound_target' in info:
             if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
             forwarded=info['bound_target'] if self._js_value(new_target)[1]==target else new_target
             return self.js_construct(info['bound_target'],list(info['bound_args'])+args,forwarded)
         if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
-        key=DynamicValue(Type('text'),Text.from_string('prototype'))
-        prototype=self.js_object_get_property_receiver(self._js_function_own_backing(new_target),key,new_target)
-        proto_kind,proto_value=self._js_value(prototype)
-        if proto_kind=='jsfunction': proto_value=self._js_function_own_backing(prototype);proto_kind='jsobject'
-        if proto_kind!='jsobject': proto_value=self.js_object_default_prototype()
+        proto_value=self._js_constructor_prototype(new_target,self.js_object_default_prototype)
         obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),proto_value))
         receiver=DynamicValue(Type('jsobject'),obj);result=self.js_call(function,receiver,args,_new_target=new_target)
         return result if self._js_value(result)[0] in ('jsobject','jsfunction') else receiver
-    def js_date_new(self, value):
+    def js_date_new(self, value, *, prototype=None):
         if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')
         number=value.to_float();timestamp=math.trunc(number) if math.isfinite(number) and abs(number)<=8640000000000000 else None
-        prototype=self.js_date_default_prototype();ref=self.js_object_new();self._js_object(ref)['date_time']=timestamp
+        if prototype is None: prototype=self.js_date_default_prototype()
+        ref=self.js_object_new();self._js_object(ref)['date_time']=timestamp
         self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype));return ref
     @staticmethod
     def _js_date_utc_fields(timestamp):
