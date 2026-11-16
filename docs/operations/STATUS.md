@@ -4420,3 +4420,5 @@ C/C++ Date.prototype now links its constructor and permits modeled string proper
 Swift source now generates modeled Date.prototype string property mutation and constructor linkage, including modeled-key tracking. A shared source passed syntax parsing only; BigInt module absence prevents type checking and execution. Symbol, enumeration and prototype replacement remain restricted or unverified.
 
 Kotlin source now generates modeled Date.prototype string property mutation and constructor linkage, with modeled-key tracking. Shared source generation succeeded; Kotlin parsing, compilation and execution remain unverified, as do Symbol, enumeration and prototype replacement semantics.
+
+C# source now generates modeled Date.prototype string property mutation and constructor linkage, with modeled-key tracking. Shared source generation succeeded; compilation, execution and Symbol/enumeration/prototype replacement behavior remain unverified locally.
