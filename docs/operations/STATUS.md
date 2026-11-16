@@ -2717,3 +2717,5 @@ Java and Go now expose the modeled `Symbol.prototype` and allow descriptor updat
 Ruby now exposes the modeled `Symbol.prototype` and allows descriptor updates to its two modeled well-known Symbol properties. Small change and deletion examples returned true. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
 
 Dart and Swift now expose the modeled `Symbol.prototype` and allow descriptor updates to its two modeled well-known Symbol properties. Small change and deletion examples returned true in both. Unknown intrinsic keys, boxed-object Symbol mutation and broad validation remain open.
+
+C/C++ now expose the modeled `Symbol.prototype` and allow descriptor updates to its two modeled well-known Symbol properties. Small change and deletion examples returned true in C; C++ compiled and AMD64 assembly generated but was not run. Unknown intrinsic keys, boxed-object Symbol mutation, try-region restrictions and broad validation remain open.
