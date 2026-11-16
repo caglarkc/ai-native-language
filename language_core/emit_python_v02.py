@@ -166,6 +166,9 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineCallableIteratorAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_callable_iterator_accessor('+v(op['object'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
+            elif kind=='jsObjectUpdateAccessorValueDescriptor':
+                attrs=[mode+'='+v(op[mode]) for mode in ('getter','setter') if op[mode] is not None]
+                lines.append(prefix+'_heap.js_object_update_accessor_value_descriptor('+v(op['object'])+', '+v(op['key'])+', enumerable='+repr(op['enumerable'])+', configurable='+repr(op['configurable'])+', '+', '.join(attrs)+')')
             elif kind=='jsObjectUpdateAccessorDescriptor':
                 attrs=[]
                 for mode in ('getter','setter'):

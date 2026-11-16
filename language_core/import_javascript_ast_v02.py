@@ -646,6 +646,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if item is None: attrs[flag]=None
                     elif item.get('type')=='Literal' and type(item.get('value')) is bool: attrs[flag]=item['value']
                     else: fail('UNSUPPORTED_FEATURE','JavaScript accessor descriptor flag')
+                accessor_fields=[fields[name] for name in ('get','set') if name in fields]
+                if any(fn.get('type')!='FunctionExpression' for fn in accessor_fields):
+                    if any(fn.get('type')=='FunctionExpression' for fn in accessor_fields): fail('UNSUPPORTED_FEATURE','mixed JavaScript accessor expressions')
+                    specs={'getter':None,'setter':None}
+                    for item in props:
+                        name=item.get('key',{}).get('name') if item.get('key',{}).get('type')=='Identifier' else item.get('key',{}).get('value')
+                        if name not in ('get','set'): continue
+                        value,vt=expression(item['value'],region,scope,depth+1);specs['getter' if name=='get' else 'setter']=dynamic_value(value,vt,region)
+                    if not property_key: key=dynamic_value(key,'text',region)
+                    region.append({'op':'jsObjectUpdateAccessorValueDescriptor','object':target,'key':key,**specs,**attrs});return target,'jsobject'
                 specs={'getter':None,'setter':None};legacy_descriptors=[]
                 for name in ('get','set'):
                     if name not in fields: continue

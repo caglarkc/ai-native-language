@@ -376,6 +376,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsObjectDefineForwardAccessor':
                 record(op,('op','object','key','mode','field'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['field'])!=Type('text') or op['mode'] not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
+            elif kind=='jsObjectUpdateAccessorValueDescriptor':
+                record(op,('op','object','key','getter','setter','enumerable','configurable'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or any(op[x] is not None and type(op[x]) is not bool for x in ('enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript accessor value descriptor')
+                if op['getter'] is None and op['setter'] is None: fail('INVALID_PROGRAM','empty accessor descriptor')
+                if any(op[x] is not None and resolve(scope,op[x])!=Type('dynamic') for x in ('getter','setter')): fail('INVALID_PROGRAM','JavaScript accessor value')
             elif kind=='jsObjectUpdateAccessorDescriptor':
                 record(op,('op','object','key','getter','setter','enumerable','configurable'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or any(op[x] is not None and type(op[x]) is not bool for x in ('enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
@@ -810,6 +815,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDefineDataDescriptor': heap.js_object_define_data_descriptor(scope[op['object']],scope[op['key']],scope[op['value']],op['writable'],op['enumerable'],op['configurable'])
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
+                elif kind=='jsObjectUpdateAccessorValueDescriptor':
+                    attrs={mode:scope[op[mode]] for mode in ('getter','setter') if op[mode] is not None}
+                    heap.js_object_update_accessor_value_descriptor(scope[op['object']],scope[op['key']],enumerable=op['enumerable'],configurable=op['configurable'],**attrs)
                 elif kind=='jsObjectUpdateAccessorDescriptor':
                     attrs={}
                     for mode in ('getter','setter'):

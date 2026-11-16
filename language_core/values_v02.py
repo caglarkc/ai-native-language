@@ -197,9 +197,16 @@ class JSReceiverCallableAccessor:
             receiver=DynamicValue(Type('jsobject'),heap.js_to_object(receiver))
         return self.callback(receiver,*args,*self.captures)
 
+@dataclass(frozen=True, eq=False)
+class JSFunctionAccessor:
+    function: DynamicValue
+    def invoke(self,heap,receiver,*args):
+        return heap.js_call(self.function,receiver,args)
+
 def _js_accessor_size(value):
     if value is None: return 0
     if isinstance(value,Text): return len(value.units)
+    if isinstance(value,JSFunctionAccessor): return 1
     if isinstance(value,(JSCallableAccessor,JSReceiverCallableAccessor)): return 1+len(value.captures)
     fail('INVALID_PROGRAM','JavaScript accessor target')
 
@@ -219,7 +226,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -497,7 +504,7 @@ class Heap:
                 self._log(('js_symbol_get',ref.object_id,symbol.symbol_id))
                 if isinstance(value,JSForwardAccessor):
                     if value.getter is None: return DynamicValue(Type('jsundefined'),None)
-                    if isinstance(value.getter,JSReceiverCallableAccessor): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
+                    if isinstance(value.getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
                     if isinstance(value.getter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         return value.getter.invoke(ref)
@@ -527,7 +534,7 @@ class Heap:
                 descriptor=candidate['symbol_properties'].get(symbol)
                 if isinstance(descriptor,JSForwardAccessor):
                     self._log(('js_symbol_set',ref.object_id,symbol.symbol_id))
-                    if isinstance(descriptor.setter,JSReceiverCallableAccessor): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
+                    if isinstance(descriptor.setter,(JSReceiverCallableAccessor,JSFunctionAccessor)): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
                     elif isinstance(descriptor.setter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         descriptor.setter.invoke(ref,value)
@@ -654,7 +661,7 @@ class Heap:
                 self._log(('js_iterator_symbol_get',ref.object_id))
                 if isinstance(value,JSForwardAccessor):
                     if value.getter is None: return DynamicValue(Type('jsundefined'),None)
-                    if isinstance(value.getter,JSReceiverCallableAccessor): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
+                    if isinstance(value.getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                     return value.getter.invoke(ref)
                 return value
@@ -681,7 +688,7 @@ class Heap:
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_iterator_symbol_set',ref.object_id))
                 if descriptor.setter is not None:
-                    if isinstance(descriptor.setter,JSReceiverCallableAccessor): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
+                    if isinstance(descriptor.setter,(JSReceiverCallableAccessor,JSFunctionAccessor)): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
                     else:
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         descriptor.setter.invoke(ref,value)
@@ -789,7 +796,7 @@ class Heap:
                 if isinstance(value,JSProtoAccessor):
                     prototype=self._js_object(ref)['prototype'];return DynamicValue(Type('jsnull'),None) if prototype is None else DynamicValue(Type('jsobject'),prototype)
                 if isinstance(value,JSForwardAccessor):
-                    if isinstance(value.getter,JSReceiverCallableAccessor): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
+                    if isinstance(value.getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return value.getter.invoke(self,DynamicValue(Type('jsobject'),ref))
                     if isinstance(value.getter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                         return value.getter.invoke(ref)
@@ -820,7 +827,7 @@ class Heap:
                 return
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_property_set',ref.object_id,key.units))
-                if isinstance(descriptor.setter,JSReceiverCallableAccessor): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
+                if isinstance(descriptor.setter,(JSReceiverCallableAccessor,JSFunctionAccessor)): descriptor.setter.invoke(self,DynamicValue(Type('jsobject'),ref),value)
                 elif isinstance(descriptor.setter,JSCallableAccessor):
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
                     descriptor.setter.invoke(ref,value)
@@ -878,7 +885,7 @@ class Heap:
                 if isinstance(value,JSForwardAccessor):
                     getter=value.getter
                     if getter is None: return DynamicValue(Type('jsundefined'),None)
-                    if isinstance(getter,JSReceiverCallableAccessor): return getter.invoke(self,receiver)
+                    if isinstance(getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return getter.invoke(self,receiver)
                     if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
                     if isinstance(getter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
@@ -898,7 +905,7 @@ class Heap:
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_property_set',ref.object_id,key.units));setter=descriptor.setter
                 if setter is None: return False
-                if isinstance(setter,JSReceiverCallableAccessor): setter.invoke(self,receiver,value);return True
+                if isinstance(setter,(JSReceiverCallableAccessor,JSFunctionAccessor)): setter.invoke(self,receiver,value);return True
                 if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
                 if isinstance(setter,JSCallableAccessor):
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
@@ -934,10 +941,24 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_function_accessor(self,value):
+        kind,ref=self._js_value(value)
+        if kind=='jsundefined': return None
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        token=('builtin',ref.name) if isinstance(ref,JSBuiltinPlaceholder) else ('user',ref.object_id)
+        accessor=self._js_function_accessors.get(token)
+        if accessor is None:
+            accessor=JSFunctionAccessor(value);self._js_function_accessors[token]=accessor
+        return accessor
+    def js_object_update_accessor_value_descriptor(self,ref,key,getter=_JS_DESCRIPTOR_ABSENT,setter=_JS_DESCRIPTOR_ABSENT,enumerable=None,configurable=None):
+        options={}
+        if getter is not _JS_DESCRIPTOR_ABSENT: options['getter']=self.js_function_accessor(getter)
+        if setter is not _JS_DESCRIPTOR_ABSENT: options['setter']=self.js_function_accessor(setter)
+        self.js_object_update_accessor_descriptor(ref,key,enumerable=enumerable,configurable=configurable,**options)
     def js_object_update_accessor_descriptor(self,ref,key,getter=_JS_DESCRIPTOR_ABSENT,setter=_JS_DESCRIPTOR_ABSENT,enumerable=None,configurable=None):
         """Atomically apply an accessor descriptor using stable accessor identities."""
         if any(x is not None and type(x) is not bool for x in (enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript accessor attributes')
-        valid=(JSCallableAccessor,JSReceiverCallableAccessor)
+        valid=(JSCallableAccessor,JSReceiverCallableAccessor,JSFunctionAccessor)
         if any(x is not _JS_DESCRIPTOR_ABSENT and x is not None and not isinstance(x,valid) for x in (getter,setter)): fail('INVALID_PROGRAM','JavaScript accessor identity')
         kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
         if kind=='text':
@@ -1033,7 +1054,7 @@ class Heap:
                 if isinstance(value,JSForwardAccessor):
                     getter=value.getter
                     if getter is None: return DynamicValue(Type('jsundefined'),None)
-                    if isinstance(getter,JSReceiverCallableAccessor): return getter.invoke(self,receiver)
+                    if isinstance(getter,(JSReceiverCallableAccessor,JSFunctionAccessor)): return getter.invoke(self,receiver)
                     if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
                     if isinstance(getter,JSCallableAccessor):
                         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
@@ -1054,7 +1075,7 @@ class Heap:
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_symbol_set',ref.object_id,raw.symbol_id));setter=descriptor.setter
                 if setter is None: return False
-                if isinstance(setter,JSReceiverCallableAccessor): setter.invoke(self,receiver,value);return True
+                if isinstance(setter,(JSReceiverCallableAccessor,JSFunctionAccessor)): setter.invoke(self,receiver,value);return True
                 if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
                 if isinstance(setter,JSCallableAccessor):
                     if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
