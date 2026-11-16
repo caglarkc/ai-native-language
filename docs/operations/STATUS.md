@@ -2761,3 +2761,5 @@ Java and Go now perform inherited Symbol.toStringTag lookup for Object.prototype
 Ruby, Dart and Swift now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, using their existing accessor path and UTF-16 tag units. Minimal direct heap examples returned [object Tag] in all three. Unmodeled function objects and intrinsic lookups still reject; full behavior remains unverified.
 
 C/C++ now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, with bounded UTF-16 output and existing accessor dispatch; AMD64 uses the C lowering. A direct C heap example passed and C++ source compiled. AMD64 execution, function-object semantics and broad verification remain open.
+
+Kotlin and C# now generate inherited Symbol.toStringTag lookup for Object.prototype.toString through their accessor paths. Representative sources generated and Python syntax checks passed; target compilation and behavior remain unverified. Function-object and unmodeled intrinsic cases still reject.
