@@ -289,7 +289,7 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
             if has_dynamic and not primitive_dynamic: continue
             for i,t in enumerate(types):
                 if t.kind=='dynamic':
-                    checks.append('  if(!dynamics) return bad;');args.append('dynamics['+str(i)+']');continue
+                    checks.append('  if(!dynamics) return bad; DynamicInput dyn'+str(i)+'=dynamics['+str(i)+']; if(dyn'+str(i)+'.kind==DYNAMIC_OWNED) { Value owned; if(!_sliceResolveValue(id,handles['+str(i)+'],&owned) || owned.tag!=11 || !owned.data.y) return bad; dyn'+str(i)+'.value=owned; }');args.append('dyn'+str(i));continue
                 if t.kind=='bigint':
                     checks.append('  if(!bigints || !bigints['+str(i)+']) return bad; { const char *s=bigints['+str(i)+']; if(*s==45) s++; size_t n=0; while(n<=4096 && s[n]) { if(s[n]<48 || s[n]>57) return bad; n++; } if(!n || n>4096) return bad; }')
                     init.append('  BigInt big'+str(i)+'; mpz_init(big'+str(i)+'.value); if(mpz_set_str(big'+str(i)+'.value,bigints['+str(i)+'],10)!=0) abort();')

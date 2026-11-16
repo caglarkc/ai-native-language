@@ -840,7 +840,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(instructions));lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
     if _primitive_project_dynamic:
-        lines.insert(1,'typedef struct DynamicInput DynamicInput; enum { DYNAMIC_BOOL=1, DYNAMIC_I32=2, DYNAMIC_F64=3, DYNAMIC_TEXT=4, DYNAMIC_JSNULL=5, DYNAMIC_JSUNDEFINED=6 };')
+        lines.insert(1,'typedef struct DynamicInput DynamicInput; enum { DYNAMIC_BOOL=1, DYNAMIC_I32=2, DYNAMIC_F64=3, DYNAMIC_TEXT=4, DYNAMIC_JSNULL=5, DYNAMIC_JSUNDEFINED=6, DYNAMIC_OWNED=7 };')
         typedef_index=next(i for i,line in enumerate(lines) if 'typedef struct { int tag; union {' in line)
         lines[typedef_index]+=' struct DynamicInput { int kind; Value value; };'
     if standalone_dynamic:
@@ -865,7 +865,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if standalone_dynamic or _primitive_project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic':
-                a=v(op['id']);fmt='  if(!((%s.kind==1 && %s.value.tag==1) || (%s.kind==2 && %s.value.tag==2) || (%s.kind==3 && %s.value.tag==9) || (%s.kind==4 && %s.value.tag==4 && %s.value.data.t && %s.value.data.t->size<=1000000 && (!%s.value.data.t->size || %s.value.data.t->units)) || ((%s.kind==5 || %s.kind==6) && %s.value.tag==0))) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }';lines.append(fmt % tuple([a]*fmt.count('%s')))
+                a=v(op['id']);fmt='  if(!((%s.kind==1 && %s.value.tag==1) || (%s.kind==2 && %s.value.tag==2) || (%s.kind==3 && %s.value.tag==9) || (%s.kind==4 && %s.value.tag==4 && %s.value.data.t && %s.value.data.t->size<=1000000 && (!%s.value.data.t->size || %s.value.data.t->units)) || ((%s.kind==5 || %s.kind==6) && %s.value.tag==0))) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }'
+                if _primitive_project_dynamic: fmt=fmt.replace('&& %s.value.tag==0)))', '&& %s.value.tag==0) || (%s.kind==7 && %s.value.tag==11 && %s.value.data.y)))',1)
+                lines.append(fmt % tuple([a]*fmt.count('%s')))
+                if _primitive_project_dynamic: lines.append('  if('+a+'.kind==7) { Dynamic *owned=ctxp->dynamics; while(owned && owned!='+a+'.value.data.y) owned=owned->next; if(!owned) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,false}; return bad; } }')
                 lines.append('  if(%s.kind==4) for(size_t i=0;i<%s.value.data.t->size;i++) if(%s.value.data.t->units[i]>65535u) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }' % (a,a,a))
     for op in inputs:
         if op['type'].kind=='ref':
@@ -910,7 +913,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         for op in inputs:
             if op['type'].kind=='dynamic':
                 a=v(op['id']);k=a+'.kind';tags=' : '.join(k+'=='+str(i)+' ? '+c_string(repr(Type(kind))) for i,kind in enumerate(('bool','i32','f64','text','jsnull','jsundefined'),1))+' : NULL'
-                lines.append('  Value _input_'+a+'='+a+'.value; if('+k+'==4) _input_'+a+'=_value_t(_new_text(ctxp,'+a+'.value.data.t->units,'+a+'.value.data.t->size)); Dynamic *_checked_'+a+'=_dynamic_box(ctxp,'+tags+',_input_'+a+');')
+                lines.append('  Value _input_'+a+'='+a+'.value; if('+k+'==4) _input_'+a+'=_value_t(_new_text(ctxp,'+a+'.value.data.t->units,'+a+'.value.data.t->size)); Dynamic *_checked_'+a+'=('+k+'==7 ? '+a+'.value.data.y : _dynamic_box(ctxp,'+tags+',_input_'+a+'));')
     if _owned_aggregate:
         roots=[v(op['id']) for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  { Obj *roots[]={'+(', '.join(roots) if roots else 'NULL')+'}; if(!_claim_owned(ctxp,roots,'+str(len(roots))+')) { Result bad={ctxp->error, _zero(), NULL, 0, NULL, false}; return bad; } }')
