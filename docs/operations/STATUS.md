@@ -4404,3 +4404,5 @@ PHP shared-project source now generates a revocable permission- and SHA-256-chec
 Lua shared-project source now generates a revocable permission- and OpenSSL-digest-checked local-time adapter for multi-argument Date construction. Source generation succeeded. Lua integer parsing, bint interoperability, OpenSSL binding, syntax and execution remain unverified because the environment is unavailable; missing dependencies explicitly reject.
 
 R shared-project source now generates a revocable permission- and OpenSSL-hash-checked local-time adapter for multi-argument Date construction, with GMP i64 checks. Source generation succeeded; R parsing, callback conversion, execution and DST behavior remain unverified locally.
+
+Rust sources now generate a revocable, permission- and sha2-checked local-time callback for multi-argument Date construction; the heap borrow is released before invocation. Single-entry source generation succeeded. The tested shared JavaScript graph still explicitly rejects callback/error combinations, and Rust compilation, callback lifetime and DST behavior remain unverified.
