@@ -4234,3 +4234,5 @@ Swift now generates the experimental dynamic Date setter bootstrap and call disp
 PHP now generates the experimental dynamic Date setter bootstrap and dispatch. Generated source passed tree-sitter syntax parsing; PHP/GMP runtime, callback and shared-context behavior could not be verified locally.
 
 Lua now generates the experimental dynamic Date setter bootstrap and call dispatch, requiring the existing bint runtime for component setters. Generated source passed tree-sitter syntax parsing; Lua runtime, callback execution, bint behavior and the local-variable limit remain unverified.
+
+R now generates the experimental dynamic Date setter bootstrap and dispatch. No R parser or runtime is available locally; generated source, GMP conversion, callbacks and shared-context behavior are unverified beyond source generation.
