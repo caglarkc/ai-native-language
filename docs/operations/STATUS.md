@@ -3576,3 +3576,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java int switch case bodies may now contain javac-validated local declarations when the shared CFG can resolve their use within the selected case. A case-local assignment example passed in P with JDK 17. Cross-case state, richer scoping, cleanup and generated target behavior remain unverified or may be rejected.
 
 - C/C++ switch cases may now contain initialized primitive local declarations when their address is not taken; a block-local case example passed in P for both source languages. Address-taken locals, nontrivial lifetime, cross-case initialization and generated target behavior remain rejected or unverified.
+
+- Swift switch source lowering additionally accepts compiler-resolved Bool literal patterns. A Bool/default example passed in P. Exhaustive true/false switches without a default can still be rejected by the structural return check; native target parity remains unverified.

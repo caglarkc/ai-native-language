@@ -179,7 +179,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                     return {'kind':'sequence','items':out}
                 if kind=='switch_stmt':
                     name='@switch_'+ident();cases=[];subject=item.get('subject_expr')
-                    if not isinstance(subject,dict) or typ(subject.get('type')) not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch selector')
+                    if not isinstance(subject,dict) or typ(subject.get('type')) not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch selector')
                     for case in item.get('cases',[]):
                         labels=case.get('case_label_items',[])
                         if case.get('_kind')!='case_stmt' or not labels or not isinstance(case.get('body'),dict): fail('UNSUPPORTED_FEATURE','Swift switch case')
@@ -188,10 +188,14 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                             if label.get('_kind')!='case_label_item' or 'where_expr' in label: fail('UNSUPPORTED_FEATURE','Swift switch guard')
                             if label.get('default') is True: condition=None
                             else:
-                                pattern=label.get('pattern',{});match=pattern.get('match_expr',{});args=match.get('args',{}).get('args',[])
-                                if pattern.get('_kind')!='pattern_expr' or match.get('_kind')!='binary_expr' or match.get('fn',{}).get('decl',{}).get('decl_usr')!='s:s2teoiySbx_xtSQRzlF' or len(args)!=2: fail('UNSUPPORTED_FEATURE','Swift switch pattern')
-                                value=args[0].get('expr',{})
-                                if value.get('_kind')!='integer_literal_expr' or value.get('type')!=subject.get('type'): fail('UNSUPPORTED_FEATURE','Swift switch literal')
+                                pattern=label.get('pattern',{})
+                                if pattern.get('_kind')=='pattern_bool' and subject.get('type')=='$sSbD' and pattern.get('value') in ('true','false'):
+                                    value={'_kind':'boolean_literal_expr','type':'$sSbD','value':pattern['value']}
+                                else:
+                                    match=pattern.get('match_expr',{});args=match.get('args',{}).get('args',[])
+                                    if pattern.get('_kind')!='pattern_expr' or match.get('_kind')!='binary_expr' or match.get('fn',{}).get('decl',{}).get('decl_usr')!='s:s2teoiySbx_xtSQRzlF' or len(args)!=2: fail('UNSUPPORTED_FEATURE','Swift switch pattern')
+                                    value=args[0].get('expr',{})
+                                    if value.get('_kind')!='integer_literal_expr' or value.get('type')!=subject.get('type'): fail('UNSUPPORTED_FEATURE','Swift switch literal')
                                 condition={'synthetic':'switchEq','name':name,'case':value}
                             cases.append({'condition':condition,'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
                     return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':subject},{'kind':'switch','cases':cases,'dropNames':[name]}]}
@@ -238,7 +242,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             def cfg_expression(node,region,local):
                 if node.get('synthetic')=='switchEq':
                     left,t=local[node['name']];right,rt=expr(node['case'],region,local)
-                    if t!=rt or t not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch case type')
+                    if t!=rt or t not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Swift switch case type')
                     value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
                 return expr(node,region,local)
             body=lower_cfg(cfg_record(fn['body']),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf) if has_loop else statement(fn['body'],scope,returns)
