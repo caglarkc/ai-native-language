@@ -1949,16 +1949,18 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     else:
                         if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
-                        if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels) or guard is not None and len(labels)!=1: fail('UNSUPPORTED_FEATURE','Rust match pattern')
+                        if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
                         if not re.fullmatch(pattern_text,pattern_head): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
                         for label in labels:
                             if guard is None and label['type']=='boolean_literal' and text(label) in ('true','false'): bool_patterns.add(text(label))
                             else: only_bool=False
-                    wrapped={'kind':'sequence','items':[convert(value,depth+1,True),{'kind':'switchExit'}]}
+                    wrapped={'kind':'sequence','items':[convert(value,depth+1,True),{'kind':'switchExit'}]};group_end=len(cases)+len(labels)-1
                     for index,label in enumerate(labels):
-                        condition=None if label is None else {'synthetic':'rustGuardOnly','guard':guard} if label=='guardOnly' else {'synthetic':'rustMatchEq','name':name,'case':label,'guard':guard}
-                        cases.append({'condition':condition,'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                        condition=None if label is None else {'synthetic':'rustGuardOnly','guard':guard} if label=='guardOnly' else {'synthetic':'rustMatchEq','name':name,'case':label,'guard':None}
+                        record={'condition':condition,'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}}
+                        if guard is not None and label!='guardOnly': record['guard']={'synthetic':'rustGuardOnly','guard':guard};record['guardGroupEnd']=group_end
+                        cases.append(record)
                 exhaustive=not default_seen and only_bool and bool_patterns=={'true','false'}
                 if not default_seen and not exhaustive: fail('UNSUPPORTED_FEATURE','Rust match exhaustiveness')
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}

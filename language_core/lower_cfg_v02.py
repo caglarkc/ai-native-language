@@ -87,14 +87,18 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                     if t!='bool': fail('INVALID_PROGRAM','Scalar switch condition')
                     other=test_blocks[position+1][0] if position+1<len(tests) else case_blocks[default][0] if default is not None else after
                     matched=None
-                    if case.get('afterMatch') is not None:
-                        matched,matched_scope=block_for(scope);matched['body'].extend(leaf(case['afterMatch'],matched_scope,depth+1))
+                    if case.get('afterMatch') is not None or case.get('guard') is not None:
+                        matched,matched_scope=block_for(scope)
+                        if case.get('afterMatch') is not None: matched['body'].extend(leaf(case['afterMatch'],matched_scope,depth+1))
                         if case.get('guard') is None: edge(matched,case_blocks[index][0],matched_scope,names)
                         else:
                             guard,gt=expression(case['guard'],matched['body'],matched_scope)
                             if gt!='bool': fail('INVALID_PROGRAM','Scalar match guard')
+                            end=case.get('guardGroupEnd',index)
+                            if type(end) is not int or end<index or end>=len(cases): fail('INVALID_PROGRAM','Scalar match guard group')
+                            following=next((test_blocks[j][0] for j in range(position+1,len(tests)) if tests[j][0]>end),case_blocks[default][0] if default is not None else after)
                             matched_args=[matched_scope[name][0] for name in names]
-                            matched['term']={'kind':'branch','condition':guard,'trueTarget':case_blocks[index][0]['id'],'trueArgs':matched_args,'falseTarget':other['id'],'falseArgs':matched_args}
+                            matched['term']={'kind':'branch','condition':guard,'trueTarget':case_blocks[index][0]['id'],'trueArgs':matched_args,'falseTarget':following['id'],'falseArgs':matched_args}
                     args=[local[name][0] for name in names]
                     current['term']={'kind':'branch','condition':condition,'trueTarget':(matched if matched is not None else case_blocks[index][0])['id'],'trueArgs':args,'falseTarget':other['id'],'falseArgs':args}
                 stack=loop_stack+[((after,names),None,None,item.get('label'),'switch' if item.get('unlabeledBreak',True) else 'match')]
