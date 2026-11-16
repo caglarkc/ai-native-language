@@ -12,7 +12,11 @@ def cfg_terminates(op, terminal):
             item=scan.pop()
             if isinstance(item,dict):
                 if item.get('op')=='cfgJump' and item.get('target') in blocks: pending.append(item['target'])
-                scan.extend(item.values())
+                # An abrupt cleanup replaces every completion from its body and
+                # handlers, including jumps to outer CFG blocks. Those earlier
+                # jumps cannot make the enclosing function fall through.
+                if item.get('op')=='try' and terminal(item['finally']): scan.append(item['finally'])
+                else: scan.extend(item.values())
             elif isinstance(item,list): scan.extend(item)
         if terminal(block['body']): continue
         term=block['term']
