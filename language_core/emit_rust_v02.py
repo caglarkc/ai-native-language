@@ -167,7 +167,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                         else: test='_matches(&_error'+uid+', &'+rust_string(name)+')' if poly else '_error'+uid+' == '+rust_string(name)
                         out.append(indent+'    '+('if' if i==0 else 'else if')+' '+test+' {');local=dict(scope)
                         if bind is not None:
-                            out.append(indent+'        let '+v(bind)+' = match &_error'+uid+' { PError::Object(value)=>value.clone(), _=>panic!("exception payload unavailable") };');local[bind]=Type('exception')
+                            out.append(indent+'        let '+v(bind)+' = match &_error'+uid+' { PError::Object(value)=>value.clone(), _=>return Err(PError::Fault("UNSUPPORTED_FEATURE: exception payload unavailable".into())) };');local[bind]=Type('exception')
                         out.append(indent+'        _pending'+uid+' = (|| {');out.extend(lower(body,local,indent+'            '));out.append(indent+'            Ok(())');out.append(indent+'        })();');out.append(indent+'    }')
                     out.append(indent+'}')
                 out.append(indent+'let _final'+uid+': Result<(),String> = (|| {');out.extend(lower(op['finally'],dict(scope),indent+'    '));out.append(indent+'    Ok(())');out.append(indent+'})();')
