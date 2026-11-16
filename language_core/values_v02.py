@@ -494,7 +494,7 @@ class Heap:
                 if receiver_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object toStringTag')
                 objref=receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
                 obj=self._js_object(objref);boxed=obj.get('boxed')
-                label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
+                label=({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
                 tag=self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag'))
                 if tag.type.kind=='text':
                     return DynamicValue(Type('text'),Text(tuple(map(ord,'[object '))+tag.value.units+(93,)))

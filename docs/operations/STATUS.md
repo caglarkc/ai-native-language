@@ -2767,3 +2767,5 @@ Kotlin and C# now generate inherited Symbol.toStringTag lookup for Object.protot
 PHP, Lua and R now generate inherited Symbol.toStringTag lookup for Object.prototype.toString through their accessor paths and retain UTF-16 units. Representative sources generated and Python syntax checks passed; target execution remains unverified. Function-object and unmodeled intrinsic cases still reject.
 
 Rust now generates inherited Symbol.toStringTag lookup for Object.prototype.toString, releasing heap borrows before invoking an accessor. Both direct builtin and function-call dispatch use the helper. Representative source generated and Python syntax checked; Rust compilation and behavior remain unverified. Function-object and unmodeled intrinsic cases still reject.
+
+Across the shared interpreter and emitters, Object.prototype.toString now treats the modeled Symbol.prototype as an ordinary object when its configurable Symbol.toStringTag property has been deleted; primitive wrappers still use their boxed type. Python and Node deletion smokes passed; most emitted targets remain unverified.
