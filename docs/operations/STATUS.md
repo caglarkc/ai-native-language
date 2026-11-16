@@ -4290,3 +4290,5 @@ PHP now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJ
 Lua now generates experimental `jsDateConstructor`/`jsConstruct` and exposes `bootstrapJSGlobalThisWithDate` for shared projects. Generated source passed tree-sitter syntax parsing; Lua runtime, bint dependency, local-variable limit and shared bootstrap/constructor behavior remain unverified.
 
 R now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate` for shared projects. Source generation succeeded, but no local R parser/runtime is available; constructor, GMP, host dispatcher and shared-realm behavior remain unverified.
+
+Rust now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrap_js_global_this_with_date`, releasing heap borrows before user callbacks. Generated source passed tree-sitter syntax parsing and a shared-project source was produced; rustc is unavailable, so type/borrow checks, constructor execution and shared bootstrap are unverified.
