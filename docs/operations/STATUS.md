@@ -3446,3 +3446,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R ortak proje dynamic array/dictionary token köprüsü, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; nested giriş/sonuç yolu oluşturuldu. R çalıştırıcısı yok, yalnız kaynak üretimi kontrol edildi; heap ortamları erişilebilir, karşıt host direnci ve döngüsel grafik/ömür davranışı doğrulanmadı.
 
 - Rust ortak proje dynamic array/dictionary için zayıf heap kimlikli handle, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; giriş/global/saklama ve çağrı-bağlı sonuç köprüsü dahil. Yalnız kaynak üretimi kontrol edildi; Rust derleyicisi yok, borrow davranışı, derleme/çalışma ve döngüsel grafik/ömür doğrulanmadı.
+
+- Rust genel dynamic global okuma/yazma için sahiplik denetimli ayrı host yöntemleri eklendi; JS global yazma yalnız JS-kind değerleri kabul eder. Yalnız kaynak üretimi kontrol edildi, derleme/çalışma doğrulanmadı.
