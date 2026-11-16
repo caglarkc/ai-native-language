@@ -782,6 +782,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsPrimitiveGetReceiver','id':function,'value':base,'key':key})
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript dynamic call arguments')
+                dynamic_literal_ids.update(id(arg) for arg in arguments if arg.get('type')=='ObjectExpression')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':base,'args':values});return result,'dynamic'
             if kind=='jsobject':
