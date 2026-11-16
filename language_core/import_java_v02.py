@@ -410,7 +410,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                     if 'label' in node: result['label']=node['label']
                     return result
                 if kind=='label':
-                    result=cfg_record(node['body'],depth+1);loop=result if result.get('kind')=='loop' else result['items'][-1]
+                    result=cfg_record(node['body'],depth+1)
+                    if not node['loop']: return {'kind':'labelBlock','label':node['label'],'body':result}
+                    loop=result if result.get('kind')=='loop' else result['items'][-1]
                     if loop.get('kind')!='loop' or loop.get('label') is not None: fail('UNSUPPORTED_FEATURE','Java nested loop label')
                     loop['label']=node['label'];return result
                 if kind=='assign': return {'kind':'local','source':node}

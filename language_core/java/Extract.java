@@ -360,6 +360,7 @@ class Extract {
       @Override public Boolean reduce(Boolean a,Boolean b) { return Boolean.TRUE.equals(a)||Boolean.TRUE.equals(b); }
       @Override public Boolean visitWhileLoop(WhileLoopTree n,Void p) { return true; }
       @Override public Boolean visitForLoop(ForLoopTree n,Void p) { return true; }
+      @Override public Boolean visitLabeledStatement(LabeledStatementTree n,Void p) { return true; }
     }.scan(tree,null);
     return Boolean.TRUE.equals(found);
   }
@@ -407,8 +408,8 @@ class Extract {
     if(t instanceof ContinueTree c) return "{\"kind\":\"continue\""+(c.getLabel()==null?"":",\"label\":"+q(c.getLabel().toString()))+"}";
     if(t instanceof LabeledStatementTree labeled) {
       StatementTree body=labeled.getStatement();
-      if(!(body instanceof WhileLoopTree) && !(body instanceof ForLoopTree)) throw new IllegalArgumentException("non-loop label");
-      return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
+      if(body instanceof LabeledStatementTree) throw new IllegalArgumentException("nested label");
+      return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
     }
     if(t instanceof IfTree branch) {
       TreePath test=new TreePath(path,branch.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");

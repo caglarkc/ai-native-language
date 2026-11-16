@@ -53,12 +53,21 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 label=item.get('label');index=len(loop_stack)-1
                 if label is not None:
                     while index>=0 and (len(loop_stack[index])<4 or loop_stack[index][3]!=label): index-=1
-                    if index<0: fail('UNRESOLVED_BINDING','Scalar loop label')
+                    if index<0: fail('UNRESOLVED_BINDING','Scalar control label')
+                else:
+                    while index>=0 and loop_stack[index][1] is None: index-=1
+                    if index<0: fail('INVALID_PROGRAM','Scalar loop control')
+                if kind=='continue' and loop_stack[index][1] is None: fail('INVALID_PROGRAM','Scalar continue label')
                 first=index if kind=='break' else index+1
                 for loop in reversed(loop_stack[first:]):
                     if len(loop)>2 and loop[2] is not None: block['body'].extend(leaf(loop[2],scope,depth+1))
                 target,names=loop_stack[index][0 if kind=='break' else 1]
                 edge(block,target,scope,names);return
+            if kind=='labelBlock':
+                names=list(scope);join,joined=block_for(scope)
+                stack=loop_stack+[((join,names),None,None,item['label'])]
+                compile_items([item['body']],block,scope,(join,names),stack,depth+1)
+                compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='if':
                 condition,t=expression(item['condition'],block['body'],scope)
                 if t!='bool': fail('INVALID_PROGRAM','Scalar condition type')

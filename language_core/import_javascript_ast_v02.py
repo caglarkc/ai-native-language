@@ -1236,7 +1236,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement'): return True
+                    if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False
@@ -1267,8 +1267,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return result
             if kind=='LabeledStatement':
                 label=item.get('label',{});body=item.get('body',{})
-                if label.get('type')!='Identifier' or body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'): fail('UNSUPPORTED_FEATURE','JavaScript non-loop label')
-                result=cfg_record(body,depth+1,handled);loop=result if result.get('kind')=='loop' else result['items'][-1]
+                if label.get('type')!='Identifier' or body.get('type')=='LabeledStatement': fail('UNSUPPORTED_FEATURE','JavaScript nested label')
+                result=cfg_record(body,depth+1,handled)
+                if body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'): return {'kind':'labelBlock','label':label['name'],'body':result}
+                loop=result if result.get('kind')=='loop' else result['items'][-1]
                 if loop.get('kind')!='loop' or loop.get('label') is not None: fail('UNSUPPORTED_FEATURE','JavaScript nested loop label')
                 loop['label']=label['name'];return result
             if kind=='TryStatement':
