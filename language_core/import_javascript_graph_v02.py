@@ -7,6 +7,8 @@ are rejected. Node/Acorn remain unbound external tooling.
 import copy
 import hashlib
 import json
+import math
+import struct
 import posixpath
 import shutil
 import subprocess
@@ -17,9 +19,11 @@ from .schema_v02 import validate
 
 
 def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collection=False):
-    fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot'}
+    fields={'format','entryModule','entry','sources','signatures'};optional={'runtimeInitialization','runtimeRoot','numberProfile'}
     if not isinstance(manifest,dict) or not fields<=set(manifest) or set(manifest)-fields-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','JavaScript graph manifest')
     if type(manifest.get('runtimeInitialization',False)) is not bool or 'runtimeRoot' in manifest and (not manifest.get('runtimeInitialization',False) or not isinstance(manifest['runtimeRoot'],str)): fail('INVALID_FORMAT','JavaScript runtime initialization')
+    number_profile=manifest.get('numberProfile','i32')
+    if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','JavaScript number profile')
     records=manifest['sources'];signatures=copy.deepcopy(manifest['signatures'])
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict) or not isinstance(signatures,dict): fail('INVALID_FORMAT','JavaScript graph sources')
     executable=node or shutil.which('node');parser=Path(__file__).parent/'javascript'/'parse_module.cjs'
@@ -48,11 +52,22 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         kind=node.get('type')
         if kind=='Literal' and node.get('value') is None and node.get('raw')=='null': return None
         if kind=='Literal' and type(node.get('value')) is bool: return node['value']
-        if kind=='Literal' and type(node.get('value')) is int and 0<=node['value']<(1<<31): return node['value']
+        if kind=='Literal' and type(node.get('value')) in (int,float):
+            value=node['value']
+            if type(value) is int and 0<=value<(1<<31) and number_profile=='i32': return value
+            try: value=float(value)
+            except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript initializer number')
+            if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
+            return value
         if kind=='Identifier' and node.get('name') in module_values[path]: return module_values[path][node['name']]
         if kind=='UnaryExpression' and node.get('operator')=='-' and node.get('argument',{}).get('type')=='Literal':
             value=node['argument'].get('value')
-            if type(value) is int and 0<value<=1<<31: return -value
+            if type(value) is int and 0<value<=1<<31 and number_profile=='i32': return -value
+            if type(value) in (int,float):
+                try: value=-float(value)
+                except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript initializer number')
+                if not math.isfinite(value): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite initializer')
+                return value
         if kind=='UnaryExpression' and node.get('operator')=='!':
             value=static_value(node['argument'],path,depth+1)
             if type(value) is not bool: fail('UNSUPPORTED_FEATURE','JavaScript initializer truthiness')
@@ -70,7 +85,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             return static_value(node['consequent'] if condition else node['alternate'],path,depth+1)
         if kind=='BinaryExpression' and node.get('operator') in ('===','!==','<','>','<=','>='):
             left=static_value(node['left'],path,depth+1);right=static_value(node['right'],path,depth+1);op=node['operator']
-            if type(left)!=type(right) or type(left) not in (bool,int) or op not in ('===','!==') and type(left) is not int: fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
+            numeric=type(left) in (int,float) and type(right) in (int,float)
+            if not numeric and (type(left)!=type(right) or type(left) is not bool or op not in ('===','!==')): fail('UNSUPPORTED_FEATURE','JavaScript initializer comparison')
             if op=='===': return left==right
             if op=='!==': return left!=right
             if op=='<': return left<right
@@ -93,11 +109,11 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 if ident.get('type')!='Identifier' or not isinstance(init,dict): fail('UNSUPPORTED_FEATURE','JavaScript global initializer')
                 name=ident['name'];key=(path,name)
                 if name in module_globals[path] or key in functions: fail('CONFLICT','JavaScript binding')
-                value=static_value(init,path);kind='dynamic' if value is None else 'bool' if type(value) is bool else 'i32'
+                value=static_value(init,path);kind='dynamic' if value is None else 'bool' if type(value) is bool else 'f64' if type(value) is float else 'i32'
                 module_values[path][name]=value
                 binding={'name':path+'::'+name,'kind':kind,'mutable':decl['kind']=='let'}
                 if kind=='dynamic': binding['objectOnly']=True
-                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsnull'} if kind=='dynamic' else value if kind=='bool' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
+                module_globals[path][name]=binding;global_vars[key]=binding;state.append({'name':binding['name'],'type':{'kind':kind},'initial':{'kind':'jsnull'} if kind=='dynamic' else value if kind=='bool' else struct.pack('>d',value).hex() if kind=='f64' else str(value),**({'constraint':'js-object-or-nullish'} if kind=='dynamic' else {})})
                 if exported: exports[path][name]=('global',key)
         else: fail('UNSUPPORTED_FEATURE','JavaScript module initialization')
     for path in names:

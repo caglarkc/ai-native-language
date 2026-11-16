@@ -43,6 +43,7 @@ def import_typescript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 item['params']=['f64' if kind=='i32' else kind for kind in item['params']]
                 if item['returns']=='i32': item['returns']='f64'
     transformed={'format':'0.1','entryModule':manifest['entryModule'],'entry':manifest['entry'],'sources':[{'path':p,'sha256':hashlib.sha256(js[p]).hexdigest()} for p in names],'signatures':signatures}
+    if number_profile=='f64': transformed['numberProfile']='f64'
     for key in ('runtimeInitialization','runtimeRoot'):
         if key in manifest: transformed[key]=manifest[key]
     result=import_javascript_graph(transformed,js,program_id=program_id,node=executable,_collection=_collection);result['sourceManifestHash']=hashlib.sha256(canonical(manifest)).hexdigest();return result

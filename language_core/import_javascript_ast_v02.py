@@ -1224,6 +1224,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if binding['kind']=='dynamic':
                             if binding.get('objectOnly') is True and t!='jsobject' and not (t=='dynamic' and nullish_literal(assignment['right'],scope)): fail('UNSUPPORTED_FEATURE','JavaScript object global assignment')
                             value=dynamic_value(value,t,region);t='dynamic'
+                        if binding['kind']=='f64' and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                         if t!=binding['kind']: fail('INVALID_PROGRAM','JavaScript global type')
                         region.append({'op':'globalStore','name':binding['name'],'type':{'kind':t},'value':value});continue
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
