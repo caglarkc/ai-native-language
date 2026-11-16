@@ -1996,7 +1996,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if kind=='block': return {'kind':'sequence','items':[convert(x,depth+1,nested) for x in parts]}
             if kind=='when_expression':
                 subjects=[part for part in parts if part['type']=='when_subject'];entries=[part for part in parts if part['type']=='when_entry']
-                if len(subjects)!=1 or len(subjects)+len(entries)!=len(parts) or len(children(subjects[0]))!=1: fail('UNSUPPORTED_FEATURE','Kotlin when subject')
+                if len(subjects)>1 or len(subjects)+len(entries)!=len(parts) or subjects and len(children(subjects[0]))!=1: fail('UNSUPPORTED_FEATURE','Kotlin when subject')
+                subject=children(subjects[0])[0] if subjects else None
                 name='@kotlin_when_'+ident();cases=[];default_seen=False;bool_patterns=set();only_bool=True
                 for entry in entries:
                     if default_seen: fail('UNSUPPORTED_FEATURE','Kotlin when default order')
@@ -2007,14 +2008,16 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if default_seen or not text(entry).lstrip().startswith('else'): fail('UNSUPPORTED_FEATURE','Kotlin when default')
                         default_seen=True;cases.append({'condition':None,'body':body});continue
                     for index,label in enumerate(labels):
-                        if label['type'] not in ('number_literal','boolean_literal','identifier') or label['type']=='identifier' and text(label) not in ('true','false'): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
+                        if subject is not None and (label['type'] not in ('number_literal','boolean_literal','identifier') or label['type']=='identifier' and text(label) not in ('true','false')): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
                         if text(label) in ('true','false'): bool_patterns.add(text(label))
                         else: only_bool=False
-                        cases.append({'condition':{'synthetic':'kotlinWhenEq','name':name,'case':label},'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
-                exhaustive=not default_seen and only_bool and bool_patterns=={'true','false'}
-                operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
+                        condition=label if subject is None else {'synthetic':'kotlinWhenEq','name':name,'case':label}
+                        cases.append({'condition':condition,'body':body if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                exhaustive=subject is not None and not default_seen and only_bool and bool_patterns=={'true','false'}
+                operation={'kind':'switch','cases':cases,'dropNames':[name] if subject is not None else [],'unlabeledBreak':False}
                 if exhaustive: operation['exhaustiveLast']=len(cases)-1
-                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'kotlinWhenInit','name':name,'value':children(subjects[0])[0],'booleanOnly':exhaustive}},operation]}
+                prefix=[] if subject is None else [{'kind':'local','source':{'synthetic':'kotlinWhenInit','name':name,'value':subject,'booleanOnly':exhaustive}}]
+                return {'kind':'sequence','items':prefix+[operation]}
             if kind=='try_expression':
                 if len(parts)!=2 or parts[0]['type']!='block' or parts[1]['type']!='finally_block': fail('UNSUPPORTED_FEATURE','Kotlin CFG catch or try form')
                 cleanup=children(parts[1])
