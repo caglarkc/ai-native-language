@@ -3102,3 +3102,4 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java source generation now includes the same modeled Function.prototype call/apply and inherited function lookup. This addition has only passed Python syntax compilation of the generator; emitted Java compilation and execution remain unverified.
 - Go source generation now includes modeled Function.prototype call/apply and inherited function lookup; the generator passed Python syntax compilation only. Generated Go compilation and execution are still unverified.
 - Ruby source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; emitted Ruby execution remains unverified.
+- Dart source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; emitted Dart compilation and execution remain unverified.
