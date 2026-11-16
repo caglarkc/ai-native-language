@@ -2589,3 +2589,5 @@ Kotlin and C# now emit atomic receiver-accessor descriptors for string/Symbol ke
 PHP now emits atomic receiver-accessor descriptors for string/Symbol keys with Boolean attribute and non-configurable transition checks. Example source generated, but PHP was unavailable; parsing and execution remain unverified. Reused getter/setter identity, other targets, and broad validation remain open.
 
 Lua and R now emit atomic receiver-accessor descriptors for string/Symbol keys with Boolean attribute and non-configurable transition checks. Example source generated, but local runtimes were unavailable; parsing and execution remain unverified. Reused getter/setter identity, Rust, and broad validation remain open.
+
+Rust now emits atomic receiver-accessor descriptors for string/Symbol keys with Boolean attribute and non-configurable transition checks. Example source generated, but rustc was unavailable; compilation, borrow checking and execution remain unverified. Try regions containing this operation explicitly reject; reused getter/setter identity and broad validation remain open.
