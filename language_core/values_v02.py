@@ -1339,8 +1339,17 @@ class Heap:
         valid=(JSCallableAccessor,JSReceiverCallableAccessor,JSFunctionAccessor)
         if any(x is not _JS_DESCRIPTOR_ABSENT and x is not None and not isinstance(x,valid) for x in (getter,setter)): fail('INVALID_PROGRAM','JavaScript accessor identity')
         kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
+        array_length=None
         if kind=='text':
-            self._js_check_wrapper_key_mutation(obj,raw);k=raw.units;old=obj['properties'].get(k)
+            if obj.get('array_exotic'):
+                index=array_index(raw.units)
+                if index is not None:
+                    length_key=Text.from_string('length'); current=obj['properties'][length_key.units]
+                    old_length=current.value if current.type.kind=='i32' else int(current.value.to_float())
+                    array_length=length_after_index_definition(old_length,index,obj['data_descriptors'][length_key.units][0])
+                    if array_length is None: raise VMThrow('javascript.TypeError')
+            else: self._js_check_wrapper_key_mutation(obj,raw)
+            k=raw.units;old=obj['properties'].get(k)
             if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
             attrs=(False,False,False) if old is None else obj['data_descriptors'].get(k,(True,k not in obj['non_enumerable'],True))
         else:
@@ -1374,11 +1383,14 @@ class Heap:
             if fresh: obj['symbol_order'].append(None if iterator else raw)
         if fresh: self._dict_key_units+=units
         self._js_accessor_units+=size-previous
+        if array_length is not None and array_length!=old_length:
+            self._js_array_ordinary_define(ref,length_key,self._js_array_number(array_length),True,False,False)
     def js_object_update_generic_descriptor(self,ref,key,enumerable,configurable):
         if any(x is not None and type(x) is not bool for x in (enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript generic descriptor')
         kind,raw=self._js_property_key_value(key);obj=self._js_object(ref)
         if kind=='text':
-            self._js_check_wrapper_key_mutation(obj,raw);k=raw.units;old=obj['properties'].get(k)
+            if not obj.get('array_exotic'): self._js_check_wrapper_key_mutation(obj,raw)
+            k=raw.units;old=obj['properties'].get(k)
             if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
             if old is None:
                 return self.js_object_define_data_descriptor(ref,raw,DynamicValue(Type('jsundefined'),None),False,False if enumerable is None else enumerable,False if configurable is None else configurable)
