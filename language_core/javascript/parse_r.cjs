@@ -7,8 +7,9 @@ process.stdin.on('end', () => {
   try {
     const source=Buffer.concat(chunks).toString('utf8');
     if (/[^\x20-\x7e\t\r\n]/.test(source)) process.exit(2);
-    const parser=new Parser(); parser.setLanguage(grammar); const tree=parser.parse(source);
+    const parser=new Parser(); parser.setLanguage(grammar); const tree=parser.parse(source,null,{bufferSize:Math.max(32768,Buffer.byteLength(source)+1)});
     if (tree.rootNode.hasError) process.exit(2);
+    if (process.argv.includes("--syntax-only")) { process.stdout.write("ok"); return; }
     let count=0;
     function encode(n,depth=0) {
       if(++count>100000 || depth>128) throw Error('limit');
