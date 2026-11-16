@@ -764,6 +764,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
         claim='try heap.claimOwned(['+', '.join(roots)+']); '
     lines.extend([ '    do { '+claim+'let result=try _execute(heap'+(' , '+values if values else '')+(', _state' if global_manifest is not None else '')+'); return Outcome(result:.success(result),events:heap.events) }', '    catch let e as VMError { return Outcome(result:.failure(e),events:heap.events) }', '    catch { fatalError("unexpected error") }', '}'])
     for i,line in enumerate(lines):
+        if 'func jsToObject(_ value:Dynamic)' in line:
+            line=line.replace('o.nonEnumerable.insert(length);', 'o.nonEnumerable.insert(length); o.dataDescriptors[length]=[false,false,false];',1)
+            line=line.replace('o.properties[key]=Dynamic('+text(repr(Type('text')))+',.text([str[i]]))', 'o.properties[key]=Dynamic('+text(repr(Type('text')))+',.text([str[i]])); o.dataDescriptors[key]=[false,true,false]',1)
         if any(marker in line for marker in ('func jsObjectSetReceiver(_ o:JSObj,_ key:[UInt16]', 'func jsObjectDelete(_ o:JSObj,_ key:[UInt16]', 'func jsObjectDefineDataDescriptor(_ o:JSObj,_ key:[UInt16]')):
             line=line.replace('try jsCheck(o);', 'try jsCheck(o); try jsGuardObjectStatic(o,key);',1)
         if 'func jsObjectDefineData(_ o:JSObj,_ key:[UInt16]' in line:
@@ -805,7 +808,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             line=line.replace(marker,setup+marker,1)
         if 'func jsCallBuiltin(_ fn:Dynamic' in line:
             marker='if f.name=="global.Reflect.apply"'
-            setup='if f.name=="global.Object.defineProperty" { let result=try jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),args); guard case .bool(true)=result.value else { throw VMError.thrown("javascript.TypeError") }; return args[0] }; if f.name=="global.Object.getOwnPropertyDescriptor" { let target=args.first ?? Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined), kind=try jsKind(target); if kind=="jsnull" || kind=="jsundefined" { throw VMError.thrown("javascript.TypeError") }; if kind != "jsobject" && kind != "jsfunction" { throw VMError.unsupported("Object.getOwnPropertyDescriptor primitive target") }; return try jsCallBuiltin(jsIntrinsicCallable("Reflect.getOwnPropertyDescriptor"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),args) }; '
+            setup='if f.name=="global.Object.defineProperty" { let result=try jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),args); guard case .bool(true)=result.value else { throw VMError.thrown("javascript.TypeError") }; return args[0] }; if f.name=="global.Object.getOwnPropertyDescriptor" { let target=args.first ?? Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined), kind=try jsKind(target); if kind=="jsnull" || kind=="jsundefined" { throw VMError.thrown("javascript.TypeError") }; var passed=args; if kind != "jsobject" && kind != "jsfunction" { passed[0]=Dynamic('+text(repr(Type('jsobject')))+',.jsobject(try jsToObject(target))) }; return try jsCallBuiltin(jsIntrinsicCallable("Reflect.getOwnPropertyDescriptor"),Dynamic('+text(repr(Type('jsundefined')))+',.jsundefined),passed) }; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
     for i,line in enumerate(lines):
