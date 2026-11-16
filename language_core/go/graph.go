@@ -45,7 +45,7 @@ func extractGraph() {
         gen,ok:=decl.(*ast.GenDecl);if !ok || gen.Tok==token.IMPORT { continue };if gen.Tok==token.TYPE { for _,spec:=range gen.Specs { ts,ok:=spec.(*ast.TypeSpec);if !ok || ts.TypeParams!=nil || ts.Assign.IsValid() { reject() };if _,ok:=ts.Type.(*ast.StructType);!ok { reject() };kind(info.Defs[ts.Name].Type()) };continue };if gen.Tok!=token.VAR { reject() }
         for _,item:=range gen.Specs {
             spec,ok:=item.(*ast.ValueSpec);if !ok || len(spec.Names)!=1 || spec.Names[0].Name=="_" || len(spec.Values)>1 { reject() }
-            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if k=="f32" { reject() };if strings.HasPrefix(k,"slice:") && !strings.HasPrefix(k,"slice:u") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
+            obj:=info.Defs[spec.Names[0]];if obj==nil { reject() }; k:=kind(obj.Type());if strings.HasPrefix(k,"slice:") && !strings.HasPrefix(k,"slice:u") || strings.HasPrefix(k,"struct:") || strings.HasPrefix(k,"ptr:") { reject() }; name:=packages[file]+"::"+spec.Names[0].Name;e.globals[obj]=name
             if strings.HasPrefix(k,"slice:u") {
                 initial:=map[string]any{"kind":"goUnsignedSliceNil"}
                 if len(spec.Values)!=0 {
@@ -61,11 +61,11 @@ func extractGraph() {
                 state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial});continue
             }
             var initial any
-            if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else if k=="f64" { initial="0000000000000000" } else { initial="0" } } else {
+            if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else if k=="f64" || k=="f32" { initial="0000000000000000" } else { initial="0" } } else {
                 v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }
-                if k=="f64" { n,_:=constant.Float64Val(v);if math.IsInf(n,0) || math.IsNaN(n) { reject() };initial=fmt.Sprintf("%016x",math.Float64bits(n)) } else if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else if strings.HasPrefix(k,"u") { n,ok:=constant.Uint64Val(v);if !ok { reject() };initial=fmt.Sprint(n) } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
+                if k=="f32" { n,_:=constant.Float32Val(v);if math.IsInf(float64(n),0) || math.IsNaN(float64(n)) { reject() };initial=fmt.Sprintf("%016x",math.Float64bits(float64(n))) } else if k=="f64" { n,_:=constant.Float64Val(v);if math.IsInf(n,0) || math.IsNaN(n) { reject() };initial=fmt.Sprintf("%016x",math.Float64bits(n)) } else if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else if strings.HasPrefix(k,"u") { n,ok:=constant.Uint64Val(v);if !ok { reject() };initial=fmt.Sprint(n) } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
             }
-            if strings.HasPrefix(k,"u") { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":"bigint"},"constraint":"unsigned:"+k,"initial":initial}) } else { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial}) }
+            if strings.HasPrefix(k,"u") { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":"bigint"},"constraint":"unsigned:"+k,"initial":initial}) } else if k=="f32" { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":"f64"},"constraint":"binary32","initial":initial}) } else { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial}) }
         }
     } } }
     initOrdinals:=map[*ast.FuncDecl]int{}

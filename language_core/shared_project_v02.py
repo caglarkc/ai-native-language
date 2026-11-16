@@ -11,7 +11,7 @@ from .runtime_v02 import evaluate
 from .values_v02 import Heap, Type
 
 def _valid_constraint(constraint, descriptor):
-    return constraint=='js-object-or-nullish' and descriptor=={'kind':'dynamic'} or constraint in ('unsigned:u8','unsigned:u16','unsigned:u32','unsigned:u64') and descriptor=={'kind':'bigint'} or constraint in ('unsigned-slice:u8','unsigned-slice:u16','unsigned-slice:u32','unsigned-slice:u64') and isinstance(descriptor,dict) and descriptor.get('kind')=='ref' and descriptor.get('nullable') is False
+    return constraint=='binary32' and descriptor=={'kind':'f64'} or constraint=='js-object-or-nullish' and descriptor=={'kind':'dynamic'} or constraint in ('unsigned:u8','unsigned:u16','unsigned:u32','unsigned:u64') and descriptor=={'kind':'bigint'} or constraint in ('unsigned-slice:u8','unsigned-slice:u16','unsigned-slice:u32','unsigned-slice:u64') and isinstance(descriptor,dict) and descriptor.get('kind')=='ref' and descriptor.get('nullable') is False
 
 
 def decode_initial_state(state):
@@ -55,6 +55,9 @@ def decode_initial_state(state):
         elif t.kind=='bool' and type(v) is bool: pass
         else: fail('UNSUPPORTED_FEATURE','stored global initializer')
         if item.get('constraint','').startswith('unsigned:') and not 0<=v<(1<<int(item['constraint'][10:])): fail('INVALID_FORMAT','unsigned global initializer')
+        if item.get('constraint')=='binary32':
+            from .values_v02 import f64_round_f32
+            if f64_round_f32(v).bits!=v.bits: fail('INVALID_FORMAT','binary32 global initializer')
         names.append(name);declarations.append({'name':name,'type':item['type'],**({'constraint':item['constraint']} if 'constraint' in item else {})});initial[name]=v
     if names!=sorted(set(names)): fail('INVALID_FORMAT','stored global ordering')
     return {'format':'0.1','globals':declarations},initial
@@ -135,6 +138,9 @@ class SharedProject:
         if self._constraints.get(name)=='js-object-or-nullish' and (not isinstance(value,DynamicValue) or value.type.kind not in ('jsobject','jsnull','jsundefined')): fail('INVALID_INPUT','JavaScript object global constraint')
         self._check_value(t,value)
         constraint=self._constraints.get(name,'')
+        if constraint=='binary32':
+            from .values_v02 import f64_round_f32
+            if f64_round_f32(value).bits!=value.bits: fail('INVALID_INPUT','binary32 global constraint')
         if constraint.startswith('unsigned:') and not 0<=value<(1<<int(constraint[10:])): fail('INVALID_INPUT','unsigned global constraint')
         if constraint.startswith('unsigned-slice:'): self.heap.claim_unsigned_slice(value,int(constraint[16:]))
     def _check_value(self,t,value):
@@ -405,7 +411,7 @@ class SharedProject:
     def globals(self): return copy.deepcopy(self._values)
 
 
-def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False,allow_unsigned_slice=False,allow_primitive_dynamic=False,allow_guarded_dynamic=False):
+def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False,allow_unsigned_slice=False,allow_primitive_dynamic=False,allow_guarded_dynamic=False,allow_binary32=False):
     """Check every P global operation against an explicit type contract."""
     if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list): fail('INVALID_FORMAT','global manifest')
     declared={}
@@ -413,7 +419,7 @@ def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_un
         if not isinstance(item,dict) or set(item) not in ({'name','type'},{'name','type','constraint'}) or not isinstance(item['name'],str) or not item['name'] or item['name'] in declared: fail('INVALID_FORMAT','global declaration')
         if 'constraint' in item:
             if not _valid_constraint(item['constraint'],item['type']): fail('INVALID_FORMAT','global constraint')
-            if not allow_constraints or item['constraint'].startswith('unsigned:') and not allow_unsigned or item['constraint'].startswith('unsigned-slice:') and not allow_unsigned_slice: fail('UNSUPPORTED_FEATURE','target global constraint')
+            if not allow_constraints or item['constraint']=='binary32' and not allow_binary32 or item['constraint'].startswith('unsigned:') and not allow_unsigned or item['constraint'].startswith('unsigned-slice:') and not allow_unsigned_slice: fail('UNSUPPORTED_FEATURE','target global constraint')
         declared[item['name']]=_type(item['type'])
     _,instructions=materialize(program)
     if any('constraint' in item for item in manifest['globals']) and any(op.get('op')=='input' and (op['type'].kind in ('jsobject','jsiterator') or op['type'].kind=='dynamic' and not (allow_primitive_dynamic or allow_guarded_dynamic)) for op in instructions): fail('UNSUPPORTED_FEATURE','constrained project raw dynamic input ABI')
