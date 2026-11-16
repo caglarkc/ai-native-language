@@ -135,27 +135,39 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
     final tag=expression(stmt.expression,vars,functions,depth+1), tagType=tag['type'];
     if(tagType!='bool' && tagType!='i64') reject();
     final name='@switch_${++localSequence}',cases=<Map<String,Object?>>[];final boolPatterns=<bool>{};var hasDefault=false;
+    List<Expression> literals(DartPattern pattern) {
+      if(pattern is LogicalOrPattern) return [...literals(pattern.leftOperand),...literals(pattern.rightOperand)];
+      if(pattern is! ConstantPattern) reject();
+      return [(pattern as ConstantPattern).expression];
+    }
+    var hasGuard=false;
     for(final member in stmt.members) {
       if(member.labels.isNotEmpty) reject();
-      Expression? test;
-      if(member is SwitchCase) { test=member.expression; }
+      final tests=<Expression>[];Map<String,Object?>? guard;
+      if(member is SwitchCase) { tests.add(member.expression); }
       else if(member is SwitchPatternCase) {
-        final guarded=member.guardedPattern;if(guarded.whenClause!=null || guarded.pattern is! ConstantPattern) reject();
-        test=(guarded.pattern as ConstantPattern).expression;
+        final guarded=member.guardedPattern;
+        tests.addAll(literals(guarded.pattern));
+        if(guarded.whenClause!=null) {
+          guard=expression(guarded.whenClause!.expression,vars,functions,depth+1);
+          if(guard['type']!='bool') reject();hasGuard=true;
+        }
       } else if(member is SwitchDefault) { hasDefault=true; } else { reject(); }
-      Map<String,Object?>? condition;
-      if(test!=null) {
-        if(test is! IntegerLiteral && test is! BooleanLiteral) reject();
-        if(test is BooleanLiteral) boolPatterns.add(test.value);
-        final value=expression(test,vars,functions,depth+1);if(value['type']!=tagType) reject();
-        condition={'kind':'binary','type':'bool','op':'eq','left':{'kind':'variable','type':tagType,'name':name},'right':value};
-      }
       final body=<Map<String,Object?>>[];for(final part in member.statements) { body.add(statement(part,vars,functions,depth+1)); }
       if(body.isNotEmpty) body.add({'kind':'break'});
-      cases.add({'condition':condition,'body':{'kind':'sequence','items':body}});
+      if(tests.isEmpty) { cases.add({'condition':null,'body':{'kind':'sequence','items':body}});continue; }
+      final groupEnd=cases.length+tests.length-1;
+      for(var i=0;i<tests.length;i++) {
+        final test=tests[i];
+        if(test is! IntegerLiteral && test is! BooleanLiteral && !(test is PrefixExpression && test.operator.lexeme=='-' && test.operand is IntegerLiteral)) reject();
+        if(guard==null && test is BooleanLiteral) boolPatterns.add(test.value);
+        final value=expression(test,vars,functions,depth+1);if(value['type']!=tagType) reject();
+        final condition={'kind':'binary','type':'bool','op':'eq','left':{'kind':'variable','type':tagType,'name':name},'right':value};
+        cases.add({'condition':condition,'body':{'kind':'sequence','items':i+1==tests.length ? body : <Object>[]},if(guard!=null) 'guard':guard,if(guard!=null) 'guardGroupEnd':groupEnd});
+      }
     }
     final operation=<String,Object?>{'kind':'switch','cases':cases,'dropNames':[name]};
-    if(tagType=='bool' && !hasDefault && boolPatterns.length==2) operation['exhaustiveLast']=cases.length-1;
+    if(tagType=='bool' && !hasDefault && !hasGuard && boolPatterns.length==2) operation['exhaustiveLast']=cases.length-1;
     return {'kind':'sequence','items':[{'kind':'local','name':name,'type':tagType,'new':true,'value':tag},operation]};
   }
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
