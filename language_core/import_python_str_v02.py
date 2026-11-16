@@ -4,6 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
+from .float_lower_v02 import bigint_to_f64
 from .bitwise_lower_v02 import bigint_shift_constant, bigint_shift_dynamic, bit_not, bigint_bit_binary
 from .codec import fail
 from .schema_v02 import validate
@@ -176,6 +177,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         return result
     def exact_float(value,kind,region):
         if kind=='f64': return value
+        if kind=='bigint': return bigint_to_f64(region,ident,value,overflow_body=exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'int too large to convert to float'))
         if kind=='bool': value=bool_as_integer(value,'i32',region);kind='i32'
         if kind!='i32': fail('UNSUPPORTED_FEATURE','Python exact float conversion')
         converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});return converted
@@ -571,7 +573,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return bigint_shift_dynamic(region,ident,value,count,'left' if isinstance(node.op,ast.LShift) else 'right',reverse_negative=False),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
-            if float_profile and (lt=='f64' and rt in ('i32','bool') or rt=='f64' and lt in ('i32','bool')):
+            if float_profile and (lt=='f64' and rt in ('i32','bool','bigint') or rt=='f64' and lt in ('i32','bool','bigint')):
                 left=exact_float(left,lt,region);right=exact_float(right,rt,region);lt=rt='f64'
             if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):
                 if lt=='bool': left=bool_as_integer(left,'bigint',region);lt='bigint'
