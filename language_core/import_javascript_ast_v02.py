@@ -495,7 +495,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         child,child_names=parse_nested_object(target,depth+1);fields.append((name,child,field_default));names.extend(child_names)
                     elif target.get('type')=='ArrayPattern':
                         child,child_names=parse_nested_array(target,depth+1)
-                        if any(not (item is None or isinstance(item,str)) or default is not None for item,_,default in child): fail('UNSUPPORTED_FEATURE','nested array within object parameter')
+                        if any(not (item is None or isinstance(item,str)) for item,_,_default in child): fail('UNSUPPORTED_FEATURE','nested array within object parameter')
                         fields.append((name,('array',child),field_default));names.extend(child_names)
                     else: fail('UNSUPPORTED_FEATURE','nested JavaScript object binding')
                 return fields,names
@@ -741,11 +741,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 nested_scope[target]=(value,'dynamic');bind[1](target,value,bind[0]);bind[0]+=1
                             elif isinstance(target,tuple):
                                 boxed,symbol,method,called,obj,iterator=(ident() for _ in range(6));region.extend([{'op':'jsToObject','id':boxed,'value':value},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed,'key':symbol,'receiver':value},{'op':'jsCall','id':called,'function':method,'receiver':value,'args':[]},{'op':'jsRequireObject','id':obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':obj}])
-                                for item,is_rest,_default in target[1]:
+                                for item,is_rest,item_default in target[1]:
                                     if is_rest:
                                         array,index0,one,cursor,finish,element,done,test,key_box,item_key,next_cursor,boxed_array=(ident() for _ in range(12));region.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}]);condition=[{'op':'jsIteratorNext','id':element,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}];body=[{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':item_key,'value':key_box},{'op':'jsObjectDefinePropertyData','object':array,'key':item_key,'value':element},{'op':'add','id':next_cursor,'left':cursor,'right':one}];region.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':body,'next':[next_cursor]},{'op':'dynamicBox','id':boxed_array,'value':array}]);nested_scope[item]=(boxed_array,'dynamic');bind[1](item,boxed_array,bind[0]);bind[0]+=1;continue
                                     element=ident();region.append({'op':'jsIteratorNext','id':element,'iterator':iterator})
-                                    if item is not None: nested_scope[item]=(element,'dynamic');bind[1](item,element,bind[0]);bind[0]+=1
+                                    if item is None: continue
+                                    if item_default is not None:
+                                        length0,index0,scratch,missing=(ident() for _ in range(4));region.extend([{'op':'const','id':length0,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic'},'length':length0},{'op':'dynamicIs','id':missing,'value':element,'type':{'kind':'jsundefined'}}]);entry,yes,no,result=(ident() for _ in range(4));default_region=[];default_scope=dict(nested_scope)
+                                        for later in names[bind[0]:]: default_scope[later]=(None,'param:tdz')
+                                        for group in param_bindings[position+1:]:
+                                            for later in group: default_scope[later]=(None,'param:tdz')
+                                        if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
+                                        replacement,kind=expression(item_default,default_region,default_scope,depth+1);replacement=dynamic_value(replacement,kind,default_region);blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':default_region,'term':{'kind':'yield','value':replacement}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':element}}];blocks.sort(key=lambda block:block['id']);saved=ident();region.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':scratch,'index':index0,'value':result}]},{'op':'arrayLoad','id':saved,'array':scratch,'index':index0}]);element=saved
+                                    nested_scope[item]=(element,'dynamic');bind[1](item,element,bind[0]);bind[0]+=1
                                 done,unfinished=(ident() for _ in range(2));region.extend([{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':unfinished,'value':done},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}])
                             else: lower_nested_object(target,value,region,nested_scope,names,bind,level+1)
                     if position in nested_objects:
