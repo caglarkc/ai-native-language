@@ -25,7 +25,12 @@ def emit_lua_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);
+            if unsigned_slice:
+                marker='local _bint=require("bint")(32768)'
+                if source.count(marker)!=1: fail('INVALID_PROGRAM','Lua shared bigint runtime layout')
+                source=source.replace(marker,'local _bint=_sealed_shared_bint',1)
+            parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -40,7 +45,7 @@ def emit_lua_project(collection):
         else: fail('UNSUPPORTED_FEATURE','Lua project global initializer')
         values.append('['+key+']='+expression)
     if unsigned_slice:
-        if len(names)!=1 or collection.get('initializers') or internal_entries or any(kind not in ('bool','i32','i64','bigint') for kinds in input_types.values() for kind in kinds): fail('UNSUPPORTED_FEATURE','Lua sealed slice project requires one entry, scalar inputs and no initializers')
+        if collection.get('initializers') or internal_entries or any(kind not in ('bool','i32','i64','bigint') for kinds in input_types.values() for kind in kinds): fail('UNSUPPORTED_FEATURE','Lua sealed slice project requires scalar inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -60,7 +65,7 @@ def emit_lua_project(collection):
         for key,public in names.items():
             suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix
             exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1)+' then error("invalid input count") end; args[args.n]=_sealed_state(args[args.n]); local ok,r=pcall('+target+'.run,table.unpack(args,1,args.n)); if not ok then error("PROJECT_EXECUTION_ERROR",0) end; return {kind=r.kind,value='+target+'.publicValue(r.value)} end')
-        return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
+        return {'source':'local _sealed_shared_bint=require("bint")(32768)\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
     def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
     classes={};class_mro={}
     for module in collection['modules']:
