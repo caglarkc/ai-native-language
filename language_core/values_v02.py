@@ -882,6 +882,55 @@ class Heap:
         self.js_object_define_data(receiver.value,key,value)
         if non_enumerable: target['non_enumerable'].add(key.units)
         return True
+    def js_object_get_property_receiver(self,ref,key,receiver):
+        kind,raw=self._js_value(key)
+        if kind=='text': return self.js_object_get_receiver(ref,raw,receiver)
+        if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript property key')
+        self._js_value(receiver);self._js_object(ref);cursor=ref
+        while cursor is not None:
+            obj=self._js_object(cursor)
+            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
+            if value is not None:
+                self._log(('js_symbol_get',ref.object_id,raw.symbol_id))
+                if isinstance(value,JSForwardAccessor):
+                    getter=value.getter
+                    if getter is None: return DynamicValue(Type('jsundefined'),None)
+                    if isinstance(getter,JSReceiverCallableAccessor): return getter.invoke(self,receiver)
+                    if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
+                    if isinstance(getter,JSCallableAccessor):
+                        if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
+                        return getter.invoke(receiver.value)
+                    return self.js_object_get(receiver.value,getter)
+                return value
+            cursor=obj['prototype']
+        self._log(('js_symbol_get',ref.object_id,raw.symbol_id));return DynamicValue(Type('jsundefined'),None)
+    def js_object_set_property_receiver(self,ref,key,value,receiver):
+        kind,raw=self._js_value(key)
+        if kind=='text': return self.js_object_set_receiver(ref,raw,value,receiver)
+        if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript property key')
+        self._check(Type('dynamic'),value);self._js_value(receiver);self._js_object(ref);cursor=ref
+        while cursor is not None:
+            obj=self._js_object(cursor)
+            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            descriptor=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
+            if isinstance(descriptor,JSForwardAccessor):
+                self._log(('js_symbol_set',ref.object_id,raw.symbol_id));setter=descriptor.setter
+                if setter is None: return False
+                if isinstance(setter,JSReceiverCallableAccessor): setter.invoke(self,receiver,value);return True
+                if receiver.type.kind!='jsobject': fail('UNSUPPORTED_FEATURE','legacy accessor primitive receiver')
+                if isinstance(setter,JSCallableAccessor):
+                    if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired callable accessor frame')
+                    setter.invoke(receiver.value,value)
+                else: self.js_object_set(receiver.value,setter,value)
+                return True
+            if descriptor is not None: break
+            cursor=obj['prototype']
+        if receiver.type.kind!='jsobject': return False
+        target=self._js_object(receiver.value)
+        existing=target['iterator_symbol'] if raw==self._js_symbol_iterator else target['symbol_properties'].get(raw)
+        if isinstance(existing,JSForwardAccessor): return False
+        self.js_object_set_symbol(receiver.value,key,value,define=True);return True
     def js_object_define_data(self,ref,key,value):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None

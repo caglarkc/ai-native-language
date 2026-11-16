@@ -626,10 +626,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 evaluated=[expression(arg,region,scope,depth+1) for arg in arguments];obj,ot=evaluated[0]
                 if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Reflect target')
                 key,kt=evaluated[1]
-                if kt in ('symbol','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect symbol key')
-                key=property_key_value(key,kt,region);receiver,rt=evaluated[-1];receiver=dynamic_value(receiver,rt,region);result=ident()
-                if method=='get': region.append({'op':'jsObjectGetReceiver','id':result,'object':obj,'key':key,'receiver':receiver});return result,'dynamic'
-                value,vt=evaluated[2];value=dynamic_value(value,vt,region);region.append({'op':'jsObjectSetReceiver','id':result,'object':obj,'key':key,'receiver':receiver,'value':value});return result,'bool'
+                property_key=kt in ('symbol','dynamic')
+                if property_key:
+                    key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
+                else: key=property_key_value(key,kt,region)
+                receiver,rt=evaluated[-1];receiver=dynamic_value(receiver,rt,region);result=ident()
+                if method=='get': region.append({'op':'jsObjectGetPropertyReceiver' if property_key else 'jsObjectGetReceiver','id':result,'object':obj,'key':key,'receiver':receiver});return result,'dynamic'
+                value,vt=evaluated[2];value=dynamic_value(value,vt,region);region.append({'op':'jsObjectSetPropertyReceiver' if property_key else 'jsObjectSetReceiver','id':result,'object':obj,'key':key,'receiver':receiver,'value':value});return result,'bool'
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign'):
                 method=prop['name'];arguments=node.get('arguments',[])
                 if method=='assign':

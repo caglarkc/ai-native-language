@@ -365,6 +365,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or op['mode'] not in ('get','set') or op['thisMode'] not in ('strict','sloppy') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript receiver accessor descriptor')
                 fn=functions[op['callee']];expected=[Type('dynamic')]+([Type('dynamic')] if op['mode']=='set' else [])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if op['mode']=='get' else 'unit'): fail('INVALID_PROGRAM','JavaScript receiver accessor signature')
+            elif kind in ('jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver'):
+                record(op,('op','id','object','key','receiver') if kind=='jsObjectGetPropertyReceiver' else ('op','id','object','key','value','receiver'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or resolve(scope,op['receiver'])!=Type('dynamic') or kind=='jsObjectSetPropertyReceiver' and resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript explicit property receiver')
+                new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGetPropertyReceiver' else 'bool')
             elif kind in ('jsObjectGetReceiver','jsObjectSetReceiver'):
                 record(op,('op','id','object','key','receiver') if kind=='jsObjectGetReceiver' else ('op','id','object','key','value','receiver'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['receiver'])!=Type('dynamic') or kind=='jsObjectSetReceiver' and resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript explicit receiver')
@@ -791,6 +795,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     elif kind=='jsObjectDefineCallableSymbolAccessor': heap.js_object_define_callable_symbol_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                     elif kind=='jsObjectDefineCallablePropertyAccessor': heap.js_object_define_callable_property_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
                     else: heap.js_object_define_callable_accessor(scope[op['object']],scope[op['key']],op['mode'],callback,tuple(scope[x] for x in op['captures']))
+                elif kind=='jsObjectGetPropertyReceiver': scope[op['id']]=heap.js_object_get_property_receiver(scope[op['object']],scope[op['key']],scope[op['receiver']])
+                elif kind=='jsObjectSetPropertyReceiver': scope[op['id']]=heap.js_object_set_property_receiver(scope[op['object']],scope[op['key']],scope[op['value']],scope[op['receiver']])
                 elif kind=='jsObjectGetReceiver': scope[op['id']]=heap.js_object_get_receiver(scope[op['object']],scope[op['key']],scope[op['receiver']])
                 elif kind=='jsObjectSetReceiver': scope[op['id']]=heap.js_object_set_receiver(scope[op['object']],scope[op['key']],scope[op['value']],scope[op['receiver']])
                 elif kind=='jsObjectDelete': scope[op['id']]=heap.js_object_delete(scope[op['object']],scope[op['key']])

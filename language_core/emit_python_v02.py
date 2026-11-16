@@ -165,6 +165,10 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineReceiverAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_receiver_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+')')
+            elif kind=='jsObjectGetPropertyReceiver':
+                scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_property_receiver('+v(op['object'])+', '+v(op['key'])+', '+v(op['receiver'])+')')
+            elif kind=='jsObjectSetPropertyReceiver':
+                scope[op['id']]=Type('bool');lines.append(prefix+v(op['id'])+' = _heap.js_object_set_property_receiver('+v(op['object'])+', '+v(op['key'])+', '+v(op['value'])+', '+v(op['receiver'])+')')
             elif kind=='jsObjectGetReceiver':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_object_get_receiver('+v(op['object'])+', '+v(op['key'])+', '+v(op['receiver'])+')')
             elif kind=='jsObjectSetReceiver':
