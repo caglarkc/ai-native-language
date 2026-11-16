@@ -4,7 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
-from .float_lower_v02 import bigint_to_f64, compare_bigint_f64
+from .float_lower_v02 import bigint_to_f64, compare_bigint_f64, f64_to_bigint_finite
 from .bitwise_lower_v02 import bigint_shift_constant, bigint_shift_dynamic, bit_not, bigint_bit_binary
 from .codec import fail
 from .schema_v02 import validate
@@ -450,6 +450,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 value,kind=expr(node.args[0],region,scope,depth+1)
                 if kind=='bool': return bool_as_integer(value,integer_profile,region),integer_profile
                 if kind==integer_profile: return value,kind
+                if kind=='f64' and integer_profile=='bigint':
+                    same=ident();nan=ident();inf=ident();neg_inf=ident();positive=ident();negative=ident();region.extend([{'op':'f64Eq','id':same,'left':value,'right':value},{'op':'not','id':nan,'value':same},{'op':'if','condition':nan,'then':exception_payload('ValueError',['Exception','BaseException'],'cannot convert float NaN to integer'),'else':[]},{'op':'f64','id':inf,'bits':'7ff0000000000000'},{'op':'f64','id':neg_inf,'bits':'fff0000000000000'},{'op':'f64Eq','id':positive,'left':value,'right':inf},{'op':'f64Eq','id':negative,'left':value,'right':neg_inf},{'op':'if','condition':positive,'then':exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'cannot convert float infinity to integer'),'else':[]},{'op':'if','condition':negative,'then':exception_payload('OverflowError',['ArithmeticError','Exception','BaseException'],'cannot convert float infinity to integer'),'else':[]}])
+                    result,_,_=f64_to_bigint_finite(region,ident,value);return result,'bigint'
                 fail('UNSUPPORTED_FEATURE','Python int conversion')
             if name=='str' and not node.args:
                 result=ident();region.append({'op':'unicode','id':result,'points':[]});return result,'unicode'
