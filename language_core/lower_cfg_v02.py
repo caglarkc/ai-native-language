@@ -110,7 +110,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
             if kind=='loop':
                 names=list(scope);header,hs=block_for(scope);body,bs=block_for(scope);post,ps=block_for(scope);after,ats=block_for(scope)
                 otherwise,else_scope=block_for(scope) if 'else' in item else (after,ats)
-                edge(block,header,scope,names)
+                edge(block,body if item.get('postTest',False) else header,scope,names)
                 test,t=expression(item['condition'],header['body'],hs)
                 if t!='bool': fail('INVALID_PROGRAM','Scalar loop condition')
                 args=[hs[n][0] for n in names]

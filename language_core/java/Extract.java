@@ -359,6 +359,7 @@ class Extract {
     Boolean found=new TreeScanner<Boolean,Void>() {
       @Override public Boolean reduce(Boolean a,Boolean b) { return Boolean.TRUE.equals(a)||Boolean.TRUE.equals(b); }
       @Override public Boolean visitWhileLoop(WhileLoopTree n,Void p) { return true; }
+      @Override public Boolean visitDoWhileLoop(DoWhileLoopTree n,Void p) { return true; }
       @Override public Boolean visitForLoop(ForLoopTree n,Void p) { return true; }
       @Override public Boolean visitLabeledStatement(LabeledStatementTree n,Void p) { return true; }
     }.scan(tree,null);
@@ -408,7 +409,7 @@ class Extract {
     if(t instanceof ContinueTree c) return "{\"kind\":\"continue\""+(c.getLabel()==null?"":",\"label\":"+q(c.getLabel().toString()))+"}";
     if(t instanceof LabeledStatementTree labeled) {
       StatementTree body=labeled.getStatement();
-      return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
+      return "{\"kind\":\"label\",\"label\":"+q(labeled.getLabel().toString())+",\"loop\":"+(body instanceof WhileLoopTree || body instanceof DoWhileLoopTree || body instanceof ForLoopTree)+",\"body\":"+cfgStatement(new TreePath(path,body),returns,depth+1)+"}";
     }
     if(t instanceof IfTree branch) {
       TreePath test=new TreePath(path,branch.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
@@ -434,6 +435,10 @@ class Extract {
     if(t instanceof WhileLoopTree loop) {
       TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
       return "{\"kind\":\"loop\",\"condition\":"+expression(test,0)+",\"body\":"+cfgStatement(new TreePath(path,loop.getStatement()),returns,depth+1)+"}";
+    }
+    if(t instanceof DoWhileLoopTree loop) {
+      TreePath test=new TreePath(path,loop.getCondition());if(!type(test).equals("boolean")) throw new IllegalArgumentException("CFG condition");
+      return "{\"kind\":\"loop\",\"postTest\":true,\"condition\":"+expression(test,0)+",\"body\":"+cfgStatement(new TreePath(path,loop.getStatement()),returns,depth+1)+"}";
     }
     if(t instanceof ForLoopTree loop) {
       StringJoiner init=new StringJoiner(",","[","]"),post=new StringJoiner(",","[","]");

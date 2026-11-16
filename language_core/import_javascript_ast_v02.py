@@ -160,7 +160,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         kind=node.get('type')
         if kind=='BlockStatement': return all(guardable_user_iterator_body(x) for x in node.get('body',[]))
         if kind=='IfStatement': return guardable_user_iterator_body(node.get('consequent',{})) and (node.get('alternate') is None or guardable_user_iterator_body(node['alternate']))
-        if kind in ('WhileStatement','ForStatement','ForOfStatement','LabeledStatement'): return guardable_user_iterator_body(node.get('body',{}))
+        if kind in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','LabeledStatement'): return guardable_user_iterator_body(node.get('body',{}))
         if kind=='TryStatement':
             pieces=[node.get('block',{})]+([node['handler']['body']] if node.get('handler') else [])+([node['finalizer']] if node.get('finalizer') else [])
             return all(guardable_user_iterator_body(part) for part in pieces)
@@ -1236,7 +1236,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('type') in ('WhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement'): return True
+                    if item.get('type') in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement','TryStatement','ThrowStatement','LabeledStatement'): return True
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
             return False
@@ -1273,7 +1273,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     labels.append(label['name']);body=body.get('body',{})
                     if len(labels)>64: fail('RESOURCE_LIMIT','JavaScript label depth')
                 result=cfg_record(body,depth+1,handled)
-                if body.get('type') not in ('WhileStatement','ForStatement','ForOfStatement'):
+                if body.get('type') not in ('WhileStatement','DoWhileStatement','ForStatement','ForOfStatement'):
                     for label in reversed(labels): result={'kind':'labelBlock','label':label,'body':result}
                     return result
                 loop=result if result.get('kind')=='loop' else result['items'][-1]
@@ -1355,7 +1355,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
                 loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if not safe_user_iterator_body(item['body']) and guardable_user_iterator_body(item['body']) else None,'completionGuardBinding':source if iterator_body_needs_completion_guard(item['body']) and guardable_user_iterator_body(item['body']) else None}
                 return {'kind':'sequence','items':[init,loop]}
-            if kind in ('WhileStatement','ForStatement'):
+            if kind in ('WhileStatement','DoWhileStatement','ForStatement'):
                 condition=item.get('test')
                 if condition is None: condition={'type':'Literal','value':True}
                 post={'kind':'sequence','items':[]};prefix=[];captured_for=[]
@@ -1393,7 +1393,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}
                 body=cfg_record(item['body'],depth+1,handled)
                 if captured_for: prefix.append({'kind':'local','synthetic':'forCloneBindings','bindings':captured_for})
-                prefix.append({'kind':'loop','condition':condition,'body':body,'post':post})
+                prefix.append({'kind':'loop','condition':condition,'body':body,'post':post,'postTest':kind=='DoWhileStatement'})
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
         if contains_loop(top):
