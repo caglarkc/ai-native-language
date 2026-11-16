@@ -24,7 +24,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     import json
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Swift address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Swift array input ABI')
@@ -627,6 +627,10 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             name=text(declaration['name']);lines.append('    do { guard let value=initial['+name+'] else { throw VMError.thrown("INVALID_GLOBAL") }; globals['+name+']=try _globalCheck(heap,'+name+',value) }')
         lines.extend(['  }', '  fileprivate func read(_ name:String) throws -> Value { guard let value=globals[name] else { throw VMError.thrown("INVALID_GLOBAL") }; heap.log("global_load",0,name); return value }', '  fileprivate func write(_ name:String,_ value:Value) throws { let v=try _globalCheck(heap,name,value); heap.log("global_store",0,name); globals[name]=v }', '}'])
     if has_cfg_jump: lines.extend(['private struct _CfgJump: Error { let target: String; let args: [Any] }','private struct _StateRef { let get: () -> Any }','private func _resolveSlot(_ value: Any) -> Any { (value as? _StateRef)?.get() ?? value }','private struct _ReturnSignal: Error { let value: Any }'])
+    if global_manifest is None:
+        tags=', '.join(text(k)+': '+text(repr(Type(k))) for k in ('bool','i32','f64','text','jsnull','jsundefined'))
+        lines.append('public func jsPrimitiveValue(_ kind:String,_ value:Value) throws -> Dynamic { let tags:[String:String]=['+tags+']; guard let tag=tags[kind] else { throw VMError.thrown("INVALID_INPUT") }; switch (kind,value) { case ("bool",.bool), ("i32",.i32), ("f64",.f64), ("jsnull",.jsnull), ("jsundefined",.jsundefined): return Dynamic(tag,value); case let ("text",.text(v?)) where v.count<=1000000: return Dynamic(tag,.text(v)); default: throw VMError.thrown("INVALID_INPUT") } }')
+        lines.append('private func _standaloneDynamic(_ heap:Heap,_ d:Dynamic) throws -> Dynamic { let kind=try heap.jsKind(d); switch (kind,d.value) { case ("bool",.bool), ("i32",.i32), ("f64",.f64), ("jsnull",.jsnull), ("jsundefined",.jsundefined), ("jsobject",.jsobject), ("jsfunction",.jsfunction), ("jssymbol",.jssymbol): return d; case let ("text",.text(v?)) where v.count<=1000000: return Dynamic(d.tag,.text(v)); default: throw VMError.thrown("INVALID_INPUT") } }')
     for fn in functions.values():
         scope={};params=[]
         for p in fn['params']: scope[p['id']]=p['type'];params.append('_ '+v(p['id'])+': '+typename(p['type']))
@@ -643,7 +647,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     lines.extend(lower(instructions,{},'        ' if has_cfg_jump else '    ',top=True,required=True))
     if has_cfg_jump: lines.extend(['        fatalError("unreachable region end")','    } catch let signal as _ReturnSignal { return signal.value as! Value }'])
     lines.append('}')
-    values=', '.join(('_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
+    values=', '.join(('_checked_'+v(op['id']) if (_project_dynamic or global_manifest is None) and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
     args=['_ '+v(op['id'])+': '+(('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('?' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])) for op in inputs]
     if global_manifest is not None: args+=['_ projectState:ProjectState']
     if effect_manifest is not None: args+=['_ effectArtifacts:[String:Data]','_ effectAdapters:[String:([Value]) throws -> Value]','_ effectPermissions:Set<String>']
@@ -670,6 +674,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);lines.append('    '+('if let '+arg+'='+arg+' { ' if op['type'].nullable else '')+'if '+arg+'.owner !== heap || '+arg+'.value.owner !== heap || '+arg+'.value.kind != '+text(op['type'].element.kind)+' { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }'+(' }' if op['type'].nullable else ''))
+    if global_manifest is None:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('    guard let _checked_'+v(op['id'])+' = try? _standaloneDynamic(heap,'+v(op['id'])+') else { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
     if _project_dynamic:
         for op in inputs:
             if op['type'].kind=='dynamic': lines.append('    guard let _checked_'+v(op['id'])+' = try? _jsHostValue(projectState,.dynamic('+v(op['id'])+')) else { return Outcome(result:.failure(.thrown("INVALID_INPUT")),events:[]) }')
