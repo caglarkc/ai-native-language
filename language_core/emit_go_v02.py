@@ -806,6 +806,12 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if global_manifest is not None: lines.append('\tpreviousGraph:=_heap.callbackGraph; _heap.callbackGraph='+go_string(graph_id)+'; defer func() { _heap.callbackGraph=previousGraph }()')
     lines.extend([ '\tdefer func() { if value := recover(); value != nil { if thrown, ok := value.(vmThrow); ok { payload:=any(thrown.kind); if thrown.payload!=nil { payload=thrown.payload }; result = Result{Kind:"throw", Value:payload, Events:_heap.events} } else { panic(value) } } }()', ('\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; if d,ok:=value.(*Dict); ok { if d==nil { value=nil } else { value=&DictionaryHandle{owner:_heap,value:d} } }; if o,ok:=value.(*Obj); ok { if o==nil { value=nil } else { value=&ObjectHandle{owner:_heap,value:o} } }; if a,ok:=value.(*Arr); ok { if a==nil { value=nil } else { value=&ArrayHandle{owner:_heap,value:a} } }; if a,ok:=value.(*Addr); ok { if a==nil { value=nil } else { value=&AddressHandle{owner:_heap,value:a} } }; return Result{Kind:"return",Value:value,Events:_heap.events}' if global_manifest is not None else '\tvalue:=_execute(_heap'+(' , '+values if values else '')+'); if d,ok:=value.(Dynamic); ok { value=&DynamicHandle{value:d} }; return Result{Kind:"return", Value:value, Events:_heap.events}'), '}'])
     for i,line in enumerate(lines):
+        if 'func (h *Heap) jsObjectHas(o *JSObj,key *Text,own bool)' in line:
+            line=line.replace('h.jsObjectCheck(o);', 'h.jsObjectCheck(o); h.jsRejectMissingObjectStatic(o,key);',1)
+        if 'func (h *Heap) jsObjectOwnPropertyDescriptor(o *JSObj,key Dynamic)' in line:
+            line=line.replace('text:=key.value.(*Text);', 'text:=key.value.(*Text); h.jsRejectMissingObjectStatic(o,text);',1)
+        if 'func (h *Heap) jsObjectOwnStringKeys(o *JSObj)' in line:
+            line=line.replace('h.jsObjectCheck(o);', 'h.jsObjectCheck(o); h.jsRejectIncompleteObjectStatics(o);',1)
         if 'func (h *Heap) jsObjectGetReceiver(' in line:
             line=line.replace('h.jsObjectCheck(o); kind:=h.jsKind(receiver);', 'h.jsObjectCheck(o); h.jsRejectMissingObjectStatic(o,key); kind:=h.jsKind(receiver);',1)
         if 'func (h *Heap) jsGetDepth(' in line:
@@ -826,6 +832,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
         lines[i]=line
     if any('func (h *Heap) jsObjectGetReceiver(' in line for line in lines):
         lines.append('func (h *Heap) jsRejectMissingObjectStatic(o *JSObj,key *Text) { fn,ok:=h.jsFunctionBackingValues[o]; if !ok { return }; builtin,ok:=fn.value.(*JSBuiltin); if !ok || builtin.name!="global.Object" { return }; if _,present:=o.properties[_jsKey(key)]; present { return }; for _,name:=range []string{"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"} { if len(key.Units)!=len(name) { continue }; match:=true; for i:=range name { if key.Units[i]!=uint16(name[i]) { match=false; break } }; if match { panic("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") } } }')
+        lines.append('func (h *Heap) jsRejectIncompleteObjectStatics(o *JSObj) { for _,name:=range []string{"assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"} { units:=make([]uint16,len(name)); for i:=range name { units[i]=uint16(name[i]) }; h.jsRejectMissingObjectStatic(o,&Text{Units:units}) } }')
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
