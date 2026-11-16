@@ -2843,3 +2843,5 @@ Java and Go now emit realm-local Object/Symbol callable identities and dynamic c
 Ruby, Dart and Swift now emit Object/Symbol intrinsic callable identity and dynamic call paths. Ruby syntax and Swift compilation passed; Dart analysis reported no errors and 18 warnings. Calls and cross-entry behavior were not executed; global bootstrap and intrinsic properties remain open.
 
 Kotlin and C# emit Object/Symbol intrinsic callable identity and dynamic call paths. Basic sources generated; local compilers were unavailable, so neither syntax nor execution was checked. Global bootstrap, constructor properties and general coercion remain open.
+
+PHP, Lua and R emit Object/Symbol intrinsic callable identity and dynamic call paths; basic sources generated. Their runtimes were unavailable, so syntax, execution and R dispatcher behavior remain unverified. Global bootstrap and constructor properties remain open.
