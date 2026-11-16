@@ -559,6 +559,7 @@ class Heap:
         if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
         if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
         if name=='StringIterator.prototype.next': return self.js_string_iterator_next(receiver)
+        if name=='Iterator.prototype.iterator': return receiver
         if name in ('Function.prototype.call','Function.prototype.apply'):
             undefined=DynamicValue(Type('jsundefined'),None)
             if self._js_value(receiver)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -732,11 +733,21 @@ class Heap:
         return self._js_array_prototype
     def js_array_iterator_prototype(self):
         if self._js_array_iterator_prototype is None:
-            ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_iterator_prototype()))
             method=JSBuiltinPlaceholder('ArrayIterator.prototype.next',self._heap_id);self._js_builtin_functions[method.name]=method
             self.js_object_define_data_descriptor(ref,Text.from_string('next'),DynamicValue(Type('jsfunction'),method),True,False,True)
             self._js_object(ref)['intrinsic']='ArrayIterator';self._js_array_iterator_prototype=ref
         return self._js_array_iterator_prototype
+    def js_iterator_prototype(self):
+        proto=getattr(self,'_js_shared_iterator_prototype',None)
+        if proto is None:
+            if self._dict_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+            proto=self.js_object_new();self.js_object_set_prototype(proto,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            symbol=self.js_symbol_iterator().value;method=JSBuiltinPlaceholder('Iterator.prototype.iterator',self._heap_id)
+            self._js_builtin_functions[method.name]=method;obj=self._js_object(proto)
+            obj['iterator_symbol']=DynamicValue(Type('jsfunction'),method);obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None)
+            obj['intrinsic']='Iterator';self._dict_key_units+=1;self._js_shared_iterator_prototype=proto
+        return proto
     def js_array_iterator_new(self,receiver):
         kind,ref=self._js_value(receiver)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
@@ -780,7 +791,7 @@ class Heap:
         if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript string iterator conversion')
         proto=getattr(self,'_js_string_iterator_prototype',None)
         if proto is None:
-            proto=self.js_object_new();self.js_object_set_prototype(proto,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            proto=self.js_object_new();self.js_object_set_prototype(proto,DynamicValue(Type('jsobject'),self.js_iterator_prototype()))
             method=JSBuiltinPlaceholder('StringIterator.prototype.next',self._heap_id);self._js_builtin_functions[method.name]=method
             self.js_object_define_data_descriptor(proto,Text.from_string('next'),DynamicValue(Type('jsfunction'),method),True,False,True)
             self._js_object(proto)['intrinsic']='StringIterator';self._js_string_iterator_prototype=proto
@@ -1045,7 +1056,7 @@ class Heap:
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String') and symbol==self._js_symbol_iterator
+            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
@@ -1088,7 +1099,7 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array','String'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol']
             if value is not None:
                 self._log(('js_iterator_symbol_get',ref.object_id))
@@ -1104,7 +1115,7 @@ class Heap:
         self._js_object(ref);cursor=ref;found=False
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') not in (None,'Array','String'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array','String','Iterator','ArrayIterator','StringIterator'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             if obj['iterator_symbol'] is not None: found=True;break
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_has_inherited',ref.object_id));return found

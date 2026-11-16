@@ -3292,3 +3292,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JavaScript/TypeScript string `for...of` now obtains Symbol.iterator with the original primitive receiver and uses the existing iterator completion/close machinery rather than directly indexing code points. One A+emoji loop returned true in P and Node; custom iterator mutation, abrupt completion and other target runs remain unverified.
 
 - JavaScript/TypeScript spread and for-of now route dynamic values through ToObject and receiver-aware Symbol.iterator lookup. P and Node each passed a string-valued object-property example; function-valued and non-iterable primitive cases, mutation, abrupt completion and other targets remain unsupported or unverified.
+
+- P and JavaScript now share an Iterator prototype whose Symbol.iterator returns its receiver; modeled Array and String iterators inherit it. A direct P identity smoke passed and P/Node string spread still returned true. Generated JavaScript identity, mutation/descriptor behavior and other targets remain unverified or explicitly unsupported.

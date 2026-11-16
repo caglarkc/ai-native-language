@@ -14,5 +14,6 @@ PRIMITIVE_PROTOTYPE_NAMES = {
     'Array': 'length constructor at concat copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with'.split(),
     'ArrayIterator': ['next'],
     'StringIterator': ['next'],
+    'Iterator': [],
 }
 PRIMITIVE_PROTOTYPE_KEYS = {kind: frozenset(tuple(map(ord, name)) for name in names) for kind, names in PRIMITIVE_PROTOTYPE_NAMES.items()}
