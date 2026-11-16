@@ -3272,3 +3272,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ array length lowering now supports object-to-number conversion with two observable conversions, re-reads length afterward and distinguishes failed shrink from conversion errors. One valueOf source example compiled and returned true in each target. Numeric-string forms outside the existing integer subset explicitly reject; reentrancy, exception combinations and full descriptors remain unverified.
 
 - Kotlin and C# array length lowering now emits object-to-number conversion twice and re-reads length afterward. Only source generation was checked; compilation, callback lifetime, reentrancy and descriptor behavior remain unverified.
+
+- PHP array length lowering emits object-to-number conversion twice and re-reads length afterward. Only source generation was checked; PHP is unavailable locally, and callback lifetime, reentrancy and descriptor behavior remain unverified.
