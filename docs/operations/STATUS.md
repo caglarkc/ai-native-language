@@ -2873,3 +2873,5 @@ Reflect.has and Reflect.deleteProperty now use dynamic realm methods and shared 
 Reflect.getPrototypeOf now resolves through the live realm method and existing prototype operation in P and all target generators; ignored extra arguments are not converted to keys. P/Node basic prototype smoke passed; Java/Go/Swift/C project sources compiled and Ruby syntax passed. Other target execution, function-object targets and broader Reflect semantics remain open.
 
 Java and Go generated project smokes also executed the Reflect.has/deleteProperty sequence and returned true after explicit realm bootstrap. This checks only that basic path; cross-target conformance and other Reflect methods remain open.
+
+Object(function) now returns the same callable identity in P and all target source runtimes, instead of attempting unsupported primitive boxing. P/Node identity smoke passed; Java/Go/Swift/C project examples compiled. Function objects still lack general own properties/prototype behavior, and other target execution remains unverified.

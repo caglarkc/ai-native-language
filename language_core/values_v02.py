@@ -485,6 +485,7 @@ class Heap:
         if name=='global.Object':
             value=args[0] if args else DynamicValue(Type('jsundefined'),None)
             value_kind,_=self._js_value(value)
+            if value_kind=='jsfunction': return value
             if value_kind in ('jsnull','jsundefined'):
                 result=self.js_object_new();prototype=self.js_object_default_prototype()
                 self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),prototype))
