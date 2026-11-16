@@ -29,6 +29,36 @@ python3 -m language_core import-javascript-graph-v02 manifest.json \
 
 Manifest `format`, `entryModule`, `entry`, `sources` ve `signatures` alanlarını içerir. `sources`, yol ve içerik SHA-256 değerini taşıyan `{ "path": "main.js", "sha256": "..." }` kayıtlarının sıralı listesidir; `signatures` her modüldeki fonksiyon adlarını parametre ve dönüş türlerine eşler. İçeriği değişmiş veya kaynak dizini dışına çıkan dosyalar reddedilir. Bu komut seçilen girişin programını üretir; çok girişli proje koleksiyonunu üretmez.
 
+Örneğin kaynak dizinindeki `main.js` dosyası `export function twice(x) { return x * 2; }` içeriyorsa şu Python kodu o dosyanın içeriğine bağlı bir manifest ve giriş listesi oluşturur (çıktı dosyalarının önceden bulunmaması gerekir):
+
+```sh
+python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+source = Path('KAYNAK_DIZINI/main.js').read_bytes()
+manifest = {'format':'0.1', 'entryModule':'main.js', 'entry':'twice',
+            'sources':[{'path':'main.js', 'sha256':hashlib.sha256(source).hexdigest()}],
+            'signatures':{'main.js':{'twice':{'params':['f64'], 'returns':'f64'}}},
+            'numberProfile':'f64'}
+for name, value in [('manifest.json', manifest),
+                    ('entries.json', [{'module':'main.js', 'name':'twice'}])]:
+    with open(name, 'x', encoding='utf-8') as output:
+        json.dump(value, output, ensure_ascii=False)
+PY
+```
+
+Birden çok giriş için `entries.json`, örneğin `[{"module":"main.js","name":"twice"}]` biçimindeki giriş listesidir. Koleksiyon ve proje çıktısı şöyle hazırlanır:
+
+```sh
+python3 -m language_core import-javascript-graph-collection-v02 manifest.json entries.json \
+  --root KAYNAK_DIZINI --output collection.json
+python3 -m language_core emit-javascript-project-v02 collection.json --output project-result.json
+```
+
+Koleksiyon yolu kaynak manifestini ve bağlanan girişleri saklar. Hangi modül davranışlarının desteklendiği sınırlıdır; üretilmiş proje sonucu kendiliğinden semantik doğrulama değildir.
+
+`project-result.json` içindeki `source` çalıştırılacak CommonJS kaynağı, `public` ise kaynak giriş adından üretilen dışa açık ada eşlemedir. Önce `newInitializedProject()` ile proje durumu oluşturulur; seçilen girişe normal P biçimli argümanların ardından bu durum verilir. `f64` örneğinde `3` girdisi `{bits: 0x4008000000000000n}`, dönen `6` ise `result.value.bits` içinde `0x4018000000000000n` olarak temsil edilir. Bazı projeler ayrıca realm kurulumuna veya etki bağlarına ihtiyaç duyar.
+
 ## Model kullanmadan uçtan uca deneme
 
 Aşağıdaki örnek yalnızca boş bir programın önüne kullanılmayan `7` sabitini ekler. Gerçek bir isteğin yerine geçmez.
@@ -92,6 +122,8 @@ python3 -m language_core javascript-proposal-request-v02 PROGRAM.json \
 ```
 
 Sağlayıcıdan `baseRevision`, `baseHash` ve bunlara ek olarak tam bir `program`, sıralı bir `edits` listesi veya boş olmayan bir `unsupported` açıklaması içeren JSON nesnesi beklenir. Tam program, eski `programId` ve `revision` değerlerini korumalı ve geçerli P/0.2 olmalıdır. Birden fazla düzenlemede her `expectedHash`, ilgili düzenlemeden hemen önceki hedefi doğrular; sonraki düzenlemeler öncekilerin sonucunu görür. `unsupported` yanıtı işlem yapılmadan açıkça reddedilir. Üretilen yanıtı `review-javascript-proposal-v02` ile inceleyin ve yalnız incelendikten sonra `accept-javascript-review-v02` çağırın. Sağlayıcının gerçek modeli ve P/0.2 yeteneği ayrıca doğrulanmalıdır.
+
+İstek, modele temel girdi, tamsayı sabiti, aritmetik ve dönüş işlemleri için kısa P biçimi örnekleri de verir. Bu liste dilin tamamı değildir; bu ipuçlarının bir modelin geçerli veya doğru öneri üreteceğini gösterdiği henüz sınanmadı.
 
 Python kullanan entegrasyonlar `request_javascript_proposal(program, request, provider, transaction_id)` çağırabilir. `provider`, bir istek nesnesi alıp yanıt nesnesi döndüren çağrılabilir bir nesnedir. Sağlayıcı bir kez çağrılır; otomatik yeniden deneme veya kabul yoktur. Tam programın sağlayıcıya verildiğini dikkate alın.
 

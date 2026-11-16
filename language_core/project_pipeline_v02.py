@@ -173,6 +173,12 @@ def javascript_edit_provider_request(program, request):
               'later edits see earlier edits. Root edits target programId and hash the entire current program. '
               'Preserve unrelated behavior and use valid P/0.2 instructions and nonzero unique 32-digit lowercase hexadecimal IDs. '
               'Do not return JavaScript or Markdown. If unsupported, use unsupported with a nonempty explanation; do not guess.'),
+            'operationHints':{'scope':'Partial reference only; unsupported or unknown operations must not be guessed. IDs are unique across the program and references must already be in scope.',
+              'input':{'shape':{'op':'input','id':'ID','type':{'kind':'i32'}},'meaning':'Top-level input in declaration order.'},
+              'integerConstant':{'shape':{'op':'const','id':'ID','type':{'kind':'i32'},'value':'7'},'meaning':'i32 and i64 constants use decimal strings.'},
+              'integerBinary':{'shape':{'op':'add','id':'ID','left':'LEFT_ID','right':'RIGHT_ID'},'meaning':'add, sub and mul require matching integer operands; the result has the same type.'},
+              'return':{'shape':{'op':'return','value':'VALUE_ID'},'meaning':'Return the referenced value; no id is assigned to this instruction.'},
+              'returnUnit':{'shape':{'op':'returnUnit'},'meaning':'Return without a value.'}},
             'editKinds':{'replaceProgram':'target programId; payload {program}; must be the only edit',
               'insertRootInstruction':'target programId; payload {index,instruction}', 'replaceRootInstruction':'target programId; payload {index,instruction}',
               'deleteRootInstruction':'target programId; payload {index}', 'replaceClass':'target class id; payload {class}',

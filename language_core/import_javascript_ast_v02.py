@@ -120,14 +120,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if value.get('type')=='ClassDeclaration':
                 name=value.get('id',{}).get('name')
                 if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','anonymous JavaScript class declaration')
-                pending=[value.get('body'),value.get('superClass')]
-                while pending:
-                    item=pending.pop()
-                    if isinstance(item,dict):
-                        if item.get('type')=='Identifier' and item.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript class self binding')
-                        pending.extend(item.values())
-                    elif isinstance(item,list): pending.extend(item)
-                initializer=dict(value,type='ClassExpression',id=None,_classDeclaration=True,_inferredName=name)
+                initializer=dict(value,type='ClassExpression',id=None,_classDeclaration=True,_inferredName=name,_classSelfName=name)
                 value.clear();value.update({'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':initializer}]})
             for child in list(value.values()): normalize_classes(child)
     normalize_classes(tree.get('body',[]))
@@ -458,9 +451,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
     class_field_frames={}
+    def emit_private_member(receiver,private_key,spec,region,field_scope):
+        token=field_scope[private_key][0]
+        if spec['_privateKind']=='method':
+            zero,value=(ident() for _ in range(2));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':field_scope[spec['method']][0],'index':zero},{'op':'jsPrivateDefine','object':receiver,'name':token,'value':value,'kind':'method'}])
+        else:
+            zero,getter,setter=(ident() for _ in range(3));region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
+            for mode,output in (('get',getter),('set',setter)):
+                cell=spec.get(mode)
+                if cell is None: region.append({'op':'jsUndefined','id':output})
+                else: region.append({'op':'arrayLoad','id':output,'array':field_scope[cell][0],'index':zero})
+            region.append({'op':'jsPrivateAccessorDefine','object':receiver,'name':token,'getter':getter,'setter':setter})
     def emit_instance_fields(fields,region,field_scope,depth):
         for name,initializer,private_key in fields:
             receiver=ident();region.append({'op':'jsClassThis','id':receiver})
+            if isinstance(initializer,dict) and initializer.get('_privateKind'):
+                emit_private_member(receiver,private_key,initializer,region,field_scope);continue
             if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
             else: value,kind=expression(initializer,region,field_scope,depth+1);value=dynamic_value(value,kind,region)
             if private_key is not None:
@@ -542,15 +548,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
         if k=='ClassExpression':
-            if node.get('id') is not None: fail('UNSUPPORTED_FEATURE','named JavaScript class expression binding')
+            self_name=node.get('_classSelfName') or (node.get('id') or {}).get('name')
+            if self_name is not None and not isinstance(self_name,str): fail('INVALID_FORMAT','JavaScript class name')
             elements=node.get('body',{}).get('body',[])
             if not isinstance(elements,list) or len(elements)>256: fail('RESOURCE_LIMIT','JavaScript class size')
-            constructors=[];methods=[];instance_fields=[];static_fields=[];private_names=set()
+            constructors=[];methods=[];instance_fields=[];static_fields=[];private_names=set();private_methods={}
             for element in elements:
                 key=element.get('key',{});name=key.get('name') if key.get('type')=='Identifier' and not element.get('computed') else key.get('value') if key.get('type')=='Literal' and isinstance(key.get('value'),str) and not element.get('computed') else None
                 private_key=('@private:'+key['name']) if key.get('type')=='PrivateIdentifier' and isinstance(key.get('name'),str) else None
                 if element.get('type')=='PropertyDefinition' and private_key is not None:
-                    if element.get('static') or element.get('computed') or private_key in private_names: fail('UNSUPPORTED_FEATURE','JavaScript private class field form')
+                    if element.get('computed') or private_key in private_names: fail('UNSUPPORTED_FEATURE','JavaScript private class field form')
                     initializer=element.get('value');pending=[initializer]
                     while pending:
                         part=pending.pop()
@@ -558,7 +565,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if part.get('type') in ('Super','MetaProperty','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript class field initializer scope')
                             pending.extend(part.values())
                         elif isinstance(part,list): pending.extend(part)
-                    private_names.add(private_key);instance_fields.append((key['name'],initializer,private_key));continue
+                    private_names.add(private_key)
+                    if element.get('static'): static_fields.append((key['name'],initializer,private_key))
+                    else: instance_fields.append((key['name'],initializer,private_key))
+                    continue
                 if element.get('type')=='PropertyDefinition' and isinstance(name,str):
                     initializer=element.get('value');pending=[initializer]
                     while pending:
@@ -567,16 +577,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if part.get('type') in ('Super','MetaProperty','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript class field initializer scope')
                             pending.extend(part.values())
                         elif isinstance(part,list): pending.extend(part)
-                    if element.get('static'): static_fields.append((name,initializer))
+                    if element.get('static'): static_fields.append((name,initializer,None))
                     else: instance_fields.append((name,initializer,None))
                     continue
+                if element.get('type')=='MethodDefinition' and private_key is not None:
+                    kind=element.get('kind');is_static=bool(element.get('static'))
+                    if kind not in ('method','get','set') or element.get('computed') or element.get('value',{}).get('async') or element.get('value',{}).get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript private method form')
+                    previous=private_methods.get(private_key)
+                    if previous is None:
+                        if private_key in private_names: fail('INVALID_PROGRAM','duplicate JavaScript private name')
+                        private_names.add(private_key);previous={'static':is_static,'kind':'method' if kind=='method' else 'accessor','methods':{}};private_methods[private_key]=previous
+                    if previous['static']!=is_static or (previous['kind']=='method')!=(kind=='method') or kind in previous['methods']: fail('INVALID_PROGRAM','duplicate JavaScript private method')
+                    previous['methods'][kind]=element['value'];continue
                 if element.get('type')!='MethodDefinition' or not isinstance(name,str) or element.get('kind') not in ('constructor','method','get','set') or element.get('value',{}).get('async') or element.get('value',{}).get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript class element')
                 if element['kind']=='constructor': constructors.append((name,element['value']))
                 else: methods.append((name,element['value'],bool(element.get('static')),element['kind']))
             if len(constructors)>1: fail('INVALID_PROGRAM','JavaScript class constructor')
-            derived=node.get('superClass') is not None
+            derived=node.get('superClass') is not None;class_scope=dict(scope);old_self=None;self_cell=None
+            if self_name is not None:
+                old_self=mutable.get(self_name);mutable[self_name]=False;length,index,self_cell,flag,boxed=(ident() for _ in range(5));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length},{'op':'const','id':flag,'type':{'kind':'bool'},'value':False},{'op':'dynamicBox','id':boxed,'value':flag},{'op':'arrayStore','array':self_cell,'index':index,'value':boxed}]);class_scope[self_name]=(self_cell,'cell:tdz-const')
             if derived:
-                base,base_kind=expression(node['superClass'],region,scope,depth+1);base=dynamic_value(base,base_kind,region)
+                base,base_kind=expression(node['superClass'],region,class_scope,depth+1);base=dynamic_value(base,base_kind,region)
             else: base=ident();region.append({'op':'jsUndefined','id':base})
             if constructors: ctor=copy.deepcopy(constructors[0][1])
             elif derived: ctor={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':[{'type':'ExpressionStatement','expression':{'type':'CallExpression','callee':{'type':'Super'},'arguments':[],'_forwardSuper':True}}]},'async':False,'generator':False}
@@ -599,13 +620,23 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if part.get('type')=='Identifier' and part.get('name') in parameter_names: fail('UNSUPPORTED_FEATURE','JavaScript class field constructor parameter scope')
                         pending.extend(part.values())
                     elif isinstance(part,list): pending.extend(part)
-            class_scope=dict(scope);old_private={}
+            old_private={}
             for private_key in sorted(private_names):
                 token=ident();region.append({'op':'jsPrivateName','id':token});class_scope[private_key]=(token,'jsprivate');old_private[private_key]=mutable.get(private_key);mutable[private_key]=False
-            ctor['_classConstructor']=True;ctor['_classDerived']=derived;ctor['_classFields']=instance_fields;ctor['_inferredName']=node.get('_inferredName','')
+            private_specs={}
+            for private_key,entry in private_methods.items():
+                spec={'_privateKind':entry['kind']}
+                for mode in entry['methods']:
+                    cell_key='@privatefn:'+private_key+':'+mode;length,cell=(ident() for _ in range(2));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length}]);class_scope[cell_key]=(cell,'cell:dynamic');old_private[cell_key]=mutable.get(cell_key);mutable[cell_key]=False;spec[mode]=cell_key
+                private_specs[private_key]=spec
+            method_fields=[(key,None,key) for key,entry in private_methods.items() if not entry['static']]
+            method_fields=[(name,private_specs[key],key) for name,_,key in method_fields]
+            ctor['_classConstructor']=True;ctor['_classDerived']=derived;ctor['_classFields']=method_fields+instance_fields;ctor['_inferredName']=node.get('_displayName') or self_name or node.get('_inferredName','')
             constructor,constructor_kind=expression(ctor,region,class_scope,depth+1)
             if constructor_kind!='dynamic': fail('INVALID_PROGRAM','JavaScript class constructor')
             result=ident();region.append({'op':'jsClassNew','id':result,'constructor':constructor,'base':base})
+            if self_cell is not None:
+                zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':self_cell,'index':zero,'value':result},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':self_cell,'index':one,'value':boxed}])
             if methods:
                 prototype_key,key_box,prototype_value,prototype,static_home=(ident() for _ in range(5));region.extend([{'op':'text','id':prototype_key,'units':list(map(ord,'prototype'))},{'op':'dynamicBox','id':key_box,'value':prototype_key},{'op':'jsFunctionOwnGet','id':prototype_value,'function':result,'key':key_box},{'op':'dynamicUnbox','id':prototype,'value':prototype_value,'type':{'kind':'jsobject'}},{'op':'jsPropertyBase','id':static_home,'value':result}])
                 for name,method,is_static,method_kind in methods:
@@ -620,13 +651,33 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if method_kind in ('get','set'):
                         dynamic_key=ident();region.extend([{'op':'dynamicBox','id':dynamic_key,'value':key},{'op':'jsObjectUpdateAccessorValueDescriptor','object':home,'key':dynamic_key,'getter':fn if method_kind=='get' else None,'setter':fn if method_kind=='set' else None,'enumerable':False,'configurable':True}])
                     else: region.append({'op':'jsObjectDefineDataDescriptor','object':home,'key':key,'value':fn,'writable':True,'enumerable':False,'configurable':True})
+            if private_methods:
+                private_home_key,private_home_box,private_home_value,private_home,private_static_home=(ident() for _ in range(5));region.extend([{'op':'text','id':private_home_key,'units':list(map(ord,'prototype'))},{'op':'dynamicBox','id':private_home_box,'value':private_home_key},{'op':'jsFunctionOwnGet','id':private_home_value,'function':result,'key':private_home_box},{'op':'dynamicUnbox','id':private_home,'value':private_home_value,'type':{'kind':'jsobject'}},{'op':'jsPropertyBase','id':private_static_home,'value':result}])
+                for private_key,entry in private_methods.items():
+                    home=private_static_home if entry['static'] else private_home
+                    for mode,method in entry['methods'].items():
+                        method=copy.deepcopy(method);method['_classMethod']=True;method['_inferredName']=('get ' if mode=='get' else 'set ' if mode=='set' else '')+'#'+private_key.split(':',1)[1];method_scope=dict(class_scope);method_scope['@home']=(home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                        try: fn,kind=expression(method,region,method_scope,depth+1)
+                        finally:
+                            if old_home is None: mutable.pop('@home',None)
+                            else: mutable['@home']=old_home
+                        if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript private method')
+                        zero=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':class_scope[private_specs[private_key][mode]][0],'index':zero,'value':fn}])
+                    if entry['static']: emit_private_member(result,private_key,private_specs[private_key],region,class_scope)
             if static_fields:
-                static_home=ident();region.append({'op':'jsPropertyBase','id':static_home,'value':result});static_scope=dict(scope);static_scope['@this']=(result,'dynamic')
-                for name,initializer in static_fields:
+                static_home=ident();region.append({'op':'jsPropertyBase','id':static_home,'value':result});static_scope=dict(class_scope);static_scope['@this']=(result,'dynamic')
+                for name,initializer,private_key in static_fields:
+                    if private_key is not None:
+                        if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
+                        else: value,kind=expression(initializer,region,static_scope,depth+1);value=dynamic_value(value,kind,region)
+                        region.append({'op':'jsPrivateDefine','object':result,'name':class_scope[private_key][0],'value':value,'kind':'field'});continue
                     raw=name.encode('utf-16-le','surrogatepass');key,key_box=(ident() for _ in range(2));region.extend([{'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_box,'value':key}])
                     if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
                     else: value,kind=expression(initializer,region,static_scope,depth+1);value=dynamic_value(value,kind,region)
                     region.append({'op':'jsObjectDefinePropertyData','object':static_home,'key':key_box,'value':value})
+            if self_name is not None:
+                if old_self is None: mutable.pop(self_name,None)
+                else: mutable[self_name]=old_self
             for private_key,previous in old_private.items():
                 if previous is None: mutable.pop(private_key,None)
                 else: mutable[private_key]=previous
@@ -1081,6 +1132,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if scope['@this'][1].startswith('class:'):
                 value=ident();region.append({'op':'jsClassThis','id':value});return value,'dynamic'
             return scope['@this']
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression' and node['callee'].get('property',{}).get('type')=='PrivateIdentifier':
+            member=node['callee'];private_key='@private:'+member['property']['name']
+            if private_key not in scope or node.get('optional') or member.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private call context')
+            receiver,receiver_kind=expression(member['object'],region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region);function=ident();region.append({'op':'jsPrivateGet','id':function,'object':receiver,'name':scope[private_key][0]});args=[]
+            for arg in node.get('arguments',[]):
+                if arg.get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript private call spread')
+                value,kind=expression(arg,region,scope,depth+1);args.append(dynamic_value(value,kind,region))
+            out=ident();region.append({'op':'jsCall','id':out,'function':function,'receiver':receiver,'args':args});return out,'dynamic'
         if k=='MemberExpression' and node.get('property',{}).get('type')=='PrivateIdentifier':
             private_key='@private:'+node['property']['name']
             if private_key not in scope or node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private property context')

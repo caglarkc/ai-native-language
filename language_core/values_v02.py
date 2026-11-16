@@ -596,7 +596,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Array', 'Array.isArray', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -769,7 +769,7 @@ class Heap:
         function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
         info=self._js_user_functions[function.value.object_id]
         info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
-        info['constructible']=raw.name in ('global.Object','global.Date','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,parent)
         self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
@@ -836,6 +836,10 @@ class Heap:
             metadata.update({'Date.prototype.'+name:('[Symbol.toPrimitive]' if name=='toPrimitive' else name,arity) for name,arity in DATE_METHOD_ARITY.items()})
             metadata.update({'global.Date.parse':('parse',1),'global.Date.UTC':('UTC',7),'global.Date.now':('now',0)})
             metadata['Function.prototype.hasInstance']=('[Symbol.hasInstance]',1)
+            metadata['global.Array.isArray']=('isArray',1)
+            metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
+            metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
+            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1)
             metadata['Error.prototype.toString']=('toString',0)
             metadata['global.Symbol.for']=('for',1); metadata['global.Symbol.keyFor']=('keyFor',1)
             metadata['global.Object.defineProperty']=('defineProperty',3)
@@ -848,7 +852,9 @@ class Heap:
             metadata['global.Object.assign']=('assign',2)
             metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
-            if raw.name in ('global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'):
+            if raw.name=='global.Array':
+                self.js_array_constructor();backing=self._js_function_backings.get(raw)
+            elif raw.name in ('global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'):
                 self.js_error_constructor(raw.name[7:]);backing=self._js_function_backings.get(raw)
             elif raw.name=='global.Date':
                 self.js_date_constructor();backing=self._js_function_backings.get(raw)
@@ -874,6 +880,8 @@ class Heap:
             fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
         if obj.get('symbol_static_pending') and key.units not in obj['properties'] and any(key.units==tuple(map(ord,name)) for name in self._JS_SYMBOL_UNMODELED_STATIC_NAMES):
             fail('UNSUPPORTED_FEATURE','JavaScript Symbol static intrinsic not modeled')
+        if obj.get('array_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('from','fromAsync','of')}:
+            fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
@@ -1034,6 +1042,10 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
+        if name=='global.Array': return self.js_array_construct(args,function)
+        if name=='global.Array.isArray':
+            value=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(value)
+            return DynamicValue(Type('bool'),kind=='jsobject' and bool(self._js_object(raw).get('array_exotic')))
         if name in ('global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'):
             return self.js_error_construct(name[7:],args,function)
         if name=='Error.prototype.toString':
@@ -1140,6 +1152,70 @@ class Heap:
             result=self._js_date_utc_fields(timestamp)[offsets[method]]
             return DynamicValue(Type('i32'),result-1 if method=='getUTCMonth' else result)
 
+        if name in ('Array.prototype.indexOf','Array.prototype.lastIndexOf'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            if length==0: return DynamicValue(Type('i32'),-1)
+            reverse=name=='Array.prototype.lastIndexOf'
+            if len(args)>1:
+                number=self.js_to_number(args[1]).to_float()
+                index=0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
+            else: index=length-1 if reverse else 0
+            index=(min(index,length-1) if index>=0 else length+index) if reverse else (max(length+index,0) if index<0 else index)
+            needle=args[0] if args else DynamicValue(Type('jsundefined'),None)
+            while 0<=index<length:
+                item_key=key(str(index))
+                if self.js_object_has_property(ref,item_key) and self.js_strict_equal(self.js_object_get_property_receiver(ref,item_key,this),needle): return DynamicValue(Type('i32'),index)
+                index+=-1 if reverse else 1
+            return DynamicValue(Type('i32'),-1)
+        if name in ('Array.prototype.at','Array.prototype.includes'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            if name=='Array.prototype.includes' and length==0: return DynamicValue(Type('bool'),False)
+            undefined=DynamicValue(Type('jsundefined'),None);index_arg=(args[0] if args else undefined) if name=='Array.prototype.at' else (args[1] if len(args)>1 else undefined)
+            number=self.js_to_number(index_arg).to_float()
+            index=0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
+            if name=='Array.prototype.at':
+                index=index if index>=0 else length+index
+                if index<0 or index>=length: return undefined
+                return self.js_object_get_property_receiver(ref,key(str(index)),this)
+            if index==float('inf'): return DynamicValue(Type('bool'),False)
+            index=max(length+index,0) if index<0 else index
+            needle=args[0] if args else undefined;needle_kind,needle_raw=self._js_value(needle)
+            while index<length:
+                value=self.js_object_get_property_receiver(ref,key(str(index)),this);kind,raw=self._js_value(value)
+                both_nan=kind=='f64' and needle_kind=='f64' and math.isnan(raw.to_float()) and math.isnan(needle_raw.to_float())
+                if both_nan or self.js_strict_equal(value,needle): return DynamicValue(Type('bool'),True)
+                index+=1
+            return DynamicValue(Type('bool'),False)
+        if name in ('Array.prototype.push','Array.prototype.pop'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text: DynamicValue(Type('text'),Text.from_string(text))
+            length_key=key('length');length=self._js_argument_length(self.js_object_get_property_receiver(ref,length_key,this))
+            if length>1000000 or name=='Array.prototype.push' and length+len(args)>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            if name=='Array.prototype.push':
+                for index,value in enumerate(args):
+                    if not self.js_object_set_property_receiver(ref,key(str(length+index)),value,this): raise VMThrow('javascript.TypeError')
+                result=length+len(args)
+                if not self.js_object_set_property_receiver(ref,length_key,self._js_array_number(result),this): raise VMThrow('javascript.TypeError')
+                return self._js_array_number(result)
+            if length==0:
+                if not self.js_object_set_property_receiver(ref,length_key,self._js_array_number(0),this): raise VMThrow('javascript.TypeError')
+                return DynamicValue(Type('jsundefined'),None)
+            last=key(str(length-1));value=self.js_object_get_property_receiver(ref,last,this)
+            if not self.js_object_delete_property(ref,last): raise VMThrow('javascript.TypeError')
+            if not self.js_object_set_property_receiver(ref,length_key,self._js_array_number(length-1),this): raise VMThrow('javascript.TypeError')
+            return value
         if name in ('Array.prototype.values','Array.prototype.keys','Array.prototype.entries'): return self.js_array_iterator_new(receiver,name.rsplit('.',1)[1])
         if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
         if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
@@ -1745,7 +1821,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('global.Date','global.Object','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
+            if target.name in ('global.Date','global.Object','global.Array','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
     def _js_constructor_prototype(self,new_target,default):
@@ -1760,6 +1836,7 @@ class Heap:
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='global.Array': return self.js_array_construct(args,new_target)
             if target.name in ('global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'):
                 return self.js_error_construct(target.name[7:],args,new_target)
             if target.name=='global.Object':
@@ -1829,12 +1906,35 @@ class Heap:
         return year,month,day,(days+4)%7,hour,minute,second,millisecond
     def _js_array_number(self,length):
         return DynamicValue(Type('i32'),length) if length < (1<<31) else DynamicValue(Type('f64'),Float64.from_float(float(length)))
+    def js_array_constructor(self):
+        function=self.js_intrinsic_callable('Array');raw=function.value
+        if raw in self._js_function_backings: return function
+        prototype=self.js_array_default_prototype()
+        backing=self.js_object_new();self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,self.js_function_default_prototype())
+        self._js_object(backing)['array_static_pending']=True
+        for key,value,writable,configurable in (('name',DynamicValue(Type('text'),Text.from_string('Array')),False,True),('length',DynamicValue(Type('i32'),1),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False),('isArray',self.js_intrinsic_callable('Array.isArray'),True,True)):
+            self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        return function
+
+    def js_array_construct(self,args,new_target):
+        prototype=self._js_constructor_prototype(new_target,self.js_array_default_prototype)
+        ref=self.js_array_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype))
+        if len(args)==1 and self._js_value(args[0])[0] in ('i32','f64'):
+            self.js_array_define_data_descriptor(ref,Text.from_string('length'),args[0],True,False,False)
+        else:
+            if len(args)>1000000: fail('RESOURCE_LIMIT','JavaScript array constructor arguments')
+            for index,value in enumerate(args): self.js_object_define_data(ref,Text.from_string(str(index)),value)
+        return DynamicValue(Type('jsobject'),ref)
+
     def js_array_default_prototype(self):
         if self._js_array_prototype is None:
             ref=self.js_object_new();obj=self._js_object(ref)
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
-            for name in ('values','keys','entries'):
+            self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('Array'),True,False,True)
+            obj['array_exotic']=True
+            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf'):
                 method=JSBuiltinPlaceholder('Array.prototype.'+name,self._heap_id);self._js_builtin_functions[method.name]=method
                 value=DynamicValue(Type('jsfunction'),method)
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),value,True,False,True)
@@ -2206,6 +2306,7 @@ class Heap:
             ref=self.js_object_new();obj=self._js_object(ref)
             for name,key in zip(names,keys):
                 if name=='__proto__': obj['properties'][key]=JSProtoAccessor()
+                elif name=='constructor': obj['properties'][key]=self.js_intrinsic_callable('Object')
                 else:
                     builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin;obj['properties'][key]=builtin
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref

@@ -109,6 +109,18 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             if key in functions or name in module_globals[path]: fail('CONFLICT','JavaScript binding')
             functions[key]=decl
             if exported: exports[path][name]=('function',key)
+        elif kind=='ClassDeclaration':
+            if not _collection or not manifest.get('runtimeInitialization',False): fail('UNSUPPORTED_FEATURE','JavaScript module class requires runtime initializer')
+            name=decl.get('id',{}).get('name')
+            if not isinstance(name,str) or not name or name in module_globals[path] or (path,name) in functions: fail('CONFLICT','JavaScript class binding')
+            alias='__p_class_init_'+hashlib.sha256((path+'\0'+name).encode('utf-8')).hexdigest()
+            if alias.encode('utf-8') in sources[path] or alias in module_globals[path]: fail('CONFLICT','JavaScript class initializer alias')
+            flag=path+'::class-init::'+name;binding={'name':path+'::'+name,'kind':'dynamic','mutable':True,'lexicalFlag':flag};init_binding=dict(binding,lexicalInitializer=True)
+            module_globals[path][name]=binding;global_vars[(path,name)]=binding;module_globals[path][alias]=init_binding;global_vars[(path,alias)]=init_binding
+            state.extend([{'name':binding['name'],'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}},{'name':flag,'type':{'kind':'bool'},'initial':False}])
+            initializer=dict(copy.deepcopy(decl),type='ClassExpression',id=None,_moduleClassName=name,_displayName=name)
+            module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':initializer})
+            if exported: exports[path][name]=('global',(path,name))
         elif kind=='VariableDeclaration':
             if decl.get('kind') not in ('let','const'): fail('UNSUPPORTED_FEATURE','JavaScript global declaration')
             for var in decl['declarations']:
@@ -164,7 +176,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                         if assignment.get('type')!='AssignmentExpression' or assignment.get('operator')!='=' or target.get('type')!='Identifier' or target['name'] not in module_globals[path] or not module_globals[path][target['name']]['mutable']: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                     else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                 supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
-            if after_runtime: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
+            if after_runtime:
+                declaration=decl.get('declaration') if k=='ExportNamedDeclaration' else decl
+                allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and declaration.get('type') in ('FunctionDeclaration','ClassDeclaration')
+                if not allowed: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k in ('ImportDeclaration','ExportAllDeclaration'): continue
             if k=='ExportDefaultDeclaration':
                 # Function declarations have live module bindings. Pure default
@@ -188,8 +203,12 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 exports[path]['default']=('function',(path,default_decl['id']['name']))
                 continue
             if k=='ExportNamedDeclaration':
-                if decl.get('source') is None and decl.get('declaration') is not None: add_decl(path,decl['declaration'],True)
-            else: add_decl(path,decl,False)
+                if decl.get('source') is None and decl.get('declaration') is not None:
+                    add_decl(path,decl['declaration'],True)
+                    if decl['declaration'].get('type')=='ClassDeclaration': after_runtime=True
+            else:
+                add_decl(path,decl,False)
+                if k=='ClassDeclaration': after_runtime=True
         for decl in trees[path]['body']:
             if decl.get('type')=='ExportNamedDeclaration' and decl.get('declaration') is None and decl.get('source') is None:
                 for spec in decl.get('specifiers',[]):
@@ -358,7 +377,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if not isinstance(table,dict) or set(table)!=expected: fail('INVALID_FORMAT','JavaScript function signatures')
         for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
     global_bindings={};combined=[]
-    error_names={'Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'};used_errors=set();pending=list(trees.values())
+    error_names={'Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array'};used_errors=set();pending=list(trees.values())
     while pending:
         node=pending.pop()
         if isinstance(node,dict):
@@ -398,7 +417,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             obj,parent=stack.pop()
             if isinstance(obj,dict):
                 kind=obj.get('type')
-                if kind in ('ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript class scope')
+                if kind in ('ClassDeclaration','ClassExpression') and not obj.get('_moduleClassName'): fail('UNSUPPORTED_FEATURE','nested JavaScript class scope')
                 if kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'):
                     if obj.get('async') or obj.get('generator'): fail('UNSUPPORTED_FEATURE','async JavaScript nested function')
                     if obj.get('id') is not None: collect_binding(obj['id'])
@@ -418,6 +437,10 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         def rewrite(obj,parent=None,slot=None):
             if isinstance(obj,dict):
                 kind=obj.get('type')
+                if kind=='ClassExpression' and obj.get('_moduleClassName'):
+                    name=obj['_moduleClassName']
+                    if name not in replacements: fail('UNRESOLVED_BINDING','JavaScript module class name')
+                    obj['_classSelfName']=replacements[name]
                 if kind=='MemberExpression' and obj.get('object',{}).get('type')=='Identifier' and obj['object'].get('name') in namespaces[path]:
                     namespace=obj['object']['name'];property_node=obj.get('property',{})
                     public=property_node.get('value') if obj.get('computed') and property_node.get('type')=='Literal' else property_node.get('name') if not obj.get('computed') and property_node.get('type')=='Identifier' else None
