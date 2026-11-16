@@ -3456,3 +3456,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ JS-token kullanan proje girişleri, initializer düzeninden bağımsız olarak proje sicilini pointer dereference öncesinde denetler; geçersiz girdi sonrası değer üreticileri önceki hata durumunu ancak doğrulamadan sonra temizler. Temel C kontrolünde kapatılmış proje INVALID_GLOBAL verdi; initializer varyantı yalnız kaynak üretimi kontrol edildi. JS olmayan raw proje ABI ömrü ayrıca açık.
 
 - P ve üretilmiş Python ortak proje yollarında generic dynamic array giriş/echo ve nested dynamic array temel kontrolü geçti; foreign heap girdisi reddedildi ve başarısız giriş realm kullanımını işaretlemedi. Döngüsel grafik/ömür ve kapsamlı doğrulama açık.
+
+- Dart dynamic collection host giriş/sonuç/global/list/array/dictionary yolları `CollectionDynamicHandle` ile sarmalanır; normal host API ham array/dictionary içeriği döndürmez. Temel Dart kontrolünde generic P echo, nested dictionary, foreign heap ve global read/write geçti. ProjectState.heap ve bazı runtime sınıfları hâlen açık olduğundan karşıt host için tam izolasyon/ömür garantisi yoktur.
