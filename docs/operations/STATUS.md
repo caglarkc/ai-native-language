@@ -3266,3 +3266,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby array length lowering now performs object-to-number conversion twice and re-reads length afterward; one source example using valueOf returned true. Reentrant mutation, exception combinations and the full descriptor behavior remain unverified.
 
 - Dart array length lowering now performs object-to-number conversion twice and re-reads length afterward; one source example using valueOf returned true. Reentrant mutation, exception combinations and full descriptor behavior remain unverified.
+
+- Swift array length lowering now performs object-to-number conversion twice and re-reads length afterward; one source example using valueOf compiled and returned true. Reentrant mutation, exception combinations and full descriptor behavior remain unverified.
