@@ -2701,3 +2701,5 @@ Swift now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities 
 C/C++ now generate stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true in C; C++ compiled and AMD64 assembly generated but was not run. Try regions containing the new operation explicitly reject; descriptor mutation and general coercion remain incomplete.
 
 Kotlin and C# now emit stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and corresponding non-enumerable Symbol prototype properties. Example source generated; local compilers were unavailable, so parsing and execution remain unverified. Descriptor mutation and general coercion remain incomplete.
+
+PHP now emits stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and corresponding non-enumerable Symbol prototype properties. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Descriptor mutation and general coercion remain incomplete.
