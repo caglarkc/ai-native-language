@@ -464,12 +464,21 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             if target_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object target')
             if target_kind!='jsobject': raise VMThrow('javascript.TypeError')
             if name=='global.Reflect.getPrototypeOf': return self.js_object_get_prototype(target_ref)
+            if name=='global.Reflect.setPrototypeOf':
+                prototype=args[1] if len(args)>1 else undefined;kind,_=self._js_value(prototype)
+                if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function prototype object')
+                if kind not in ('jsobject','jsnull'): raise VMThrow('javascript.TypeError')
+                try: self.js_object_set_prototype(target_ref,prototype)
+                except VMThrow as error:
+                    if error.type_name!='javascript.TypeError': raise
+                    return DynamicValue(Type('bool'),False)
+                return DynamicValue(Type('bool'),True)
             key=self.js_to_property_key_value(args[1] if len(args)>1 else undefined)
             if name=='global.Reflect.has': return DynamicValue(Type('bool'),self.js_object_has_property(target_ref,key))
             if name=='global.Reflect.deleteProperty': return DynamicValue(Type('bool'),self.js_object_delete_property(target_ref,key))
