@@ -2777,3 +2777,5 @@ Java, Go and Ruby project APIs now offer minimal bootstrap of the writable, non-
 Dart, Swift, Kotlin and C# project APIs now provide the minimal globalThis self-property bootstrap before initialization. Dart and Swift initializer smoke passed; Kotlin and C# source generation was checked only. Other intrinsic globals and script var bindings remain open.
 
 C/C++/AMD64, PHP, Lua, R and Rust project APIs now also generate the minimal globalThis self-property bootstrap. Representative C and C++ sources compiled; other emitted target code and AMD64 execution were not verified. This remains only one intrinsic global; the rest of realm bootstrapping and script global live binding are open.
+
+Unshadowed `globalThis` source lookup now checks the realm object binding before reading it, producing javascript.ReferenceError when the property is absent; ReferenceError inherits javascript.Error in the interpreter and generated exception matching. Python/Node deletion smokes passed and representative Java/Go/Swift/C sources compiled. Assignment to the globalThis identifier, script var binding and full realm initialization remain open.
