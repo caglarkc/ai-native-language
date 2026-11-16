@@ -4848,3 +4848,5 @@ Dart now supports `jsFunctionNewVariadic`, allocating actual arguments on the ca
 Swift source now emits `jsFunctionNewVariadic`, retaining weak heap/project lifetime and the callback graph check while allocating the actual-argument array on invocation. A generated rest example passed `swiftc -parse`; type checking, execution, BigInt-linked profiles, shared lifetime and runtime behavior remain unverified.
 
 Kotlin source now emits `jsFunctionNewVariadic` with active-heap argument allocation and the existing shared callback graph check. A rest example generated source; Kotlin compiler/runtime were unavailable, so syntax, execution, lifetime and resource behavior are unverified.
+
+C# source now emits `jsFunctionNewVariadic` with heap-owned actual arguments and the existing shared callback graph check. One rest example generated source; C# compiler/runtime were unavailable, so syntax, execution, lifecycle and resource behavior remain unverified.
