@@ -30,7 +30,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
@@ -669,7 +669,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 lines.append('      if (d.tag.equals('+java_string(repr(Type('text')))+')) { if(!(d.value instanceof String)) throw new IllegalArgumentException("invalid text global"); return d; }')
                 lines.append('      Dynamic checked=_dynamicCheck(d); if(checked.value instanceof Obj o && o.owner!=heap) throw new IllegalArgumentException("foreign dynamic object"); if(checked.value instanceof Arr a && a.owner!=heap) throw new IllegalArgumentException("foreign dynamic array"); if(checked.value instanceof Dict dct && dct.owner!=heap) throw new IllegalArgumentException("foreign dynamic dictionary"); return checked;')
             elif kind=='f64': lines.append('      if (!(value instanceof F64)) throw new IllegalArgumentException("invalid global value"); return value;')
-            elif kind=='bigint': lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value"); return _big(b);')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' if (b.signum()<0 || b.bitLength()>'+unsigned[10:]+') throw new IllegalArgumentException("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
+                lines.append('      if (!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid global value");'+check+' return _big(b);')
             elif kind in ('bool','i32','i64'):
                 typ={'bool':'Boolean','i32':'Integer','i64':'Long'}[kind];lines.append('      if (!(value instanceof '+typ+')) throw new IllegalArgumentException("invalid global value"); return value;')
             elif kind=='text': lines.append('      if (!(value instanceof String s) || s.length()>1000000) throw new IllegalArgumentException("invalid global value"); return value;')

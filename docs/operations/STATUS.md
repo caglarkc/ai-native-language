@@ -3730,3 +3730,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JavaScript/TypeScript project emission now enforces unsigned bigint global ranges during initialization and every host/source write through the existing private state. A Node smoke checked uint8 wrap and rejection of host value 256 without state change; TypeScript compilation, broader target semantics and other emitters remain unverified or explicitly unsupported.
 
 - Go project emission now checks unsigned bigint global ranges before initialization and each host/source write, retaining defensive bigint copies. A compiled Go smoke checked uint8 wrap and rejection of 256 while preserving zero. Broader target behavior, panic details and concurrency remain unverified.
+
+- Java project emission now enforces unsigned bigint global ranges on initialization and source writes. A local JDK 17 smoke compiled a uint8 project, executed its step and rejected initial 256. General host global mutation ABI, other targets and broader behavior remain open.
