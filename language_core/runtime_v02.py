@@ -7,7 +7,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 import re
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, exception_matches
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, JSReceiverCallableAccessor, bounded_bigint, exception_matches
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -376,6 +376,17 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsObjectDefineForwardAccessor':
                 record(op,('op','object','key','mode','field'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['field'])!=Type('text') or op['mode'] not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
+            elif kind=='jsObjectUpdateAccessorDescriptor':
+                record(op,('op','object','key','getter','setter','enumerable','configurable'))
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic') or any(op[x] is not None and type(op[x]) is not bool for x in ('enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
+                for mode in ('getter','setter'):
+                    spec=op[mode]
+                    if spec is None: continue
+                    record(spec,('callee','captures','thisMode'))
+                    if spec['thisMode'] not in ('strict','sloppy') or not isinstance(spec['captures'],list) or len(spec['captures'])>64 or not isinstance(spec['callee'],str) or spec['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript accessor descriptor callback')
+                    fn=functions[spec['callee']];expected=[Type('dynamic')]+([Type('dynamic')] if mode=='setter' else [])+[resolve(scope,x) for x in spec['captures']]
+                    if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic' if mode=='getter' else 'unit'): fail('INVALID_PROGRAM','JavaScript accessor descriptor signature')
+                if op['getter'] is None and op['setter'] is None: fail('INVALID_PROGRAM','empty accessor descriptor')
             elif kind in ('jsObjectDefineReceiverAccessor','jsObjectDefineReceiverPropertyAccessor'):
                 record(op,('op','object','key','mode','callee','captures','thisMode'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('dynamic' if kind=='jsObjectDefineReceiverPropertyAccessor' else 'text') or op['mode'] not in ('get','set') or op['thisMode'] not in ('strict','sloppy') or not isinstance(op['captures'],list) or len(op['captures'])>64 or not isinstance(op['callee'],str) or op['callee'] not in functions: fail('INVALID_PROGRAM','JavaScript receiver accessor descriptor')
@@ -799,6 +810,24 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectDefineDataDescriptor': heap.js_object_define_data_descriptor(scope[op['object']],scope[op['key']],scope[op['value']],op['writable'],op['enumerable'],op['configurable'])
                 elif kind=='jsObjectDefineData': heap.js_object_define_data(scope[op['object']],scope[op['key']],scope[op['value']])
                 elif kind=='jsObjectDefineForwardAccessor': heap.js_object_define_forward_accessor(scope[op['object']],scope[op['key']],op['mode'],scope[op['field']])
+                elif kind=='jsObjectUpdateAccessorDescriptor':
+                    attrs={}
+                    for mode in ('getter','setter'):
+                        spec=op[mode]
+                        if spec is None: continue
+                        fn=functions[spec['callee']]
+                        def make_descriptor_callback(fn,call_depth):
+                            def callback(*args):
+                                local={'__types__':value_types}
+                                for param,arg in zip(fn['params'],args): local[param['id']]=arg
+                                outcome=execute(fn['body'],local,call_depth+1)
+                                if outcome.kind=='throw': raise VMThrow(outcome.value)
+                                if outcome.kind!='return': fail('INVALID_PROGRAM','accessor did not return')
+                                return outcome.value
+                            return callback
+                        callback=shared_callback(spec['callee']) if _shared_state is not None else make_descriptor_callback(fn,depth)
+                        attrs[mode]=JSReceiverCallableAccessor(callback,tuple(scope[x] for x in spec['captures']),spec['thisMode'])
+                    heap.js_object_update_accessor_descriptor(scope[op['object']],scope[op['key']],enumerable=op['enumerable'],configurable=op['configurable'],**attrs)
                 elif kind in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineReceiverPropertyAccessor'):
                     fn=functions[op['callee']]
                     def make_accessor(fn,call_depth):

@@ -28,7 +28,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             if item.get('op')=='cfgJump': has_cfg_jump=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
+    lines=['from language_core.values_v02 import Heap, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, JSReceiverCallableAccessor, bounded_bigint, Completion, exception_matches', '', 'def _wrap(x, bits):', '    return (x + (1 << (bits - 1))) % (1 << bits) - (1 << (bits - 1))', '', 'def _text(value):', '    if value is None:', '        raise VMThrow("java.lang.NullPointerException")', '    return value', '', 'def _div(a, b, bits):', '    if b == 0:', '        raise VMThrow("java.lang.ArithmeticException")', '    q = abs(a) // abs(b)', '    return _wrap(-q if (a < 0) != (b < 0) else q, bits)', '', 'def _execute(_heap'+''.join(', _in'+str(i) for i in range(len(inputs)))+'):']
     if has_cfg_jump: lines[-1:-1]=['class _CfgJump(BaseException):', '    def __init__(self, target, args): self.target, self.args_ = target, args', 'class _StateRef:', '    def __init__(self, cell): self.cell = cell', '']
     lines[-1:-1]=['def _fop(a, b, kind):', '    a, b = a.to_float(), b.to_float()', '    if kind == "f64Div" and b == 0.0: raise VMThrow("python.ZeroDivisionError")', '    value = a+b if kind == "f64Add" else a-b if kind == "f64Sub" else a*b if kind == "f64Mul" else a/b if kind == "f64Div" else a==b if kind == "f64Eq" else a<b if kind == "f64Lt" else a<=b if kind == "f64Le" else a>b if kind == "f64Gt" else a>=b', '    return Float64.from_float(value) if kind in ("f64Add","f64Sub","f64Mul","f64Div") else value', '', 'def _big_div(a, b, kind):', '    if b == 0: raise VMThrow("python.ZeroDivisionError")', '    return bounded_bigint(a // b if kind == "floorDiv" else a % b)', '']
     if effect_manifest is not None: lines.insert(1, 'from language_core.effects_v02 import bind_effects')
@@ -166,6 +166,14 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='jsObjectDefineCallableIteratorAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_callable_iterator_accessor('+v(op['object'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+')')
+            elif kind=='jsObjectUpdateAccessorDescriptor':
+                attrs=[]
+                for mode in ('getter','setter'):
+                    spec=op[mode]
+                    if spec is None: continue
+                    captures='('+', '.join(v(x) for x in spec['captures'])+(',' if len(spec['captures'])==1 else '')+')'
+                    attrs.append(mode+'=JSReceiverCallableAccessor('+callback(spec['callee'])+', '+captures+', '+repr(spec['thisMode'])+')')
+                lines.append(prefix+'_heap.js_object_update_accessor_descriptor('+v(op['object'])+', '+v(op['key'])+', enumerable='+repr(op['enumerable'])+', configurable='+repr(op['configurable'])+', '+', '.join(attrs)+')')
             elif kind=='jsObjectDefineReceiverPropertyAccessor':
                 captures='('+', '.join(v(x) for x in op['captures'])+(',' if len(op['captures'])==1 else '')+')'
                 lines.append(prefix+'_heap.js_object_define_receiver_property_accessor('+v(op['object'])+', '+v(op['key'])+', '+repr(op['mode'])+', '+callback(op['callee'])+', '+captures+', '+repr(op['thisMode'])+')')

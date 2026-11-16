@@ -640,7 +640,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif all(x is not None for x in flags.values()) and 'value' in fields: region.append({'op':'jsObjectDefineDataDescriptor','object':target,'key':key,'value':value,**flags})
                     else: region.append({'op':'jsObjectUpdateDataDescriptor','object':target,'key':key,'value':value,'hasValue':'value' in fields,**flags})
                     return target,'jsobject'
-                if any(fields.get(flag,{}).get('type')!='Literal' or fields[flag].get('value') is not True for flag in ('enumerable','configurable')) or not any(name in fields for name in ('get','set')): fail('UNSUPPORTED_FEATURE','JavaScript descriptor attributes')
+                attrs={}
+                for flag in ('enumerable','configurable'):
+                    item=fields.get(flag)
+                    if item is None: attrs[flag]=None
+                    elif item.get('type')=='Literal' and type(item.get('value')) is bool: attrs[flag]=item['value']
+                    else: fail('UNSUPPORTED_FEATURE','JavaScript accessor descriptor flag')
+                specs={'getter':None,'setter':None};legacy_descriptors=[]
                 for name in ('get','set'):
                     if name not in fields: continue
                     fn=fields[name]
@@ -649,10 +655,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     scratch=[];expression(synthetic,scratch,scope,depth+1)
                     descriptors=[x for x in scratch if x.get('op')=='jsObjectDefineReceiverAccessor']
                     if len(descriptors)!=1 or any(x.get('op') not in ('jsObjectNew','jsObjectDefaultPrototype','dynamicBox','jsObjectSetPrototype','text','jsObjectDefineReceiverAccessor') for x in scratch): fail('UNSUPPORTED_FEATURE','JavaScript descriptor lowering')
-                    descriptor_op=descriptors[0];descriptor_op['object']=target;descriptor_op['key']=key
-                    if property_key: descriptor_op['op']='jsObjectDefineReceiverPropertyAccessor'
-                    region.append(descriptor_op)
-                return target,'jsobject'
+                    descriptor_op=descriptors[0];specs['getter' if name=='get' else 'setter']={x:descriptor_op[x] for x in ('callee','captures','thisMode')};legacy_descriptors.append(descriptor_op)
+                if attrs['enumerable'] is True and attrs['configurable'] is True:
+                    for descriptor_op in legacy_descriptors:
+                        descriptor_op['object']=target;descriptor_op['key']=key
+                        if property_key: descriptor_op['op']='jsObjectDefineReceiverPropertyAccessor'
+                        region.append(descriptor_op)
+                    return target,'jsobject'
+                if not property_key: key=dynamic_value(key,'text',region)
+                region.append({'op':'jsObjectUpdateAccessorDescriptor','object':target,'key':key,**specs,**attrs})
+                return target,'jsobject' 
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Reflect' and unshadowed_builtin('Reflect',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('get','set'):
                 method=prop['name'];arguments=node.get('arguments',[])
                 if len(arguments)!=(3 if method=='get' else 4) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Reflect receiver arguments')
