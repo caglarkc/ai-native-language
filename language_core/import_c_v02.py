@@ -71,7 +71,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             callee=parts[0].get('inner',[]);decl=callee[0].get('referencedDecl',{}).get('id') if len(callee)==1 else None
             for source,typ in zip(parts[1:],parameter_types.get(decl,[])):
                 if typ in ('int &','long &','bool &','double &') and source.get('kind')=='MemberExpr': addressed_fields.add(source.get('referencedMemberDecl'))
-        typ=item.get('type',{}).get('qualType','');match=re.fullmatch(r'(int|long|_Bool|bool|double)\[(\d+)\]',typ)
+        typ=item.get('type',{}).get('qualType','');match=re.fullmatch(r'(int|long|_Bool|bool|double|float)\[(\d+)\]',typ)
         if match:
             length=int(match.group(2))
             if not 1<=length<=1000000: fail('RESOURCE_LIMIT','C array length')
@@ -123,7 +123,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         fields=[]
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
-            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64','f64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
+            if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64','f32','f64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
             boxed=(member['id'] in addressed_fields or name+'.'+field_name in forced_fields) and mapping[typ] in ('bool','i32','i64','f64')
             fields.append((field_name,mapping[typ],member['id'],boxed))
         kind='struct:'+name;structs[name]=(nominal_id('struct',name),fields);mapping['struct '+name]=kind
@@ -135,9 +135,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             for member in node.get('inner',[]):
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
+    if project_handles and any(kind=='f32' or kind.startswith('array:f32:') for _,fields in structs.values() for _,kind,_,_ in fields): fail('UNSUPPORTED_FEATURE','C public float aggregate requires binary32 host contract')
     def descriptor(kind):
         if kind=='f32': return {'kind':'f64'}
-        if kind.startswith('array:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
+        if kind.startswith('array:'): return {'kind':'array','element':descriptor(kind.split(':')[1]),'nullable':False}
         if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
         if array_pointer_mode and kind.startswith('scalarptr:'):
             return {'kind':'address','element':{'kind':kind.split(':',1)[1]},'nullable':True}
@@ -435,7 +436,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             return (value,'bool') if condition or language=='cpp' else bool_to_int(value,region)
         def copy_array(value,kind,region,target=None):
             _,element,length=kind.split(':');size=ident();zero=ident();one=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
-            if target is None: target=ident();region.append({'op':'arrayNew','id':target,'element':{'kind':element},'length':size})
+            if target is None: target=ident();region.append({'op':'arrayNew','id':target,'element':descriptor(element),'length':size})
             cursor=ident();final=ident();test=ident();loaded=ident();next_index=ident()
             region.append({'op':'loop','state':[{'id':cursor,'initial':zero,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'arrayLoad','id':loaded,'array':value,'index':cursor},{'op':'arrayStore','array':target,'index':cursor,'value':loaded},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]});return target
         def copy_struct(value,kind,region):
@@ -465,12 +466,12 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
                 else: region.append({'op':'store','object':target,'field':name,'value':loaded})
         def zero_value(kind,region):
-            if kind=='f64':
+            if kind in ('f32','f64'):
                 out=ident();region.append({'op':'f64','id':out,'bits':'0000000000000000'});return out
             if kind in ('bool','i32','i64'):
                 out=ident();region.append({'op':'const','id':out,'type':descriptor(kind),'value':False if kind=='bool' else '0'});return out
             if kind.startswith('array:'):
-                _,element,length=kind.split(':');size=ident();out=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':{'kind':element},'length':size}]);return out
+                _,element,length=kind.split(':');size=ident();out=ident();region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':descriptor(element),'length':size}]);return out
             if kind.startswith('struct:'):
                 nominal,fields=structs[kind[7:]];values={}
                 for name,field_type,_,boxed in fields:
@@ -486,7 +487,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if children or filler[0].get('kind')!='ImplicitValueInitExpr': fail('UNSUPPORTED_FEATURE','C array filler')
                 children=filler[1:]
             if len(children)>int(length) or not isinstance(start,int) or not isinstance(end,int) or re.search(rb'\.[A-Za-z_]|\[',raw[start:end+1]): fail('UNSUPPORTED_FEATURE','C array initializer form')
-            size=ident();out=ident();storage={'kind':'ref','nominal':cell_classes[element],'nullable':True} if boxed else {'kind':element}
+            size=ident();out=ident();storage={'kind':'ref','nominal':cell_classes[element],'nullable':True} if boxed else descriptor(element)
             region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':storage,'length':size}])
             if boxed:
                 zero_index=ident();one=ident();zero=ident();cursor=ident();final=ident();test=ident();cell=ident();next_index=ident()
