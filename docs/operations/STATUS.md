@@ -4298,3 +4298,5 @@ C/C++/AMD64 now emit experimental `jsDateConstructor`/`jsConstruct` and provide 
 The shared Date intrinsic now exposes a partial `Date.parse` function in P/Python, JavaScript/TypeScript, Go and Java. Calls perform string-hint primitive conversion and the bounded extended parser; invalid or unsupported forms still reject rather than implementing the full NaN/fallback rules. Focused shared-graph examples executed in P, JavaScript, Go and Java. Mutation of this intrinsic descriptor, Date.now/UTC and remaining targets remain open or explicitly rejected.
 
 Ruby and Dart shared Date constructors now expose the bounded `Date.parse` intrinsic with string-hint conversion. Focused generated shared-project examples ran on both; invalid-format NaN behavior, intrinsic descriptor mutation and broad coercion remain unverified or explicitly unsupported.
+
+Kotlin, C# and Swift now generate the partial shared `Date.parse` intrinsic. C# passed tree-sitter syntax parsing and Swift passed syntax parsing; Kotlin's full generated source still has previously observed parser errors. Compiler/runtime validation and wider coercion behavior remain unverified.
