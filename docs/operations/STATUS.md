@@ -5015,3 +5015,4 @@ Go/Java now expose Object.setPrototypeOf through admitted Reflect semantics. A n
 Ruby/Dart/Swift now expose Object.setPrototypeOf through their existing Reflect path. A narrow prototype mutation/identity example returned true in each local runtime; invalid/nullish, non-extensible, proxy and broader behavior remain unverified.
 Kotlin/C#/PHP now generate Object.setPrototypeOf through admitted Reflect paths. Only source generation was checked; compilation, errors, primitive/nullish cases, proxies and runtime parity remain unverified.
 Lua/R now generate Object.setPrototypeOf through admitted Reflect paths. Only source generation was checked; runtime, errors, primitive/nullish cases, proxies and parity remain unverified.
+C/C++/AMD64 now generate Object.setPrototypeOf through admitted Reflect paths. A narrow prototype mutation/identity example compiled and returned true in C/C++; AMD64, invalid/nullish, non-extensible, proxy and broader behavior remain unverified.
