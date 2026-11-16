@@ -285,6 +285,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsDateConstructor':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSetFunctionName':
+                record(op,('op','function','key','prefix'))
+                if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
             elif kind=='jsPrivateName':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsprivate')
             elif kind=='jsPrivateAccessorDefine':
@@ -979,6 +982,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsArgumentsIterator': scope[op['id']]=heap.js_arguments_iterator()
                 elif kind=='jsArgumentsThrower': scope[op['id']]=heap.js_arguments_thrower()
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
+                elif kind=='jsSetFunctionName': heap.js_set_function_name(scope[op['function']],scope[op['key']],op['prefix'])
                 elif kind=='jsPrivateName': scope[op['id']]=heap.js_private_name()
                 elif kind=='jsPrivateAccessorDefine': heap.js_private_accessor_define(scope[op['object']],scope[op['name']],scope[op['getter']],scope[op['setter']])
                 elif kind=='jsPrivateDefine': heap.js_private_define(scope[op['object']],scope[op['name']],scope[op['value']],op['kind'])

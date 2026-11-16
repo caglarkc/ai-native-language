@@ -62,7 +62,7 @@ def main(argv=None):
     js_collection=sub.add_parser('import-javascript-graph-collection-v02'); js_collection.add_argument('manifest'); js_collection.add_argument('entries'); js_collection.add_argument('--root',required=True); js_collection.add_argument('--output',required=True)
     script=sub.add_parser('import-javascript-script-v02'); script.add_argument('source'); script.add_argument('signatures'); script.add_argument('entries'); script.add_argument('--output',required=True)
     ts_script=sub.add_parser('import-typescript-script-v02'); ts_script.add_argument('source'); ts_script.add_argument('entries'); ts_script.add_argument('--number-profile',choices=('i32','f64'),default='i32'); ts_script.add_argument('--output',required=True)
-    project_emit=sub.add_parser('emit-javascript-project-v02'); project_emit.add_argument('collection'); project_emit.add_argument('--output',required=True)
+    project_emit=sub.add_parser('emit-javascript-project-v02'); project_emit.add_argument('collection'); project_emit.add_argument('--source-only',action='store_true'); project_emit.add_argument('--output',required=True)
     local_model=sub.add_parser('review-local-mlx-javascript-v02'); local_model.add_argument('program'); local_model.add_argument('--request',required=True); local_model.add_argument('--transaction-id',required=True); local_model.add_argument('--model',required=True); local_model.add_argument('--manifest',required=True); local_model.add_argument('--python',required=True); local_model.add_argument('--max-tokens',type=int,default=512); local_model.add_argument('--timeout',type=int,default=50); local_model.add_argument('--output',required=True)
     model_request=sub.add_parser('javascript-proposal-request-v02'); model_request.add_argument('program'); model_request.add_argument('--request',required=True); model_request.add_argument('--output',required=True)
     model_review=sub.add_parser('review-javascript-proposal-v02'); model_review.add_argument('program'); model_review.add_argument('response'); model_review.add_argument('--request',required=True); model_review.add_argument('--transaction-id',required=True); model_review.add_argument('--output',required=True)
@@ -161,7 +161,8 @@ def main(argv=None):
             elif args.command=='emit-javascript-project-v02':
                 from .emit_javascript_project_v02 import emit_javascript_project
                 document=parse(read_bounded(args.collection)); collection=document.get('collection',document) if isinstance(document,dict) else document
-                result=canonical(emit_javascript_project(collection))
+                project=emit_javascript_project(collection)
+                result=project['source'].encode('utf-8') if args.source_only else canonical(project)
             elif args.command=='review-local-mlx-javascript-v02':
                 from .project_pipeline_v02 import local_mlx_javascript_review
                 result=canonical(local_mlx_javascript_review(parse(read_bounded(args.program)),args.request,args.transaction_id,model_path=args.model,manifest_path=args.manifest,python_path=args.python,max_tokens=args.max_tokens,timeout_seconds=args.timeout))

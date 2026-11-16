@@ -202,7 +202,7 @@ def review_javascript_proposal(program, request, response, transaction_id):
         fail('STALE_REVISION','provider proposal base changed')
     if 'unsupported' in response:
         if not isinstance(response['unsupported'],str) or not response['unsupported'].strip() or len(response['unsupported'].encode('utf-8'))>4096: fail('INVALID_FORMAT','provider unsupported response')
-        fail('UNSUPPORTED_FEATURE','provider could not produce a proposal')
+        fail('UNSUPPORTED_FEATURE','provider could not produce a proposal: '+response['unsupported'].strip())
     if 'edits' in response:
         edits=copy.deepcopy(response['edits'])
     else:

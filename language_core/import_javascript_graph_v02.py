@@ -118,7 +118,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
             flag=path+'::class-init::'+name;binding={'name':path+'::'+name,'kind':'dynamic','mutable':True,'lexicalFlag':flag};init_binding=dict(binding,lexicalInitializer=True)
             module_globals[path][name]=binding;global_vars[(path,name)]=binding;module_globals[path][alias]=init_binding;global_vars[(path,alias)]=init_binding
             state.extend([{'name':binding['name'],'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}},{'name':flag,'type':{'kind':'bool'},'initial':False}])
-            initializer=dict(copy.deepcopy(decl),type='ClassExpression',id=None,_moduleClassName=name,_displayName=name)
+            initializer=dict(copy.deepcopy(decl),type='ClassExpression',id=None,_moduleClassName=name,_displayName=decl.get('_displayName',name))
             module_steps[path].append({'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':alias},'right':initializer})
             if exported: exports[path][name]=('global',(path,name))
         elif kind=='VariableDeclaration':
@@ -177,7 +177,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                     else: fail('UNSUPPORTED_FEATURE','JavaScript initializer control statement')
                 supported_step(decl);module_steps[path].append(copy.deepcopy(decl));after_runtime=True;continue
             if after_runtime:
-                declaration=decl.get('declaration') if k=='ExportNamedDeclaration' else decl
+                declaration=decl.get('declaration') if k in ('ExportNamedDeclaration','ExportDefaultDeclaration') else decl
                 allowed=k in ('ImportDeclaration','ExportAllDeclaration') or k=='ExportNamedDeclaration' and declaration is None or isinstance(declaration,dict) and declaration.get('type') in ('FunctionDeclaration','ClassDeclaration')
                 if not allowed: fail('UNSUPPORTED_FEATURE','JavaScript statement after runtime initializer')
             if k in ('ImportDeclaration','ExportAllDeclaration'): continue
@@ -185,6 +185,13 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
                 # Function declarations have live module bindings. Pure default
                 # expressions get a distinct, immutable snapshot binding.
                 default_decl=decl.get('declaration',{})
+                if default_decl.get('type')=='ClassDeclaration':
+                    default_decl=copy.deepcopy(default_decl)
+                    if default_decl.get('id') is None:
+                        internal='__p_default_class_'+hashlib.sha256(path.encode('utf-8')).hexdigest();default_decl['id']={'type':'Identifier','name':internal};default_decl['_displayName']='default'
+                    add_decl(path,default_decl,False)
+                    if 'default' in exports[path]: fail('CONFLICT','JavaScript default export')
+                    exports[path]['default']=('global',(path,default_decl['id']['name']));after_runtime=True;continue
                 if default_decl.get('type')!='FunctionDeclaration':
                     # A bounded pure expression is captured at this source point;
                     # unlike `export {x as default}`, it is not a live alias.

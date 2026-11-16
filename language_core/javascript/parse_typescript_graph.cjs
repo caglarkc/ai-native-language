@@ -43,7 +43,7 @@ process.stdin.on('end',()=>{
         if(ts.isExportDeclaration(item)) { if(item.moduleSpecifier) resolve(item.moduleSpecifier.text,filename); continue; }
         if(ts.isExportAssignment(item) && !item.isExportEquals) continue;
         if(ts.isInterfaceDeclaration(item) || ts.isTypeAliasDeclaration(item)) { if(item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword)) throw Error('type declaration'); continue; }
-        if(ts.isClassDeclaration(item)) { if(!item.name || item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword)) throw Error('class declaration'); continue; }
+        if(ts.isClassDeclaration(item)) { if((!item.name && !item.modifiers?.some(m=>m.kind===ts.SyntaxKind.DefaultKeyword)) || item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword && m.kind!==ts.SyntaxKind.DefaultKeyword)) throw Error('class declaration'); continue; }
         if(ts.isVariableStatement(item)) { for(const d of item.declarationList.declarations) { if(!ts.isIdentifier(d.name) || !d.type || !d.initializer && (item.declarationList.flags & ts.NodeFlags.Const)) throw Error('global'); typ(d.type); } continue; }
         // The downstream ES-module importer checks the narrower runtime statement profile.
         if(ts.isExpressionStatement(item) || ts.isIfStatement(item) || ts.isWhileStatement(item) || ts.isForStatement(item)) continue;
