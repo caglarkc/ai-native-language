@@ -458,7 +458,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
-            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};object_rests={};param_bindings=[];rest_name=None
+            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};object_rests={};nested_objects={};param_bindings=[];rest_name=None
             for position,parameter in enumerate(raw_parameters):
                 if parameter.get('type')=='RestElement':
                     target=parameter.get('argument',{})
@@ -485,6 +485,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         elements.append((target['name'],field_default,is_rest))
                     placeholder={'type':'Identifier','name':'@parameter:'+ident()};array_destructures[len(parameters)]=elements;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append([name for name,_,_ in elements if name is not None]);continue
                 if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
+                if any(prop.get('value',{}).get('type')=='ObjectPattern' for prop in pattern.get('properties',[])):
+                    def parse_nested_object(value,depth=0):
+                        if depth>32: fail('RESOURCE_LIMIT','nested JavaScript parameter pattern')
+                        fields=[];names=[]
+                        for prop in value.get('properties',[]):
+                            key=prop.get('key',{});target=prop.get('value',{})
+                            if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method'): fail('UNSUPPORTED_FEATURE','nested JavaScript object parameter')
+                            name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                            if type(name) is int and 0<=name<1<<31: name=str(name)
+                            if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','nested JavaScript object key')
+                            if target.get('type')=='Identifier': fields.append((name,target['name']));names.append(target['name'])
+                            elif target.get('type')=='ObjectPattern':
+                                child,child_names=parse_nested_object(target,depth+1);fields.append((name,child));names.extend(child_names)
+                            else: fail('UNSUPPORTED_FEATURE','nested JavaScript object binding')
+                        return fields,names
+                    tree,names=parse_nested_object(pattern);placeholder={'type':'Identifier','name':'@parameter:'+ident()};nested_objects[len(parameters)]=tree;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append(names);continue
                 fields=[];object_rest=None;properties=pattern.get('properties',[])
                 for property_index,prop in enumerate(properties):
                     if prop.get('type')=='RestElement':
@@ -523,7 +539,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
             function_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
             duplicate_parameters=len(set(binding_names))!=len(binding_names)
-            if duplicate_parameters and (is_arrow or function_strict or rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures)): fail('UNSUPPORTED_FEATURE','duplicate JavaScript parameters outside sloppy simple profile')
+            if duplicate_parameters and (is_arrow or function_strict or rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)): fail('UNSUPPORTED_FEATURE','duplicate JavaScript parameters outside sloppy simple profile')
             local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
             local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
             allowed_functions={id(item) for item in local_function_nodes}
@@ -643,6 +659,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         object_rest=object_rests.get(position)
                         if object_rest is not None:
                             target,parent,parent_box,boxed=(ident() for _ in range(4));prologue.extend([{'op':'jsObjectNew','id':target},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target,'prototype':parent_box}]);copy_object_excluding(target,checked,excluded,prologue);prologue.append({'op':'dynamicBox','id':boxed,'value':target});local[object_rest]=(boxed,'dynamic')
+                    if position in nested_objects:
+                        def lower_nested_object(tree,source,depth_nested=0):
+                            if depth_nested>32: fail('RESOURCE_LIMIT','nested JavaScript parameter pattern')
+                            checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':source})
+                            for key,target in tree:
+                                raw=key.encode('utf-16-le','surrogatepass');key_text,key_id,value=(ident() for _ in range(3));prologue.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text},{'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':source}])
+                                if isinstance(target,str): local[target]=(value,'dynamic')
+                                else: lower_nested_object(target,value,depth_nested+1)
+                        lower_nested_object(nested_objects[position],original)
                     if position in array_destructures:
                         elements=array_destructures[position];boxed_obj,symbol,method,called,iterator_obj,iterator=(ident() for _ in range(6))
                         prologue.extend([{'op':'jsToObject','id':boxed_obj,'value':original},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':original},{'op':'jsCall','id':called,'function':method,'receiver':original,'args':[]},{'op':'jsRequireObject','id':iterator_obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':iterator_obj}])
