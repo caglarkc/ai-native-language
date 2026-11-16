@@ -25,7 +25,8 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     numeric_coercion=manifest.get('numericCoercion','closed')
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     date_profile=manifest.get('dateProfile','closed')
-    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc'): fail('INVALID_FORMAT','JavaScript graph Date profile')
+    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc','dynamic-realm'): fail('INVALID_FORMAT','JavaScript graph Date profile')
+    if date_profile=='dynamic-realm' and not _collection: fail('UNSUPPORTED_FEATURE','dynamic Date requires shared realm collection')
     if _collection and date_profile=='locked-utc-clock' and 'effectManifest' not in manifest: fail('UNRESOLVED_BINDING','JavaScript graph clock effect contract')
     number_profile=manifest.get('numberProfile','i32')
     if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','JavaScript number profile')
@@ -317,6 +318,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         for name in mentioned & {'Object','Symbol'}:
             global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True}
         if 'Reflect' in mentioned: global_bindings['Reflect']={'kind':'dynamic','mutable':True,'scriptProperty':'Reflect'}
+        if date_profile=='dynamic-realm': global_bindings['Date']={'kind':'dynamic','mutable':True,'scriptProperty':'Date','scriptIntrinsic':True}
     sig={'params':main['params'],'returns':main['returns'],'helpers':{name:value for name,value in all_signatures.items() if name!=selected}};metadata={}
     graph_seed=hashlib.sha256(json.dumps({'tree':combined,'signatures':all_signatures,'globals':global_bindings},sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('utf-8')).digest() if _collection else None
     program=import_javascript('',signature=sig,entry_name=selected,program_id=program_id,node=executable,_tree={'body':combined,'sourceType':'module'},symbol_metadata=metadata,global_bindings=global_bindings,_identity_seed=graph_seed,numeric_coercion=numeric_coercion,date_profile=date_profile)

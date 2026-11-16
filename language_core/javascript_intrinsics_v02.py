@@ -12,6 +12,7 @@ PRIMITIVE_PROTOTYPE_NAMES = {
     'BigInt': 'constructor toLocaleString toString valueOf'.split(),
     'Symbol': 'constructor description toString valueOf'.split(),
     'Array': 'length constructor at concat copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with'.split(),
+    'DateConstructor': 'parse now UTC'.split(),
     'Date': 'constructor getTime valueOf getUTCFullYear getUTCMonth getUTCDate getUTCDay getUTCHours getUTCMinutes getUTCSeconds getUTCMilliseconds toISOString toString toUTCString toJSON'.split(),
     'ArrayIterator': ['next'],
     'StringIterator': ['next'],

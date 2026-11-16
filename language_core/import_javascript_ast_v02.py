@@ -24,7 +24,7 @@ from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, repl
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed"):
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
-    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc'): fail('INVALID_FORMAT','JavaScript Date profile')
+    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc','dynamic-realm'): fail('INVALID_FORMAT','JavaScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -60,6 +60,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending_date.extend((v,parent,key,grand) for v in item)
     if global_bindings is None: global_bindings={}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
+    if date_profile=='dynamic-realm' and (not isinstance(global_bindings.get('Date'),dict) or global_bindings['Date'].get('scriptProperty')!='Date'): fail('UNSUPPORTED_FEATURE','dynamic Date requires explicit realm binding')
     # Date setters in this sealed standalone profile cannot observe a replaced
     # prototype method: member mutation, object literals and external realms
     # are excluded. Numeric expressions evaluate left-to-right before mutation.
@@ -1086,6 +1087,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if values: description=dynamic_value(*values[0],region)
             else: description=ident();region.append({'op':'jsUndefined','id':description})
             out=ident();region.append({'op':'jsSymbolNew','id':out,'description':description});return out,'symbol'
+        if k=='NewExpression' and date_profile=='dynamic-realm':
+            target,kind=expression(node.get('callee',{}),region,scope,depth+1)
+            arguments=node.get('arguments',[])
+            if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript constructor arguments')
+            values=[expression(arg,region,scope,depth+1) for arg in arguments]
+            target=dynamic_value(target,kind,region);values=[dynamic_value(value,typ,region) for value,typ in values]
+            result=ident();region.append({'op':'jsConstruct','id':result,'function':target,'args':values});return result,'dynamic'
         if k=='NewExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Date':
             if date_profile not in ('locked-utc','locked-utc-clock','realm-utc') or not unshadowed_builtin('Date',scope): fail('UNSUPPORTED_FEATURE','JavaScript Date requires locked UTC profile')
             arguments=node.get('arguments',[])

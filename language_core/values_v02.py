@@ -867,6 +867,7 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('Date')),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),7),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),False,False,False)
+            self._js_object(backing)['intrinsic']='DateConstructor'
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):
         kind,target=self._js_value(function)
