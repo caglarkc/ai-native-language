@@ -3033,3 +3033,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust Reflect.apply runtime source now emits modeled object-to-primitive length conversion without retaining heap borrows across callbacks. String and function-object conversion remain unsupported, shared callback/throw guard blocks the project example, and Rust compilation is unverified.
 
 - C runtime now generates modeled object-to-primitive Reflect.apply length conversion; a generated C/C++ example compiled. String and function-object conversions remain unsupported; object conversion execution, AMD64 and comprehensive verification remain open.
+
+- C length coercion now preserves getter/callback errors before any subsequent kind checks; this source correction has only Python syntax checking, not full target execution.
