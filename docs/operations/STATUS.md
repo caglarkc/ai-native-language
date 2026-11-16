@@ -3011,3 +3011,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Reflect.apply now converts primitive string lengths in P and JavaScript, including ECMAScript numeric literal forms and whitespace, within the existing resource bound. One P/Node shared-project smoke passed; object coercion and non-JavaScript target string conversion remain unsupported and broader verification is deferred.
 
 - P and JavaScript Reflect.apply length conversion now handles modeled ordinary objects through Symbol.toPrimitive or valueOf/toString, preserving getter/call order and receiver identity. One ordinary-object length smoke passed in P and Node. Function-object coercion and other targets remain unsupported; comprehensive validation is deferred.
+
+- Java and Go Reflect.apply length conversion now attempts modeled ordinary-object Symbol.toPrimitive and valueOf/toString in order, with receiver-preserving calls. Primitive numeric cases still pass the basic generated-project smoke; string-result conversion and function-object coercion remain unsupported, and object coercion itself has not been executed or comprehensively verified.
