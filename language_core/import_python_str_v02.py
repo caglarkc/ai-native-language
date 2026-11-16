@@ -938,7 +938,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     for position,part in enumerate(patterns):
                         if part is None: condition=None
                         elif part=='guardOnly': condition={'synthetic':'pythonMatchGuardOnly','guard':guard}
-                        elif part=='guardCapture': condition={'synthetic':'pythonMatchGuardCapture','name':capture,'subject':name,'guard':guard}
+                        elif part=='guardCapture': condition={'synthetic':'pythonMatchGuardOnly','guard':guard}
                         elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool:
                             if guard is None: bool_patterns.add(part.value)
                             condition={'synthetic':'pythonMatchBool','name':name,'value':part.value,'guard':guard}
@@ -947,7 +947,9 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         elif isinstance(part,ast.MatchValue) and isinstance(part.value,ast.Constant) and isinstance(part.value.value,str):
                             only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value,'guard':guard}
                         else: fail('UNSUPPORTED_FEATURE','Python match pattern')
-                        cases.append({'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}})
+                        record={'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}}
+                        if part=='guardCapture': record['prelude']={'kind':'local','synthetic':'pythonMatchCapture','name':capture,'subject':name,'existingOnly':True}
+                        cases.append(record)
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
                 exhaustive=not wildcard and only_bool and bool_patterns=={True,False}
                 return {'kind':'sequence','items':[{'kind':'local','synthetic':'pythonMatchInit','name':name,'source':item.subject,'exhaustive':exhaustive,'operation':operation,'prebind':single_capture},operation]}
@@ -1048,10 +1050,6 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             def cfg_expression(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='pythonMatchGuardOnly':
                     value,t=expr(node['guard'],region,local);return truthy(value,t,region),'bool'
-                if isinstance(node,dict) and node.get('synthetic')=='pythonMatchGuardCapture':
-                    value,t=local[node['subject']]
-                    if node['name'] not in local or local[node['name']][1]!=t: fail('UNSUPPORTED_FEATURE','Python guarded capture requires existing same-typed local')
-                    local[node['name']]=(value,t);guard,gt=expr(node['guard'],region,local);return truthy(guard,gt,region),'bool'
                 if isinstance(node,dict) and node.get('synthetic') in ('pythonMatchBool','pythonMatchInt','pythonMatchText'):
                     left,t=local[node['name']]
                     if node['synthetic']=='pythonMatchBool':
@@ -1085,6 +1083,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     local[item['name']]=(value,t);return region
                 if synthetic=='pythonMatchCapture':
                     value,t=local[item['subject']]
+                    if item.get('existingOnly') and item['name'] not in local: fail('UNSUPPORTED_FEATURE','Python guarded capture requires existing local')
                     if item['name'] in local and local[item['name']][1]!=t: fail('UNSUPPORTED_FEATURE','Python match capture type change')
                     local[item['name']]=(value,t);return region
                 if synthetic=='rangeValidate':

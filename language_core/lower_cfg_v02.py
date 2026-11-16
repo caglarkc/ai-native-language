@@ -81,7 +81,9 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 initial=test_blocks[0][0] if test_blocks else case_blocks[default][0] if default is not None else after
                 edge(block,initial,scope,names)
                 for position,(index,case) in enumerate(tests):
-                    current,local=test_blocks[position];condition,t=expression(case['condition'],current['body'],local)
+                    current,local=test_blocks[position]
+                    if case.get('prelude') is not None: current['body'].extend(leaf(case['prelude'],local,depth+1))
+                    condition,t=expression(case['condition'],current['body'],local)
                     if t!='bool': fail('INVALID_PROGRAM','Scalar switch condition')
                     other=test_blocks[position+1][0] if position+1<len(tests) else case_blocks[default][0] if default is not None else after
                     args=[local[name][0] for name in names]
