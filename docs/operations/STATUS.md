@@ -4728,3 +4728,5 @@ Go, Java, Ruby and Dart now generate Date.toString/toTimeString in the determini
 Swift, Kotlin, C# and Rust source now generates Date.toString/toTimeString using the authorized timezone adapter and deterministic empty timezone-name suffix; offsets at least 24 hours reject. Swift source passed syntax parsing; Kotlin, C# and Rust source generation succeeded. Compilation/execution, host authorization, source-engine timezone names, DST, invalid Date and reentrancy remain unverified.
 
 PHP, Lua, R and the C/C++/AMD64 source family now generate Date.toString/toTimeString with the deterministic empty timezone-name suffix and authorized UTC-to-local adapter; offsets at least 24 hours reject. Generated C compiled and returned "Thu Jan 01 1970 02:00:00 GMT+0200" for a fixed +02:00 adapter. PHP, Lua and R were source-generation checks only; C++/AMD64 execution, source-engine timezone labels, DST, invalid dates and project authorization remain unverified.
+
+A basic P check confirmed invalid Date returns "Invalid Date" for toString, toTimeString and toDateString without a configured timezone adapter; generated targets were not checked for this case.
