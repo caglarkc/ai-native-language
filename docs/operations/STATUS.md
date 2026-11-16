@@ -4356,3 +4356,5 @@ Ruby shared projects now provide a permission- and SHA-256-checked project clock
 Kotlin shared-project source now generates permission- and SHA-256-checked project clock binding and connects Date.now and zero-argument construction. Source generation succeeded; Kotlin compilation, execution and previously noted parser errors remain unverified.
 
 C# shared-project source now generates a typed project clock binding with permission and SHA-256 checks, connected to Date.now and zero-argument construction. Source generation succeeded; compilation, execution and broader validation remain unverified because the C# environment is unavailable.
+
+Dart dynamic-realm shared projects now generate `configureJSClock`, verifying permission and SHA-256 before binding a typed integer clock to Date.now and zero-argument Date construction. A fixed-clock generated project ran with the existing local `crypto` package. This profile now requires that package; other Date source modes and clock revocation remain unverified.
