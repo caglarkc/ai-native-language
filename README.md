@@ -2,7 +2,9 @@
 
 Türkçe isteklerden ortak binary program üzerinde kod geliştiren, hedef dillere deterministik kaynak üreten bir sistem için araştırma ve ürün geliştirme deposu.
 
-Başlangıç durumu: depo ve plan aktarımı hazır; ürün araştırması, kodlaması ve eğitimi başlamadı. Token veya hız kazancı henüz ölçülmüş değildir.
+Deneysel ortak program, kaynak alımı, düzenleme ve hedef kod üretimi üzerinde uygulama çalışmaları sürüyor. Geçerli öncelik JavaScript hedefine odaklanmaktır. Dil desteği ve ürün henüz tamamlanmadı; kapsamlı testler, modelin gerçek öneri kalitesi ve kabul kapıları bekliyor. Güncel kapsam ve kanıtlar [durum kaydında](docs/operations/STATUS.md) tutulur; token veya hız kazancı kanıtlanmış değildir.
+
+JavaScript kaynağını ortak programa alma, değişiklik önerisini inceleme ve kaynak üretme örnekleri için [JavaScript çalışma akışına](docs/operations/JAVASCRIPT_WORKFLOW.md) bakın. Model bağlantısının varlığı, Türkçe isteğin doğru anlaşıldığı veya önerinin doğruluğu anlamına gelmez.
 
 ## Başlangıç
 
@@ -23,7 +25,7 @@ Yeni yönetici AI sohbetini bu yerel depoda açın:
 
 ## Kapsam
 
-Kalıcı ortak program, dil profilleri, binary araç zinciri, model uyarlaması, bağlam/düzenleme motoru, deterministik kaynak üretimi ve ürün doğrulaması. İlk prototip Java 21; nihai hedefler JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R.
+Kalıcı ortak program, dil profilleri, binary araç zinciri, model uyarlaması, bağlam/düzenleme motoru, deterministik kaynak üretimi ve ürün doğrulaması. Ana planın ilk prototipi Java 21'dir; güncel geliştirme önceliği kullanıcı kararıyla JavaScript hedefidir. Planlanan hedefler JavaScript, Python, TypeScript, Java, C#, C++, C, Rust, PHP, Go, Kotlin, Lua, Assembly, Swift, Ruby, Dart ve R'dir; liste her hedefin tamamlandığını göstermez.
 
 Ortak dilin anlamı, binary kodlaması ve modelin hesaplama birimi ayrı tasarlanır. 16 bit gösterim araştırma adaylarından biridir. Tamamlanma yalnız ana plandaki kapı ve kabul koşullarının kanıtla geçilmesiyle ilan edilir.
 

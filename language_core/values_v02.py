@@ -893,7 +893,7 @@ class Heap:
                 metadata[collection+'.prototype.size']=('get size',0);metadata[collection+'Iterator.prototype.next']=('next',0);metadata[collection+'.species']=('get [Symbol.species]',0)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
-            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata['Array.prototype.splice']=('splice',2);metadata['Array.prototype.toSpliced']=('toSpliced',2);metadata['Array.prototype.sort']=('sort',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
+            metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata['Array.prototype.splice']=('splice',2);metadata['Array.prototype.toSpliced']=('toSpliced',2);metadata['Array.prototype.sort']=('sort',1);metadata.update({'Array.prototype.'+name:(name,2 if name in ('copyWithin','with') else 1 if name in ('flatMap','fill','toSorted') else 0) for name in ('flat','flatMap','fill','copyWithin','toReversed','toSorted','with')});metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
             metadata['Error.prototype.toString']=('toString',0)
             metadata['global.Symbol.for']=('for',1); metadata['global.Symbol.keyFor']=('keyFor',1)
             metadata['global.Object.defineProperty']=('defineProperty',3)
@@ -1454,9 +1454,76 @@ class Heap:
             result=self._js_date_utc_fields(timestamp)[offsets[method]]
             return DynamicValue(Type('i32'),result-1 if method=='getUTCMonth' else result)
 
-        if name in ('Array.prototype.splice','Array.prototype.toSpliced','Array.prototype.sort'):
+        if name in ('Array.prototype.flat','Array.prototype.flatMap','Array.prototype.fill','Array.prototype.copyWithin','Array.prototype.toReversed','Array.prototype.with'):
+            if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            ref=self._js_function_own_backing(receiver) if receiver_kind=='jsfunction' else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+            this=receiver if receiver_kind in ('jsfunction','jsobject') else DynamicValue(Type('jsobject'),ref)
+            key=lambda text:DynamicValue(Type('text'),Text.from_string(text));undefined=DynamicValue(Type('jsundefined'),None)
+            length=self._js_argument_length(self.js_object_get_property_receiver(ref,key('length'),this))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array method length')
+            mode=name.rsplit('.',1)[1]
+            def integer(value):
+                number=self.js_to_number(value).to_float()
+                return 0 if math.isnan(number) or number==0 else number if math.isinf(number) else math.trunc(number)
+            def clamp(value):
+                n=integer(value);return max(length+n,0) if n<0 else min(n,length)
+            def get(index): return self.js_object_get_property_receiver(ref,key(str(index)),this)
+            def set_index(index,value):
+                if not self.js_object_set_property_receiver(ref,key(str(index)),value,this): raise VMThrow('javascript.TypeError')
+            def delete(index):
+                if not self.js_object_delete_property(ref,key(str(index))): raise VMThrow('javascript.TypeError')
+            if mode=='fill':
+                value=args[0] if args else undefined;start=clamp(args[1] if len(args)>1 else undefined);end=length if len(args)<3 or self._js_value(args[2])[0]=='jsundefined' else clamp(args[2])
+                for index in range(start,end): set_index(index,value)
+                return this
+            if mode=='copyWithin':
+                target=clamp(args[0] if args else undefined);start=clamp(args[1] if len(args)>1 else undefined);end=length if len(args)<3 or self._js_value(args[2])[0]=='jsundefined' else clamp(args[2]);count=min(max(end-start,0),length-target)
+                direction=-1 if start<target<start+count else 1
+                if direction<0: start+=count-1;target+=count-1
+                for _ in range(count):
+                    if self.js_object_has_property(ref,key(str(start))): set_index(target,get(start))
+                    else: delete(target)
+                    start+=direction;target+=direction
+                return this
+            if mode in ('toReversed','with'):
+                if mode=='with':
+                    relative=integer(args[0] if args else undefined);actual=relative if relative>=0 else length+relative
+                    if actual<0 or actual>=length: raise VMThrow('javascript.RangeError')
+                out=self.js_array_new();self.js_array_define_data_descriptor(out,Text.from_string('length'),self._js_array_number(length),True,False,False)
+                for index in range(length):
+                    value=(args[1] if len(args)>1 else undefined) if mode=='with' and index==actual else get(length-index-1 if mode=='toReversed' else index)
+                    self.js_object_define_data(out,Text.from_string(str(index)),value)
+                return DynamicValue(Type('jsobject'),out)
+            mapper=None;this_arg=undefined;depth=1
+            if mode=='flatMap':
+                mapper=args[0] if args else undefined
+                if self._js_value(mapper)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+                this_arg=args[1] if len(args)>1 else undefined
+            elif args and self._js_value(args[0])[0]!='jsundefined': depth=max(0,integer(args[0]))
+            target=self.js_array_species_create(this,0);target_ref=self.js_property_base(target);position=0;steps=0
+            def flatten(source,source_value,source_length,remaining,nesting,apply_mapper):
+                nonlocal position,steps
+                if nesting>128: fail('RESOURCE_LIMIT','JavaScript flatten depth')
+                for index in range(source_length):
+                    steps+=1
+                    if steps>1000000: fail('RESOURCE_LIMIT','JavaScript flatten traversal')
+                    item_key=key(str(index))
+                    if not self.js_object_has_property(source,item_key): continue
+                    value=self.js_object_get_property_receiver(source,item_key,source_value)
+                    if apply_mapper: value=self.js_call(mapper,this_arg,[value,self._js_array_number(index),this])
+                    value_kind,value_ref=self._js_value(value)
+                    if remaining>0 and value_kind=='jsobject' and self._js_object(value_ref).get('array_exotic'):
+                        inner_length=self._js_argument_length(self.js_object_get_property_receiver(value_ref,key('length'),value))
+                        if inner_length>1000000: fail('RESOURCE_LIMIT','JavaScript flatten length')
+                        flatten(value_ref,value,inner_length,remaining-1,nesting+1,False)
+                    else:
+                        if position>=1000000: fail('RESOURCE_LIMIT','JavaScript flatten output')
+                        self.js_object_update_property_data_descriptor(target_ref,key(str(position)),value,True,True,True,True);position+=1
+            flatten(ref,this,length,depth,0,mode=='flatMap')
+            return target
+        if name in ('Array.prototype.splice','Array.prototype.toSpliced','Array.prototype.sort','Array.prototype.toSorted'):
             mode=name.rsplit('.',1)[1];undefined=DynamicValue(Type('jsundefined'),None)
-            if mode=='sort':
+            if mode in ('sort','toSorted'):
                 comparator=args[0] if args else undefined;comparator_kind,_=self._js_value(comparator)
                 if comparator_kind not in ('jsundefined','jsfunction'): raise VMThrow('javascript.TypeError')
             if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
@@ -1471,9 +1538,12 @@ class Heap:
                 if not self.js_object_set_property_receiver(ref,key(str(index)),value,this): raise VMThrow('javascript.TypeError')
             def delete(index):
                 if not self.js_object_delete_property(ref,key(str(index))): raise VMThrow('javascript.TypeError')
-            if mode=='sort':
+            if mode in ('sort','toSorted'):
                 from functools import cmp_to_key
-                values=[get(index) for index in range(length) if has(index)]
+                out=None
+                if mode=='toSorted':
+                    out=self.js_array_new();self.js_array_define_data_descriptor(out,Text.from_string('length'),self._js_array_number(length),True,False,False)
+                values=[get(index) for index in range(length) if mode=='toSorted' or has(index)]
                 def compare(left,right):
                     lk=self._js_value(left)[0];rk=self._js_value(right)[0]
                     if lk=='jsundefined' or rk=='jsundefined': return 0 if lk==rk else 1 if lk=='jsundefined' else -1
@@ -1484,6 +1554,9 @@ class Heap:
                     b=self.js_primitive_to_string(self.js_to_primitive(right,'string')).units
                     return -1 if a<b else 1 if a>b else 0
                 values.sort(key=cmp_to_key(compare))
+                if mode=='toSorted':
+                    for index,value in enumerate(values): self.js_object_define_data(out,Text.from_string(str(index)),value)
+                    return DynamicValue(Type('jsobject'),out)
                 for index,value in enumerate(values): set_index(index,value)
                 for index in range(len(values),length): delete(index)
                 return this
@@ -2709,7 +2782,7 @@ class Heap:
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
             self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('Array'),True,False,True)
             obj['array_exotic']=True
-            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat','map','filter','forEach','reduce','reduceRight','every','some','find','findIndex','findLast','findLastIndex','reverse','splice','toSpliced','sort'):
+            for name in ('values','keys','entries','push','pop','at','includes','indexOf','lastIndexOf','join','slice','concat','map','filter','forEach','reduce','reduceRight','every','some','find','findIndex','findLast','findLastIndex','reverse','splice','toSpliced','sort','flat','flatMap','fill','copyWithin','toReversed','toSorted','with'):
                 method=JSBuiltinPlaceholder('Array.prototype.'+name,self._heap_id);self._js_builtin_functions[method.name]=method
                 value=DynamicValue(Type('jsfunction'),method)
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),value,True,False,True)

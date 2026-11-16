@@ -2381,6 +2381,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         search.append(part.get('object'));continue
                     search.extend(part.values())
             pending.extend(item.values())
+        if captured_mutables and complex_control: fail('UNSUPPORTED_FEATURE','mutable accessor capture across control flow')
         # Conditional expressions must retain every mutated local across either
         # branch. Reuse the existing captured-variable cells for these bindings.
         pending_logical=[(top,None)]
@@ -2402,7 +2403,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if isinstance(assigned,dict) and assigned.get('type')=='Identifier' and assigned.get('name') in let_names: captured_mutables.add(assigned['name'])
                     search.extend(item.values())
             pending_logical.extend((child,part.get('type')) for child in part.values())
-        if captured_mutables and complex_control: fail('UNSUPPORTED_FEATURE','mutable accessor capture across control flow')
         parameter_cells=[]
         for param in fn['params']:
             name=param['name']
