@@ -8,8 +8,15 @@ process.stdin.on('end', () => {
     const parsed = ts.createSourceFile('input.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
     if (parsed.parseDiagnostics.length || parsed.referencedFiles.length || parsed.typeReferenceDirectives.length || parsed.libReferenceDirectives.length || !parsed.statements.length) process.exit(2);
     const signatures = {};
-    function type(node) {
+    const aliases = new Map(parsed.statements.filter(n => ts.isTypeAliasDeclaration(n) && !n.modifiers?.length && !n.typeParameters?.length).map(n => [n.name.text, n.type]));
+    function type(node, seen = new Set()) {
       if (!node) throw Error('annotation');
+      if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && !node.typeArguments?.length) {
+        const name = node.typeName.text;
+        if (seen.has(name) || !aliases.has(name)) throw Error('annotation alias');
+        seen.add(name);
+        return type(aliases.get(name), seen);
+      }
       if (node.kind === ts.SyntaxKind.NumberKeyword) return 'i32';
       if (node.kind === ts.SyntaxKind.BooleanKeyword) return 'bool';
       if (node.kind === ts.SyntaxKind.StringKeyword) return 'text';
@@ -18,10 +25,13 @@ process.stdin.on('end', () => {
     }
     const script = process.argv.slice(2).includes('--script');
     for (const fn of parsed.statements) {
+      // Pure type declarations erase without runtime effects. Module and ambient
+      // declarations remain excluded: they imply a separate binding model.
+      if (script && (ts.isInterfaceDeclaration(fn) || ts.isTypeAliasDeclaration(fn)) && !fn.modifiers?.length) continue;
       // The JS script importer validates supported statement forms after erasure.
       if (script && (ts.isVariableStatement(fn) || ts.isExpressionStatement(fn) ||
           ts.isIfStatement(fn) || ts.isWhileStatement(fn) || ts.isForStatement(fn) ||
-          ts.isTryStatement(fn) || ts.isBlock(fn))) continue;
+          ts.isTryStatement(fn) || ts.isBlock(fn) || ts.isEmptyStatement(fn))) continue;
       if (!ts.isFunctionDeclaration(fn) || !fn.name || !fn.body || fn.asteriskToken || fn.modifiers?.length || fn.typeParameters?.length) throw Error('function');
       const name = fn.name.text;
       if (Object.hasOwn(signatures,name) || fn.parameters.length > 64) throw Error('signature');

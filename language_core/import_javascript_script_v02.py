@@ -83,6 +83,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             if statement.get('finalizer') is not None: out['finalizer']=rewrite_nested(statement['finalizer'],depth+1)
         return out
     for item in tree.get('body',[]):
+        if item.get('type')=='EmptyStatement': directive=False;continue
         if directive and item.get('type')=='ExpressionStatement' and isinstance(item.get('directive'),str):
             strict |= item['directive']=='use strict';continue
         directive=False
