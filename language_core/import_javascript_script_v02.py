@@ -101,6 +101,14 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             declarations.append((name,decl.get('init'),declaration_kind));steps.append(('declaration',(name,decl.get('init'),declaration_kind)))
     fn_names=[x['id']['name'] for x in functions]
     if not functions or len(fn_names)!=len(set(fn_names)) or set(fn_names).intersection({'globalThis','undefined','NaN','Infinity','Object','Symbol','Reflect'}) or (names|set(lexical)).intersection(fn_names) or set(signatures)!=set(fn_names) or not set(entries)<=set(fn_names): fail('INVALID_FORMAT','JavaScript script functions and signatures')
+    # Function-object backing is opt-in while target support is incomplete.
+    function_properties=False;pending=list(functions)+[node for kind,step in steps for node in (step if kind=='declaration' else (step,))]
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in fn_names: function_properties=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     # The bounded realm profile only exposes declared globals and scalar intrinsics.
     pending=list(functions)
     while pending:
@@ -222,7 +230,10 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 operations.append({'op':'dynamicUnbox','id':value,'value':param,'type':{'kind':kind}});args.append(value)
             result=ident();boxed=ident();operations.extend([{'op':'call','id':result,'callee':function_symbols[name],'args':args},{'op':'dynamicBox','id':boxed,'value':result},{'op':'return','value':boxed}])
             wrappers.append({'op':'function','id':wrapper,'params':params,'returns':{'kind':'dynamic'},'body':operations})
-            key=ident();value=ident();body.extend([{'op':'text','id':key,'units':units(name)},{'op':'jsFunctionNewReceiver','id':value,'callee':wrapper,'arity':len(signature['params']),'captures':[],'thisMode':'strict' if strict else 'sloppy'},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
+            key=ident();value=ident();source_fn=function_nodes[name];source_body=source_fn['body']['body'];fn_strict=strict or bool(source_body and source_body[0].get('directive')=='use strict')
+            create={'op':'jsFunctionNewObject' if function_properties else 'jsFunctionNewReceiver','id':value,'callee':wrapper,'arity':len(signature['params']),'captures':[],'thisMode':'strict' if fn_strict else 'sloppy'}
+            if function_properties: create.update(name=name,constructible=True)
+            body.extend([{'op':'text','id':key,'units':units(name)},create,{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':value,'writable':True,'enumerable':True,'configurable':False}])
         for name in sorted(names):
             key=ident();present=ident();missing=ident();undefined=ident();keys[name]=key
             body.extend([{'op':'text','id':key,'units':units(name)},{'op':'jsObjectHasOwn','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'jsUndefined','id':undefined},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':key,'value':undefined,'writable':True,'enumerable':True,'configurable':False}],'else':[]}])
