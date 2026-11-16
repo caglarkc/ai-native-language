@@ -609,6 +609,7 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     lines.append('func _dynamicRefIs(d Dynamic,tags,allowed []string) bool { if !_classAllowed(d.tag,tags) { return false }; o,ok:=d.value.(*Obj); return ok && o!=nil && _classAllowed(o.kind,allowed) }')
     lines.append('func _dynamicRefUnbox(d Dynamic,tags,allowed []string) *Obj { if !_dynamicRefIs(d,tags,allowed) { panic(vmThrow{kind:"python.TypeError"}) }; return d.value.(*Obj) }')
     lines.append('type DynamicHandle struct { value Dynamic }')
+    lines.append('func (d *DynamicHandle) Tag() string { if d==nil { panic("invalid dynamic handle") }; return d.value.tag }')
     lines.append('func DynamicJSNull() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsnull')))+',value:nil}} }')
     lines.append('func DynamicJSUndefined() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}} }')
     lines.append('func NewDynamic(kind string,value any) *DynamicHandle { switch kind { '+ '; '.join('case '+go_string(kind)+': return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type(kind)))+',value:_dictionaryValue('+go_string(kind)+',value)}}' for kind in dynamic_kinds) +' }; panic("invalid dynamic kind") }')

@@ -566,7 +566,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('    require(permissions.contains('+permission+')); val hash'+str(len(lines))+'=java.security.MessageDigest.getInstance("SHA-256").digest(artifacts.getValue('+symbol+')).joinToString("") { "%02x".format(it.toInt() and 255) }; require(hash'+str(len(lines))+'=='+digest+'); result['+symbol+']=adapters.getValue('+symbol+')')
         lines.extend(['    return result.toMap()', '  }'])
-    lines.append('  class DynamicHandle internal constructor(internal val value:Dynamic) { fun value():Any? = value.value }')
+    lines.append('  class DynamicHandle internal constructor(internal val value:Dynamic) { fun value():Any? = when(val v=value.value) { null, is Boolean, is Int, is Long, is String, is java.math.BigInteger, is F64 -> v; is IntArray -> v.clone(); else -> error("opaque dynamic value") }; fun tag():String = value.tag }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()

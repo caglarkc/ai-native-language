@@ -586,7 +586,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             symbol=string_literal(effect['symbol']);permission=string_literal(effect['permission']);digest=string_literal(effect['artifactSha256'])
             lines.append('    if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); result.Add('+symbol+',adapters['+symbol+']);')
         lines.extend(['    return result;', '  }'])
-    lines.append('  public sealed class DynamicHandle { internal Dynamic value; public object Value { get { return value.Value; } } }')
+    lines.append('  public sealed class DynamicHandle { internal Dynamic value; public object Value { get { object v=value.Value; if(v is int[]) return ((int[])v).Clone(); if(v==null || v is bool || v is int || v is long || v is string || v is System.Numerics.BigInteger || v is F64) return v; throw new System.InvalidOperationException("opaque dynamic value"); } } public string Tag { get { return value.Tag; } } }')
     if global_manifest is not None:
         import hashlib
         contract=hashlib.sha256(canonical(global_manifest)).hexdigest()

@@ -3416,3 +3416,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ bağımsız dinamik giriş ABI'sı `DynamicInput` ile bool/i32/f64/UTF-16/nullish scalar değerleri doğrular; dönüşte `Result.dynamic_kind` ve scalar Value verir, aggregate sonuçları açıkça reddeder. C ve C++ i32 echo/geçersiz tür kontrolleri geçti; AMD64 assembly üretildi. Metin sonuçları Result ömrüne bağlıdır; BigInt, nesne/aggregate ve kapsamlı ömür doğrulaması açık.
 
 - Go JS null/undefined dynamic host fabrikaları bağımsız üretimde de erişilebilir; null echo temel Go çalışmasında geçti. Başka dynamic aggregate ve kapsamlı doğrulama açık.
+
+- Go/Kotlin/C# dynamic handle etiketi null ve undefined ayrımını görünür kılar; Kotlin/C# scalar okuması dizileri kopyalar ve heap nesnelerini opaque tutar. Swift bağımsız scalar sonuç erişimi eklendi; Swift null/undefined ayrımı ve Go etiket ayrımı temel çalışmada geçti. Kotlin/C# derlemesi doğrulanmadı.
