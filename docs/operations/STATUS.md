@@ -3400,3 +3400,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift bağımsız girişte bool/i32/f64/text/nullish JS-kind dynamic host fabrikası ve heap doğrulaması eklendi. i32 echo/geçersiz payload reddi temel Swift çalışmasında geçti; bigint, i64/Unicode ve dynamic aggregate sınırları ile kapsamlı doğrulama açık.
 
 - Rust proje kaynak üretimi çağrıya bağlı host sonuç sarmalayıcı adlarını `publicDynamic` eşlemesinde bildirir. Yalnız kaynak üretimi kontrol edildi; derleme ve çalışma doğrulaması açık.
+
+- Kotlin bağımsız JS-kind dynamic scalar girişi için DynamicHandle fabrikası ve değer/heap doğrulaması, dönüşte handle sarmalama eklendi. Bağımsız ve çoklu proje kaynak üretimi kontrol edildi; Kotlin derleyicisi bulunmadığından derleme/çalıştırma ve genel aggregate ABI doğrulanmadı.
