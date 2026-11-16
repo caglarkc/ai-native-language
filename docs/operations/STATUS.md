@@ -3448,3 +3448,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust ortak proje dynamic array/dictionary için zayıf heap kimlikli handle, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; giriş/global/saklama ve çağrı-bağlı sonuç köprüsü dahil. Yalnız kaynak üretimi kontrol edildi; Rust derleyicisi yok, borrow davranışı, derleme/çalışma ve döngüsel grafik/ömür doğrulanmadı.
 
 - Rust genel dynamic global okuma/yazma için sahiplik denetimli ayrı host yöntemleri eklendi; JS global yazma yalnız JS-kind değerleri kabul eder. Yalnız kaynak üretimi kontrol edildi, derleme/çalışma doğrulanmadı.
+
+- Lua genel dynamic global host okuma/yazması ayrıldı; JS global yazması JS-kind denetimini korur. Yalnız kaynak üretildi, Lua çalıştırıcısı yok ve davranış doğrulanmadı.
