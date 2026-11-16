@@ -4842,3 +4842,5 @@ Go now supports `jsFunctionNewVariadic`: the active heap builds the actual-argum
 Java now supports `jsFunctionNewVariadic`, retaining actual argument values in the active heap and using the existing callback graph check. Three generated Java examples ran for rest length, fixed plus rest and captured rest. Shared-project invocation, host lifetime, resource boundaries and other semantic cases remain unverified.
 
 Ruby now supports `jsFunctionNewVariadic` by allocating the actual-argument array in the active heap at invocation. Three narrow generated Ruby programs passed for rest length, fixed plus rest and captured rest. Shared callback lifetime, host integration, resource behavior and broad conformance remain unverified.
+
+Dart now supports `jsFunctionNewVariadic`, allocating actual arguments on the callback's owning heap and retaining the shared graph dispatch path. Three narrow generated Dart programs passed for rest length, fixed plus rest and captured rest. Cross-entry lifetime, shared-project dispatch, host input and resource boundaries remain unverified.
