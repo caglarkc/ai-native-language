@@ -127,7 +127,7 @@ class Type:
             if self.element.kind in ('bytes','exception'): fail('UNSUPPORTED_FEATURE','array element default unavailable')
             if self.element.kind in ('ref','text','unicode','array','dict','address') and not self.element.nullable: fail('UNSUPPORTED_FEATURE','array reference element must allow null')
         elif self.kind=='address':
-            if not isinstance(self.element,Type) or self.element.kind not in ('bool','i32','i64') or self.nominal is not None: fail('UNSUPPORTED_FEATURE','address element type')
+            if not isinstance(self.element,Type) or self.element.kind not in ('bool','i32','i64','f64') or self.nominal is not None: fail('UNSUPPORTED_FEATURE','address element type')
         elif self.kind=='dict':
             if not isinstance(self.element,Type) or self.element.kind=='unit' or self.nominal is not None: fail('INVALID_PROGRAM','dictionary element type')
         elif self.element is not None: fail('INVALID_PROGRAM','unexpected element type')
@@ -1843,13 +1843,13 @@ class Heap:
     def address_array(self,base,offset):
         if base is None: raise VMThrow('c.UndefinedBehavior')
         element,values=self._array(base)
-        if element.kind not in ('bool','i32','i64') or type(offset) is not int: fail('INVALID_PROGRAM','address array type')
+        if element.kind not in ('bool','i32','i64','f64') or type(offset) is not int: fail('INVALID_PROGRAM','address array type')
         if not 0<=offset<=len(values): raise VMThrow('c.UndefinedBehavior')
         return self._mint_address(base,None,element,offset)
     def address_field(self,base,field):
         if base is None: raise VMThrow('c.UndefinedBehavior')
         nominal,_=self._object(base);element=self._classes[nominal].get(field)
-        if element is None or element.kind not in ('bool','i32','i64'): fail('INVALID_PROGRAM','address field type')
+        if element is None or element.kind not in ('bool','i32','i64','f64'): fail('INVALID_PROGRAM','address field type')
         return self._mint_address(base,field,element,0)
     def address_add(self,address,delta):
         base,field,element,offset,length=self._address(address)

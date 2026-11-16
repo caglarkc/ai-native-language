@@ -220,7 +220,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     base=resolve(scope,op['object']);field=op['field']
                     if base.kind!='ref' or base.nominal not in classes or not isinstance(field,str) or field not in classes[base.nominal]: fail('UNRESOLVED_BINDING','address field')
                     element=classes[base.nominal][field]
-                if element.kind not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','address element type')
+                if element.kind not in ('bool','i32','i64','f64'): fail('UNSUPPORTED_FEATURE','address element type')
                 new_id(op['id']);scope[op['id']]=Type('address',element=element)
             elif kind=='addressAdd':
                 record(op,('op','id','address','delta'));pointer=resolve(scope,op['address'])
