@@ -102,6 +102,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
   }
   if(stmt is ExpressionStatement) return assignment(stmt.expression,vars,functions,depth+1);
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
+  if(stmt is DoStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1),'postTest':true};
   if(stmt is ForStatement) {
     if(stmt.awaitKeyword!=null || stmt.forLoopParts is! ForParts) reject();
     final parts=stmt.forLoopParts as ForParts, items=<Map<String,Object?>>[];

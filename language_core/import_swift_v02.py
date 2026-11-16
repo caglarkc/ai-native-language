@@ -152,7 +152,7 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
-                    if item.get('_kind') in ('while_stmt','defer_stmt'): has_loop=True
+                    if item.get('_kind') in ('while_stmt','repeat_while_stmt','defer_stmt'): has_loop=True
                     if item.get('_kind')=='var_decl':
                         name=item.get('name',{}).get('base_name',{}).get('name')
                         if not isinstance(name,str) or name in local_names: fail('UNSUPPORTED_FEATURE','Swift local shadowing')
@@ -181,6 +181,9 @@ def import_swift(source,*,entry_name=None,program_id=None,swiftc=None,timeout=20
                     conditions=item.get('conditions',[])
                     if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift loop condition')
                     return {'kind':'loop','condition':conditions[0],'body':cfg_record(item['body'],depth+1)}
+                if kind=='repeat_while_stmt':
+                    if not isinstance(item.get('cond'),dict) or not isinstance(item.get('body'),dict): fail('UNSUPPORTED_FEATURE','Swift repeat condition')
+                    return {'kind':'loop','condition':item['cond'],'body':cfg_record(item['body'],depth+1),'postTest':True}
                 if kind=='if_stmt':
                     conditions=item.get('conditions',[])
                     if len(conditions)!=1: fail('UNSUPPORTED_FEATURE','Swift branch condition')
