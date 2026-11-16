@@ -34,6 +34,47 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     try: tree=json.loads(result.stdout)
     except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
     functions=[];declarations=[];steps=[];names=set();lexical={};strict=False;directive=True
+    def register_var(decl):
+        target=decl.get('id',{});name=target.get('name')
+        if target.get('type')!='Identifier' or not isinstance(name,str) or name in ('globalThis','undefined','Object','Symbol','Reflect'):
+            fail('UNSUPPORTED_FEATURE','JavaScript script global name')
+        if name in lexical: fail('CONFLICT','JavaScript script global lexical binding')
+        names.add(name)
+        return name
+    def assignment(name,value):
+        return {'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':name},'right':copy.deepcopy(value)}}
+    def rewrite_nested(statement,depth=0):
+        if depth>64: fail('RESOURCE_LIMIT','JavaScript script statement depth')
+        kind=statement.get('type')
+        if kind=='VariableDeclaration':
+            if statement.get('kind')!='var': fail('UNSUPPORTED_FEATURE','JavaScript nested script lexical declaration')
+            body=[]
+            for decl in statement.get('declarations',[]):
+                name=register_var(decl)
+                if decl.get('init') is not None: body.append(assignment(name,decl['init']))
+            return {'type':'BlockStatement','body':body}
+        if kind=='BlockStatement':
+            body=[]
+            for child in statement.get('body',[]):
+                updated=rewrite_nested(child,depth+1)
+                if child.get('type')=='VariableDeclaration': body.extend(updated['body'])
+                else: body.append(updated)
+            return dict(statement,body=body)
+        out=copy.deepcopy(statement)
+        if kind=='IfStatement':
+            out['consequent']=rewrite_nested(statement['consequent'],depth+1)
+            if statement.get('alternate') is not None: out['alternate']=rewrite_nested(statement['alternate'],depth+1)
+        elif kind in ('WhileStatement','ForStatement'):
+            if kind=='ForStatement' and isinstance(statement.get('init'),dict) and statement['init'].get('type')=='VariableDeclaration':
+                init=statement['init'];decls=init.get('declarations',[])
+                if init.get('kind')!='var' or len(decls)!=1: fail('UNSUPPORTED_FEATURE','JavaScript script for declaration')
+                name=register_var(decls[0]);value=decls[0].get('init');out['init']=assignment(name,value)['expression'] if value is not None else None
+            out['body']=rewrite_nested(statement['body'],depth+1)
+        elif kind=='TryStatement':
+            out['block']=rewrite_nested(statement['block'],depth+1)
+            if statement.get('handler') is not None: out['handler']=dict(statement['handler'],body=rewrite_nested(statement['handler']['body'],depth+1))
+            if statement.get('finalizer') is not None: out['finalizer']=rewrite_nested(statement['finalizer'],depth+1)
+        return out
     for item in tree.get('body',[]):
         if directive and item.get('type')=='ExpressionStatement' and isinstance(item.get('directive'),str):
             strict |= item['directive']=='use strict';continue
@@ -41,8 +82,10 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         if item.get('type')=='FunctionDeclaration':
             if item.get('async') or item.get('generator') or not isinstance(item.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript script function')
             functions.append(item);continue
-        if item.get('type') in ('IfStatement','WhileStatement','ForStatement','TryStatement') or item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
-            steps.append(('statement',copy.deepcopy(item)));continue
+        if item.get('type') in ('IfStatement','WhileStatement','ForStatement','TryStatement','BlockStatement') or item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
+            updated=rewrite_nested(item)
+            if item.get('type')=='BlockStatement': updated={'type':'IfStatement','test':{'type':'Literal','value':True,'raw':'true'},'consequent':updated,'alternate':None}
+            steps.append(('statement',updated));continue
         if item.get('type')!='VariableDeclaration' or item.get('kind') not in ('var','let','const'): fail('UNSUPPORTED_FEATURE','JavaScript script top-level statement')
         declaration_kind=item['kind']
         for decl in item.get('declarations',[]):
