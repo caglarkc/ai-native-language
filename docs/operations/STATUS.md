@@ -2545,3 +2545,5 @@ Kotlin and C# now emit Symbol-keyed partial data descriptors with writable/enume
 PHP now emits Symbol-keyed partial data descriptors with writable/enumerable/configurable state and own-enumerability checks. A non-enumerable Symbol spread example generated source; PHP was unavailable, so parsing and execution remain unverified. Symbol accessor attributes and generic descriptors remain unsupported; broader validation remains deferred.
 
 Lua now emits Symbol-keyed partial data descriptors with writable/enumerable/configurable state and own-enumerability checks. A non-enumerable Symbol spread example generated source; Lua was unavailable, so parsing and execution remain unverified. Symbol accessor attributes and generic descriptors remain unsupported; broader validation remains deferred.
+
+R now emits Symbol-keyed partial data descriptors with writable/enumerable/configurable state and own-enumerability checks. A non-enumerable Symbol spread example generated source; R was unavailable, so parsing and execution remain unverified. Symbol accessor attributes and generic descriptors remain unsupported; broader validation remains deferred.
