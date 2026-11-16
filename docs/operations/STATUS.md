@@ -2949,3 +2949,5 @@ P and JavaScript/TypeScript now implement Reflect.defineProperty for ordinary an
 Java and Go now split Reflect.defineProperty descriptor conversion from property application, preserving conversion errors while returning false for incompatible updates. Generated non-configurable function prototype examples executed and returned true for the expected false result. Callable descriptor objects, broader descriptor transitions, shared accessors and other targets remain open.
 
 - Ruby Reflect.defineProperty now converts descriptor fields before applying them and returns false for incompatible property updates; function descriptor objects and Function.prototype remain unsupported. A single generated Ruby project smoke passed; broader verification is deferred.
+
+- Dart and Swift Reflect.defineProperty now separate descriptor conversion from application, returning false only for incompatible updates; function descriptor objects remain unsupported. One generated project smoke passed on each target; comprehensive tests are deferred.
