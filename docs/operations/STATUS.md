@@ -2813,3 +2813,5 @@ Script lexical bindings now carry separate initialized flags in P state, so supp
 Ruby and Dart project host read/write methods now reject script lexical implementation slots, while generated code uses separate internal accessors. Ruby and Dart initialization/read-rejection smokes passed. Other exposed host APIs, raw-memory access and unverified target implementations are not a security boundary.
 
 Lua and R emitted project state now route program global access through internal helpers and reject private script lexical slots through ordinary host read/write methods. Representative sources generated and Python syntax checks passed; no Lua/R runtime was available. Direct reflective access to internal helpers remains outside the host API contract.
+
+The experimental script profile now routes supported top-level if/while/for/try control flow through the existing JS control-flow lowering while preserving initialization order and lexical runtime checks. Nested declarations and source throw statements explicitly reject in this profile. Python if/loop and Node if smokes passed; loop, cleanup and target behavior need further verification.

@@ -41,7 +41,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         if item.get('type')=='FunctionDeclaration':
             if item.get('async') or item.get('generator') or not isinstance(item.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript script function')
             functions.append(item);continue
-        if item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
+        if item.get('type') in ('IfStatement','WhileStatement','ForStatement','TryStatement') or item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
             steps.append(('statement',copy.deepcopy(item)));continue
         if item.get('type')!='VariableDeclaration' or item.get('kind') not in ('var','let','const'): fail('UNSUPPORTED_FEATURE','JavaScript script top-level statement')
         declaration_kind=item['kind']
@@ -113,11 +113,12 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                     if declaration_kind=='var': continue
                     node=ident_node('undefined')
             else:
-                statement=step;node=statement['expression'];name=None;declaration_kind=None
+                statement=step;node=statement.get('expression',statement);name=None;declaration_kind=None
             pending=[node]
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
+                    if step_kind=='statement' and item.get('type') in ('VariableDeclaration','FunctionDeclaration','ThrowStatement'): fail('UNSUPPORTED_FEATURE','JavaScript nested script declaration or throw')
                     if item.get('type') in ('NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'):
                         fail('UNSUPPORTED_FEATURE','JavaScript script initializer callable')
                     if item.get('type')=='CallExpression':
