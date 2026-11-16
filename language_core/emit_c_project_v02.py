@@ -77,7 +77,7 @@ def emit_c_project(collection,*,cpp=False):
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
         startup.append('  { Result result='+call+'(p); if(result.error) { *failure=result; p->ctx.project=NULL; return p; } }')
-    if startup:
+    if startup or any(d.get('constraint','').startswith('unsigned:') for d in manifest['globals']):
         prefix=prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1).replace('Project *newProject(', 'static Project *newProject(',1) if not cpp else prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1)
     body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n' if startup else '')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n'+('  if(!p) return NULL;\n' if startup else '')+'\n'.join(startup)+'\n  return p;'
     classes={};class_mro={}

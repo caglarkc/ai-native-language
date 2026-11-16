@@ -21,7 +21,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=_project_dynamic)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C shared global type')
     if type(cpp) is not bool: fail('INVALID_FORMAT','C++ option')
@@ -622,7 +622,9 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             if kind=='dynamic':
                 owned='return '+('strcmp(d->tag,'+c_string(repr(Type('jsobject')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsnull')))+')==0 || strcmp(d->tag,'+c_string(repr(Type('jsundefined')))+')==0' if declaration.get('constraint')=='js-object-or-nullish' else 'true')+';'
                 lines.append('  case '+str(index)+': if(value.tag==20 || value.tag==21) return true; if(value.tag!=11 || !value.data.y) return false; for(Dynamic *d=ctx->dynamics;d;d=d->next) if(d==value.data.y) { '+owned+' } return false;')
-            elif kind=='bigint': lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL;')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' && mpz_sgn(value.data.z->value)>=0 && mpz_sizeinbase(value.data.z->value,2)<='+unsigned[10:] if unsigned.startswith('unsigned:') else ''
+                lines.append('  case '+str(index)+': return value.tag==8 && value.data.z!=NULL'+check+';')
             elif kind in ('text','unicode','bytes'):
                 field='t' if kind=='text' else 'u';maximum=65535 if kind=='text' else 255 if kind=='bytes' else 1114111;nullable=t.get('nullable',False)
                 lines.append('  case '+str(index)+': { if(value.tag!='+str(tag)+') return false; const Text *v=value.data.'+field+'; if(!v) return '+('true' if nullable else 'false')+'; if(v->size>1000000 || (v->size && !v->units)) return false; for(size_t i=0;i<v->size;i++) if(v->units[i]>'+str(maximum)+'u) return false; return true; }')
