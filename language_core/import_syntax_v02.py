@@ -12,7 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 from .codec import fail
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
+from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_bit_binary
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .lua_string_v02 import lua_short_string
@@ -20,7 +21,7 @@ from .php_string_v02 import php_quoted_string
 from .kotlin_string_v02 import kotlin_quoted_string
 from .csharp_string_v02 import csharp_quoted_string
 
-_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool','string':'text'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
+_PROFILES={'csharp':{'int':'i32','long':'i64','bool':'bool','string':'text'},'kotlin':{'Int':'i32','Long':'i64','Boolean':'bool','String':'text'},'rust':{'i32':'i32','i64':'i64','u8':'u8','u16':'u16','u32':'u32','u64':'u64','bool':'bool'},'php':{'int':'i64','bool':'bool','string':'bytes'},'lua':{}}
 
 
 def import_syntax(source,*,language,entry_name=None,signature=None,program_id=None,timeout=20,project_handles=False,nominal_namespace=None,rust_usize_bits=None):
@@ -118,7 +119,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         while remaining:
             progress=False
             for name,fields,copyable in list(remaining):
-                if any(field_type not in _PROFILES['rust'] and field_type not in struct_names for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
+                if any(field_type in ('u8','u16','u32','u64') or field_type not in _PROFILES['rust'] and field_type not in struct_names for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust struct field type')
                 if any(field_type in struct_names and field_type not in class_specs for _,field_type in fields): continue
                 if any(field_type in struct_names and field_type not in rust_copy_classes for _,field_type in fields): fail('UNSUPPORTED_FEATURE','Rust nested non-Copy field')
                 class_specs[name]=[(field_name,_PROFILES['rust'].get(field_type,'class:'+field_type),True) for field_name,field_type in fields]
@@ -352,6 +353,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         issued.add(value);return value
     class_ids={name:class_id(name) for name in class_specs};mutable_refs=set();moved_refs=set();move_wrappers={};move_definitions=[];text_wrappers={}
     def descriptor(kind):
+        if kind in ('u8','u16','u32','u64'): return {'kind':'bigint'}
         if kind=='luakey': return {'kind':'dynamic'}
         if kind=='rustunit': return {'kind':'unit'}
         if kind=='rustusize': return {'kind':'i64'}
@@ -359,6 +361,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if kind.startswith('rustmutborrow:'): return {'kind':'i32'}
         if kind.startswith('rustarray:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
         return {'kind':'ref','nominal':class_ids[kind.split(':',1)[1]],'nullable':False} if kind.startswith(('class:','borrow:','borrow_mut:')) else {'kind':'dict','element':{'kind':'dynamic'},'nullable':False} if kind=='luatable' else {'kind':'text','nullable':language=='csharp'} if kind=='text' else {'kind':kind}
+    def unsigned_normalize(region,value,kind):
+        modulus=ident();result=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'mod','id':result,'left':value,'right':modulus}]);return result
     def rust_nominal(kind):
         return kind.split(':',1)[1] if kind.startswith(('class:','borrow:','borrow_mut:')) else None
     functions={r['key']:(ident(),[t for _,t in r['params']],r['returns']) for r in records}
@@ -521,11 +525,15 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if language=='kotlin' and value.endswith('l'): fail('UNSUPPORTED_FEATURE','Kotlin integer suffix')
             suffix='i64';value=value[:-1]
         elif language=='rust':
-            match=re.fullmatch(r'((?:0|[1-9][0-9]*))_?(i32|i64)',value)
+            match=re.fullmatch(r'((?:0|[1-9][0-9]*))_?(i32|i64|u8|u16|u32|u64)',value)
             if match: value,suffix=match.groups()
-        kind=suffix or default;bits=32 if kind=='i32' else 64
-        if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>19: fail('UNSUPPORTED_FEATURE','source integer literal')
-        number=int(value);limit=1<<(bits-1)
+        kind=suffix or default;bits=int(kind[1:]) if kind.startswith('u') else 32 if kind=='i32' else 64
+        if not re.fullmatch(r'(?:0|[1-9][0-9]*)',value) or len(value)>20: fail('UNSUPPORTED_FEATURE','source integer literal')
+        number=int(value)
+        if kind.startswith('u'):
+            if negative or number>=1<<bits: fail('UNSUPPORTED_FEATURE','source integer range')
+            return kind,number
+        limit=1<<(bits-1)
         if number>=limit and not (negative and number==limit and (kind=='i32' or language=='rust' and suffix=='i64')): fail('UNSUPPORTED_FEATURE','source integer range')
         if negative and language in ('php','lua') and number==limit: fail('UNSUPPORTED_FEATURE','source integer range')
         return kind,-number if negative else number
@@ -961,9 +969,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
 
         if kind in ('integer_literal','number_literal','integer','number'):
             numeric,n=integer_literal(value)
-            out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
+            out=ident();region.append({'op':'const','id':out,'type':descriptor(numeric),'value':str(n)});return out,numeric
         if language in ('rust','csharp') and kind in ('type_cast_expression','cast_expression'):
             target=check_type(field(node,'type'));value,t=expression(field(node,'value'),region,scope,depth+1)
+            if language=='rust' and t in ('i32','i64','u8','u16','u32','u64') and target in ('i32','i64','u8','u16','u32','u64') and (t.startswith('u') or target.startswith('u')):
+                if t=='i32': wide=ident();region.append({'op':'i32ToBigint','id':wide,'value':value});value=wide
+                elif t=='i64': value=signed_i64_to_bigint(region,ident,value)
+                if target.startswith('u'): return unsigned_normalize(region,value,target),target
+                return bigint_to_signed_width(region,ident,value,target),target
             if language=='rust' and t=='rustusize' and target=='rustusize': return value,'rustusize'
             if language=='rust' and t=='rustusize' and target=='i64': return value,'i64'
             if language=='rust' and t=='rustusize' and target=='i32': out=ident();region.append({'op':'i64ToI32','id':out,'value':value});return out,'i32'
@@ -994,13 +1007,14 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return lua_length(value,t,region),'i64'
             if prefix=='-' and parts[0]['type'] in ('integer_literal','number_literal','integer','number'):
                 numeric,n=integer_literal(text(parts[0]),negative=True)
-                out=ident();region.append({'op':'const','id':out,'type':{'kind':numeric},'value':str(n)});return out,numeric
+                out=ident();region.append({'op':'const','id':out,'type':descriptor(numeric),'value':str(n)});return out,numeric
             if language=='lua' and prefix=='-':
                 value_id,t=expression(parts[0],region,scope,depth+1)
                 if t!='i64': fail('UNSUPPORTED_FEATURE','Lua unary numeric type')
                 zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i64'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value_id}]);return out,'i64'
             if prefix in ('!','~') and language in ('rust','csharp','php','lua'):
                 value_id,t=expression(parts[0],region,scope,depth+1)
+                if t in ('u8','u16','u32','u64') and prefix=='!' and language=='rust': return unsigned_normalize(region,bit_not(region,ident,value_id,'bigint'),t),t
                 if t in ('i32','i64') and (prefix=='~' and language in ('csharp','php','lua') or prefix=='!' and language=='rust'):
                     return bit_not(region,ident,value_id,t),t
                 if prefix=='!' and t=='bool':
@@ -1092,7 +1106,8 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             if language in ('rust','csharp','php','lua') and operator in ('&','|','^','~'):
                 if operator=='~' and language!='lua' or operator=='^' and language=='lua': fail('UNSUPPORTED_FEATURE','source bitwise operator')
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
-                if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','source bitwise operands')
+                if lt!=rt or lt not in ('i32','i64','u8','u16','u32','u64'): fail('UNSUPPORTED_FEATURE','source bitwise operands')
+                if lt.startswith('u') and language=='rust': return bigint_bit_binary(region,ident,left,right,{'&':'and','|':'or','^':'xor'}[operator]),lt
                 return bit_binary(region,ident,left,right,lt,{'&':'and','|':'or','^':'xor','~':'xor'}[operator]),lt
             if language=='lua' and operator in ('//','%'):
                 left,lt=expression(left_node,region,scope,depth+1);right,rt=expression(right_node,region,scope,depth+1)
@@ -1154,7 +1169,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if operator=='!=': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
                 return out,'bool'
             if language=='rust' and rust_nominal(lt) is not None: fail('UNSUPPORTED_FEATURE','Rust struct comparison trait')
-            if lt!=rt or not equality and lt not in ('i32','i64') and not (language=='rust' and lt=='rustusize'): fail('UNSUPPORTED_FEATURE','source comparison types')
+            if lt!=rt or not equality and lt not in ('i32','i64') and not (language=='rust' and lt in ('rustusize','u8','u16','u32','u64')): fail('UNSUPPORTED_FEATURE','source comparison types')
             if operator in ('>','<='): left,right=right,left
             out=ident();region.append({'op':'eq' if equality else 'lt','id':out,'left':left,'right':right})
             if operator in ('!=','!==','<=','>='):
@@ -1195,8 +1210,9 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             arguments=children(field(node,'arguments'))
             if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','Rust intrinsic arguments')
             left,lt=expression(receiver,region,scope,depth+1);right,rt=expression(arguments[0],region,scope,depth+1)
-            if lt!=rt or lt not in ('i32','i64'): fail('UNSUPPORTED_FEATURE','Rust intrinsic type')
-            out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right});return out,lt
+            if lt!=rt or lt not in ('i32','i64','u8','u16','u32','u64'): fail('UNSUPPORTED_FEATURE','Rust intrinsic type')
+            out=ident();region.append({'op':operations[name],'id':out,'left':left,'right':right})
+            return unsigned_normalize(region,out,lt) if lt.startswith('u') else out,lt
         if language=='kotlin' and kind=='call_expression':
             parts=children(node)
             if len(parts)==2 and parts[0]['type']=='navigation_expression' and parts[1]['type']=='value_arguments':
@@ -2338,7 +2354,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         if record['constructor']: lowered.append({'op':'returnUnit'})
         if language=='rust' and returns=='rustunit':
             lowered.append({'op':'returnUnit'})
-        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':lowered})
+        checks=[]
+        if language=='rust':
+            for param,kind in zip(params,kinds):
+                if kind in ('u8','u16','u32','u64'):
+                    zero,limit,negative,inside,outside=(ident() for _ in range(5));checks.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'lt','id':negative,'left':param['id'],'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'rust.InvalidInput'}],'else':[]},{'op':'lt','id':inside,'left':param['id'],'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'rust.InvalidInput'}],'else':[]}])
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':checks+lowered})
     entry=selected[0];fid,kinds,returns=functions[entry['key']];inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in kinds];out=ident();entry_setup=[]
     args=[]
     for item,kind in zip(inputs,kinds):
