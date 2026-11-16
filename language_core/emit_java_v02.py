@@ -3,7 +3,6 @@
 Some abrupt completion regions are explicitly rejected. The
 result carries a completion and an empty event list, not a general Java ABI.
 """
-from .schema_v02 import reject_dynamic_inputs
 
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
@@ -35,7 +34,6 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Java shared global type')
     classes, instructions = materialize(program)
-    reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Java address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Java array input ABI')
@@ -480,7 +478,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
            '  private static Obj _dynamicRefUnbox(Dynamic x,String[] tags,String[] allowed) { if(!_dynamicRefIs(x,tags,allowed)) throw new PThrow("python.TypeError"); return (Obj)x.value; }',
            '  public static final class DynamicHandle { private final Dynamic value; private DynamicHandle(Dynamic value) { this.value=value; } public Object value() { return value.value instanceof int[] a ? a.clone() : value.value; } public String tag() { return value.tag; } }',
            '  private static Dynamic _dynamicCheck(Dynamic d) { '+''.join('if(d.tag.equals('+java_string(repr(Type(kind)))+')) return new Dynamic(d.tag,_dictionaryValue('+java_string(kind)+',d.value)); ' for kind in ('bool','i32','i64','bigint','f64','unicode'))+''.join('if(d.tag.equals('+java_string(repr(Type('ref',cid,nullable)))+') && d.value instanceof Obj o && java.util.Set.of('+', '.join(java_string(child) for child in classes if cid in classes.mro[child])+').contains(o.type)) return d; ' for cid in classes for nullable in (False,True))+'if(d.tag.equals('+java_string(repr(Type('jssymbol')))+') && d.value instanceof JSSymbol) return d; throw new IllegalArgumentException("invalid dynamic tag"); }',
-           '  public static DynamicHandle dynamic(String kind,Object value) { '+''.join('if(kind.equals('+java_string(kind)+')) return new DynamicHandle(_dynamicCheck(new Dynamic('+java_string(repr(Type(kind)))+',value))); ' for kind in ('bool','i32','i64','bigint','f64','unicode'))+'throw new IllegalArgumentException("invalid dynamic kind"); }',
+           '  public static DynamicHandle dynamic(String kind,Object value) { '+''.join('if(kind.equals('+java_string(kind)+')) return new DynamicHandle(_dynamicCheck(new Dynamic('+java_string(repr(Type(kind)))+',value))); ' for kind in ('bool','i32','i64','bigint','f64','unicode'))+'if(kind.equals("text") && value instanceof String text && text.length()<=1000000) return new DynamicHandle(new Dynamic('+java_string(repr(Type('text')))+',text)); throw new IllegalArgumentException("invalid dynamic kind"); }',
+           '  public static DynamicHandle dynamicJSNull() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsnull')))+',null)); }',
+           '  public static DynamicHandle dynamicJSUndefined() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsundefined')))+',null)); }',
            '  private static final class Dict { final int id; final String kind; final java.util.Map<java.util.List<Integer>,Object> values=new java.util.LinkedHashMap<>(); Dict(int id,String kind) { this.id=id; this.kind=kind; } }',
            '  private static Object _dictionaryValue(String kind,Object value) { if(kind.equals("dynamic")) { if(value instanceof DynamicHandle h) value=h.value; if(!(value instanceof Dynamic d)) throw new IllegalArgumentException("invalid dynamic value"); return _dynamicCheck(d); } if(kind.equals("bool")) { if(!(value instanceof Boolean)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("i32")) { if(!(value instanceof Integer)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("i64")) { if(!(value instanceof Long)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("bigint")) { if(!(value instanceof java.math.BigInteger b)) throw new IllegalArgumentException("invalid dictionary value"); return _big(b); } else if(kind.equals("f64")) { if(!(value instanceof F64)) throw new IllegalArgumentException("invalid dictionary value"); } else if(kind.equals("unicode") || kind.equals("unicode?")) { if(value==null && kind.equals("unicode?")) return null; if(!(value instanceof int[] a) || a.length>1000000) throw new IllegalArgumentException("invalid dictionary value"); for(int x:a) if(x<0 || x>1114111) throw new IllegalArgumentException("invalid dictionary value"); return a.clone(); } return value; }',
            '  private static final class Heap {',
@@ -681,10 +681,9 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         for declaration in global_manifest['globals']:
             name=java_string(declaration['name']);lines.append('    if (!initial.containsKey('+name+')) throw new IllegalArgumentException("missing global"); h.globals.put('+name+',_globalCheck(h,'+name+',initial.get('+name+')));')
         lines.extend(['    return new Project(h,'+java_string(contract)+');','  }',
-          '  public static DynamicHandle dynamicJSNull() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsnull')))+',null)); }',
-          '  public static DynamicHandle dynamicJSUndefined() { return new DynamicHandle(new Dynamic('+java_string(repr(Type('jsundefined')))+',null)); }',
           '  private static Object _globalRead(Heap h,String name) { if (!h.globals.containsKey(name)) throw new IllegalArgumentException("unknown global"); h.log("global_load",name); return _globalCheck(h,name,h.globals.get(name)); }',
           '  private static void _globalWrite(Heap h,String name,Object value) { value=_globalCheck(h,name,value); h.log("global_store",name); h.globals.put(name,value); }'])
+    lines.append('  private static Dynamic _dynamicInput(Heap heap,DynamicHandle handle) { if(handle==null || handle.value==null) throw new IllegalArgumentException("invalid dynamic input"); Dynamic d=handle.value; if(d.tag.equals('+java_string(repr(Type('jsnull')))+') || d.tag.equals('+java_string(repr(Type('jsundefined')))+')) { if(d.value!=null) throw new IllegalArgumentException("invalid dynamic input"); return d; } if(d.tag.equals('+java_string(repr(Type('jsobject')))+') || d.tag.equals('+java_string(repr(Type('jsfunction')))+') || d.tag.equals('+java_string(repr(Type('jssymbol')))+')) { heap.jsKind(d); return d; } if(d.tag.equals('+java_string(repr(Type('text')))+')) { if(!(d.value instanceof String text) || text.length()>1000000) throw new IllegalArgumentException("invalid dynamic input"); return d; } Dynamic checked=_dynamicCheck(d); if(checked.value instanceof Obj o && o.owner!=heap) throw new IllegalArgumentException("foreign dynamic object"); return checked; }')
     if has_cfg_jump:
         lines.insert(1,'  private static Object _resolveSlot(Object value) { return value instanceof _StateRef ? ((_StateRef)value).get() : value; }')
         lines.insert(1,'  private interface _StateRef { Object get(); }')
@@ -696,10 +695,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         lines.append('  private static '+result+' _f'+fn['id']+'(Heap _heap'+''.join(', '+p for p in params)+') {')
         lines.extend(lower(fn['body'],scope,'    ',required=True));lines.append('  }')
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs]
-    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else ('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.value)') if op['type'].kind in ('dict','ref','array','address') and op['type'].nullable else v(op['id'])+'.value' if op['type'].kind in ('dict','ref','array','address') else v(op['id']) for op in inputs)
+    values=', '.join(('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.clone())') if op['type'].kind in ('unicode','bytes') else ('('+v(op['id'])+' == null ? null : '+v(op['id'])+'.value)') if op['type'].kind in ('dict','ref','array','address') and op['type'].nullable else v(op['id'])+'.value' if op['type'].kind in ('dict','ref','array','address') else '_checked_'+v(op['id']) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     lines.append('  private static Object _execute(Heap _heap'+''.join(', '+a for a in args)+') {')
     lines.extend(lower(instructions,{},'    ',top=True,required=True));lines.append('  }')
-    args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else 'ArrayHandle ' if op['type'].kind=='array' else 'AddressHandle ' if op['type'].kind=='address' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
+    args=[('DictionaryHandle ' if op['type'].kind=='dict' else 'ObjectHandle ' if op['type'].kind=='ref' else 'ArrayHandle ' if op['type'].kind=='array' else 'AddressHandle ' if op['type'].kind=='address' else 'DynamicHandle ' if op['type'].kind=='dynamic' else typename(op['type'])+' ')+v(op['id']) for op in inputs]
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['java.util.Map<String,byte[]> effectArtifacts','java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters','java.util.Set<String> effectPermissions']
     lines.append('  public static Result run('+', '.join(args)+') {')
@@ -722,6 +721,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if global_manifest is not None: lines.append('    if (project==null || !project.contract.equals('+java_string(contract)+')) throw new IllegalArgumentException("invalid project state"); Heap _heap=project.heap; _heap.jsRealmUsed=true; int eventStart=_heap.events.size();')
     else: lines.append('    Heap _heap = new Heap();')
     for op in inputs:
+        if op['type'].kind=='dynamic': lines.append('    Dynamic _checked_'+v(op['id'])+'=_dynamicInput(_heap,'+v(op['id'])+');')
         if op['type'].kind=='dict':
             arg=v(op['id']);condition=arg+'.heap!=_heap || !'+arg+'.value.kind.equals('+java_string(dict_kind(op['type'].element))+')';lines.append('    if ('+(arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new IllegalArgumentException("invalid dictionary handle");')
         if op['type'].kind=='ref':
@@ -737,7 +737,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
     if effect_manifest is not None: lines.append('    var previousEffects=_heap.effects; var activeEffects=_bindEffects(effectArtifacts,effectAdapters,effectPermissions); _heap.effects=activeEffects;')
     if global_manifest is not None: lines.append('    String previousGraph=_heap.callbackGraph; _heap.callbackGraph='+java_string(graph_id)+';')
     lines.extend([
-                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); else if(value instanceof Arr a) value=new ArrayHandle(_heap,a); else if(value instanceof Addr a) value=new AddressHandle(_heap,a); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { return new Result("return", _execute(_heap'+(' , '+values if values else '')+'), java.util.List.copyOf(_heap.events)); }'),
+                  ('    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dynamic d) value=new DynamicHandle(d); else if(value instanceof Dict d) value=new DictionaryHandle(_heap,d); else if(value instanceof Obj o) value=new ObjectHandle(_heap,o); else if(value instanceof Arr a) value=new ArrayHandle(_heap,a); else if(value instanceof Addr a) value=new AddressHandle(_heap,a); return new Result("return", value, java.util.List.copyOf(_heap.events)); }' if global_manifest is not None else '    try { Object value=_execute(_heap'+(' , '+values if values else '')+'); if(value instanceof Dynamic d) value=new DynamicHandle(d); return new Result("return",value,java.util.List.copyOf(_heap.events)); }'),
                   '    catch (RuntimeException error) { String type=_exceptionType(error); if (type==null) throw error; return new Result("throw", error instanceof PThrow p && p.payload!=null ? p.payload : type, java.util.List.copyOf(_heap.events)); }',
                   ('    finally { '+('_heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),
                   '  }', '}'])
