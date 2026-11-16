@@ -3388,3 +3388,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust ortak proje dinamik JS girdisi zayıf heap kimlikli JSHostHandle üzerinden çözülür; giriş doğrulaması realm etkinleştirmesini izler. Temel kaynak üretimi kontrol edildi, Rust derleyicisi bulunmadığından derleme/çalıştırma yapılmadı. Sonuçların güvenli host token ABI'sı, callback/error graph sınırları ve genel dynamic aggregate desteği açık; ham sonuçları projeler arasında taşımayın.
 
 - C/C++ `Result` kaynak proje nesil kimliği taşır; `projectJSResult` başka proje veya kapatılmış/eski nesil sonuçlarını handle yapmadan reddeder. İki canlı proje arasında temel C kontrolü geçti; kapanış/adres tekrar kullanımı ve kapsamlı ömür kontrolleri henüz doğrulanmadı.
+
+- C ortak proje dinamik handle yolu üzerinden AMD64 SysV çoklu giriş assembly üretimi temel kontrolü geçti; assembly çalıştırılmadı ve ABI/ömür davranışı doğrulanmadı.
