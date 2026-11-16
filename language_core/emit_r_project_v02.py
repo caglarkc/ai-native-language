@@ -199,6 +199,7 @@ def emit_r_project(collection):
       'configureJSClock=function(p,artifact,digest,permission,permissions,adapter) '+host+'(p,"configureClock",list(artifact,digest,permission,permissions,adapter))',
       'revokeJSClock=function(p) '+host+'(p,"revokeClock")',
       'configureJSTimezone=function(p,artifact,digest,permission,permissions,adapter) '+host+'(p,"configureTimezone",list(artifact,digest,permission,permissions,adapter))',
+      'configureJSUTCToLocal=function(p,artifact,digest,permission,permissions,adapter) '+host+'(p,"configureUTCToLocal",list(artifact,digest,permission,permissions,adapter))',
       'revokeJSTimezone=function(p) '+host+'(p,"revokeTimezone")',
       'jsBool=function(p,value) '+host+'(p,"bool",list(value))',
       'jsText=function(p,value) '+host+'(p,"text",list(value))',
