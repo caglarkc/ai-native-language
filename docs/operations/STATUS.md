@@ -3332,3 +3332,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - P and JavaScript lazily provide function-object metadata/backing for modeled Array, String and Iterator builtins, allowing inherited Function.prototype.call. A source example borrowing array values on a string returned true in P and Node. Other intrinsic functions, other targets, mutation, descriptors and host lifetime remain limited or unverified.
 
 - Java and Go now lazily provide function-object backing for modeled iterator builtins. A source example using `arr.values.call` with a string receiver compiled and returned true in each; other intrinsic functions, mutation, descriptors and shared host lifetime remain unverified.
+
+- Ruby and Dart now lazily provide function-object backing for modeled iterator builtins. A source example using `arr.values.call` with a string receiver returned true in each; other intrinsic functions, mutation, descriptors and shared host lifetime remain unverified.
