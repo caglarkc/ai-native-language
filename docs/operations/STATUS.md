@@ -2633,3 +2633,5 @@ Java now emits dynamic-receiver functions: strict calls retain primitive receive
 Go now emits dynamic-receiver functions: strict calls retain primitive receivers and sloppy calls box supported primitives, while sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
 
 Ruby now emits dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
+
+Dart now emits dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
