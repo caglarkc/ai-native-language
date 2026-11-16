@@ -3594,3 +3594,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Closed Ruby scalar subjectless `case` now evaluates supported when expressions in order using Ruby truthiness, including zero as truthy. A boolean/zero example passed in P. Nil, dynamic objects, general pattern semantics and target parity remain unsupported or unverified.
 
 - Closed Kotlin source lowering now accepts subjectless statement-position `when` with supported Boolean conditions, preserving ordered tests and optional else. A two-branch P example passed. General value-producing when, complex patterns and native target parity remain open.
+
+- Supported Kotlin when branches may now use direct assignment, return, break or continue statements as well as blocks. One direct assignment case passed in P; expression-valued branches and target parity remain open.

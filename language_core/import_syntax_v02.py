@@ -2002,7 +2002,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 for entry in entries:
                     if default_seen: fail('UNSUPPORTED_FEATURE','Kotlin when default order')
                     labels=[part['node'] for part in entry['children'] if part['field']=='condition'];bodies=[part['node'] for part in entry['children'] if part['field'] is None]
-                    if len(bodies)!=1 or bodies[0]['type']!='block': fail('UNSUPPORTED_FEATURE','Kotlin when body')
+                    if len(bodies)!=1 or bodies[0]['type'] not in ('block','assignment','return_expression','identifier') or bodies[0]['type']=='identifier' and text(bodies[0]) not in ('break','continue'): fail('UNSUPPORTED_FEATURE','Kotlin when body')
                     body={'kind':'sequence','items':[convert(bodies[0],depth+1,True),{'kind':'switchExit'}]}
                     if not labels:
                         if default_seen or not text(entry).lstrip().startswith('else'): fail('UNSUPPORTED_FEATURE','Kotlin when default')
