@@ -614,8 +614,11 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             line=line.replace('this.jsPropertyKeyParts(key); const has=', 'const [guardKind,guardKey]=this.jsPropertyKeyParts(key); if(guardKind==="text") this.jsRejectMissingObjectStatic(o,guardKey); const has=',1)
         if 'jsCallBuiltin(fn,receiver,args)' in line:
             marker='if(f.name==="global.Reflect.apply")'
-            setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } if(f.name==="global.Object.getOwnPropertyDescriptor") { const target=args[0] ?? undef(), kind=this.jsValue(target)[0]; if(kind==="jsnull" || kind==="jsundefined") throw new VMThrow("javascript.TypeError"); if(kind!=="jsobject" && kind!=="jsfunction") throw new Error("UNSUPPORTED_FEATURE: Object.getOwnPropertyDescriptor primitive target"); return this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.getOwnPropertyDescriptor"),undef(),args); } '
+            setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } if(f.name==="global.Object.getOwnPropertyDescriptor") { let target=args[0] ?? undef(); const kind=this.jsValue(target)[0]; if(kind==="jsnull" || kind==="jsundefined") throw new VMThrow("javascript.TypeError"); if(kind!=="jsobject" && kind!=="jsfunction") { target=_dynamic('+q(repr(Type('jsobject')))+',this.jsToObject(target)); args=[target,...args.slice(1)]; } return this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.getOwnPropertyDescriptor"),undef(),args); } '
             line=line.replace(marker,setup+marker,1)
+        if 'jsToObject(value)' in line:
+            line=line.replace('BigInt(raw.length))}); obj.nonEnumerable.add(k);', 'BigInt(raw.length)),writable:false,configurable:false}); obj.nonEnumerable.add(k);',1)
+            line=line.replace('Object.freeze([raw[i]]))}); } keyUnits+=6+units;', 'Object.freeze([raw[i]])),writable:false,configurable:false}); } keyUnits+=6+units;',1)
         lines[i]=line
     if global_manifest is not None:
         for i,line in enumerate(lines):

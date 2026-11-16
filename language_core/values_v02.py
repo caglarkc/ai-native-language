@@ -891,7 +891,8 @@ class Heap:
         if name=='global.Object.getOwnPropertyDescriptor':
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined;kind,_=self._js_value(target)
             if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-            if kind not in ('jsobject','jsfunction'): fail('UNSUPPORTED_FEATURE','Object.getOwnPropertyDescriptor primitive target')
+            if kind not in ('jsobject','jsfunction'):
+                target=DynamicValue(Type('jsobject'),self.js_to_object(target));args=[target]+args[1:]
             return self.js_call_builtin(self.js_intrinsic_callable('Reflect.getOwnPropertyDescriptor'),undefined,args)
         if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.getOwnPropertyDescriptor','global.Reflect.isExtensible','global.Reflect.preventExtensions','global.Reflect.ownKeys'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
@@ -1563,7 +1564,9 @@ class Heap:
         ref=self.js_object_new();obj=self._js_object(ref);obj['prototype']=proto;obj['boxed']=value
         if kind=='text':
             length=tuple(map(ord,'length'));obj['properties'][length]=DynamicValue(Type('i32'),len(raw.units));obj['non_enumerable'].add(length)
-            for i,key in enumerate(keys): obj['properties'][key]=DynamicValue(Type('text'),Text((raw.units[i],)))
+            obj['data_descriptors'][length]=(False,False,False)
+            for i,key in enumerate(keys):
+                obj['properties'][key]=DynamicValue(Type('text'),Text((raw.units[i],)));obj['data_descriptors'][key]=(False,True,False)
             self._dict_key_units+=6+sum(map(len,keys))
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
