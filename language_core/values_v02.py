@@ -1603,7 +1603,8 @@ class Heap:
         self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            self._js_check_intrinsic_symbol(obj,raw)
+            if not (raw==self._js_symbol_iterator and obj.get('intrinsic') in ('Boolean','Number','BigInt','Symbol')):
+                self._js_check_intrinsic_symbol(obj,raw)
             value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             if value is not None:
                 self._log(('js_symbol_get',ref.object_id,raw.symbol_id))
