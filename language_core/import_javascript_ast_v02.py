@@ -1339,7 +1339,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind in ('WhileStatement','ForStatement'):
                 condition=item.get('test')
                 if condition is None: condition={'type':'Literal','value':True}
-                body=cfg_record(item['body'],depth+1,handled);post={'kind':'sequence','items':[]};prefix=[]
+                post={'kind':'sequence','items':[]};prefix=[];captured_for=[]
                 if kind=='ForStatement':
                     init=item.get('init');update=item.get('update')
                     if init is not None:
@@ -1356,12 +1356,32 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if candidate.get('type')=='Identifier' and candidate.get('name') in local_names: fail('UNSUPPORTED_FEATURE','JavaScript for local escape or shadowing')
                                     pending.extend(candidate.values())
                                 elif isinstance(candidate,list): pending.extend(candidate)
+                            if init['kind']=='let':
+                                for name in local_names:
+                                    pending=[item['body']];captured=False
+                                    while pending:
+                                        candidate=pending.pop()
+                                        if isinstance(candidate,dict):
+                                            if candidate.get('type')=='FunctionExpression':
+                                                search=[candidate.get('body',{})]
+                                                while search:
+                                                    part=search.pop()
+                                                    if isinstance(part,dict):
+                                                        if part.get('type')=='Identifier' and part.get('name')==name: captured=True
+                                                        search.extend(part.values())
+                                                    elif isinstance(part,list): search.extend(part)
+                                            pending.extend(candidate.values())
+                                        elif isinstance(candidate,list): pending.extend(candidate)
+                                    if captured: captured_for.append(name);captured_mutables.add(name)
                             allowed_decls.add(id(init));prefix.append({'kind':'local','source':init})
                         elif init.get('type')=='AssignmentExpression': prefix.append({'kind':'local','source':{'type':'ExpressionStatement','expression':init}})
                         else: fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                     if update is not None:
                         if update.get('type')!='AssignmentExpression': fail('UNSUPPORTED_FEATURE','JavaScript for update')
                         post={'kind':'local','source':{'type':'ExpressionStatement','expression':update}}
+                    if captured_for:
+                        post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}
+                body=cfg_record(item['body'],depth+1,handled)
                 prefix.append({'kind':'loop','condition':condition,'body':body,'post':post})
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
@@ -1429,6 +1449,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     length=ident();zero=ident();cell=ident();boxed=array_box(value,kind,region)
                     region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if kind=='text' else kind},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':boxed}])
                     return cell,'cell:'+kind
+                if synthetic=='forCloneBindings':
+                    for name in item['bindings']:
+                        cell,kind=local[name]
+                        if not kind.startswith('cell:'): fail('INVALID_PROGRAM','JavaScript for captured binding')
+                        element=kind[5:];storage='dynamic' if element in ('text','jsobject','symbol') else element
+                        zero=ident();length=ident();value=ident();clone=ident()
+                        region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':cell,'index':zero},{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':clone,'element':{'kind':storage},'length':length},{'op':'arrayStore','array':clone,'index':zero,'value':value}]);local[name]=(clone,kind)
+                    return region
                 if synthetic=='forOfInit':
                     source=item['source'];callee=source.get('callee',{}) if isinstance(source,dict) else {};target=callee.get('object',{});prop=callee.get('property',{})
                     keys_call=source.get('type')=='CallExpression' and not source.get('optional') and callee.get('type')=='MemberExpression' and not callee.get('computed') and not callee.get('optional') and target.get('type')=='Identifier' and target.get('name')=='Object' and prop.get('type')=='Identifier' and prop.get('name')=='keys' and unshadowed_builtin('Object',local)
