@@ -2339,3 +2339,5 @@ Lua now generates ordered own-symbol snapshots for object copying, including Sym
 R now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; parsing and execution were unavailable. General descriptors, shared Symbol ABI and remaining target lowerings remain open.
 
 Rust now generates ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A symbol spread program generated source; rustc was unavailable, so borrow checking, compilation and execution remain unverified. Snapshots with try explicitly reject due to the existing error channel. General descriptors and shared Symbol ABI remain open.
+
+AMD64 assembly generation succeeded for the symbol-spread example through the C lowering; it was not linked or executed. This does not establish target semantic parity or complete Symbol support.
