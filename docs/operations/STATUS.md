@@ -2579,3 +2579,5 @@ Go now emits atomic receiver-accessor descriptors with string/Symbol keys and Bo
 Ruby now emits atomic receiver-accessor descriptors with string/Symbol keys and Boolean attribute/transition checks. A generated inline getter example returned true. Observable getter/setter identity, other targets and broader verification remain open.
 
 Dart now emits atomic receiver-accessor descriptors with string/Symbol keys and Boolean attribute/transition checks. A generated inline getter example returned true; analysis reported unused-code warnings only. Observable getter/setter identity, other targets and broader verification remain open.
+
+Swift now emits atomic receiver-accessor descriptors for string/Symbol keys, with Boolean attribute and non-configurable transition checks. A generated getter example compiled but was not run. Reused getter/setter identity, other targets, and broad validation remain open.
