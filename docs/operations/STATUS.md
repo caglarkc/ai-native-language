@@ -2981,3 +2981,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift emitted runtime now tracks extensibility and applies it to property definition, receiver writes and prototype changes for the modeled object subset. One generated Swift project smoke passed; comprehensive behavior remains unverified.
 
 - Kotlin emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; compilation and comprehensive behavior remain unverified.
+
+- C# emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; compilation and comprehensive behavior remain unverified.
