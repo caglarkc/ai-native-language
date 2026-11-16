@@ -44,7 +44,7 @@ def emit_r_project(collection):
         values.append(expression)
     if unsigned_slice:
         slice_nominals={d['type']['nominal'] for d in manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')}
-        if collection.get('initializers') or internal_entries or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','R sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
+        if (collection.get('initializers') and not guard_lifecycle) or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','R sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -54,8 +54,21 @@ def emit_r_project(collection):
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         first=next(iter(names.values()));entry='.entry_'+first.removeprefix('run_')
+        startup=[]
+        for step in collection.get('initializers',[]):
+            target='.entry_'+names[step['module']+'::'+step['name']].removeprefix('run_')
+            bindings=',.effect_artifacts=artifacts,.effect_adapters=adapters,.effect_permissions=permissions' if effect_manifest is not None else ''
+            startup.append('result <- '+target+'$run(.project=p'+bindings+'); if(result$kind!="return") stop("PROJECT_INITIALIZATION_ERROR")')
+        validation=[]
+        if effect_manifest is not None and startup:
+            encode=lambda value: 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
+            validation=['if(!is.list(artifacts) || !is.list(adapters) || !is.character(permissions) || length(artifacts)!='+str(len(effect_manifest['effects']))+'L || length(adapters)!='+str(len(effect_manifest['effects']))+'L) stop("invalid effect bindings")']
+            for effect in effect_manifest['effects']:
+                symbol=encode(effect['symbol']);permission=encode(effect['permission']);digest=encode(effect['artifactSha256'])
+                validation.append('if(!('+permission+' %in% permissions) || !is.raw(artifacts[['+symbol+']]) || as.character(openssl::sha256(artifacts[['+symbol+']]))!='+digest+' || !is.function(adapters[['+symbol+']])) stop("invalid effect binding")')
+        factory_args='artifacts,adapters,permissions' if effect_manifest is not None and startup else ''
         api=['  .sealed_records <- list(); .sealed_handles <- list()', '  .sealed_state <- function(token) { for(r in .sealed_records) if(identical(r$token,token)) return(r$state); stop("invalid or closed project") }',
-          '  .sealed_new <- function() { p <- '+entry+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); token <- new.env(parent=emptyenv()); .sealed_records[[length(.sealed_records)+1L]] <<- list(token=token,state=p); token }',
+          '  .sealed_new <- function('+factory_args+') { '+('; '.join(validation)+'; ' if validation else '')+'p <- '+entry+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); '+('; '.join(startup)+'; ' if startup else '')+'token <- new.env(parent=emptyenv()); .sealed_records[[length(.sealed_records)+1L]] <<- list(token=token,state=p); token }',
           '  .sealed_close <- function(token) { found <- which(vapply(.sealed_records,function(r) identical(r$token,token),logical(1))); if(length(found)!=1L) stop("invalid or closed project"); p <- .sealed_records[[found]]$state; .sealed_handles <<- Filter(function(r) !identical(r$state,p),.sealed_handles); .sealed_records <<- .sealed_records[-found]; invisible(NULL) }',
           '  .sealed_slice_handle <- function(token,name) { p <- .sealed_state(token); o <- p$read_internal(name); if(!is.environment(o) || is.null(o$id) || !identical(p$heap$objects[[as.character(o$id)]],o)) stop("invalid slice global"); if(length(.sealed_handles)>=1000000L) stop("RESOURCE_LIMIT"); h <- new.env(parent=emptyenv()); .sealed_handles[[length(.sealed_handles)+1L]] <<- list(token=h,state=p,object=o,kind="slice"); h }',
           '  .sealed_resolve_handle <- function(p,token,nominal) { for(r in .sealed_handles) if(identical(r$token,token) && identical(r$state,p) && identical(r$kind,"slice") && identical(r$object$kind,nominal)) return(list(owner=p$heap,value=r$object)); stop("invalid or foreign slice handle") }',
@@ -96,6 +109,7 @@ def emit_r_project(collection):
           '  .sealed_dynamic_reference_handle <- function(token,handle,nominal) { p <- .sealed_state(token); d <- .sealed_dynamic_resolve(p,handle); tags <- setNames(c('+reftags+'),c('+refkeys+')); widths <- setNames(c('+widths+'),c('+refkeys+')); if(!identical(d$tag,tags[[nominal]]) || length(.sealed_handles)>=1000000L) stop("invalid dynamic reference"); '+entry+'$claimSlice(p$heap,d$value,nominal,widths[[nominal]]); h <- new.env(parent=emptyenv()); .sealed_handles[[length(.sealed_handles)+1L]] <<- list(token=h,state=p,object=d$value,kind="slice"); h }'])
         fields=['dynamicValue=.sealed_dynamic_value','dynamicCollection=.sealed_dynamic_collection','dynamicReference=.sealed_dynamic_reference','dynamicTag=.sealed_dynamic_tag','dynamicRead=.sealed_dynamic_read','dynamicCollectionHandle=.sealed_dynamic_collection_handle','dynamicReferenceHandle=.sealed_dynamic_reference_handle','newInitializedProject=.sealed_new','closeProject=.sealed_close','newDictionary=.sealed_new_dict','dictionaryRead=.sealed_dict_read','dictionaryWrite=.sealed_dict_write','dictionaryDelete=.sealed_dict_delete','newArray=.sealed_new_array','arrayRead=.sealed_array_read','arrayWrite=.sealed_array_write','unsignedSliceHandle=.sealed_slice_handle','unsignedSliceRead=.sealed_read','unsignedSliceWrite=.sealed_write','unsignedSliceReplace=.sealed_replace']
         for key,public in names.items():
+            if key in internal_entries: continue
             count=len(input_types[key]);extra=3 if effect_manifest is not None else 0;entry='.entry_'+public.removeprefix('run_');local='.sealed_run_'+public.removeprefix('run_')
             converts='; '.join('if(!is.character(args[['+str(i+1)+'L]]) || length(args[['+str(i+1)+'L]])!=1L) stop("invalid numeric input"); args[['+str(i+1)+'L]] <- gmp::as.bigz(args[['+str(i+1)+'L]])' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
             refs='; '.join('args[['+str(i+1)+'L]] <- .sealed_resolve_handle(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]],"'+t.nominal+'")' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
@@ -104,7 +118,7 @@ def emit_r_project(collection):
             refs+=(';' if refs and any(t.kind=='dynamic' for t in input_specs[key]) else '')+'; '.join('args[['+str(i+1)+'L]] <- .sealed_dynamic_resolve(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]])' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
             api.append('  '+local+' <- function(...) { args <- list(...); if(length(args)!='+str(count+1+extra)+'L) stop("invalid input count"); args[['+str(count+1)+'L]] <- .sealed_state(args[['+str(count+1)+'L]]); '+converts+(';' if converts else '')+refs+(';' if refs else '')+' result <- tryCatch(do.call('+entry+'$run,args),error=function(e) stop("PROJECT_EXECUTION_ERROR")); list(kind=result$kind,value=if(is.list(result$value) && !is.null(result$value$tag)) .sealed_dynamic_store(args[['+str(count+1)+'L]],result$value) else .sealed_public(result$value),events=.sealed_events(result$events)) }')
             fields.append(public+'='+local)
-        result={'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
+        result={'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
         if effect_manifest is not None: result['effectManifest']=effect_manifest
         return result
     def r(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'

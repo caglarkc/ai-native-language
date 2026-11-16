@@ -60,7 +60,7 @@ def emit_php_project(collection):
         values.append(key+' => '+expression)
     if unsigned_slice:
         slice_nominals={d['type']['nominal'] for d in manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')}
-        if collection.get('initializers') or internal_entries or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
+        if (collection.get('initializers') and not guard_lifecycle) or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -69,8 +69,15 @@ def emit_php_project(collection):
                 if isinstance(op,str) and op.startswith('js'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose JavaScript')
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
+        startup=[]
+        for step in collection.get('initializers',[]):
+            call=names[step['module']+'::'+step['name']]
+            bindings=',$effectArtifacts,$effectAdapters,$effectPermissions' if effect_manifest is not None else ''
+            startup.append('$result='+call+'($p'+bindings+'); if($result["kind"]!=="return") throw new RuntimeException("PROJECT_INITIALIZATION_ERROR");')
+        factory_args='$effectArtifacts,$effectAdapters,$effectPermissions' if effect_manifest is not None and startup else ''
+        validation='_bind_effects($effectArtifacts,$effectAdapters,$effectPermissions); ' if effect_manifest is not None and startup else ''
         setup=['$__sealedStates=new WeakMap(); $__sealedHandles=new WeakMap();', '$__sealedState=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); return $__sealedStates[$token]; };',
-          '$__sealedNew=static function() use ($__sealedStates) { $p=newProject(['+', '.join(values)+']); $token=new stdClass(); $__sealedStates[$token]=$p; return $token; };',
+          '$__sealedNew=static function('+factory_args+') use ($__sealedStates) { '+validation+'$p=newProject(['+', '.join(values)+']); '+('$p->initializationState=1; ' if startup else '')+''.join(startup)+('$p->initializationState=0; ' if startup else '')+'$token=new stdClass(); $__sealedStates[$token]=$p; return $token; };',
           '$__sealedClose=static function($token) use ($__sealedStates,$__sealedHandles) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); $p=$__sealedStates[$token]; $old=[]; foreach($__sealedHandles as $h=>$record) if($record[0]===$p) $old[]=$h; foreach($old as $h) unset($__sealedHandles[$h]); unset($__sealedStates[$token]); };',
           '$__sealedSliceHandle=static function($token,$name) use ($__sealedState,$__sealedHandles) { $p=$__sealedState($token); $o=$p->heap->globalRead($name); if(!($o instanceof Obj)) throw new InvalidArgumentException("invalid slice global"); if(count($__sealedHandles)>=1000000) throw new RuntimeException("RESOURCE_LIMIT"); $h=new stdClass(); $__sealedHandles[$h]=[$p,$o,"slice",$o->kind]; return $h; };',
           '$__sealedAccess=static function($token,$name,$index) use ($__sealedState) { $p=$__sealedState($token); $o=$p->heap->globalRead($name); if(!($o instanceof Obj) || !is_int($index) || $index<0 || gmp_cmp($o->fields["length"],$index)<=0) throw new InvalidArgumentException("invalid slice access"); return [$p,$o,$index+gmp_intval($o->fields["offset"])]; };',
@@ -106,6 +113,7 @@ def emit_php_project(collection):
           '$__sealedDynamicReferenceHandle=static function($token,$handle,$nominal) use ($__sealedState,$__sealedDynamicResolve,$__sealedHandles) { $p=$__sealedState($token); $d=$__sealedDynamicResolve($p,$handle); $tags=['+refs+']; if(!isset($tags[$nominal]) || $d->tag()!==$tags[$nominal] || count($__sealedHandles)>=1000000) throw new InvalidArgumentException(); $widths=['+widths+']; $p->heap->claimUnsignedSlice($d->value(),$nominal,$widths[$nominal]); $h=new stdClass(); $__sealedHandles[$h]=[$p,$d->value(),"slice",$nominal]; return $h; };'])
         exports=['"dynamicValue"=>$__sealedDynamicValue','"dynamicCollection"=>$__sealedDynamicCollection','"dynamicReference"=>$__sealedDynamicReference','"dynamicTag"=>$__sealedDynamicTag','"dynamicRead"=>$__sealedDynamicRead','"dynamicCollectionHandle"=>$__sealedDynamicCollectionHandle','"dynamicReferenceHandle"=>$__sealedDynamicReferenceHandle','"newInitializedProject"=>$__sealedNew','"closeProject"=>$__sealedClose','"newDictionary"=>$__sealedNewDict','"dictionaryRead"=>$__sealedDictRead','"dictionaryWrite"=>$__sealedDictWrite','"dictionaryDelete"=>$__sealedDictDelete','"newArray"=>$__sealedNewArray','"arrayRead"=>$__sealedArrayRead','"arrayWrite"=>$__sealedArrayWrite','"unsignedSliceHandle"=>$__sealedSliceHandle','"unsignedSliceRead"=>$__sealedRead','"unsignedSliceWrite"=>$__sealedWrite','"unsignedSliceReplace"=>$__sealedReplace']
         for key,public in names.items():
+            if key in internal_entries: continue
             count=len(input_types[key]);local='$__sealedRun_'+public.removeprefix('run_')
             converters=' '.join('if(!is_string($args['+str(i)+']) || strlen($args['+str(i)+'])>4097 || !preg_match("/^-?(0|[1-9][0-9]*)$/D",$args['+str(i)+'])) throw new InvalidArgumentException("invalid numeric input"); $args['+str(i)+']=gmp_init($args['+str(i)+'],10);' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
             for i,t in enumerate(input_specs[key]):
@@ -121,7 +129,7 @@ def emit_php_project(collection):
             append_state='' if effect_manifest is not None else '$args[]=$p;'
             setup.append(local+'=static function(...$args) use ($__sealedState,$__sealedPublic,$__sealedHandles,$__sealedArray,$__sealedDict,$__sealedEvents,$__sealedDynamicResolve,$__sealedDynamicStore) { if(count($args)!=='+str(count+1+(3 if effect_manifest is not None else 0))+') throw new InvalidArgumentException("invalid input count"); '+state_arg+' '+converters+' '+refs+' '+append_state+' try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>($r["value"] instanceof Dynamic ? $__sealedDynamicStore($p,$r["value"]) : $__sealedPublic($r["value"])),"events"=>$__sealedEvents($r["events"])]; };')
             exports.append('"'+public+'"=>'+local)
-        result={'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':names,'status':'unverified'}
+        result={'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
         if effect_manifest is not None: result['effectManifest']=effect_manifest
         return result
     def php(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"

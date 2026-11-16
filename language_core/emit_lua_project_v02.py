@@ -50,7 +50,7 @@ def emit_lua_project(collection):
         values.append('['+key+']='+expression)
     if unsigned_slice:
         slice_nominals={d['type']['nominal'] for d in manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')}
-        if collection.get('initializers') or internal_entries or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','Lua sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
+        if (collection.get('initializers') and not guard_lifecycle) or any(t.kind not in ('bool','i32','i64','bigint','f64','text','unicode','bytes','ref','array','dict','dynamic') or t.kind=='ref' and (t.nullable or t.nominal not in slice_nominals) or t.kind in ('array','dict') and (t.nullable or t.element.nullable or t.element.kind not in ('bool','i32','i64','bigint','f64')) for types in input_specs.values() for t in types): fail('UNSUPPORTED_FEATURE','Lua sealed slice project requires supported scalar/collection or unsigned-slice inputs and no initializers')
         stack=[collection['modules']]
         while stack:
             node=stack.pop()
@@ -60,8 +60,21 @@ def emit_lua_project(collection):
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         first=next(iter(names.values())).removeprefix('run_');entry='_entry_'+first
+        startup=[]
+        for step in collection.get('initializers',[]):
+            target='_entry_'+names[step['module']+'::'+step['name']].removeprefix('run_')
+            bindings=',artifacts,adapters,permissions' if effect_manifest is not None else ''
+            startup.append('local result='+target+'.run(p'+bindings+'); if result.kind~="return" then error("PROJECT_INITIALIZATION_ERROR",0) end;')
+        validation=[]
+        if effect_manifest is not None and startup:
+            validation=['if type(artifacts)~="table" or type(adapters)~="table" or type(permissions)~="table" then error("invalid effect bindings") end; local ac,dc=0,0; for _ in pairs(artifacts) do ac=ac+1 end; for _ in pairs(adapters) do dc=dc+1 end; if ac~='+str(len(effect_manifest['effects']))+' or dc~='+str(len(effect_manifest['effects']))+' then error("invalid effect bindings") end; local digest=require("openssl.digest");']
+            for effect in effect_manifest['effects']:
+                encode=lambda value: 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
+                symbol=encode(effect['symbol']); permission=encode(effect['permission']); digest=encode(effect['artifactSha256'])
+                validation.append('do if permissions['+permission+']~=true or type(artifacts['+symbol+'])~="string" or type(adapters['+symbol+'])~="function" then error("invalid effect binding") end; local hash=digest.new("sha256"):final(artifacts['+symbol+']); hash=(hash:gsub(".",function(c) return string.format("%02x",string.byte(c)) end)); if hash~='+digest+' then error("invalid effect binding") end end;')
+        factory_args='artifacts,adapters,permissions' if effect_manifest is not None and startup else ''
         api=['local _sealed_states=setmetatable({}, {__mode="k"}); local _sealed_handles=setmetatable({}, {__mode="k"})', 'local function _sealed_state(token) local p=_sealed_states[token]; if not p then error("invalid or closed project") end; return p end',
-          'local function _sealed_new() local p='+entry+'.newProject({'+', '.join(values)+'}); local token={}; _sealed_states[token]=p; return token end',
+          'local function _sealed_new('+factory_args+') '+''.join(validation)+' local p='+entry+'.newProject({'+', '.join(values)+'}); '+''.join(startup)+' local token={}; _sealed_states[token]=p; return token end',
           'local function _sealed_close(token) local p=_sealed_states[token]; if not p then error("invalid or closed project") end; for h,r in pairs(_sealed_handles) do if r.state==p then _sealed_handles[h]=nil end end; _sealed_states[token]=nil end',
           'local function _sealed_slice_handle(token,name) local p=_sealed_state(token); local o=p:read_internal(name); if not p.heap.objects[o] then error("invalid slice global") end; local n=0; for _ in pairs(_sealed_handles) do n=n+1 end; if n>=1000000 then error("RESOURCE_LIMIT") end; local h={}; _sealed_handles[h]={state=p,value=o,kind="slice"}; return h end',
           'local function _sealed_resolve_handle(p,token,nominal) local r=_sealed_handles[token]; if not r or r.kind~="slice" or r.state~=p or r.value.kind~=nominal or not p.heap.objects[r.value] then error("invalid or foreign slice handle") end; return {owner=p.heap,value=r.value} end',
@@ -92,13 +105,14 @@ def emit_lua_project(collection):
           'local function _sealed_replace(token,name,values,nil_slice) local p=_sealed_state(token); if type(values)~="table" or type(nil_slice)~="boolean" or #values>1000000 or nil_slice and #values~=0 then error("invalid slice") end; local copy={}; local n=0; for k,v in pairs(values) do if math.type(k)~="integer" or k<1 or k>#values or type(v)~="string" then error("invalid slice") end; copy[k]=v; n=n+1 end; if n~=#values then error("invalid slice") end; p:write_internal(name,{kind=nil_slice and "goUnsignedSliceNil" or "goUnsignedSliceLiteral",values=copy}) end']
         exports=['newInitializedProject=_sealed_new','closeProject=_sealed_close','dynamicValue=_sealed_dynamic_value','dynamicCollection=_sealed_dynamic_collection','dynamicReference=_sealed_dynamic_reference','dynamicCollectionHandle=_sealed_dynamic_collection_handle','dynamicReferenceHandle=_sealed_dynamic_reference_handle','dynamicTag=_sealed_dynamic_tag','dynamicRead=_sealed_dynamic_read','newDictionary=_sealed_new_dict','dictionaryRead=_sealed_dict_read','dictionaryWrite=_sealed_dict_write','dictionaryDelete=_sealed_dict_delete','newArray=_sealed_new_array','arrayRead=_sealed_array_read','arrayWrite=_sealed_array_write','unsignedSliceHandle=_sealed_slice_handle','unsignedSliceRead=_sealed_read','unsignedSliceWrite=_sealed_write','unsignedSliceReplace=_sealed_replace']
         for key,public in names.items():
+            if key in internal_entries: continue
             suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix; state_index='args['+str(count+1)+']'; extra=3 if effect_manifest is not None else 0
             refs=' '.join('args['+str(i+1)+']=_sealed_resolve_handle('+state_index+',args['+str(i+1)+'],"'+t.nominal+'");' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
             refs+=' '.join('args['+str(i+1)+']={owner='+state_index+'.heap,value=_sealed_array_handle('+state_index+',args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='array')
             refs+=' '.join('args['+str(i+1)+']={owner='+state_index+'.heap,value=_sealed_dict_handle('+state_index+',args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='dict')
             refs+=' '.join('args['+str(i+1)+']=_sealed_dynamic_resolve('+state_index+',args['+str(i+1)+']);' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
             exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1+extra)+' then error("invalid input count") end; '+state_index+'=_sealed_state('+state_index+'); '+refs+' local ok,r=pcall('+target+'.run,table.unpack(args,1,args.n)); if not ok then error("PROJECT_EXECUTION_ERROR",0) end; local exception=_sealed_exception(r.value); local value=exception; if not value then if type(r.value)=="table" and rawget(r.value,"tag")~=nil then value=_sealed_dynamic_store('+state_index+',r.value) else value='+target+'.publicValue(r.value) end end; return {kind=r.kind,value=value,events=_sealed_events(r.events)} end')
-        result={'source':'local _sealed_shared_bint=require("bint")(32768)\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
+        result={'source':'local _sealed_shared_bint=require("bint")(32768)\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
         if effect_manifest is not None: result['effectManifest']=effect_manifest
         return result
     def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
