@@ -23,7 +23,7 @@ def emit_java_project(collection):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     contracts={item['symbol']:item for item in effect_union['effects']}
-    if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Java project effect initializers')
+    if contracts and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Java project effect initializers require private lifecycle entries')
     effect_manifest={'format':'0.1','effects':[contracts[name] for name in sorted(contracts)]} if contracts else None
     for module in collection['modules']:
         for entry in module['exports']:
@@ -128,9 +128,13 @@ def emit_java_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
+        effect_args=',effectArtifacts,effectAdapters,effectPermissions' if effect_manifest is not None else ''
+        startup.append('    { Result r='+call+'(p'+effect_args+'); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
     if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
     init='  public static Project newInitializedProject() { return newInitializedProject(null); }\n  public static Project newInitializedProject(java.util.function.Consumer<Project> realmSetup) { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    if effect_manifest is not None and startup:
+        signature='java.util.Map<String,byte[]> effectArtifacts,java.util.Map<String,java.util.function.Function<java.util.List<Object>,Object>> effectAdapters,java.util.Set<String> effectPermissions'
+        init='  public static Project newInitializedProjectWithEffects('+signature+') { return newInitializedProjectWithRealmAndEffects(null,effectArtifacts,effectAdapters,effectPermissions); }\n  public static Project newInitializedProjectWithRealmAndEffects(java.util.function.Consumer<Project> realmSetup,'+signature+') { _bindEffects(effectArtifacts,effectAdapters,effectPermissions); java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     if guard_lifecycle: init=init.replace('Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);','Project p=newProject(initial); p.initializationState=1; try { if(realmSetup!=null) realmSetup.accept(p);',1).replace('    return p;\n  }','    p.initializationState=0; return p; } catch(RuntimeException | Error failure) { p.initializationState=2; throw failure; }\n  }',1)
     result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
     if effect_manifest is not None: result['effectManifest']=effect_manifest

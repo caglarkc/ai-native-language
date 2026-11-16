@@ -23,7 +23,7 @@ def emit_go_project(collection):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
-    if effect_manifest is not None and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','Go project effect initializers')
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Go project effect initializers require private lifecycle entries')
     prefix=None;parts=[];names={};function_ids=set();shared_js=True
     pending=[collection['modules']]
     while pending:
@@ -131,11 +131,14 @@ def emit_go_project(collection):
     if unsigned_slice_names:
         allowed=' && '.join('name!='+go_string(name) for name in unsigned_slice_names)
         api.extend(['func ReadUnsignedSliceGlobal(p *Project,name string) *ObjectHandle { if p==nil || p.heap==nil || ('+allowed+') { panic("invalid unsigned slice global") }; o,ok:=_globalRead(p.heap,name).(*Obj); if !ok { panic("invalid unsigned slice global") }; return &ObjectHandle{owner:p.heap,value:o} }', 'func WriteUnsignedSliceGlobal(p *Project,name string,value *ObjectHandle) { if p==nil || p.heap==nil || ('+allowed+') || value==nil || value.owner!=p.heap { panic("invalid unsigned slice global") }; _globalWrite(p.heap,name,value) }'])
-    startup=''.join(' { result:='+names[step['module']+'::'+step['name']]+'(p); if result.Kind!="return" { panic(result.Value) } };' for step in collection.get('initializers',[]))
+    effect_args=', effectArtifacts, effectAdapters, effectPermissions' if effect_manifest is not None else ''
+    startup=''.join(' { result:='+names[step['module']+'::'+step['name']]+'(p'+effect_args+'); if result.Kind!="return" { panic(result.Value) } };' for step in collection.get('initializers',[]))
     constructor='NewProject'
     if startup or unsigned_slice_names:
         prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
     init='\nfunc NewInitializedProject() *Project { return NewInitializedProjectWithRealm(nil) }\nfunc NewInitializedProjectWithRealm(setup func(*Project)) *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
+    if effect_manifest is not None and startup:
+        init='\nfunc NewInitializedProjectWithEffects(effectArtifacts map[string][]byte, effectAdapters map[string]func([]any)any, effectPermissions map[string]bool) *Project { return NewInitializedProjectWithRealmAndEffects(nil,effectArtifacts,effectAdapters,effectPermissions) }\nfunc NewInitializedProjectWithRealmAndEffects(setup func(*Project), effectArtifacts map[string][]byte, effectAdapters map[string]func([]any)any, effectPermissions map[string]bool) *Project { _bindEffects(effectArtifacts,effectAdapters,effectPermissions); p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
     if guard_lifecycle: init=init.replace('if setup!=nil { setup(p) };','p.initializationState=1; defer func() { if failure:=recover(); failure!=nil { p.initializationState=2; panic(failure) } }(); if setup!=nil { setup(p) };',1).replace(' return p }\n',' p.initializationState=0; return p }\n',1)
     result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
     if effect_manifest is not None: result['effectManifest']=effect_manifest

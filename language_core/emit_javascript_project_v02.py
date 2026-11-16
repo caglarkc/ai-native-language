@@ -19,7 +19,6 @@ def emit_javascript_project(collection,*,typescript=False):
     from .effects_v02 import project_effect_manifests
     effect_entries,effect_union=project_effect_manifests(collection)
     contracts={item['symbol']:item for item in effect_union['effects']}
-    if contracts and collection.get('initializers'): fail('UNSUPPORTED_FEATURE','JavaScript project effect initializers')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -40,6 +39,8 @@ def emit_javascript_project(collection,*,typescript=False):
                 inputs=[op['type'] for op in instructions if op['op']=='input']
                 owned_inputs[public]=(inputs,classes)
             if first is None: first=suffix
+    effect_steps=any(step['module']+'::'+step['name'] in effect_entries for step in collection.get('initializers',[]))
+    if effect_steps and any(step['module']+'::'+step['name'] not in internal_entries for step in collection.get('initializers',[])): fail('UNSUPPORTED_FEATURE','JavaScript effect initializer requires private lifecycle entries')
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind']
@@ -53,11 +54,21 @@ def emit_javascript_project(collection,*,typescript=False):
         else: fail('UNSUPPORTED_FEATURE','JavaScript project global initializer')
         values.append('['+json.dumps(name,ensure_ascii=True)+','+expression+']')
     restricted_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
-    lines=parts+['function newInitializedProject(realmSetup=null) {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+'])); p._projectInitialization="running";', '  try { if(realmSetup!==null) { if(typeof realmSetup!=="function") throw new TypeError("invalid JavaScript realm setup"); realmSetup(p); }']
+    setup_signature='function newInitializedProject(realmSetup=null, effectBindings) {' if effect_steps else 'function newInitializedProject(realmSetup=null) {'
+    lines=parts+[setup_signature, '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+'])); p._projectInitialization="running";', '  try { if(realmSetup!==null) { if(typeof realmSetup!=="function") throw new TypeError("invalid JavaScript realm setup"); realmSetup(p); }']
     lines.insert(len(parts)+2, '  p._restrictGlobals('+json.dumps(restricted_globals,ensure_ascii=True)+');')
+    if effect_steps:
+        spec=json.dumps(effect_union['effects'],ensure_ascii=True,separators=(',',':'))
+        lines.insert(len(parts)+1, '  { const spec='+spec+'; if(!effectBindings || !(effectBindings.artifacts instanceof Map) || !(effectBindings.adapters instanceof Map) || !(effectBindings.permissions instanceof Set) || effectBindings.artifacts.size!==spec.length || effectBindings.adapters.size!==spec.length) throw new TypeError("invalid effect bindings"); const crypto=require("node:crypto"); for(const e of spec) { const raw=effectBindings.artifacts.get(e.symbol); if(!effectBindings.permissions.has(e.permission) || !Buffer.isBuffer(raw) || crypto.createHash("sha256").update(raw).digest("hex")!==e.artifactSha256 || typeof effectBindings.adapters.get(e.symbol)!=="function") throw new Error("invalid effect binding"); } }')
+
     for step in collection.get('initializers',[]):
         suffix=names[step['module']+'::'+step['name']].removeprefix('run_')
-        lines.append('  { const r=_entry_'+suffix+'.run(p); if(r.result.kind==="throw") throw new _entry_'+suffix+'.VMThrow(r.result.value); }')
+        effect=effect_entries.get(step['module']+'::'+step['name'])
+        effect_arg=''
+        if effect is not None:
+            symbols=json.dumps([item['symbol'] for item in effect['effects']],ensure_ascii=True)
+            effect_arg='{artifacts:new Map('+symbols+'.map(k=>[k,effectBindings.artifacts.get(k)])), adapters:new Map('+symbols+'.map(k=>[k,effectBindings.adapters.get(k)])), permissions:effectBindings.permissions}, '
+        lines.append('  { const r=_entry_'+suffix+'.run('+effect_arg+'p); if(r.result.kind=="throw") throw new _entry_'+suffix+'.VMThrow(r.result.value); }')
     lines.extend(['  p._projectInitialization="ready"; return p;', '  } catch(error) { p._projectInitialization="failed"; throw error; }', '}'])
     specs=json.dumps({c['id']:c['fields'] for c in shared_classes},ensure_ascii=True,separators=(',',':'))
     for public in names.values():
