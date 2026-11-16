@@ -1113,7 +1113,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     fields.append((name,target['name'],field_default))
                 placeholder={'type':'Identifier','name':'@parameter:'+ident()};object_rests[len(parameters)]=object_rest;parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields]+([object_rest] if object_rest is not None else []))
             binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
-            if node.get('async') or node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            is_async=bool(node.get('async'))
+            if node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
+            if is_async:
+                if rest_name is not None or any(x is not None for x in defaults) or any(x is not None for x in destructures) or array_destructures or nested_objects: fail('UNSUPPORTED_FEATURE','JavaScript async parameter profile')
+                pending_async=[node.get('body')]
+                while pending_async:
+                    part=pending_async.pop()
+                    if isinstance(part,list): pending_async.extend(part);continue
+                    if not isinstance(part,dict): continue
+                    if part.get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
+                    pending_async.extend(part.values())
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             default_live_param_names=set()
             for i,default in enumerate(defaults):
@@ -1462,7 +1472,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            region.append({'op':'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow and not node.get('_classMethod',False)})
+            creation={'op':'jsAsyncFunctionNew' if is_async else 'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName','')}
+            if not is_async: creation['constructible']=not is_arrow and not node.get('_classMethod',False)
+            region.append(creation)
             if not variadic and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
             if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':self_index,'value':function})

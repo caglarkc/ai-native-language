@@ -337,7 +337,7 @@ class Heap:
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
-        self._js_bigint_limit=4096;self._js_regexp_prototype=None;self._js_math_object=None;self._js_promise_prototype=None;self._js_promise_jobs=deque();self._js_promise_reaction_count=0
+        self._js_bigint_limit=4096;self._js_regexp_prototype=None;self._js_math_object=None;self._js_promise_prototype=None;self._js_async_function_prototype=None;self._js_promise_jobs=deque();self._js_promise_reaction_count=0
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
@@ -854,6 +854,21 @@ class Heap:
             self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
         return function
+    def js_async_function_prototype(self):
+        if self._js_async_function_prototype is not None: return self._js_async_function_prototype
+        ref=self.js_object_new();self._js_async_function_prototype=ref
+        self.js_object_set_prototype(ref,self.js_function_default_prototype())
+        constructor=JSBuiltinPlaceholder('AsyncFunction.constructor',self._heap_id);self._js_builtin_functions[constructor.name]=constructor
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),DynamicValue(Type('jsfunction'),constructor),False,False,True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('AsyncFunction')),True,False,False,True)
+        return ref
+
+    def js_async_function_new(self,arity,callback,captures,this_mode,name):
+        function=self.js_function_new_object(arity,callback,captures,this_mode,name,False)
+        self._js_user_functions[function.value.object_id]['async_function']=True
+        self.js_object_set_prototype(self._js_function_own_backing(function),DynamicValue(Type('jsobject'),self.js_async_function_prototype()))
+        return function
+
     def js_function_new_variadic(self,arity,callback,captures,this_mode,name,constructible):
         function=self.js_function_new_object(arity,callback,captures,this_mode,name,constructible)
         self._js_user_functions[function.value.object_id]['variadic']=True
@@ -913,6 +928,7 @@ class Heap:
             metadata.update({'global.Math.'+method:(method,2 if method in ('atan2','hypot','imul','min','max','pow') else 0 if method=='random' else 1) for method in self._JS_MATH_METHODS})
             metadata.update({'global.Promise.'+name:(name,0 if name=='withResolvers' else 1) for name in ('all','allSettled','any','race','withResolvers','try')})
             metadata.update({'global.Promise.resolve':('resolve',1),'global.Promise.reject':('reject',1),'Promise.prototype.then':('then',2),'Promise.prototype.catch':('catch',1),'Promise.prototype.finally':('finally',1),'Promise.species':('get [Symbol.species]',0)})
+            metadata['AsyncFunction.constructor']=('AsyncFunction',1)
             metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
@@ -963,6 +979,9 @@ class Heap:
                 configurable=raw.name!='ThrowTypeError'
                 self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,configurable)
                 self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(label)),False,False,configurable)
+                if raw.name=='AsyncFunction.constructor':
+                    self._js_object(backing)['async_constructor']=True
+                    self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),self.js_async_function_prototype()),False,False,False)
                 if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
@@ -1094,6 +1113,13 @@ class Heap:
             result=info['callback'](actual,arguments,*info['captures']);self._check(Type('dynamic'),result);return result
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
+        if info.get('async_function'):
+            promise=self.js_promise_new()
+            try:
+                result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result)
+                self.js_promise_settle(promise,'fulfilled',result)
+            except VMThrow as error: self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+            return promise
         result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
     def _js_argument_length(self,value):
         # ToLength applies ToNumber before truncation and the implementation's
@@ -1138,6 +1164,7 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='AsyncFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor')
         if name=='global.Promise': raise VMThrow('javascript.TypeError')
         if name=='Promise.species': return receiver
         if name in ('global.Promise.resolve','global.Promise.reject'): return self.js_promise_static(name.rsplit('.',1)[1],receiver,args)
@@ -2481,6 +2508,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='AsyncFunction.constructor': fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor')
             if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Promise','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
@@ -4295,10 +4323,12 @@ class Heap:
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
             fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
     def js_object_get_prototype(self,ref):
+        if self._js_object(ref).get('async_constructor'): fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor prototype')
         parent=self._js_object(ref)['prototype'];self._log(('js_prototype_get',ref.object_id))
         return DynamicValue(Type('jsnull'),None) if parent is None else self._js_function_backing_values.get(parent,DynamicValue(Type('jsobject'),parent))
     def js_object_set_prototype(self,ref,value):
         obj=self._js_object(ref)
+        if obj.get('async_constructor'): fail('UNSUPPORTED_FEATURE','JavaScript AsyncFunction constructor prototype')
         if obj.get('intrinsic') not in (None,'Date'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype mutation')
         self._check(Type('dynamic'),value)
         if value.type.kind=='jsnull': parent=None
