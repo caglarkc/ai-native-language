@@ -849,7 +849,7 @@ class Heap:
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
             builtin=JSBuiltinPlaceholder('Date.prototype.toPrimitive',self._heap_id);self._js_builtin_functions[builtin.name]=builtin
             self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toPrimitive'),DynamicValue(Type('jsfunction'),builtin),True,False,False,True)
-            obj['intrinsic']='Date';self._js_date_prototype=ref
+            obj['date_modeled_keys']=set(obj['properties']);obj['intrinsic']='Date';self._js_date_prototype=ref
         return self._js_date_prototype
     def js_date_parse_extended(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
@@ -885,6 +885,10 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('UTC'),DynamicValue(Type('jsfunction'),utc_builtin),True,False,True)
             now_builtin=JSBuiltinPlaceholder('global.Date.now',self._heap_id);self._js_builtin_functions[now_builtin.name]=now_builtin
             self.js_object_define_data_descriptor(backing,Text.from_string('now'),DynamicValue(Type('jsfunction'),now_builtin),True,False,True)
+            date_proto=self._js_object(prototype);date_proto['intrinsic']=None
+            try: self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
+            finally: date_proto['intrinsic']='Date'
+            date_proto['date_modeled_keys'].add(Text.from_string('constructor').units)
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):
         kind,target=self._js_value(function)
@@ -1371,10 +1375,12 @@ class Heap:
         return int(''.join(map(chr,units)))<len(boxed.value.units)
     def _js_check_wrapper_key_mutation(self,obj,key):
         if obj.get('array_exotic') and (key.units==tuple(map(ord,'length')) or array_index(key.units) is not None): fail('UNSUPPORTED_FEATURE','JavaScript array accessor or generic descriptor')
+        if obj.get('intrinsic')=='Date': self._js_check_intrinsic_key(obj,key); return
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
         if kind=='Function' and key.units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
+        if kind=='Date' and key.units in obj.get('date_modeled_keys',()): return
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
             fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
     def js_object_get_prototype(self,ref):
@@ -1992,7 +1998,8 @@ class Heap:
     def js_object_delete(self,ref,key):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic descriptor')
+        if obj.get('intrinsic')=='Date': self._js_check_intrinsic_key(obj,key)
+        elif obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic descriptor')
         self._log(('js_property_delete',ref.object_id,key.units))
         if self._js_wrapper_key_is_fixed(obj,key): return False
         attrs=obj['data_descriptors'].get(key.units)
