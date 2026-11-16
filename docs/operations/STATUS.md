@@ -4020,3 +4020,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C-family JavaScript integer-text conversion now accepts exact magnitudes through 2^53−1 instead of 2^32−1; larger or non-integer text remains explicitly unsupported by this parser. C syntax and AMD64 assembly generation passed; runtime rounding and broader text syntax remain unverified.
 
 - The existing `jsToNumber` object/function path in P and Python/JavaScript, Go, Java, Ruby, Dart, Swift, Kotlin and C# source generation now uses receiver-aware lookup for Symbol.toPrimitive and ordinary conversion methods, aligning it with the newer `jsToNumeric` path. Python source compiled and a generated JavaScript BigInt object smoke still ran; accessor receiver behavior across targets and target compilation remain unverified.
+
+- Abstract JavaScript `jsToNumber` now throws `javascript.TypeError` for BigInt in P and all target sources, while `jsToNumeric` retains BigInt for numeric operators. P checked the error and a generated JavaScript object-to-BigInt arithmetic smoke still returned 5n. Other target error handling and full execution remain unverified.

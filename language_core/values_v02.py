@@ -907,7 +907,7 @@ class Heap:
                 primitive=self.js_call(method,value,[])
                 if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self.js_to_number(primitive)
             raise VMThrow('javascript.TypeError')
-        if kind=='bigint': fail('UNSUPPORTED_FEATURE','JavaScript BigInt numeric coercion')
+        if kind=='bigint': raise VMThrow('javascript.TypeError')
         number=float(self._js_array_length_number(value))
         return Float64(0x7ff8000000000000) if math.isnan(number) else Float64.from_float(number)
 
