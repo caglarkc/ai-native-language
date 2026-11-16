@@ -424,7 +424,9 @@ class Extract {
         String body="{\"kind\":\"sequence\",\"items\":"+statements+"}";List<? extends ExpressionTree> labels=branch.getExpressions();
         if(labels.isEmpty()) cases.add("{\"test\":null,\"body\":"+body+"}");
         else for(int i=0;i<labels.size();i++) {
-          TreePath lp=new TreePath(bp,labels.get(i));if(!type(lp).equals(selectorType) || selectorType.equals("java.lang.String") && !(labels.get(i) instanceof LiteralTree)) throw new IllegalArgumentException("CFG switch case type");
+          ExpressionTree caseValue=labels.get(i);TreePath lp=new TreePath(bp,caseValue);
+          boolean literal=caseValue instanceof LiteralTree || selectorType.equals("int") && caseValue instanceof UnaryTree unary && unary.getKind()==Tree.Kind.UNARY_MINUS && unary.getExpression() instanceof LiteralTree;
+          if(!type(lp).equals(selectorType) || !literal) throw new IllegalArgumentException("CFG switch case type");
           cases.add("{\"test\":"+expression(lp,0)+",\"body\":"+(i+1==labels.size()?body:"{\"kind\":\"sequence\",\"items\":[]}")+"}");
         }
       }
