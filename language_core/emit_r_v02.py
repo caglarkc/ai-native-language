@@ -693,5 +693,19 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if global_manifest is not None:
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)'+')') for line in lines]
     if _sealed_dynamic: lines=[line.replace('list(run=run,newProject=.new_project', 'list(run=run,claimSlice=.slice_claim,newProject=.new_project') for line in lines]
+    for i,line in enumerate(lines):
+        if '.js_intrinsic_callable <- function(name)' in line:
+            line=line.replace('c("Object","Symbol")', 'c("Object","Symbol","Object.defineProperty")')
+        if '.js_function_own_backing <- function(fn)' in line:
+            line=line.replace('c("global.Date.parse"="parse"', 'c("global.Object"="Object","global.Object.defineProperty"="defineProperty","global.Date.parse"="parse"')
+            line=line.replace('c("global.Date.parse"=1L', 'c("global.Object"=1L,"global.Object.defineProperty"=3L,"global.Date.parse"=1L')
+            marker='if(identical(fn$value$name,"ThrowTypeError")) b$non_extensible <- TRUE;'
+            setup='if(identical(fn$value$name,"global.Object")) { .js_object_define_data_descriptor(b,utf8ToInt("prototype"),list(tag='+text(repr(Type('jsobject')))+',value=.js_object_default_prototype()),FALSE,FALSE,FALSE); .js_object_define_data_descriptor(b,utf8ToInt("defineProperty"),.js_intrinsic_callable("Object.defineProperty"),TRUE,FALSE,TRUE) }; '
+            line=line.replace(marker,setup+marker,1)
+        if '.js_call_builtin <- function(fn,receiver,args)' in line:
+            marker='if(name=="global.Reflect.apply")'
+            setup='if(name=="global.Object.defineProperty") { result <- .js_call_builtin(.js_intrinsic_callable("Reflect.defineProperty"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args); if(!isTRUE(result$value)) .throw("javascript.TypeError"); return(args[[1L]]) }; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     import re
     return re.sub(r'}\n\s*else', '} else', '\n'.join(lines)+'\n')

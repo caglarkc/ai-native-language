@@ -710,4 +710,17 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if 'function h:js_to_object(' in line: line=line.replace('i32="Number",f64="Number",jssymbol="Symbol"})[kind]', 'i32="Number",f64="Number",bigint="BigInt",jssymbol="Symbol"})[kind]',1)
             if 'function h:js_primitive_get(' in line: line=line.replace('kind=="bool" or kind=="i32" or kind=="f64"', 'kind=="bool" or kind=="i32" or kind=="f64" or kind=="bigint"',1)
             lines[i]=line
+    for i,line in enumerate(lines):
+        if 'function h:js_intrinsic_callable(name)' in line:
+            line=line.replace('name~="Object" and name~="Symbol"', 'name~="Object" and name~="Symbol" and name~="Object.defineProperty"')
+        if 'function h:js_function_own_backing(fn)' in line:
+            line=line.replace('local static={ ["global.Date.parse"]', 'local static={ ["global.Object"]={"Object",1},["global.Object.defineProperty"]={"defineProperty",3},["global.Date.parse"]')
+            marker='if fn.value.name=="ThrowTypeError" then b.non_extensible=true end'
+            setup='if fn.value.name=="global.Object" then self:js_object_define_data_descriptor(b,{string.byte("prototype",1,9)},{tag='+text(repr(Type('jsobject')))+',value=self:js_object_default_prototype()},false,false,false); self:js_object_define_data_descriptor(b,{string.byte("defineProperty",1,14)},self:js_intrinsic_callable("Object.defineProperty"),true,false,true) end; '
+            line=line.replace(marker,setup+marker,1)
+        if 'function h:js_call_builtin(fn,receiver,args)' in line:
+            marker='if name=="global.Reflect.apply"'
+            setup='if name=="global.Object.defineProperty" then local result=self:js_call_builtin(self:js_intrinsic_callable("Reflect.defineProperty"),{tag='+text(repr(Type('jsundefined')))+'},args); if result.value~=true then _throw("javascript.TypeError") end; return args[1] end; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     return '\n'.join(lines)+'\n'
