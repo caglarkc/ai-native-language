@@ -2691,3 +2691,5 @@ A small C BigInt boxing regression example generated source, but compilation cou
 P, Python and JavaScript/TypeScript now represent stable `Symbol.toPrimitive` and `Symbol.toStringTag` identities and model their non-enumerable Symbol-prototype properties; the former returns its Symbol receiver and the latter contains `"Symbol"`. A small boxed Symbol-toStringTag example returned true in Python and Node. Other target emitters reject the new well-known-symbol operation; observable descriptor mutation, generic coercion and other well-known Symbol intrinsics remain incomplete.
 
 Java and Go now generate stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. Small boxed Symbol-toStringTag examples returned true in both. Other target emitters, descriptor mutation and general coercion remain incomplete.
+
+Ruby now generates stable `Symbol.toPrimitive`/`Symbol.toStringTag` identities and the corresponding non-enumerable Symbol prototype properties. A boxed Symbol-toStringTag example returned true. Other target emitters, descriptor mutation and general coercion remain incomplete.
