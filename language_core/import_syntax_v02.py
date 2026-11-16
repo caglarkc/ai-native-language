@@ -1722,7 +1722,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         case_kind=label_kind
                         if value in seen: fail('UNSUPPORTED_FEATURE','C# CFG duplicate case')
                         seen.add(value);cases.append({'condition':{'synthetic':'switchEq','name':name,'case':labels[0],'kind':label_kind},'body':wrapped if index+1==len(patterns) else {'kind':'sequence','items':[]}})
-                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'value'),'kind':case_kind or 'i32'}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'value'),'kind':case_kind}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
                 if len(clauses)!=1 or any(x['type'] not in ('block','finally_clause') for x in parts): fail('UNSUPPORTED_FEATURE','C# CFG catch or try form')
@@ -1785,7 +1785,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             source=item['source']
             if source.get('synthetic')=='switchInit':
                 region=[];value,t=expression(source['value'],region,local)
-                if t!=source['kind']: fail('UNSUPPORTED_FEATURE','C# CFG switch selector type')
+                if t not in ('bool','i32') or source['kind'] is not None and t!=source['kind']: fail('UNSUPPORTED_FEATURE','C# CFG switch selector type')
                 local[source['name']]=(value,t);return region
             wrapper={'type':'block','children':[{'field':None,'node':source}]}
             return csharp_block(wrapper,local,mutable,returns,depth)

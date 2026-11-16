@@ -3604,3 +3604,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - The closed C# source profile now also accepts bool literal switch labels with matching bool selectors. A bool/default example passed in P; default-only bool switches, native C# exhaustiveness and target parity remain unverified or restricted.
 
 - Rust scalar match arms now reject additional unmodeled named AST elements rather than silently ignoring them; one ordinary arm P smoke passed. Conditional attributes, guards and broader Rust semantics remain unsupported.
+
+- The closed C# switch path now accepts default-only bool or i32 selectors while still evaluating the selector. A bool/default P smoke passed; native C# and target parity remain unverified.
