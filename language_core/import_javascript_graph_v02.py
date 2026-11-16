@@ -25,7 +25,7 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
     numeric_coercion=manifest.get('numericCoercion','closed')
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
     date_profile=manifest.get('dateProfile','closed')
-    if date_profile not in ('closed','locked-utc','locked-utc-clock'): fail('INVALID_FORMAT','JavaScript graph Date profile')
+    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc'): fail('INVALID_FORMAT','JavaScript graph Date profile')
     if _collection and date_profile=='locked-utc-clock' and 'effectManifest' not in manifest: fail('UNRESOLVED_BINDING','JavaScript graph clock effect contract')
     number_profile=manifest.get('numberProfile','i32')
     if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','JavaScript number profile')

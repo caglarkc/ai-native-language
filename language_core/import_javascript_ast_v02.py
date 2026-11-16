@@ -24,7 +24,7 @@ from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, repl
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed"):
     if numeric_coercion not in ('closed','extended'): fail('INVALID_FORMAT','JavaScript numeric coercion profile')
-    if date_profile not in ('closed','locked-utc','locked-utc-clock'): fail('INVALID_FORMAT','JavaScript Date profile')
+    if date_profile not in ('closed','locked-utc','locked-utc-clock','realm-utc'): fail('INVALID_FORMAT','JavaScript Date profile')
     if not isinstance(source,str): fail('INVALID_FORMAT','JavaScript source')
     try: raw=source.encode('utf-8')
     except UnicodeError: fail('INVALID_FORMAT','source Unicode')
@@ -44,7 +44,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     else:
         if not isinstance(_tree,dict): fail('INVALID_FORMAT','JavaScript AST')
         tree=_tree
-    if date_profile in ('locked-utc','locked-utc-clock'):
+    if date_profile in ('locked-utc','locked-utc-clock','realm-utc'):
         # Only direct calls to locked intrinsics are allowed; mutable bindings
         # and indirect references require a live realm implementation.
         pending_date=[(tree,None,None,None)]
@@ -862,7 +862,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value=dynamic_value(value,kind,region);converted=ident();region.append({'op':'jsToNumber','id':converted,'value':value});value=converted
                     values.append(value)
                 out=ident();region.append({'op':'jsDateSetUTC','id':out,'object':receiver,'method':prop['name'],'args':values});return out,'f64'
-            if date_profile in ('locked-utc','locked-utc-clock') and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='parse' and unshadowed_builtin('Date',scope):
+            if date_profile in ('locked-utc','locked-utc-clock','realm-utc') and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='parse' and unshadowed_builtin('Date',scope):
                 arguments=node.get('arguments',[])
                 if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','JavaScript Date.parse arguments')
                 if arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
@@ -1087,7 +1087,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             else: description=ident();region.append({'op':'jsUndefined','id':description})
             out=ident();region.append({'op':'jsSymbolNew','id':out,'description':description});return out,'symbol'
         if k=='NewExpression' and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Date':
-            if date_profile not in ('locked-utc','locked-utc-clock') or not unshadowed_builtin('Date',scope): fail('UNSUPPORTED_FEATURE','JavaScript Date requires locked UTC profile')
+            if date_profile not in ('locked-utc','locked-utc-clock','realm-utc') or not unshadowed_builtin('Date',scope): fail('UNSUPPORTED_FEATURE','JavaScript Date requires locked UTC profile')
             arguments=node.get('arguments',[])
             if not arguments and date_profile=='locked-utc-clock':
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
@@ -1768,4 +1768,4 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     entry_id,entry_kinds,entry_return=signatures[entry_name]
     input_nodes=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_kinds];out=ident()
     input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+([{'op':'jsDateEnableSetters','id':ident()}] if date_profile=='realm-utc' else [])+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})

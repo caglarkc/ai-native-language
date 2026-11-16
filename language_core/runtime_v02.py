@@ -275,6 +275,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsDateEnableSetters':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind=='jsDateParseIso':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript Date ISO text')
@@ -901,6 +903,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsIteratorFromObject':
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsDateEnableSetters': scope[op['id']]=heap.js_date_enable_setters()
                 elif kind=='jsDateParseIso': scope[op['id']]=heap.js_date_parse_iso(scope[op['value']])
                 elif kind=='jsDateSetUTC': scope[op['id']]=heap.js_date_set_utc(scope[op['object']],op['method'],[scope[x] for x in op['args']])
                 elif kind=='jsDateNew': scope[op['id']]=heap.js_date_new(scope[op['value']])

@@ -9,7 +9,7 @@ import secrets
 import math
 import re
 from .codec import fail
-from .javascript_date_v02 import locked_date_iso_millis, utc_set_timestamp
+from .javascript_date_v02 import locked_date_iso_millis, utc_set_timestamp, UTC_SETTERS
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
 
@@ -291,7 +291,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
@@ -640,6 +640,10 @@ class Heap:
             obj=self._js_object(receiver_value)
             if 'date_time' not in obj: raise VMThrow('javascript.TypeError')
             timestamp=obj['date_time'];method=name.split('.',2)[2]
+            if method in UTC_SETTERS:
+                numbers=[self.js_to_number(value).to_float() for value in args[:UTC_SETTERS[method]]]
+                result=utc_set_timestamp(timestamp,method,numbers,self._js_date_utc_fields);obj['date_time']=result
+                return DynamicValue(Type('f64'),Float64(0x7ff8000000000000) if result is None else Float64.from_float(float(result)))
             if method in ('toString','toUTCString') and timestamp is None: return DynamicValue(Type('text'),Text.from_string('Invalid Date'))
             if method=='toString': fail('UNSUPPORTED_FEATURE','Date local timezone formatting requires host timezone')
             if method=='toUTCString':
@@ -826,6 +830,7 @@ class Heap:
             ref=self.js_object_new();obj=self._js_object(ref);obj['date_time']=None
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             names=('getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds','toISOString','toUTCString','toString')
+            if self._js_date_setters_enabled: names+=tuple(UTC_SETTERS)
             for name in names:
                 builtin=JSBuiltinPlaceholder('Date.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
@@ -843,6 +848,10 @@ class Heap:
         timestamp=utc_set_timestamp(obj['date_time'],method,[value.to_float() for value in args],self._js_date_utc_fields)
         obj['date_time']=timestamp
         return Float64(0x7ff8000000000000) if timestamp is None else Float64.from_float(float(timestamp))
+    def js_date_enable_setters(self):
+        if self._js_date_prototype is not None and not self._js_date_setters_enabled: fail('UNSUPPORTED_FEATURE','Date realm already initialized without setters')
+        self._js_date_setters_enabled=True
+        return self.js_date_default_prototype()
     def js_date_new(self, value):
         if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')
         number=value.to_float();timestamp=math.trunc(number) if math.isfinite(number) and abs(number)<=8640000000000000 else None
