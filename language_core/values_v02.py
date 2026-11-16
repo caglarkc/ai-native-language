@@ -431,6 +431,10 @@ class Heap:
             self.js_object_set_prototype(backing,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('')),False,False,True)
+            for method in ('call','apply'):
+                function=JSBuiltinPlaceholder('Function.prototype.'+method,self._heap_id)
+                self._js_builtin_functions[function.name]=function
+                self.js_object_define_data_descriptor(backing,Text.from_string(method),DynamicValue(Type('jsfunction'),function),True,False,True)
             self._js_object(backing)['intrinsic']='Function'; self._js_function_prototype=value
         return self._js_function_prototype
     def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
@@ -545,6 +549,15 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
+        if name in ('Function.prototype.call','Function.prototype.apply'):
+            undefined=DynamicValue(Type('jsundefined'),None)
+            if self._js_value(receiver)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            this_arg=args[0] if args else undefined
+            if name.endswith('.call'): return self.js_call(receiver,this_arg,args[1:])
+            arguments=args[1] if len(args)>1 else undefined
+            if self._js_value(arguments)[0] in ('jsnull','jsundefined'): return self.js_call(receiver,this_arg,[])
+            return self.js_call_builtin(self.js_intrinsic_callable('Reflect.apply'),undefined,[receiver,this_arg,arguments])
+
         if name=='global.Reflect.apply':
             undefined=DynamicValue(Type('jsundefined'),None)
             target=args[0] if args else undefined
@@ -597,7 +610,6 @@ class Heap:
                     if error.type_name!='javascript.TypeError': raise
                     return DynamicValue(Type('bool'),False)
                 return DynamicValue(Type('bool'),True)
-            if function_target and name in ('global.Reflect.get','global.Reflect.has','global.Reflect.set') and not self.js_object_has_property(target_ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype lookup')
             if name=='global.Reflect.has': return DynamicValue(Type('bool'),self.js_object_has_property(target_ref,key))
             if name=='global.Reflect.deleteProperty': return DynamicValue(Type('bool'),self.js_object_delete_property(target_ref,key))
             if name=='global.Reflect.get':
@@ -983,8 +995,7 @@ class Heap:
         if kind=='jsobject': return self.js_object_get(raw,key)
         if kind=='jsfunction':
             boxed=DynamicValue(Type('text'),key)
-            if not self.js_function_own_has(value,boxed): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype lookup')
-            return self.js_function_own_get(value,boxed)
+            return self.js_object_get_property_receiver(self._js_function_own_backing(value),boxed,value)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
         category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(kind)
         if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
