@@ -503,7 +503,7 @@ class Heap:
             target_kind,target_ref=self._js_value(target)
             function_target=target_kind=='jsfunction'
             if function_target:
-                if name in ('global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.set'): fail('UNSUPPORTED_FEATURE','JavaScript function object target')
+                if name in ('global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript function object target')
                 target_ref=self._js_function_own_backing(target)
             elif target_kind!='jsobject': raise VMThrow('javascript.TypeError')
             if name=='global.Reflect.getPrototypeOf': return self.js_object_get_prototype(target_ref)
@@ -517,7 +517,7 @@ class Heap:
                     return DynamicValue(Type('bool'),False)
                 return DynamicValue(Type('bool'),True)
             key=self.js_to_property_key_value(args[1] if len(args)>1 else undefined)
-            if function_target and name in ('global.Reflect.get','global.Reflect.has') and not self.js_object_has_property(target_ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype lookup')
+            if function_target and name in ('global.Reflect.get','global.Reflect.has','global.Reflect.set') and not self.js_object_has_property(target_ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype lookup')
             if name=='global.Reflect.has': return DynamicValue(Type('bool'),self.js_object_has_property(target_ref,key))
             if name=='global.Reflect.deleteProperty': return DynamicValue(Type('bool'),self.js_object_delete_property(target_ref,key))
             if name=='global.Reflect.get':
@@ -1067,6 +1067,7 @@ class Heap:
                 if attrs is not None and not attrs[0]: return False
                 break
             cursor=obj['prototype']
+        if receiver.type.kind=='jsfunction': receiver=DynamicValue(Type('jsobject'),self._js_function_own_backing(receiver))
         if receiver.type.kind!='jsobject': return False
         target=self._js_object(receiver.value);existing=target['properties'].get(key.units)
         if isinstance(existing,(JSForwardAccessor,JSProtoAccessor)): return False
@@ -1253,6 +1254,7 @@ class Heap:
                 if attrs is not None and not attrs[0]: return False
                 break
             cursor=obj['prototype']
+        if receiver.type.kind=='jsfunction': receiver=DynamicValue(Type('jsobject'),self._js_function_own_backing(receiver))
         if receiver.type.kind!='jsobject': return False
         target=self._js_object(receiver.value)
         existing=target['iterator_symbol'] if raw==self._js_symbol_iterator else target['symbol_properties'].get(raw)
