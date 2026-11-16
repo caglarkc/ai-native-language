@@ -707,7 +707,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if kind=='jsobject' or kind.startswith(('array:','object:')): name='object'
                 if name is None: fail('UNSUPPORTED_FEATURE','JavaScript typeof operand')
                 out=ident();region.append({'op':'text','id':out,'units':[ord(c) for c in name]});return out,'text'
-            if node['operator']=='-' and node['argument'].get('type')=='Literal':
+            if node['operator']=='-' and node['argument'].get('type')=='Literal' and ('bigint' in node['argument'] or type(node['argument'].get('value')) in (int,float)):
                 if 'bigint' in node['argument']:
                     value=node['argument']['bigint']
                     if not isinstance(value,str) or not re.fullmatch(r'(0|[1-9][0-9]*)',value): fail('INVALID_FORMAT','JavaScript BigInt literal')
@@ -721,8 +721,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 except (OverflowError,ValueError): fail('UNSUPPORTED_FEATURE','JavaScript negative number')
                 if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','JavaScript nonfinite literal')
                 out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',number).hex()});return out,'f64'
+            if node['operator']=='+' and numeric_coercion=='extended':
+                value,t=expression(node['argument'],region,scope,depth+1);value=dynamic_value(value,t,region)
+                out=ident();region.append({'op':'jsToNumber','id':out,'value':value});return out,'f64'
             if node['operator']=='-':
                 value,t=expression(node['argument'],region,scope,depth+1)
+                if numeric_coercion=='extended' and t in ('dynamic','text','bool','jsobject','symbol'):
+                    value=dynamic_value(value,t,region);numeric=ident();is_big=ident();region.extend([{'op':'jsToNumeric','id':numeric,'value':value},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
+                    entry,big,number=(ident() for _ in range(3));a,zero,negative,boxed_big,b,neg_number,boxed_number=(ident() for _ in range(7))
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':big,'trueArgs':[],'falseTarget':number,'falseArgs':[]}},{'id':big,'params':[],'body':[{'op':'dynamicUnbox','id':a,'value':numeric,'type':{'kind':'bigint'}},{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'sub','id':negative,'left':zero,'right':a},{'op':'dynamicBox','id':boxed_big,'value':negative}],'term':{'kind':'yield','value':boxed_big}},{'id':number,'params':[],'body':[{'op':'dynamicUnbox','id':b,'value':numeric,'type':{'kind':'f64'}},{'op':'f64Neg','id':neg_number,'value':b},{'op':'dynamicBox','id':boxed_number,'value':neg_number}],'term':{'kind':'yield','value':boxed_number}}]
+                    blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
                 if t in ('i32','f64'):
                     if t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
                     out=ident();region.append({'op':'f64Neg','id':out,'value':value});return out,'f64'
