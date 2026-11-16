@@ -10,5 +10,6 @@ PRIMITIVE_PROTOTYPE_NAMES = {
     'Number': 'constructor toExponential toFixed toPrecision toString valueOf toLocaleString'.split(),
     'Boolean': 'constructor toString valueOf'.split(),
     'BigInt': 'constructor toLocaleString toString valueOf'.split(),
+    'Symbol': 'constructor description toString valueOf'.split(),
 }
 PRIMITIVE_PROTOTYPE_KEYS = {kind: frozenset(tuple(map(ord, name)) for name in names) for kind, names in PRIMITIVE_PROTOTYPE_NAMES.items()}

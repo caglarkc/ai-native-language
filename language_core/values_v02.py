@@ -452,7 +452,7 @@ class Heap:
         name=target.name
         if '#' in name:
             category,method=name.split('#',1)
-            expected={'String':('text',),'Boolean':('bool',),'Number':('i32','f64'),'BigInt':('bigint',)}
+            expected={'String':('text',),'Boolean':('bool',),'Number':('i32','f64'),'BigInt':('bigint',),'Symbol':('jssymbol',)}
             if category not in expected or method not in ('toString','valueOf'): fail('UNSUPPORTED_FEATURE','JavaScript primitive builtin')
             if receiver_kind=='jsobject':
                 obj=self._js_object(receiver_value)
@@ -463,6 +463,9 @@ class Heap:
             else: raw=receiver_value;receiver_value=receiver
             if receiver_kind not in expected[category]: raise VMThrow('javascript.TypeError')
             if method=='valueOf': return receiver_value
+            if category=='Symbol':
+                description=self._js_symbols[raw.symbol_id];units=tuple(map(ord,'Symbol('))+(description.units if description is not None else ())+tuple(map(ord,')'))
+                return DynamicValue(Type('text'),Text(units))
             if category in ('Number','BigInt') and args: fail('UNSUPPORTED_FEATURE','JavaScript numeric toString radix')
             if receiver_kind=='text': return receiver_value
             if receiver_kind=='f64': fail('UNSUPPORTED_FEATURE','JavaScript Number toString f64')
@@ -482,7 +485,7 @@ class Heap:
             if receiver_kind=='jssymbol': fail('UNSUPPORTED_FEATURE','JavaScript symbol builtin receiver')
             label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String'}[receiver_kind]
             if receiver_kind=='jsobject':
-                obj=self._js_object(receiver_value);boxed=obj.get('boxed');label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(boxed.type.kind) if boxed is not None else None) or label
+                obj=self._js_object(receiver_value);boxed=obj.get('boxed');label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
             return DynamicValue(Type('text'),Text.from_string('[object '+label+']'))
         if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
         if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript primitive receiver boxing')
@@ -597,7 +600,7 @@ class Heap:
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref
         return self._js_default_prototype
     def _js_primitive_prototype(self,category):
-        if category not in ('String','Boolean','Number','BigInt'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
+        if category not in ('String','Boolean','Number','BigInt','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
         proto=self._js_primitive_prototypes.get(category)
         if proto is None:
             root=self.js_object_default_prototype()
@@ -612,7 +615,7 @@ class Heap:
         kind,raw=self._js_value(value)
         if kind=='jsobject': return raw
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(kind)
+        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(kind)
         if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive wrapper type')
         keys=[]
         if kind=='text':
@@ -758,7 +761,7 @@ class Heap:
         kind,raw=self._js_value(value);self._check(Type('text'),key)
         if kind=='jsobject': return self.js_object_get(raw,key)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(kind)
+        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(kind)
         if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
         if kind=='text':
             if key.units==tuple(map(ord,'length')): return DynamicValue(Type('i32'),len(raw.units))
@@ -771,7 +774,7 @@ class Heap:
         kind,raw=self._js_value(receiver);self._check(Type('text'),key);self._check(Type('dynamic'),value)
         if kind=='jsobject': return self.js_object_set_receiver(raw,key,value,receiver)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
-        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(kind)
+        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(kind)
         if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
         if kind=='text':
             if key.units==tuple(map(ord,'length')): return False

@@ -843,7 +843,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks.sort(key=lambda block:block['id'])
                 region.append({'op':'cfg','id':out,'type':{'kind':'jsobject'},'entry':entry,'args':[],'blocks':blocks})
                 return out,'jsobject'
-            if t not in ('bool','i32','bigint','text'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
+            if t not in ('bool','i32','bigint','text','symbol'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
             value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
