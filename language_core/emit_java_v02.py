@@ -795,6 +795,8 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                   ('    finally { '+('_heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),
                   '  }', '}'])
     for i,line in enumerate(lines):
+        if 'Dynamic jsToPropertyKeyValue(Dynamic value)' in line:
+            line=line.replace('return jsKind(value).equals("jssymbol") ? value : new Dynamic('+java_string(repr(Type('text')))+',jsToPropertyKey(value));', 'String kind=jsKind(value); if(kind.equals("jsobject") || kind.equals("jsfunction")) { value=jsToPrimitive(value,"string"); kind=jsKind(value); } return kind.equals("jssymbol") ? value : new Dynamic('+java_string(repr(Type('text')))+',jsPrimitiveToString(value));',1)
         if 'Dynamic jsIntrinsicCallable(String name)' in line:
             line=line.replace('!name.equals("Object") && !name.equals("Symbol")', '!name.equals("Object") && !name.equals("Symbol") && !name.equals("Object.defineProperty")')
         if 'JSObj jsFunctionOwnBacking(Dynamic fn)' in line:
