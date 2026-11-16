@@ -1009,6 +1009,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.append({'op':'arrayStore','array':array,'index':index,'value':dynamic_value(value,t,region) if element=='dynamic' else array_box(value,element,region)});continue
                     if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     var=target['name']
+                    if var=='globalThis' and var not in scope and unshadowed_builtin('globalThis',scope):
+                        obj=ident();key=ident();present=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':list(map(ord,'globalThis'))},{'op':'jsObjectHas','id':present,'object':obj,'key':key}])
+                        value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
+                        if fn_strict:
+                            missing=ident();region.extend([{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
+                        receiver=dynamic_value(obj,'jsobject',region);applied=ident();region.append({'op':'jsObjectSetReceiver','id':applied,'object':obj,'key':key,'value':value,'receiver':receiver})
+                        if fn_strict:
+                            failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                        continue
                     if var in global_bindings and var not in scope:
                         binding=global_bindings[var]
                         if not binding['mutable']: fail('UNSUPPORTED_FEATURE','immutable JavaScript global')
