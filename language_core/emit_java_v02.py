@@ -254,6 +254,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                 expression='new String(new char[]{'+', '.join('(char)'+str(x) for x in op['units'])+'})'
             elif kind=='f64': t=Type('f64');typ='F64';expression='new F64(0x'+op['bits']+'L)'
             elif kind=='i32ToF64': t=Type('f64');typ='F64';expression='new F64(Double.doubleToRawLongBits((double)'+v(op['value'])+'))'
+            elif kind=='f64RoundF32': t=Type('f64');typ='F64';expression='_f64RoundF32('+v(op['value'])+')'
             elif kind=='f64Neg': t=Type('f64');typ='F64';expression='new F64('+v(op['value'])+'.bits() ^ Long.MIN_VALUE)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');typ=typename(t);expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+java_string(kind)+')'
@@ -455,6 +456,7 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
 
     lines=['public final class Program {', '  private Program() {}',
            '  public record F64(long bits) {}',
+           '  private static F64 _f64RoundF32(F64 a) { double x=Double.longBitsToDouble(a.bits()); return new F64(Double.isNaN(x) ? 0x7ff8000000000000L : Double.doubleToRawLongBits((double)(float)x)); }',
            '  private static F64 _f64Op(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); if(k.equals("f64Div") && y==0.0) throw new PThrow("python.ZeroDivisionError"); double z=switch(k) { case "f64Add" -> x+y; case "f64Sub" -> x-y; case "f64Mul" -> x*y; case "f64Div", "f64DivIEEE" -> x/y; default -> throw new IllegalArgumentException("invalid float operation"); }; return new F64(k.equals("f64DivIEEE") && Double.isNaN(z) ? 0x7ff8000000000000L : Double.doubleToRawLongBits(z)); }',
            '  private static boolean _f64Compare(F64 a,F64 b,String k) { double x=Double.longBitsToDouble(a.bits()), y=Double.longBitsToDouble(b.bits()); return switch(k) { case "f64Eq" -> x==y; case "f64Lt" -> x<y; case "f64Le" -> x<=y; case "f64Gt" -> x>y; case "f64Ge" -> x>=y; default -> throw new IllegalArgumentException("invalid float comparison"); }; }',
            '  public record Result(String kind, Object value, java.util.List<Object> events) {}',

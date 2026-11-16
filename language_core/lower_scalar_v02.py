@@ -31,6 +31,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     struct_ids={};struct_fields={};slice_ids={}
     def descriptor(kind):
         if kind in ('u8','u16','u32','u64'): return {'kind':'bigint'}
+        if kind=='f32': return {'kind':'f64'}
         if kind.startswith('ptr:struct:'): kind=kind[4:]
         if kind.startswith('struct:'):
             if kind not in struct_ids: fail('UNRESOLVED_BINDING','Scalar struct type')
@@ -86,22 +87,25 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
             return scope[node['name']]
         if k=='literal':
-            out=ident();region.append({'op':'f64','id':out,'bits':node['bits']} if t=='f64' else {'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+            out=ident();region.append({'op':'f64','id':out,'bits':node['bits']} if t in ('f64','f32') else {'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
         if k=='castFloatUnsigned':
             value,kind=expression(node['value'],region,scope,depth+1)
-            if kind!='f64' or t not in ('u8','u16','u32','u64'): fail('INVALID_PROGRAM','unsigned float cast contract')
+            if kind not in ('f32','f64') or t not in ('u8','u16','u32','u64'): fail('INVALID_PROGRAM','unsigned float cast contract')
             return f64_to_unsigned_checked(region,ident,value,int(t[1:]),invalid_body=[{'op':'throw','type':'go.UnsupportedFloatConversion'}]),t
         if k=='castFloat':
             value,kind=expression(node['value'],region,scope,depth+1)
-            if t!='f64': fail('INVALID_PROGRAM','float cast contract')
-            if kind=='f64': return value,t
-            if kind=='i64': return i64_to_f64(region,ident,value),t
-            if kind in ('u8','u16','u32','u64'): return unsigned_u64_to_f64(region,ident,value),t
-            if kind!='i32': fail('UNSUPPORTED_FEATURE','float cast operand')
-            out=ident();region.append({'op':'i32ToF64','id':out,'value':value});return out,t
+            if t not in ('f32','f64'): fail('INVALID_PROGRAM','float cast contract')
+            if kind=='f32' and t=='f64' or kind==t: return value,t
+            if t=='f32' and kind in ('i64','u64'): fail('UNSUPPORTED_FEATURE','wide integer to float32 exact rounding')
+            if kind=='i64': value=i64_to_f64(region,ident,value)
+            elif kind in ('u8','u16','u32','u64'): value=unsigned_u64_to_f64(region,ident,value)
+            elif kind=='i32': out=ident();region.append({'op':'i32ToF64','id':out,'value':value});value=out
+            elif kind not in ('f32','f64'): fail('UNSUPPORTED_FEATURE','float cast operand')
+            if t=='f32': out=ident();region.append({'op':'f64RoundF32','id':out,'value':value});value=out
+            return value,t
         if k=='floatUnary':
             value,kind=expression(node['value'],region,scope,depth+1)
-            if kind!='f64' or t!='f64' or type(node.get('negative')) is not bool: fail('INVALID_PROGRAM','float unary contract')
+            if kind not in ('f32','f64') or t!=kind or type(node.get('negative')) is not bool: fail('INVALID_PROGRAM','float unary contract')
             if not node['negative']: return value,t
             out=ident();region.append({'op':'f64Neg','id':out,'value':value});return out,t
         if k=='castInteger':
@@ -361,11 +365,12 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
                 blocks.sort(key=lambda x:x['id']);region.append({'op':'cfg','id':out,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});return out,'bool'
             right,rt=expression(node['right'],region,scope,depth+1)
             if lt!=rt: fail('INVALID_PROGRAM','Scalar operand types')
-            if lt=='f64':
+            if lt in ('f32','f64'):
                 operation={'add':'f64Add','sub':'f64Sub','mul':'f64Mul','div':'f64DivIEEE','eq':'f64Eq','ne':'f64Eq','lt':'f64Lt','le':'f64Le','gt':'f64Gt','ge':'f64Ge'}.get(op)
-                if operation is None or t!=('bool' if op in ('eq','ne','lt','le','gt','ge') else 'f64'): fail('UNSUPPORTED_FEATURE','Scalar float operation')
+                if operation is None or t!=('bool' if op in ('eq','ne','lt','le','gt','ge') else lt): fail('UNSUPPORTED_FEATURE','Scalar float operation')
                 out=ident();region.append({'op':operation,'id':out,'left':left,'right':right})
                 if op=='ne': inverted=ident();region.append({'op':'not','id':inverted,'value':out});out=inverted
+                if lt=='f32' and t=='f32': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':out});out=rounded
                 return out,t
             if lt in ('u8','u16','u32','u64'):
                 if op in ('bitAnd','bitOr','bitXor','bitAndNot'):
@@ -521,6 +526,9 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         # branches and all live locals; post executes on continue but not break.
         checks=[]
         for param,kind in zip(params,kinds):
+            if kind=='f32':
+                rounded=ident();checks.append({'op':'f64RoundF32','id':rounded,'value':param['id']})
+                name=next(p['name'] for p in n['params'] if scope[p['name']][0]==param['id']);scope[name]=(rounded,kind)
             if kind in ('u8','u16','u32','u64'):
                 unsigned_check(checks,param['id'],kind)
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':checks+lower_cfg(n['body'],scope,ident=ident,expression=expression,descriptor=descriptor,leaf=lambda item,local,depth:statements(item,local,returns,depth))})

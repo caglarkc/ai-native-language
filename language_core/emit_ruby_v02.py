@@ -87,6 +87,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 else: expr=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b
             elif kind=='f64': t=Type('f64');expr='FloatValue.new('+str(int(op['bits'],16))+')'
             elif kind=='i32ToF64': t=Type('f64');expr='_float_from('+v(op['value'])+'.to_f)'
+            elif kind=='f64RoundF32': t=Type('f64');expr='_f64_round_f32('+v(op['value'])+')'
             elif kind=='f64Neg': t=Type('f64');expr='FloatValue.new('+v(op['value'])+'.bits ^ (1 << 63))'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr='_float_op('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
@@ -427,6 +428,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
            '  def _dynamic_unbox(x,tag); raise VMThrow.new("python.TypeError") unless x.tag==tag; x.value; end',
            '  def _float_value(x); raise ArgumentError unless x.instance_of?(FloatValue); FloatValue.new(x.bits); end',
            '  def _float_number(x); [_float_value(x).bits].pack("Q>").unpack1("G"); end',
+           '  def _f64_round_f32(a); x=_float_number(a); return FloatValue.new(0x7ff8000000000000) if x.nan?; _float_from([x].pack("g").unpack1("g")); end',
            '  def _float_from(x); FloatValue.new([x].pack("G").unpack1("Q>")); end',
            '  def _float_op(a,b,k); a=_float_number(a); b=_float_number(b); raise VMThrow.new("python.ZeroDivisionError") if k=="f64Div" && b==0.0; return a==b if k=="f64Eq"; return a<b if k=="f64Lt"; return a<=b if k=="f64Le"; return a>b if k=="f64Gt"; return a>=b if k=="f64Ge"; z=(k=="f64Add" ? a+b : k=="f64Sub" ? a-b : k=="f64Mul" ? a*b : a/b); k=="f64DivIEEE" && z.nan? ? FloatValue.new(0x7ff8000000000000) : _float_from(z); end',
            '  def _big(x); raise "RESOURCE_LIMIT" unless x.instance_of?(Integer) && x.abs.to_s.length<=4096; x; end',

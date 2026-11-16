@@ -236,6 +236,16 @@ def f64_ieee_div(a,b):
     value=a/b
     return Float64(0x7ff8000000000000) if math.isnan(value) else Float64.from_float(value)
 
+def f64_round_f32(value):
+    """Round binary64 to binary32 and widen exactly, with canonical NaN."""
+    import struct
+    if not isinstance(value,Float64): fail("INVALID_PROGRAM","binary64 operand")
+    number=value.to_float()
+    if math.isnan(number): return Float64(0x7ff8000000000000)
+    try: rounded=struct.unpack(">f",struct.pack(">f",number))[0]
+    except OverflowError: rounded=math.copysign(math.inf,number)
+    return Float64.from_float(rounded)
+
 class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):

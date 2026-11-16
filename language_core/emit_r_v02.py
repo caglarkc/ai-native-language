@@ -103,6 +103,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 else: expr='as.logical('+a+' '+{'eq':'==','lt':'<'}[k]+' '+b+')'
             elif k=='f64': t=Type('f64');expr='as.raw(c('+', '.join(str(x)+'L' for x in bytes.fromhex(op['bits']))+'))'
             elif k=='i32ToF64': t=Type('f64');expr='writeBin(as.numeric('+v(op['value'])+'),raw(),size=8L,endian="big")'
+            elif k=='f64RoundF32': t=Type('f64');expr='.f64_round_f32('+v(op['value'])+')'
             elif k=='f64Neg': t=Type('f64');expr='.f64_neg('+v(op['value'])+')'
             elif k in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if k in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr=('.f64_compare' if t.kind=='bool' else '.f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(k)+')'
@@ -368,6 +369,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
            '  .throw <- function(kind) stop(structure(list(message=kind,kind=kind),class=c("pthrow","error","condition")))',
            '  .throw_value <- function(value) stop(structure(list(message=value$type,kind=value$type,payload=value),class=c("pthrow","error","condition")))',
            '  .f64_value <- function(x) readBin(x,"double",n=1L,size=8L,endian="big")',
+           '  .f64_round_f32 <- function(a) { x <- .f64_value(a); if(is.nan(x)) return(as.raw(c(127,248,0,0,0,0,0,0))); bits <- suppressWarnings(writeBin(x,raw(),size=4L,endian="big")); y <- readBin(bits,"numeric",n=1L,size=4L,endian="big"); writeBin(y,raw(),size=8L,endian="big") }',
            '  .f64_neg <- function(a) { a[[1L]] <- as.raw(bitwXor(as.integer(a[[1L]]),128L)); a }',
            '  .f64_op <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(k=="f64Div" && !is.na(y) && y==0) .throw("python.ZeroDivisionError"); z <- switch(k,f64Add=x+y,f64Sub=x-y,f64Mul=x*y,f64Div=x/y,f64DivIEEE=x/y,stop("INVALID_PROGRAM")); if(k=="f64DivIEEE" && is.nan(z)) return(as.raw(c(127,248,0,0,0,0,0,0))); writeBin(z,raw(),size=8L,endian="big") }',
            '  .f64_compare <- function(a,b,k) { x <- .f64_value(a); y <- .f64_value(b); if(is.na(x) || is.na(y)) return(FALSE); switch(k,f64Eq=x==y,f64Lt=x<y,f64Le=x<=y,f64Gt=x>y,f64Ge=x>=y,stop("INVALID_PROGRAM")) }',
