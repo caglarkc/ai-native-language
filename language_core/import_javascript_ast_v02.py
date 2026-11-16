@@ -79,7 +79,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
         signatures[name]=(ident(),args,returns)
     object_shapes={};object_fields={}
-    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False;has_reflect_receiver=False;has_define_property=False;has_object_assign=False
+    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False;has_reflect_receiver=any(isinstance(binding,dict) and 'scriptProperty' in binding for binding in global_bindings.values());has_define_property=False;has_object_assign=False
     while pending_symbols:
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):

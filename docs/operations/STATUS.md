@@ -2817,3 +2817,5 @@ Lua and R emitted project state now route program global access through internal
 The experimental script profile now routes supported top-level if/while/for/try control flow through the existing JS control-flow lowering while preserving initialization order and lexical runtime checks. Nested declarations and source throw statements explicitly reject in this profile. Python if/loop and Node if smokes passed; loop, cleanup and target behavior need further verification.
 
 Python generated multi-entry projects now accept pre-initializer realm setup, keep script initializers internal, gate public calls until initialization succeeds, and use internal lexical-slot access for generated operations. A script var/lexical generated-project smoke passed. Generated Python still depends on the local language_core runtime and broader project behavior remains unverified.
+
+Script profiles now use receiver-aware dynamic property lowering for global-object member assignment, allowing supported `globalThis.x = value` and direct `x` reads to observe the same var property. Python/Node smoke passed; arbitrary global object escape and unmodeled properties still reject.
