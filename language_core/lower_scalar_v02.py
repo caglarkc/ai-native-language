@@ -34,6 +34,8 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
     signatures={n['name']:(ident(),[p['type'] for p in n['params']],n['returns']) for n in nodes}
     def unsigned_normalize(region,value,kind):
         modulus=ident();result=ident();region.extend([{'op':'const','id':modulus,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'mod','id':result,'left':value,'right':modulus}]);return result
+    def unsigned_check(region,value,kind):
+        zero,limit,negative,inside,outside=(ident() for _ in range(5));region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'lt','id':negative,'left':value,'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]},{'op':'lt','id':inside,'left':value,'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]}])
     def slice_box(value,kind,region):
         if kind!='bytes': return value
         result=ident();region.append({'op':'dynamicBox','id':result,'value':value});return result
@@ -50,8 +52,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         if depth>64: fail('RESOURCE_LIMIT','Scalar expression depth')
         k=node['kind'];t=node['type']
         if k=='global':
-            if t in ('u8','u16','u32','u64') or t.startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
-            out=ident();region.append({'op':'globalLoad','id':out,'name':node['name'],'type':descriptor(t)});return out,t
+            if t.startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned slice global contract')
+            out=ident();region.append({'op':'globalLoad','id':out,'name':node['name'],'type':descriptor(t)})
+            if t in ('u8','u16','u32','u64'): unsigned_check(region,out,t)
+            return out,t
         if k=='variable':
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','Scalar variable')
             return scope[node['name']]
@@ -418,9 +422,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             if kind!='slice:'+t: fail('INVALID_PROGRAM','Scalar slice assignment')
             value=slice_box(value,t,region);index=slice_index(node['index'],region,scope,depth);data=ident();offset=ident();physical=ident();region.extend([{'op':'load','id':data,'object':array,'field':'data'},{'op':'load','id':offset,'object':array,'field':'offset'},{'op':'add','id':physical,'left':offset,'right':index},{'op':'arrayStore','array':data,'index':physical,'value':value}])
         elif k=='globalSet':
-            if node['type'] in ('u8','u16','u32','u64') or node['type'].startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned global contract')
+            if node['type'].startswith('slice:u'): fail('UNSUPPORTED_FEATURE','unsigned slice global contract')
             value,t=expression(node['value'],region,scope)
             if t!=node['type']: fail('INVALID_PROGRAM','Scalar global assignment')
+            if t in ('u8','u16','u32','u64'): unsigned_check(region,value,t)
             region.append({'op':'globalStore','name':node['name'],'type':descriptor(t),'value':value})
         elif k=='return':
             value,t=expression(node['value'],region,scope)
@@ -463,7 +468,7 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
         checks=[]
         for param,kind in zip(params,kinds):
             if kind in ('u8','u16','u32','u64'):
-                zero,limit,negative,inside,outside=(ident() for _ in range(5));checks.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'const','id':limit,'type':{'kind':'bigint'},'value':str(1 << int(kind[1:]))},{'op':'lt','id':negative,'left':param['id'],'right':zero},{'op':'if','condition':negative,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]},{'op':'lt','id':inside,'left':param['id'],'right':limit},{'op':'not','id':outside,'value':inside},{'op':'if','condition':outside,'then':[{'op':'throw','type':'go.InvalidInput'}],'else':[]}])
+                unsigned_check(checks,param['id'],kind)
         functions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':checks+lower_cfg(n['body'],scope,ident=ident,expression=expression,descriptor=descriptor,leaf=lambda item,local,depth:statements(item,local,returns,depth))})
     if symbol_metadata is not None:
         if not isinstance(symbol_metadata,dict) or symbol_metadata: fail('INVALID_FORMAT','symbol metadata output')

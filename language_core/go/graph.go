@@ -48,9 +48,9 @@ func extractGraph() {
             var initial any
             if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {
                 v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }
-                if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
+                if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else if strings.HasPrefix(k,"u") { n,ok:=constant.Uint64Val(v);if !ok { reject() };initial=fmt.Sprint(n) } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
             }
-            state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial})
+            if strings.HasPrefix(k,"u") { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":"bigint"},"constraint":"unsigned:"+k,"initial":initial}) } else { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial}) }
         }
     } } }
     initOrdinals:=map[*ast.FuncDecl]int{}
