@@ -325,12 +325,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     if resolve(scope,op['left'])!=Type('dynamic') or resolve(scope,op['right'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript equality operands')
                 elif resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript value operand')
                 new_id(op['id']);scope[op['id']]=Type('text' if kind in ('jsTypeof','jsToPropertyKey') else 'bool')
-            elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):
-                record(op,('op','id','callee','arity','captures','thisMode','name','constructible') if kind=='jsFunctionNewObject' else ('op','id','callee','arity','captures','thisMode') if kind=='jsFunctionNewReceiver' else ('op','id','callee','arity','captures'))
+            elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic'):
+                record(op,('op','id','callee','arity','captures','thisMode','name','constructible') if kind in ('jsFunctionNewObject','jsFunctionNewVariadic') else ('op','id','callee','arity','captures','thisMode') if kind=='jsFunctionNewReceiver' else ('op','id','callee','arity','captures'))
                 if kind!='jsFunctionNew' and op['thisMode'] not in ('strict','sloppy'): fail('INVALID_PROGRAM','JavaScript function this mode')
-                if kind=='jsFunctionNewObject' and (not isinstance(op['name'],str) or len(op['name'])>4096 or type(op['constructible']) is not bool): fail('INVALID_PROGRAM','JavaScript function object metadata')
+                if kind in ('jsFunctionNewObject','jsFunctionNewVariadic') and (not isinstance(op['name'],str) or len(op['name'])>4096 or type(op['constructible']) is not bool): fail('INVALID_PROGRAM','JavaScript function object metadata')
                 if not isinstance(op['callee'],str) or op['callee'] not in functions or type(op['arity']) is not int or not 0<=op['arity']<=64 or not isinstance(op['captures'],list) or len(op['captures'])>64: fail('INVALID_PROGRAM','JavaScript function descriptor')
-                fn=functions[op['callee']];expected=[Type('dynamic' if kind!='jsFunctionNew' else 'jsobject')]+[Type('dynamic')]*op['arity']+[resolve(scope,x) for x in op['captures']]
+                fn=functions[op['callee']];expected=[Type('dynamic' if kind!='jsFunctionNew' else 'jsobject')]+([Type('array',element=Type('dynamic'))] if kind=='jsFunctionNewVariadic' else [Type('dynamic')]*op['arity'])+[resolve(scope,x) for x in op['captures']]
                 if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript function signature')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete','jsFunctionOwnSet','jsFunctionOwnDefineData'):
@@ -864,7 +864,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsAbstractEqual': scope[op['id']]=heap.js_abstract_equal(scope[op['left']],scope[op['right']])
                 elif kind=='jsRelational': scope[op['id']]=heap.js_relational(scope[op['left']],scope[op['right']],op['operator'])
-                elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject'):
+                elif kind in ('jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic'):
                     fn=functions[op['callee']]
                     def make_function(fn,call_depth):
                         def callback(*args):
@@ -877,7 +877,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         return callback
                     callback=shared_callback(op['callee']) if _shared_state is not None else make_function(fn,depth)
                     captures=tuple(scope[x] for x in op['captures'])
-                    if kind=='jsFunctionNewObject': scope[op['id']]=heap.js_function_new_object(op['arity'],callback,captures,op['thisMode'],op['name'],op['constructible'])
+                    if kind in ('jsFunctionNewObject','jsFunctionNewVariadic'): scope[op['id']]=(heap.js_function_new_variadic if kind=='jsFunctionNewVariadic' else heap.js_function_new_object)(op['arity'],callback,captures,op['thisMode'],op['name'],op['constructible'])
                     else: scope[op['id']]=heap.js_function_new(op['arity'],callback,captures,op['thisMode'] if kind=='jsFunctionNewReceiver' else None)
                 elif kind in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete'):
                     method={'jsFunctionOwnGet':heap.js_function_own_get,'jsFunctionOwnHas':heap.js_function_own_has,'jsFunctionOwnDelete':heap.js_function_own_delete}[kind]

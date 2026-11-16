@@ -580,6 +580,10 @@ class Heap:
             self.js_object_define_data_descriptor(prototype,Text.from_string('constructor'),function,True,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('prototype'),DynamicValue(Type('jsobject'),prototype),True,False,False)
         return function
+    def js_function_new_variadic(self,arity,callback,captures,this_mode,name,constructible):
+        function=self.js_function_new_object(arity,callback,captures,this_mode,name,constructible)
+        self._js_user_functions[function.value.object_id]['variadic']=True
+        return function
     def _js_function_own_backing(self,function):
         kind,raw=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -652,6 +656,10 @@ class Heap:
         elif receiver_kind in ('jsnull','jsundefined'): actual=self.js_global_this()
         elif receiver_kind in ('jsobject','jsfunction'): actual=receiver
         else: actual=DynamicValue(Type('jsobject'),self.js_to_object(receiver))
+        if info.get('variadic',False):
+            arguments=self.allocate_array(Type('dynamic'),len(args))
+            for index,value in enumerate(args): self.array_store(arguments,index,value)
+            result=info['callback'](actual,arguments,*info['captures']);self._check(Type('dynamic'),result);return result
         arguments=list(args[:info['arity']])
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
         result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result

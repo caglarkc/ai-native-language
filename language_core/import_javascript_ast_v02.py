@@ -424,8 +424,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
-            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];param_bindings=[]
-            for parameter in raw_parameters:
+            raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];param_bindings=[];rest_name=None
+            for position,parameter in enumerate(raw_parameters):
+                if parameter.get('type')=='RestElement':
+                    target=parameter.get('argument',{})
+                    if position!=len(raw_parameters)-1 or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript rest parameter')
+                    rest_name=target['name'];continue
                 default=None;pattern=parameter
                 if parameter.get('type')=='AssignmentPattern': pattern=parameter.get('left',{});default=parameter.get('right')
                 if pattern.get('type')=='Identifier': parameters.append(pattern);defaults.append(default);destructures.append(None);param_bindings.append([pattern['name']]);continue
@@ -447,7 +451,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             pending_field.extend(part.values())
                     fields.append((name,target['name'],field_default))
                 placeholder={'type':'Identifier','name':'@parameter:'+ident()};parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields])
-            binding_names=[name for group in param_bindings for name in group]
+            binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
             if node.get('async') or node.get('generator') or len(parameters)>64 or len(set(binding_names))!=len(binding_names) or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             for i,default in enumerate(defaults):
@@ -476,9 +480,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending.extend(candidate.values())
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
             if any(name in lexical_names and name not in scope and name not in shadowed and name!=function_name and name not in local_function_names for name in used_names): fail('UNSUPPORTED_FEATURE','JavaScript closure before lexical initialization')
+            actual_array=None;actual_parameters=[]
+            if rest_name is not None:
+                actual_array=ident();arguments.append({'id':actual_array,'type':{'kind':'array','element':{'kind':'dynamic'},'nullable':False}})
             for index,param in enumerate(parameters):
-                pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
-                if not is_arrow and (function_strict or parameter_length!=len(parameters)): local['@arguments:'+str(index)]=(pid,'dynamic')
+                pid=ident();local[param['name']]=(pid,'dynamic')
+                if actual_array is None: arguments.append({'id':pid,'type':descriptor('dynamic')})
+                else: actual_parameters.append(pid)
+                if not is_arrow and (function_strict or parameter_length!=len(parameters) or rest_name is not None): local['@arguments:'+str(index)]=(pid,'dynamic')
             if not is_arrow: local['@this']=(receiver,'dynamic')
             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not name.startswith('@arguments:')) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
             if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
@@ -507,6 +516,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
             try:
                 returns='dynamic';mutable=arrow_mutable;captured_mutables=nested_captures
+                if actual_array is not None:
+                    actual_length=ident();prologue.append({'op':'arrayLength','id':actual_length,'array':actual_array})
+                    for index,pid in enumerate(actual_parameters):
+                        offset=ident();present=ident();prologue.extend([{'op':'const','id':offset,'type':{'kind':'i32'},'value':str(index)},{'op':'lt','id':present,'left':offset,'right':actual_length}])
+                        entry,yes,no,loaded,undefined=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':present,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'arrayLoad','id':loaded,'array':actual_array,'index':offset}],'term':{'kind':'yield','value':loaded}},{'id':no,'params':[],'body':[{'op':'jsUndefined','id':undefined}],'term':{'kind':'yield','value':undefined}}];blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':pid,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
                 for position,(param,default,fields) in enumerate(zip(parameters,defaults,destructures)):
                     original,_=local[param['name']]
                     if default is not None:
@@ -515,6 +529,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for later_param in parameters[position:]: default_scope[later_param['name']]=(None,'param:tdz')
                         for group in param_bindings[position:]:
                             for name in group: default_scope[name]=(None,'param:tdz')
+                        if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
                         value,kind=expression(default,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                         blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
@@ -529,10 +544,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for _,later,_ in fields[field_position:]: default_scope[later]=(None,'param:tdz')
                                 for group in param_bindings[position+1:]:
                                     for later in group: default_scope[later]=(None,'param:tdz')
+                                if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
                                 replacement,replacement_kind=expression(field_default,default_body,default_scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,default_body)
                                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}]
                                 blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
                             local[name]=(value,'dynamic')
+                if actual_array is not None:
+                    array,start,one,cursor,finish,test,item,index,key_box,key,next_cursor,boxed=(ident() for _ in range(12))
+                    prologue.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':start,'type':{'kind':'i32'},'value':str(len(parameters))},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    condition=[{'op':'lt','id':test,'left':cursor,'right':actual_length}];loop_body=[{'op':'arrayLoad','id':item,'array':actual_array,'index':cursor},{'op':'sub','id':index,'left':cursor,'right':start},{'op':'dynamicBox','id':key_box,'value':index},{'op':'jsToPropertyKeyValue','id':key,'value':key_box},{'op':'jsObjectDefinePropertyData','object':array,'key':key,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}]
+                    prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':start,'result':finish}],'condition':condition,'test':test,'body':loop_body,'next':[next_cursor]},{'op':'dynamicBox','id':boxed,'value':array}]);local[rest_name]=(boxed,'dynamic')
                 for name in shadowed & nested_captures:
                     value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
                 lexical_names=lexical_names|local_lexicals
@@ -563,8 +584,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            region.append({'op':'jsFunctionNewObject','id':function,'callee':fid,'arity':len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
-            if parameter_length!=len(parameters):
+            region.append({'op':'jsFunctionNewVariadic' if rest_name is not None else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if rest_name is not None else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
+            if rest_name is None and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
             if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':zero,'value':function})
             return function,'dynamic'
