@@ -4482,3 +4482,5 @@ Go generated heaps now synthesize Date prototype own string names and preserve m
 Java generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Java runtime compiled with the existing local JDK and passed a basic initial-name and delete/reinsert smoke. Unmodeled standard methods and descriptors remain guarded; other target implementations remain incomplete.
 
 Ruby generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Ruby runtime ran a basic initial-name and delete/reinsert smoke. Unmodeled standard methods/descriptors remain guarded; other target implementations are incomplete.
+
+Dart generated heaps now synthesize Date prototype own string names and preserve modeled deletion/reinsertion order. A generated Dart runtime ran a basic initial-name and delete/reinsert smoke. Unmodeled standard methods/descriptors remain guarded; other target implementations are incomplete.
