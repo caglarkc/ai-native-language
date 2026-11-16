@@ -336,6 +336,7 @@ class Heap:
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
+        self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
         self._js_new_target=None
         self._js_active_function=None;self._js_class_frames=[]
@@ -597,7 +598,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Map', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -814,7 +815,7 @@ class Heap:
         function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
         info=self._js_user_functions[function.value.object_id]
         info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
-        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,parent)
         self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
@@ -885,6 +886,10 @@ class Heap:
             metadata.update({'String.prototype.'+method:(method,2 if method in ('slice','substring') else 1) for method in ('charAt','at','slice','includes','startsWith','endsWith','indexOf','lastIndexOf','substring','concat','repeat','padStart','padEnd')})
             metadata.update({'String.prototype.'+method:(method,0) for method in ('trim','trimStart','trimEnd')});metadata['String.prototype.codePointAt']=('codePointAt',1);metadata['String.prototype.charCodeAt']=('charCodeAt',1);metadata.update({'String.prototype.'+method:(method,2) for method in ('split','replace','replaceAll')})
             metadata['global.String.fromCharCode']=('fromCharCode',1);metadata['global.String.fromCodePoint']=('fromCodePoint',1);metadata['global.String.raw']=('raw',1);metadata['global.JSON.parse']=('parse',2);metadata['global.JSON.stringify']=('stringify',3)
+            for collection in ('Map','Set'):
+                for method in ('get','set','add','has','delete','clear','keys','values','entries','forEach'):
+                    metadata[collection+'.prototype.'+method]=(method,2 if method=='set' else 1 if method in ('get','add','has','delete','forEach') else 0)
+                metadata[collection+'.prototype.size']=('get size',0);metadata[collection+'Iterator.prototype.next']=('next',0);metadata[collection+'.species']=('get [Symbol.species]',0)
             metadata['Array.prototype.push']=('push',1);metadata['Array.prototype.pop']=('pop',0)
             metadata['Array.prototype.at']=('at',1);metadata['Array.prototype.includes']=('includes',1)
             metadata['Array.prototype.indexOf']=('indexOf',1);metadata['Array.prototype.lastIndexOf']=('lastIndexOf',1);metadata['Array.prototype.join']=('join',1);metadata['Array.prototype.slice']=('slice',2);metadata['Array.prototype.concat']=('concat',1);metadata['Array.prototype.map']=('map',1);metadata['Array.prototype.filter']=('filter',1);metadata['Array.prototype.forEach']=('forEach',1);metadata['Array.prototype.reduce']=('reduce',1);metadata['Array.prototype.reduceRight']=('reduceRight',1);metadata.update({'Array.prototype.'+name:(name,1) for name in ('every','some','find','findIndex','findLast','findLastIndex')});metadata['Array.prototype.reverse']=('reverse',0)
@@ -900,7 +905,9 @@ class Heap:
             metadata['global.Object.assign']=('assign',2)
             metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
-            if raw.name=='global.String':
+            if raw.name in ('global.Map','global.Set'):
+                self.js_collection_constructor(raw.name[7:]);backing=self._js_function_backings.get(raw)
+            elif raw.name=='global.String':
                 self.js_string_constructor();backing=self._js_function_backings.get(raw)
             elif raw.name=='global.Array':
                 self.js_array_constructor();backing=self._js_function_backings.get(raw)
@@ -932,6 +939,7 @@ class Heap:
             fail('UNSUPPORTED_FEATURE','JavaScript Symbol static intrinsic not modeled')
         if obj.get('array_static_pending') and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('fromAsync',)}:
             fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic not modeled')
+        if obj.get('map_static_pending') and key.units not in obj['properties'] and key.units==Text.from_string('groupBy').units: fail('UNSUPPORTED_FEATURE','JavaScript Map static intrinsic not modeled')
 
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
@@ -1092,6 +1100,9 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
+        if name in ('global.Map','global.Set'): raise VMThrow('javascript.TypeError')
+        if name.startswith(('Map.prototype.','Set.prototype.')): return self.js_collection_call(name,receiver,args)
+        if name in ('MapIterator.prototype.next','SetIterator.prototype.next'): return self.js_collection_iterator_next(receiver,name.startswith('Map'))
         if name=='global.JSON.parse': return self.js_json_parse(args)
         if name=='global.JSON.stringify': return self.js_json_stringify(args)
         if name=='global.String': return self.js_string_call(args)
@@ -1275,7 +1286,7 @@ class Heap:
             else: result=len(needle)<=position and source[position-len(needle):position]==pattern
             return DynamicValue(Type('bool'),result)
         if name=='global.Array': return self.js_array_construct(args,function)
-        if name=='Array.species': return receiver
+        if name in ('Array.species','Map.species','Set.species'): return receiver
         if name in ('global.Array.from','global.Array.of'):
             undefined=DynamicValue(Type('jsundefined'),None)
             def constructor():
@@ -2247,7 +2258,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
+            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
     def _js_constructor_prototype(self,new_target,default):
@@ -2262,6 +2273,7 @@ class Heap:
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name in ('global.Map','global.Set'): return self.js_collection_construct(target.name[7:],args,new_target)
             if target.name=='global.String': return self.js_string_construct(args,new_target)
             if target.name=='global.Array': return self.js_array_construct(args,new_target)
             if target.name in ('global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'):
@@ -2333,6 +2345,157 @@ class Heap:
         return year,month,day,(days+4)%7,hour,minute,second,millisecond
     def _js_array_number(self,length):
         return DynamicValue(Type('i32'),length) if length < (1<<31) else DynamicValue(Type('f64'),Float64.from_float(float(length)))
+    def js_collection_prototype(self,kind):
+        if kind not in ('Map','Set'): fail('INVALID_PROGRAM','JavaScript collection kind')
+        if kind in self._js_collection_prototypes: return self._js_collection_prototypes[kind]
+        ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        obj=self._js_object(ref);self._js_collection_prototypes[kind]=ref
+        methods=('get','set','has','delete','clear','keys','values','entries','forEach') if kind=='Map' else ('add','has','delete','clear','values','entries','forEach')
+        values={}
+        for method in methods:
+            name=kind+'.prototype.'+method;builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
+            value=DynamicValue(Type('jsfunction'),builtin);values[method]=value
+            self.js_object_define_data_descriptor(ref,Text.from_string(method),value,True,False,True)
+        if kind=='Set': self.js_object_define_data_descriptor(ref,Text.from_string('keys'),values['values'],True,False,True)
+        symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=values['entries' if kind=='Map' else 'values'];obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
+        getter=JSBuiltinPlaceholder(kind+'.prototype.size',self._heap_id);self._js_builtin_functions[getter.name]=getter
+        self.js_object_update_accessor_value_descriptor(ref,DynamicValue(Type('text'),Text.from_string('size')),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string(kind)),True,False,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_collection_constructor(kind),True,False,True)
+        obj['collection_proto']=kind
+        return ref
+
+    def js_collection_constructor(self,kind):
+        function=self.js_intrinsic_callable(kind);raw=function.value
+        if raw in self._js_function_backings: return function
+        prototype=self.js_collection_prototype(kind)
+        if raw in self._js_function_backings: return function
+        backing=self.js_object_new();self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,self.js_function_default_prototype())
+        if kind=='Map': self._js_object(backing)['map_static_pending']=True
+        for key,value,writable,configurable in (('length',DynamicValue(Type('i32'),0),False,True),('name',DynamicValue(Type('text'),Text.from_string(kind)),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
+            self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        getter=JSBuiltinPlaceholder(kind+'.species',self._heap_id);self._js_builtin_functions[getter.name]=getter
+        self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
+        return function
+
+    def _js_collection_key(self,value):
+        kind,raw=self._js_value(value)
+        if kind in ('i32','f64'):
+            number=raw if kind=='i32' else raw.to_float()
+            if math.isnan(number): return ('number','nan'),value
+            if number==0: return ('number',0),DynamicValue(Type('i32'),0)
+            return ('number',number),value
+        if kind=='text': return (kind,raw.units),value
+        if kind=='jsfunction' and isinstance(raw,JSBuiltinPlaceholder): return (kind,raw.name,raw.heap_id),value
+        if kind in ('jsnull','jsundefined'): return (kind,),value
+        return (kind,raw),value
+
+    def _js_collection_receiver(self,receiver,kind):
+        receiver_kind,ref=self._js_value(receiver)
+        if receiver_kind!='jsobject': raise VMThrow('javascript.TypeError')
+        obj=self._js_object(ref)
+        if obj.get('collection_kind')!=kind: raise VMThrow('javascript.TypeError')
+        return ref,obj
+
+    def js_collection_construct(self,kind,args,new_target):
+        prototype=self._js_constructor_prototype(new_target,lambda:self.js_collection_prototype(kind))
+        ref=self.js_object_new();obj=self._js_object(ref);obj['collection_kind']=kind;obj['collection_entries']=[];obj['collection_index']={}
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),prototype));target=DynamicValue(Type('jsobject'),ref)
+        iterable=args[0] if args else DynamicValue(Type('jsundefined'),None);value_kind,raw=self._js_value(iterable)
+        if value_kind in ('jsnull','jsundefined'): return target
+        adder=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('set' if kind=='Map' else 'add')),target)
+        if self._js_value(adder)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+        source=self._js_function_own_backing(iterable) if value_kind=='jsfunction' else raw if value_kind=='jsobject' else self.js_to_object(iterable)
+        method=self.js_object_get_property_receiver(source,self.js_symbol_iterator(),iterable);iterator_value=self.js_call(method,iterable,[])
+        if self._js_value(iterator_value)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','function-valued JavaScript iterator object')
+        iterator=self.js_iterator_from_object(self.js_require_object(iterator_value));count=0
+        while True:
+            if count>=1000000: fail('RESOURCE_LIMIT','JavaScript collection iterable limit')
+            value=self.js_iterator_next(iterator)
+            if self.js_iterator_done(iterator): return target
+            try:
+                if kind=='Map':
+                    item_kind,_=self._js_value(value)
+                    if item_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                    item_ref=self.js_property_base(value)
+                    first=self.js_object_get_property_receiver(item_ref,DynamicValue(Type('text'),Text.from_string('0')),value)
+                    second=self.js_object_get_property_receiver(item_ref,DynamicValue(Type('text'),Text.from_string('1')),value)
+                    self.js_call(adder,target,[first,second])
+                else: self.js_call(adder,target,[value])
+            except VMThrow:
+                try: self.js_iterator_close(iterator)
+                except VMThrow: pass
+                raise
+            count+=1
+
+    def js_collection_call(self,name,receiver,args):
+        kind,method=name.split('.prototype.',1);ref,obj=self._js_collection_receiver(receiver,kind)
+        undefined=DynamicValue(Type('jsundefined'),None);key_value=args[0] if args else undefined
+        if method=='size': return DynamicValue(Type('i32'),len(obj['collection_index']))
+        if method in ('keys','values','entries'): return self.js_collection_iterator_new(receiver,kind,method)
+        if method=='clear':
+            self._js_collection_entries-=len(obj['collection_index']);obj['collection_index'].clear()
+            for index in range(len(obj['collection_entries'])): obj['collection_entries'][index]=None
+            return undefined
+        if method=='forEach':
+            if self._js_value(key_value)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            this_arg=args[1] if len(args)>1 else undefined;index=0;steps=0
+            while index<len(obj['collection_entries']):
+                steps+=1
+                if steps>1000000: fail('RESOURCE_LIMIT','JavaScript collection traversal limit')
+                item=obj['collection_entries'][index];index+=1
+                if item is None: continue
+                _,stored_key,stored_value=item
+                self.js_call(key_value,this_arg,[stored_value,stored_key if kind=='Map' else stored_value,receiver])
+            return undefined
+        token,stored_key=self._js_collection_key(key_value);index=obj['collection_index'].get(token)
+        if method=='has': return DynamicValue(Type('bool'),index is not None)
+        if method=='get' and kind=='Map': return undefined if index is None else obj['collection_entries'][index][2]
+        if method=='delete':
+            if index is None: return DynamicValue(Type('bool'),False)
+            del obj['collection_index'][token];obj['collection_entries'][index]=None;self._js_collection_entries-=1
+            return DynamicValue(Type('bool'),True)
+        if method=='set' and kind=='Map' or method=='add' and kind=='Set':
+            value=(args[1] if len(args)>1 else undefined) if kind=='Map' else stored_key;self._js_value(value)
+            if index is None:
+                if self._js_collection_entries>=1000000 or len(obj['collection_entries'])>=1000000: fail('RESOURCE_LIMIT','JavaScript collection entries')
+                obj['collection_index'][token]=len(obj['collection_entries']);obj['collection_entries'].append((token,stored_key,value));self._js_collection_entries+=1
+            else:
+                old=obj['collection_entries'][index];obj['collection_entries'][index]=(token,old[1],value)
+            return receiver
+        fail('UNSUPPORTED_FEATURE','JavaScript collection method')
+
+    def js_collection_iterator_new(self,receiver,kind,mode):
+        self._js_collection_receiver(receiver,kind)
+        proto=self._js_collection_iterator_prototypes.get(kind)
+        if proto is None:
+            proto=self.js_object_new();self.js_object_set_prototype(proto,DynamicValue(Type('jsobject'),self.js_iterator_prototype()))
+            name=kind+'Iterator.prototype.next';builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin
+            self.js_object_define_data_descriptor(proto,Text.from_string('next'),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+            self.js_object_update_property_data_descriptor(proto,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string(kind+' Iterator')),True,False,False,True)
+            self._js_collection_iterator_prototypes[kind]=proto
+        ref=self.js_object_new();obj=self._js_object(ref);obj['collection_iterator']=(receiver,kind,mode);obj['collection_iterator_index']=0;obj['collection_iterator_done']=False
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),proto));return DynamicValue(Type('jsobject'),ref)
+
+    def js_collection_iterator_next(self,receiver,map_iterator):
+        kind,ref=self._js_value(receiver)
+        if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        iterator=self._js_object(ref);record=iterator.get('collection_iterator')
+        if record is None or (record[1]=='Map')!=map_iterator: raise VMThrow('javascript.TypeError')
+        target,collection_kind,mode=record;_,obj=self._js_collection_receiver(target,collection_kind);value=DynamicValue(Type('jsundefined'),None);done=iterator['collection_iterator_done']
+        if not done:
+            entries=obj['collection_entries'];index=iterator['collection_iterator_index']
+            while index<len(entries) and entries[index] is None: index+=1
+            if index==len(entries): done=True;iterator['collection_iterator_done']=True
+            else:
+                iterator['collection_iterator_index']=index+1;_,k,v=entries[index]
+                if mode=='entries':
+                    pair=self.js_array_new();self.js_object_define_data(pair,Text.from_string('0'),k);self.js_object_define_data(pair,Text.from_string('1'),v);value=DynamicValue(Type('jsobject'),pair)
+                else: value=k if mode=='keys' else v
+        out=self.js_object_new();self.js_object_set_prototype(out,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(out,Text.from_string('value'),value);self.js_object_define_data(out,Text.from_string('done'),DynamicValue(Type('bool'),done));return DynamicValue(Type('jsobject'),out)
+
     def js_array_constructor(self):
         function=self.js_intrinsic_callable('Array');raw=function.value
         if raw in self._js_function_backings: return function
@@ -3056,6 +3219,7 @@ class Heap:
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
+        if obj.get('collection_proto')=='Set' and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('union','intersection','difference','symmetricDifference','isSubsetOf','isSupersetOf','isDisjointFrom')}: fail('UNSUPPORTED_FEATURE','JavaScript Set method not modeled')
         if kind=='Function' and key.units not in obj['properties'] and key.units in {tuple(map(ord,name)) for name in ('caller','arguments','constructor','toString')}: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
         if kind=='Date' and key.units in obj.get('date_modeled_keys',()): return
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
@@ -3697,6 +3861,7 @@ class Heap:
         obj=self._js_object(ref)
         if all_keys:
             if obj.get('array_static_pending') and Text.from_string('fromAsync').units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Array static intrinsic enumeration')
+            if obj.get('map_static_pending') and Text.from_string('groupBy').units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Map static intrinsic enumeration')
             for name in self._JS_OBJECT_STATIC_NAMES+self._JS_SYMBOL_UNMODELED_STATIC_NAMES:
                 key=Text.from_string(name)
                 if key.units not in obj['properties']: self._js_reject_missing_object_static(ref,key)

@@ -2253,6 +2253,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 base=item.get('object',{});prop=item.get('property',{})
                 if base.get('type')=='Identifier' and (item.get('computed') or prop.get('name') in ('__proto__','hasOwnProperty','propertyIsEnumerable','isPrototypeOf','toString','valueOf','toLocaleString')): dynamic_names.add(base['name'])
             if item.get('type')=='BinaryExpression' and item.get('operator')=='in' and item.get('right',{}).get('type')=='Identifier': dynamic_names.add(item['right']['name'])
+            if item.get('type')=='AssignmentExpression' and item.get('operator') in ('&&=','||=','??='):
+                target=item.get('left',{});base=target.get('object',{}) if target.get('type')=='MemberExpression' else {}
+                if base.get('type')=='Identifier': dynamic_names.add(base['name'])
             if item.get('type')=='ThrowStatement' and item.get('argument',{}).get('type')=='Identifier': dynamic_names.add(item['argument']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
@@ -2320,7 +2323,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     stack.extend(item.values())
                 elif isinstance(item,list): stack.extend(item)
             return False
-        def statements(items,scope,mutable,depth=0,*,branch=False,loop=False):
+        def statements(items,scope,mutable,depth=0,*,branch=False,loop=False,cfg_leaf_mode=False):
             if depth>64: fail('RESOURCE_LIMIT','JavaScript control depth')
             expansion[0]+=len(items)
             if expansion[0]>20000: fail('RESOURCE_LIMIT','JavaScript control expansion')
@@ -2383,6 +2386,46 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     expression(item['expression'],region,scope)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
+                    if assignment['operator'] in ('&&=','||=','??='):
+                        if target.get('type')=='MemberExpression':
+                            base_node=target.get('object',{});property_node=target.get('property',{})
+                            if target.get('optional') or base_node.get('type')=='Super': fail('UNSUPPORTED_FEATURE','JavaScript logical member assignment')
+                            receiver,receiver_kind=expression(base_node,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region);private_key=None
+                            if property_node.get('type')=='PrivateIdentifier':
+                                private_key='@private:'+property_node['name']
+                                if private_key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript logical private assignment')
+                                current=ident();region.append({'op':'jsPrivateGet','id':current,'object':receiver,'name':scope[private_key][0]})
+                            else:
+                                if target.get('computed'): key,key_kind=expression(property_node,region,scope,depth+1)
+                                else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+                                obj=ident();region.append({'op':'jsPropertyBase','id':obj,'value':receiver});key=dynamic_value(key,key_kind,region)
+                                converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
+                                current=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':current,'object':obj,'key':key,'receiver':receiver})
+                            operator=assignment['operator']
+                            if operator=='??=':
+                                is_null,is_undefined,equal,condition=(ident() for _ in range(4));region.extend([{'op':'dynamicIs','id':is_null,'value':current,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':current,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
+                            else:
+                                condition=ident();region.append({'op':'jsTruthy','id':condition,'value':current})
+                                if operator=='||=': inverted=ident();region.append({'op':'not','id':inverted,'value':condition});condition=inverted
+                            write=[];value,kind=expression(assignment['right'],write,scope,depth+1);value=dynamic_value(value,kind,write)
+                            if private_key is not None: write.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
+                            else:
+                                applied=ident();write.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'key':key,'value':value,'receiver':receiver})
+                                if fn_strict:
+                                    failed=ident();write.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                            region.append({'op':'if','condition':condition,'then':write,'else':[]});continue
+                        if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript logical assignment target')
+                        if cfg_leaf_mode and target['name'] in scope and not scope[target['name']][1].startswith('cell:'): fail('UNSUPPORTED_FEATURE','JavaScript CFG logical assignment state')
+                        value,kind=expression(target,region,scope,depth+1);temporary='@logical:'+ident();local=dict(scope);local[temporary]=(value,kind);local_mutable=dict(mutable);local_mutable[temporary]=False
+                        reference={'type':'Identifier','name':temporary};operator=assignment['operator']
+                        if operator=='&&=': test=reference
+                        elif operator=='||=': test={'type':'UnaryExpression','operator':'!','prefix':True,'argument':reference}
+                        else:
+                            null={'type':'Literal','value':None,'raw':'null'};undefined={'type':'Identifier','name':'undefined'}
+                            test={'type':'LogicalExpression','operator':'||','left':{'type':'BinaryExpression','operator':'===','left':reference,'right':null},'right':{'type':'BinaryExpression','operator':'===','left':reference,'right':undefined}}
+                        write={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':assignment['right']}}
+                        branch={'type':'IfStatement','test':test,'consequent':{'type':'BlockStatement','body':[write]},'alternate':None}
+                        region.extend(statements([branch]+items[position+1:],local,local_mutable,depth+1,loop=loop));return region
                     if assignment['operator'] in ('+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^='):
                         # Identifier references are evaluated once; retain the old
                         # value before evaluating the right-hand operand. Property
@@ -3075,7 +3118,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     index,t=local[item['counter']]
                     if t!='i32': fail('INVALID_PROGRAM','JavaScript for-of index')
                     one=ident();next_index=ident();region.extend([{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'add','id':next_index,'left':index,'right':one}]);local[item['counter']]=(next_index,'i32');return region
-                return statements([item['source']],local,mutable,depth)
+                return statements([item['source']],local,mutable,depth,cfg_leaf_mode=True)
             body=lower_cfg(records,scope,ident=ident,expression=cfg_condition,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statements(top,scope,mutable)
         definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':parameter_cells+body})
