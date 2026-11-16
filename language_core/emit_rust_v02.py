@@ -11,7 +11,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -28,7 +28,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     has_exception=any(('"'+name+'"') in json.dumps(program,sort_keys=True) for name in ('exceptionNew','exceptionMessage','exceptionIs','throwValue')) or '"bind":' in json.dumps(program,sort_keys=True)
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
     if any('"'+op+'"' in encoded_program for op in ('jsPrimitiveGet','jsToObject','jsSymbolNew','jsSymbolIterator','jsToPropertyKeyValue','jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol','jsObjectSetSymbol','jsObjectDefineSymbolData','jsObjectDefineCallableSymbolAccessor','jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty','jsObjectSetProperty','jsObjectDefinePropertyData','jsObjectDefineCallablePropertyAccessor','jsObjectSymbolKeys','jsObjectDefineReceiverAccessor','jsObjectGetReceiver','jsObjectSetReceiver','jsPrimitiveGetReceiver','jsPrimitiveSetReceiver','jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineDataDescriptor','jsObjectUpdateDataDescriptor','jsObjectUpdatePropertyDataDescriptor','jsObjectUpdateGenericDescriptor','jsObjectUpdateAccessorDescriptor','jsObjectUpdateAccessorValueDescriptor','jsObjectDefineFromDescriptor','jsFunctionNewReceiver','jsSymbolWellKnown','jsPrimitivePrototype','jsGlobalObject','jsIntrinsicCallable','jsFunctionNewObject','jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete','jsFunctionOwnSet','jsFunctionOwnDefineData','jsFunctionOwnUpdateAccessor','jsObjectPropertyIsEnumerable')) and '"try"' in encoded_program: fail('UNSUPPORTED_FEATURE','JavaScript runtime errors inside try')
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
@@ -41,7 +41,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
     inputs=[op for op in instructions if op['op']=='input']
-    if global_manifest is not None and any(op['type'].kind in ('jsobject','jsiterator','dynamic') for op in inputs): fail('UNSUPPORTED_FEATURE','Rust shared JavaScript raw or dynamic input')
+    if global_manifest is not None and any(op['type'].kind in ('jsobject','jsiterator') or op['type'].kind=='dynamic' and not _project_dynamic for op in inputs): fail('UNSUPPORTED_FEATURE','Rust shared JavaScript raw or dynamic input')
     names={'bool':'bool','i32':'i32','i64':'i64','text':'Option<std::rc::Rc<Vec<u16>>>','unicode':'Option<std::rc::Rc<Vec<i32>>>','bytes':'Option<std::rc::Rc<Vec<i32>>>','bigint':'num_bigint::BigInt','f64':'u64','ref':'Option<std::rc::Rc<std::cell::RefCell<Obj>>>','array':'Option<std::rc::Rc<std::cell::RefCell<Arr>>>','dict':'Option<std::rc::Rc<std::cell::RefCell<Dict>>>','address':'Option<std::rc::Rc<Addr>>','dynamic':'std::rc::Rc<Dynamic>','exception':'std::rc::Rc<PException>','unit':'()','jsobject':'usize','jsiterator':'usize'}
     def typename(t):
         if t.kind not in names: fail('UNSUPPORTED_FEATURE','Rust 0.2 type')
@@ -690,12 +690,12 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     lines.extend(lower(instructions,{},'        ' if has_control else '    ',top=True,required=True))
     if has_control: lines.extend(['        panic!("unreachable execution end")','    })();','    match _result { Err(PError::Return(value)) => Ok(value), other => other }'])
     lines.append('}')
-    args=[v(op['id'])+': '+(('Option<&' if op['type'].nullable else '&')+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('>' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else typename(op['type'])) for op in inputs]
-    values=', '.join((v(op['id'])+'.map(|h| h.value.clone())' if op['type'].nullable else 'Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array','address') else v(op['id']) for op in inputs)
+    args=[v(op['id'])+': '+(('Option<&' if op['type'].nullable else '&')+('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'AddressHandle' if op['type'].kind=='address' else 'ArrayHandle')+('>' if op['type'].nullable else '') if op['type'].kind in ('ref','dict','array','address') else '&JSHostHandle' if _project_dynamic and op['type'].kind=='dynamic' else typename(op['type'])) for op in inputs]
+    values=', '.join((v(op['id'])+'.map(|h| h.value.clone())' if op['type'].nullable else 'Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array','address') else '_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project:&Project']
     if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
     bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
-    heap_init=('if project.contract!='+rust_string(contract)+' { return Outcome {result:Err("INVALID_GLOBAL".into()),events:vec![]} }; let heap=project.heap.clone(); heap.borrow_mut().js_realm_used=true; let event_start=heap.borrow().events.len();' if global_manifest is not None else 'let heap=Rc::new(RefCell::new(Heap::default()));')
+    heap_init=('if project.contract!='+rust_string(contract)+' { return Outcome {result:Err("INVALID_GLOBAL".into()),events:vec![]} }; let heap=project.heap.clone(); let event_start=heap.borrow().events.len();' if global_manifest is not None else 'let heap=Rc::new(RefCell::new(Heap::default()));')
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
@@ -709,6 +709,11 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     for op in inputs:
         if op['type'].kind=='address':
             arg=v(op['id']);heap_init+=(' if let Some('+arg+')='+arg+' {' if op['type'].nullable else '')+' if !Rc::ptr_eq(&'+arg+'.owner,&heap) || !heap.borrow().address_is(&'+arg+'.value,&'+rust_string(op['type'].element.kind)+') { return Outcome {result:Err("INVALID_INPUT".into()),events:vec![]} };'+(' }' if op['type'].nullable else '')
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic':
+                arg=v(op['id']);heap_init+=' let _checked_'+arg+'=match js_host_resolve(project,'+arg+') { Ok(value)=>value, Err(e)=>return Outcome {result:Err(e),events:vec![]} };'
+    if global_manifest is not None: heap_init+=' heap.borrow_mut().js_realm_used=true;'
     events=('heap.borrow().events[event_start..].to_vec()' if global_manifest is not None else 'heap.borrow().events.clone()')
     claim=''
     if _owned_aggregate:

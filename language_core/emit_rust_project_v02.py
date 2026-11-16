@@ -34,7 +34,7 @@ def emit_rust_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_rust(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_rust(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Rust emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -43,7 +43,7 @@ def emit_rust_project(collection):
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('pub fn run(', 'pub fn '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('pub fn '+public+'(', 'fn '+public+'(',1)
             elif guard_lifecycle:
-                marker='let heap=project.heap.clone(); heap.borrow_mut().js_realm_used=true;'
+                marker='let heap=project.heap.clone();'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','Rust project lifecycle layout')
                 tail=tail.replace(marker,'if project.initialization_state.get()!=0 { return Outcome {result:Err("CONFLICT: project initialization unavailable".into()),events:vec![]} } '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
