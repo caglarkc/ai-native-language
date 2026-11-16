@@ -1350,7 +1350,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if item.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
                 if existing:
                     name=declaration['name']
-                    if name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
+                    if name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                 else:
                     if declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
                     name=decls[0]['id']['name']
@@ -1497,7 +1497,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':cell,'index':zero},{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':clone,'element':{'kind':storage},'length':length},{'op':'arrayStore','array':clone,'index':zero,'value':value}]);local[name]=(clone,kind)
                     return region
                 if synthetic=='forOfInit':
-                    if item['existing'] and (item['binding'] not in local or not mutable.get(item['binding'])): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
+                    if item['existing'] and (item['binding'] in local and not mutable.get(item['binding']) or item['binding'] not in local and item['binding'] not in global_bindings): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                     source=item['source'];callee=source.get('callee',{}) if isinstance(source,dict) else {};target=callee.get('object',{});prop=callee.get('property',{})
                     keys_call=source.get('type')=='CallExpression' and not source.get('optional') and callee.get('type')=='MemberExpression' and not callee.get('computed') and not callee.get('optional') and target.get('type')=='Identifier' and target.get('name')=='Object' and prop.get('type')=='Identifier' and prop.get('name')=='keys' and unshadowed_builtin('Object',local)
                     if keys_call:
@@ -1524,6 +1524,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if synthetic=='forOfValue':
                     def assign_iteration(value,element):
                         if not item['existing']: local[item['binding']]=iteration_binding(value,element);return
+                        if item['binding'] not in local:
+                            temporary='@forof_'+ident();local[temporary]=(value,element)
+                            assignment={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':{'type':'Identifier','name':item['binding']},'right':{'type':'Identifier','name':temporary}}}
+                            region.extend(statements([assignment],local,mutable,depth+1));del local[temporary];return
                         old,old_kind=local[item['binding']];cell=old_kind.startswith('cell:');expected=old_kind[5:] if cell else old_kind
                         if expected=='dynamic': value=dynamic_value(value,element,region);element='dynamic'
                         if expected!=element: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding type change')
