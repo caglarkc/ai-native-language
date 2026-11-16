@@ -1067,10 +1067,10 @@ class Heap:
             obj['data_descriptors'].pop(key.units,None);old=obj['properties'].pop(key.units);obj['non_enumerable'].discard(key.units);self._dict_key_units-=len(key.units)
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
-    def js_keys_iterator(self,ref):
+    def js_keys_iterator(self,ref,*,all_keys=False):
         obj=self._js_object(ref)
         if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
-        keys=[key for key in obj['properties'] if key not in obj['non_enumerable']]
+        keys=[key for key in obj['properties'] if all_keys or key not in obj['non_enumerable']]
         def array_index(key):
             if not key or len(key)>10 or any(x<48 or x>57 for x in key): return None
             s=''.join(chr(x) for x in key)

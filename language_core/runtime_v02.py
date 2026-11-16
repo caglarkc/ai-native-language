@@ -404,7 +404,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     fn=functions[callee]
                     if len(fn['params'])!=len(expected) or any(not compatible(t,p['type']) for t,p in zip(expected,fn['params'])) or fn['returns']!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript iterator function signature')
                 new_id(op['id']);scope[op['id']]=Type('jsiterator')
-            elif kind in ('jsObjectKeys','jsObjectSymbolKeys'):
+            elif kind in ('jsObjectKeys','jsObjectOwnStringKeys','jsObjectSymbolKeys'):
                 record(op,('op','id','object'))
                 if resolve(scope,op['object'])!=Type('jsobject'): fail('INVALID_PROGRAM','JavaScript object operand')
                 new_id(op['id']);scope[op['id']]=Type('jsiterator')
@@ -835,7 +835,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     else:
                         next_fn=make_iterator(functions[op['nextFunction']],depth);close_fn=make_iterator(functions[op['closeFunction']],depth) if op['closeFunction'] is not None else None
                     scope[op['id']]=heap.js_user_iterator_new(scope[op['receiver']],next_fn,close_fn,tuple(scope[x] for x in op['captures']))
-                elif kind in ('jsObjectKeys','jsObjectSymbolKeys'): scope[op['id']]=(heap.js_keys_iterator if kind=='jsObjectKeys' else heap.js_symbol_keys_iterator)(scope[op['object']])
+                elif kind in ('jsObjectKeys','jsObjectOwnStringKeys','jsObjectSymbolKeys'): scope[op['id']]=heap.js_symbol_keys_iterator(scope[op['object']]) if kind=='jsObjectSymbolKeys' else heap.js_keys_iterator(scope[op['object']],all_keys=kind=='jsObjectOwnStringKeys')
                 elif kind=='jsIteratorNext': scope[op['id']]=heap.js_iterator_next(scope[op['iterator']])
                 elif kind=='jsIteratorDone': scope[op['id']]=heap.js_iterator_done(scope[op['iterator']])
                 elif kind=='jsIteratorClose': heap.js_iterator_close(scope[op['iterator']])
