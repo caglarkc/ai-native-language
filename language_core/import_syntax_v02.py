@@ -562,6 +562,42 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
     def expression(node,region,scope,depth=0):
         if depth>64: fail('RESOURCE_LIMIT','source expression depth')
         kind=node['type'];value=text(node)
+        if language=='rust' and kind=='match_expression':
+            selector,selector_type=expression(field(node,'value'),region,scope,depth+1)
+            if selector_type not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Rust match value selector')
+            match_body=field(node,'body');arms=children(match_body);tests=[];blocks=[];default=None;result_type=None
+            if match_body['type']!='match_block' or not arms: fail('UNSUPPORTED_FEATURE','Rust match value body')
+            for arm_index,arm in enumerate(arms):
+                if arm['type']!='match_arm' or any(part.get('field') not in ('pattern','value') for part in arm['children']): fail('UNSUPPORTED_FEATURE','Rust match value arm')
+                pattern=field(arm,'pattern');target=field(arm,'value')
+                if pattern['type']!='match_pattern' or any(part.get('field')=='condition' for part in pattern['children']): fail('UNSUPPORTED_FEATURE','Rust match value guard')
+                if target['type']=='block':
+                    contents=children(target)
+                    if len(contents)!=1 or contents[0]['type']=='expression_statement': fail('UNSUPPORTED_FEATURE','Rust match value block')
+                    target=contents[0]
+                arm_region=[];arm_value,t=expression(target,arm_region,dict(scope),depth+1)
+                if t not in ('bool','i32','i64') or result_type is not None and t!=result_type: fail('UNSUPPORTED_FEATURE','Rust match value result type')
+                result_type=t;arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
+                entries=children(pattern)
+                if not entries and text(pattern)=='_':
+                    if default is not None or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match value wildcard')
+                    default=arm_id;continue
+                if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match value pattern')
+                labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
+                if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match value pattern')
+                pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
+                if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match value compound pattern')
+                tests.extend((label,arm_id) for label in labels)
+            if default is None and selector_type=='bool' and tests and all(label['type']=='boolean_literal' for label,_ in tests) and {text(label) for label,_ in tests}=={'true','false'}:
+                default=tests[-1][1];tests=tests[:-1]
+            if default is None: fail('UNSUPPORTED_FEATURE','Rust match value exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(label,arm_id) in enumerate(tests):
+                test_region=[];right,t=expression(label,test_region,scope,depth+1)
+                if t!=selector_type: fail('UNSUPPORTED_FEATURE','Rust match value pattern type')
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(result_type),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
         if language=='rust' and kind=='unit_expression':
             return None,'rustunit'
         if language=='rust' and kind=='array_expression':
@@ -1807,7 +1843,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 tail_value=implicit and parts[0]['type'] in ('if_expression','match_expression') and not text(item).rstrip().endswith(';')
                 return convert(parts[0],depth+1,nested,tail_value)
             if kind=='match_expression':
-                if implicit: fail('UNSUPPORTED_FEATURE','Rust match expression result')
+                if implicit: return {'kind':'return','source':item}
                 name='@rust_match_'+ident();body=field(item,'body');arms=children(body);cases=[];default_seen=False;bool_patterns=set();only_bool=True
                 if body['type']!='match_block' or not arms: fail('UNSUPPORTED_FEATURE','Rust match body')
                 for arm_index,arm in enumerate(arms):
