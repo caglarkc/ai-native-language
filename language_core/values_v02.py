@@ -455,7 +455,9 @@ class Heap:
         fail('UNSUPPORTED_FEATURE','JavaScript property key conversion')
     def js_to_property_key_value(self,value):
         kind,_=self._js_value(value)
-        return value if kind=='jssymbol' else DynamicValue(Type('text'),self.js_to_property_key(value))
+        if kind in ('jsobject','jsfunction'):
+            value=self.js_to_primitive(value,'string');kind,_=self._js_value(value)
+        return value if kind=='jssymbol' else DynamicValue(Type('text'),self.js_primitive_to_string(value))
     def _js_property_key_value(self,key):
         kind,value=self._js_value(key)
         if kind not in ('text','jssymbol'): fail('INVALID_PROGRAM','JavaScript property key value')
