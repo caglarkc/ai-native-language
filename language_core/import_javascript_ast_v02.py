@@ -1053,7 +1053,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         value,t=expression(declaration['init'],region,scope);mutable[var]=item['kind']=='let'
                         if var in captured_mutables:
-                            if t not in ('bool','i32','text'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
+                            if t not in ('bool','i32','text','dynamic'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t=='text' else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
                         else: scope[var]=(value,t)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='CallExpression' and item['expression'].get('callee',{}).get('type')=='MemberExpression':
@@ -1137,7 +1137,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)
-                    if scope[var][1]=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
+                    if scope[var][1] in ('dynamic','cell:dynamic'): value=dynamic_value(value,t,region);t='dynamic'
                     if scope[var][1].startswith('cell:'):
                         if t!=scope[var][1][5:]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                         zero=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
