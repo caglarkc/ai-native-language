@@ -24,6 +24,7 @@ typedef long double max_align_t;
 #define INT32_MAX 2147483647
 #define INT64_MIN (-9223372036854775807L-1)
 #define UINT64_C(x) x##UL
+#define UINT64_MAX 18446744073709551615UL
 #define FLT_RADIX __FLT_RADIX__
 #define DBL_MANT_DIG __DBL_MANT_DIG__
 #define DBL_MAX_EXP __DBL_MAX_EXP__
