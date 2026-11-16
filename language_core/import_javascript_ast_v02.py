@@ -679,6 +679,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 left,lt=expression(inner['left'],region,scope,depth+1);right,rt=expression(inner['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('INVALID_PROGRAM','JavaScript arithmetic types')
                 out=ident();region.append({'op':'add' if inner['operator']=='+' else 'sub','id':out,'left':left,'right':right});return out,'i32'
+            if operator=='>>>':
+                right_node=node['right'];amount=right_node.get('value') if right_node.get('type')=='Literal' else None
+                if type(amount) is not int or not 0<=amount<=2147483647 or amount%32==0: fail('UNSUPPORTED_FEATURE','JavaScript unsigned shift result outside i32 profile')
+                left,lt=expression(node['left'],region,scope,depth+1)
+                if lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
+                count=ident();region.append({'op':'const','id':count,'type':{'kind':'i32'},'value':str(amount%32)})
+                return bit_shift(region,ident,left,count,'i32','unsignedRight'),'i32'
             if operator in ('<<','>>'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
