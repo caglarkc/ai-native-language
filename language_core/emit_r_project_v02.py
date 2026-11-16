@@ -196,6 +196,7 @@ def emit_r_project(collection):
       'configureJSGlobalThis=function(p,value) '+host+'(p,"configureGlobalThis",list(value))',
       'bootstrapJSGlobalThis=function(p) '+host+'(p,"bootstrapGlobalThis")',
       'bootstrapJSGlobalThisWithDate=function(p) '+host+'(p,"bootstrapGlobalThisWithDate")',
+      'configureJSClock=function(p,artifact,digest,permission,permissions,adapter) '+host+'(p,"configureClock",list(artifact,digest,permission,permissions,adapter))',
       'jsBool=function(p,value) '+host+'(p,"bool",list(value))',
       'jsText=function(p,value) '+host+'(p,"text",list(value))',
       'jsGetProperty=function(p,object,key) '+host+'(p,"get",list(object,key))',
