@@ -2913,3 +2913,5 @@ Modeled own function-property assignments now route through descriptor-aware bac
 P and JavaScript/TypeScript now allow Reflect.get, has and deleteProperty on explicitly backed callable own properties; inherited lookup, Reflect.set and function prototype operations still reject. The script profile creates backing when a declared function is passed directly to Reflect; P/Node Reflect.get(function,"name") smoke passed. Other target runtimes currently reject function targets, and shared callback/accessor cases remain unverified.
 
 Java and Go Reflect.get/has/deleteProperty now accept backed callable own-property targets with explicit receiver handling; unknown inherited lookups and callable Reflect.set/prototype operations still reject. Generated Java and Go Reflect.get(function,"name") projects executed and returned true. Wider target behavior remains unverified.
+
+Ruby, Dart and Swift Reflect.get/has/deleteProperty now accept backed callable own-property targets. Generated projects executed Reflect.get(function,"name") successfully; unknown inherited lookup and callable Reflect.set/prototype operations remain explicit unsupported.
