@@ -21,7 +21,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Ruby shared global type')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if global_manifest is None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_scalar_handles=global_manifest is not None,allow_object_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby address input requires project state')
     if any(op['op']=='function' and op['returns'].kind=='dict' for op in instructions): fail('UNSUPPORTED_FEATURE','Ruby dictionary return ABI')
@@ -473,7 +473,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if effect_manifest is not None: lines.append('    @effects=_bind_effects(effect_artifacts,effect_adapters,effect_permissions)')
     for i,op in enumerate(inputs):
         name=args[i];t=op['type'];kind=t.kind
-        if kind in ('ref','dict','array','address'): continue
+        if kind in ('ref','dict','array','address','dynamic'): continue
         if kind=='f64': condition='!'+name+'.instance_of?(FloatValue)'
         elif kind=='bool': condition='!('+name+' == true || '+name+' == false)'
         elif kind=='bigint': condition='!'+name+'.instance_of?(Integer) || '+name+'.abs.to_s.length>4096'
@@ -487,7 +487,9 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         lines.append('    raise ArgumentError unless project_state.respond_to?(:contract) && project_state.contract=='+text(contract)+' && project_state.respond_to?(:heap) && project_state.respond_to?(:read) && project_state.respond_to?(:write)')
         lines.append('    @project_state=project_state; @heap=project_state.heap; @heap.js_mark_realm_used; _event_start=@heap.events.length')
         for i,op in enumerate(inputs):
-            if op['type'].kind=='ref':
+            if op['type'].kind=='dynamic':
+                lines.append('    '+args[i]+'=project_state.check('+args[i]+', ["dynamic",false])')
+            elif op['type'].kind=='ref':
                 allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]]
                 lines.append('    '+args[i]+'=project_state.resolve_object('+args[i]+', ['+', '.join(text(cid) for cid in allowed)+'])'+(' unless '+args[i]+'.nil?' if op['type'].nullable else ''))
             elif op['type'].kind=='dict':
