@@ -4236,3 +4236,5 @@ PHP now generates the experimental dynamic Date setter bootstrap and dispatch. G
 Lua now generates the experimental dynamic Date setter bootstrap and call dispatch, requiring the existing bint runtime for component setters. Generated source passed tree-sitter syntax parsing; Lua runtime, callback execution, bint behavior and the local-variable limit remain unverified.
 
 R now generates the experimental dynamic Date setter bootstrap and dispatch. No R parser or runtime is available locally; generated source, GMP conversion, callbacks and shared-context behavior are unverified beyond source generation.
+
+Rust now generates the experimental dynamic Date setter bootstrap and dispatch. The Date slot snapshot is copied before coercion and the heap borrow is released before callback invocation. Tree-sitter syntax parsing passed, but rustc is unavailable, so borrow/type checking, callback execution and shared-context behavior remain unverified.
