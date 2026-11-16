@@ -1263,45 +1263,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='ForOfStatement' and candidate.get('left',{}).get('type')=='VariableDeclaration': iterator_declarations.add(id(candidate['left']))
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                # Permit block-local bindings only when their lexical
-                # extent can be proved without changing the CFG's name model.
-                # All occurrences must follow the declaration in its block;
-                # shadowing, closures, and escaping bindings remain rejected.
-                lexical=[];pending=list(roots)
-                while pending:
-                    candidate=pending.pop()
-                    if isinstance(candidate,dict):
-                        if candidate.get('type')=='BlockStatement':
-                            items=candidate.get('body',[])
-                            for index,statement in enumerate(items):
-                                if statement.get('type')=='VariableDeclaration' and id(statement) not in iterator_declarations:
-                                    declarations=statement.get('declarations',[])
-                                    if statement.get('kind') not in ('const','let') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
-                                    lexical.append((statement,declarations[0]['id'],items[index+1:]))
-                        pending.extend(candidate.values())
-                    elif isinstance(candidate,list): pending.extend(candidate)
-                for declaration,binding,following in lexical:
-                    name=binding['name']
-                    if name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript CFG try lexical shadowing')
-                    allowed={id(binding)};pending=list(following)
-                    while pending:
-                        candidate=pending.pop()
-                        if isinstance(candidate,dict):
-                            if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG try closure scope')
-                            if candidate.get('type')=='Identifier' and candidate.get('name')==name: allowed.add(id(candidate))
-                            pending.extend(candidate.values())
-                        elif isinstance(candidate,list): pending.extend(candidate)
-                    pending=[fn['body']]+fn['params']
-                    while pending:
-                        candidate=pending.pop()
-                        if isinstance(candidate,dict):
-                            if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('name')==name and candidate['id'] is not binding: fail('UNSUPPORTED_FEATURE','JavaScript CFG try lexical shadowing')
-                            if candidate.get('type')=='Identifier' and candidate.get('name')==name and id(candidate) not in allowed: fail('UNSUPPORTED_FEATURE','JavaScript CFG try lexical scope')
-                            pending.extend(candidate.values())
-                        elif isinstance(candidate,list): pending.extend(candidate)
-                    allowed_decls.add(id(declaration))
-                    if declaration['kind']=='let': captured_mutables.add(name)
-                lexical_ids={id(declaration) for declaration,_,_ in lexical}
                 pending=list(roots)
                 while pending:
                     candidate=pending.pop()
@@ -1376,6 +1337,46 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
         if contains_loop(top):
+            # Permit block-local bindings only when their lexical
+            # extent can be proved without changing the CFG's name model.
+            # All occurrences must follow the declaration in its block;
+            # shadowing, closures, and escaping bindings remain rejected.
+            lexical=[];pending=[fn['body']]
+            while pending:
+                candidate=pending.pop()
+                if isinstance(candidate,dict):
+                    if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): continue
+                    if candidate.get('type')=='BlockStatement' and candidate is not fn['body']:
+                        items=candidate.get('body',[])
+                        for index,statement in enumerate(items):
+                            if statement.get('type')=='VariableDeclaration':
+                                declarations=statement.get('declarations',[])
+                                if statement.get('kind') not in ('const','let') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                                lexical.append((statement,declarations[0]['id'],items[index+1:]))
+                    pending.extend(candidate.values())
+                elif isinstance(candidate,list): pending.extend(candidate)
+            for declaration,binding,following in lexical:
+                name=binding['name']
+                if name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript CFG lexical shadowing')
+                allowed={id(binding)};pending=list(following)
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript CFG closure scope')
+                        if candidate.get('type')=='Identifier' and candidate.get('name')==name: allowed.add(id(candidate))
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                pending=[fn['body']]+fn['params']
+                while pending:
+                    candidate=pending.pop()
+                    if isinstance(candidate,dict):
+                        if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('name')==name and candidate['id'] is not binding: fail('UNSUPPORTED_FEATURE','JavaScript CFG lexical shadowing')
+                        if candidate.get('type')=='Identifier' and candidate.get('name')==name and id(candidate) not in allowed: fail('UNSUPPORTED_FEATURE','JavaScript CFG lexical scope')
+                        pending.extend(candidate.values())
+                    elif isinstance(candidate,list): pending.extend(candidate)
+                allowed_decls.add(id(declaration))
+                if declaration['kind']=='let': captured_mutables.add(name)
+            lexical_ids={id(declaration) for declaration,_,_ in lexical}
             records={'kind':'sequence','items':[cfg_record(item) for item in top]}
             def cfg_condition(node,region,local):
                 if isinstance(node,dict) and node.get('synthetic')=='forOfCondition':
