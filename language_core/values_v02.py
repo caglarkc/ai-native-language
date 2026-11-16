@@ -981,6 +981,14 @@ class Heap:
         else: obj['non_enumerable'].add(k)
         if fresh: self._dict_key_units+=len(k)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
+    def js_object_update_data_descriptor(self,ref,key,value,has_value,writable,enumerable,configurable):
+        if not isinstance(key,Text) or type(has_value) is not bool or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
+        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value)
+        old=obj['properties'].get(key.units);fresh=old is None
+        if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
+        attrs=obj['data_descriptors'].get(key.units,(True,key.units not in obj['non_enumerable'],True)) if not fresh else (False,False,False)
+        current=old if isinstance(old,DynamicValue) else DynamicValue(Type('jsundefined'),None)
+        self.js_object_define_data_descriptor(ref,key,value if has_value else current,attrs[0] if writable is None and isinstance(old,DynamicValue) else False if writable is None else writable,attrs[1] if enumerable is None else enumerable,attrs[2] if configurable is None else configurable)
     def _js_require_reconfigurable(self,obj,key):
         attrs=obj['data_descriptors'].get(key.units)
         if attrs is not None and not attrs[2]: raise VMThrow('javascript.TypeError')
