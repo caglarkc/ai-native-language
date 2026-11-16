@@ -201,6 +201,10 @@ class SharedProject:
         from .effects_v02 import bind_effects
         self.heap._js_clock_adapter=bind_effects(manifest,artifacts,adapters,permissions)['clock.nowMillis']
 
+    def revoke_javascript_clock(self):
+        """Revoke the installed clock for subsequent realm calls."""
+        self.heap._js_clock_adapter=None
+
     def new_javascript_symbol(self,description=None):
         """Create an opaque Symbol in this project's heap."""
         from .values_v02 import DynamicValue, Text
