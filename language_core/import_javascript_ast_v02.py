@@ -1049,10 +1049,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if id(item) not in allowed_decls or loop or item['kind'] not in ('let','const'): fail('UNSUPPORTED_FEATURE','JavaScript declaration scope')
                     for declaration in item['declarations']:
                         target=declaration['id']
-                        if target.get('type')!='Identifier' or declaration.get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript declaration')
+                        if target.get('type')!='Identifier' or declaration.get('init') is None and item['kind']!='let': fail('UNSUPPORTED_FEATURE','JavaScript declaration')
                         var=target['name']
                         if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
-                        value,t=expression(declaration['init'],region,scope);mutable[var]=item['kind']=='let'
+                        if declaration.get('init') is None:
+                            value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
+                        else: value,t=expression(declaration['init'],region,scope)
+                        mutable[var]=item['kind']=='let'
                         if var in captured_mutables:
                             if t not in ('bool','i32','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
@@ -1374,7 +1377,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for index,statement in enumerate(items):
                             if statement.get('type')=='VariableDeclaration':
                                 declarations=statement.get('declarations',[])
-                                if statement.get('kind') not in ('const','let') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                                if statement.get('kind') not in ('const','let') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None and statement.get('kind')!='let': fail('UNSUPPORTED_FEATURE','JavaScript CFG local declaration')
                                 lexical.append((statement,declarations[0]['id'],items[index+1:]))
                     pending.extend(candidate.values())
                 elif isinstance(candidate,list): pending.extend(candidate)
