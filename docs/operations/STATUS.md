@@ -2841,3 +2841,5 @@ P now has an explicit realm-local `jsIntrinsicCallable` operation for stable Obj
 Java and Go now emit realm-local Object/Symbol callable identities and dynamic calls through the new P operation. Minimal Object() outputs compiled with the existing JDK and Go toolchain; generated execution and Symbol behavior were not checked. Global bootstrap, function objects and general coercion remain open.
 
 Ruby, Dart and Swift now emit Object/Symbol intrinsic callable identity and dynamic call paths. Ruby syntax and Swift compilation passed; Dart analysis reported no errors and 18 warnings. Calls and cross-entry behavior were not executed; global bootstrap and intrinsic properties remain open.
+
+Kotlin and C# emit Object/Symbol intrinsic callable identity and dynamic call paths. Basic sources generated; local compilers were unavailable, so neither syntax nor execution was checked. Global bootstrap, constructor properties and general coercion remain open.
