@@ -2757,3 +2757,5 @@ Ruby, PHP, Lua, R and Rust generated multi-entry constructors now accept host re
 C/C++ multi-entry output now provides a separate realm-setup constructor that invokes an optional host callback before stored initializers, reports callback failure and releases the uninitialized project; AMD64 uses the C path. Representative initializer source compiled as C and C++. Callback and AMD64 runtime behavior remain unverified.
 
 Java and Go now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, preserving accessor calls and UTF-16 tag units; unmodeled function objects and intrinsic lookups still reject. Minimal direct heap examples produced [object Tag] in both compiled targets. Other targets still need implementation and full behavior remains unverified.
+
+Ruby, Dart and Swift now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, using their existing accessor path and UTF-16 tag units. Minimal direct heap examples returned [object Tag] in all three. Unmodeled function objects and intrinsic lookups still reject; full behavior remains unverified.
