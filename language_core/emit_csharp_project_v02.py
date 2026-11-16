@@ -18,6 +18,10 @@ def emit_csharp_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','C# effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='Run_'+suffix
@@ -26,7 +30,7 @@ def emit_csharp_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_csharp(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_csharp(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','C# emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
@@ -126,8 +130,14 @@ def emit_csharp_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('    { var r='+call+'(p); if(r.Kind!="return") { if(r.Value is PException e) throw new PThrow(e); throw new PThrow((string)r.Value); } }')
+        bindings=',effectArtifacts,effectAdapters,effectPermissions' if effect_manifest is not None else ''
+        startup.append('    { var r='+call+'(p'+bindings+'); if(r.Kind!="return") { if(r.Value is PException e) throw new PThrow(e); throw new PThrow((string)r.Value); } }')
     if startup: prefix=prefix.replace('public static Project NewProject(', 'private static Project NewProject(',1)
     init='  public static Project NewInitializedProject(System.Action<Project> realmSetup=null) { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    if effect_manifest is not None and startup:
+        signature='System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts,System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters,System.Collections.Generic.HashSet<string> effectPermissions,System.Action<Project> realmSetup=null'
+        init='  public static Project NewInitializedProjectWithEffects('+signature+') { _bindEffects(effectArtifacts,effectAdapters,effectPermissions); var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     if guard_lifecycle: init=init.replace('var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);','var p=NewProject(initial); p.initializationState=1; try { if(realmSetup!=null) realmSetup(p);',1).replace('    return p;\n  }','    p.initializationState=0; return p; } catch(System.Exception) { p.initializationState=2; throw; }\n  }',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result

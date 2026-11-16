@@ -12,12 +12,23 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -585,7 +596,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         lines.append('    if(artifacts==null || adapters==null || permissions==null || artifacts.Count!='+str(len(effect_manifest['effects']))+' || adapters.Count!='+str(len(effect_manifest['effects']))+') throw new System.ArgumentException("invalid effect bindings"); var result=new System.Collections.Generic.Dictionary<string,System.Func<object[],object>>();')
         for effect in effect_manifest['effects']:
             symbol=string_literal(effect['symbol']);permission=string_literal(effect['permission']);digest=string_literal(effect['artifactSha256'])
-            lines.append('    if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); result.Add('+symbol+',adapters['+symbol+']);')
+            kinds='new string[]{'+', '.join(string_literal(t['kind']) for t in effect['params'])+'}'
+            lines.append('    { if(!permissions.Contains('+permission+')) throw new System.ArgumentException("effect permission denied"); if(!artifacts.ContainsKey('+symbol+') || artifacts['+symbol+']==null) throw new System.ArgumentException("missing artifact"); using(var sha=System.Security.Cryptography.SHA256.Create()) { var hash=System.BitConverter.ToString(sha.ComputeHash(artifacts['+symbol+'])).Replace("-", "").ToLowerInvariant(); if(hash!='+digest+') throw new System.ArgumentException("adapter integrity failure"); } if(!adapters.ContainsKey('+symbol+') || adapters['+symbol+']==null) throw new System.ArgumentException("invalid adapter"); var adapter=adapters['+symbol+']; var kinds='+kinds+'; result.Add('+symbol+',args=> { if(args==null || args.Length!=kinds.Length) throw new System.ArgumentException("invalid effect arguments"); var checkedArgs=new object[args.Length]; for(var i=0;i<args.Length;i++) checkedArgs[i]=_effectValue(args[i],kinds[i]); return adapter(checkedArgs); }); }')
         lines.extend(['    return result;', '  }'])
     collection_cases=' '.join('if(tag=='+string_literal(repr(Type(container,nullable=nullable,element=Type(kind))))+') return new string[]{'+string_literal(container)+','+string_literal(kind)+','+string_literal('true' if nullable else 'false')+'};' for container,kinds in (('array',('bool','i32','i64','bigint','f64','dynamic')),('dict',('bool','i32','i64','bigint','f64','unicode','dynamic'))) for kind in kinds for nullable in (False,True))
     lines.append('  private static string[] _collectionSpec(string tag) { '+collection_cases+' return null; }')
