@@ -2269,3 +2269,5 @@ Java now emits heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed da
 Go now emits heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed data/accessor operations and Symbol.iterator aliasing. Small compiled Go examples returned true for a symbol-keyed literal and an inherited symbol getter with the actual object receiver. Shared symbol ABI, primitive receiver accessors, symbol-aware copying and broad behavior remain open.
 
 Ruby now emits heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed data/accessor operations and Symbol.iterator aliasing. Small Ruby examples returned true for a symbol-keyed literal and an inherited symbol getter using the receiver object. Shared symbol ABI, primitive receiver accessors, symbol-aware copying and broad behavior remain open.
+
+Dart now emits heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed data/accessor operations and Symbol.iterator aliasing. Small Dart examples returned true for a symbol-keyed literal and an inherited symbol getter using its object receiver. Shared symbol ABI, primitive receiver accessors, symbol-aware copying and broad behavior remain open.
