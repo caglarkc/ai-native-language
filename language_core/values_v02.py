@@ -528,12 +528,19 @@ class Heap:
         backing=self._js_function_backings.get(raw)
         if backing is None and isinstance(raw,JSBuiltinPlaceholder):
             names={'Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
-            if raw.name in names:
+            from .javascript_intrinsics_v02 import DATE_METHOD_ARITY
+            metadata={name:(label,0) for name,label in names.items()}
+            metadata.update({'Date.prototype.'+name:('[Symbol.toPrimitive]' if name=='toPrimitive' else name,arity) for name,arity in DATE_METHOD_ARITY.items()})
+            metadata.update({'global.Date.parse':('parse',1),'global.Date.UTC':('UTC',7),'global.Date.now':('now',0)})
+            if raw.name=='global.Date':
+                self.js_date_constructor();backing=self._js_function_backings.get(raw)
+            elif raw.name in metadata:
+                label,arity=metadata[raw.name]
                 parent=self.js_function_default_prototype();backing=self.js_object_new()
                 self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
                 self.js_object_set_prototype(backing,parent)
-                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
-                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(names[raw.name])),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,True)
+                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(label)),False,False,True)
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     def js_function_own_get(self,function,key):

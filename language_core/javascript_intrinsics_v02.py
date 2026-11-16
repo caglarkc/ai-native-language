@@ -32,3 +32,13 @@ DATE_PROTOTYPE_OWN_STRING_ORDER = (
     "getUTCMonth setUTCMonth getUTCSeconds setUTCSeconds valueOf getYear setYear "
     "toJSON toLocaleString toLocaleDateString toLocaleTimeString"
 ).split()
+
+# Standard function metadata for the materialized Date method profile.
+DATE_METHOD_ARITY = {name: 0 for name in DATE_PROTOTYPE_OWN_STRING_ORDER if name not in ('constructor', 'toGMTString')}
+DATE_METHOD_ARITY.update({
+    'setDate': 1, 'setFullYear': 3, 'setHours': 4, 'setMilliseconds': 1,
+    'setMinutes': 3, 'setMonth': 2, 'setSeconds': 2, 'setTime': 1,
+    'setUTCDate': 1, 'setUTCFullYear': 3, 'setUTCHours': 4,
+    'setUTCMilliseconds': 1, 'setUTCMinutes': 3, 'setUTCMonth': 2,
+    'setUTCSeconds': 2, 'setYear': 1, 'toJSON': 1, 'toPrimitive': 1,
+})
