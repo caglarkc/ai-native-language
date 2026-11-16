@@ -713,6 +713,10 @@ class Heap:
         self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
         obj['array_exotic']=True
         return ref
+    def _js_array_ordinary_define(self,ref,key,value,writable,enumerable,configurable):
+        obj=self._js_object(ref);obj['array_exotic']=False
+        try: self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
+        finally: obj['array_exotic']=True
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)
@@ -731,7 +735,7 @@ class Heap:
             # Normal descriptor validation occurs before any truncation.
             if configurable or enumerable or not attrs[0] and (writable or new_length!=old_length): raise VMThrow('javascript.TypeError')
             if new_length>=old_length:
-                self.js_object_define_data_descriptor(ref,key,self._js_array_number(new_length),writable,False,False);return
+                self._js_array_ordinary_define(ref,key,self._js_array_number(new_length),writable,False,False);return
             if not attrs[0]: raise VMThrow('javascript.TypeError')
             entries=[]
             for units in obj['properties']:
@@ -742,15 +746,15 @@ class Heap:
             plan=plan_length_shrink(new_length,entries)
             for units in plan.delete:
                 if not self.js_object_delete(ref,Text(units)): fail('INVALID_PROGRAM','array shrink plan changed')
-            self.js_object_define_data_descriptor(ref,key,self._js_array_number(plan.length),writable,False,False)
+            self._js_array_ordinary_define(ref,key,self._js_array_number(plan.length),writable,False,False)
             if not plan.success: raise VMThrow('javascript.TypeError')
             return
         if index is None:
-            self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable);return
+            self._js_array_ordinary_define(ref,key,value,writable,enumerable,configurable);return
         result=length_after_index_definition(old_length,index,attrs[0])
         if result is None: raise VMThrow('javascript.TypeError')
-        self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
-        if result!=old_length: self.js_object_define_data_descriptor(ref,length_key,self._js_array_number(result),attrs[0],False,False)
+        self._js_array_ordinary_define(ref,key,value,writable,enumerable,configurable)
+        if result!=old_length: self._js_array_ordinary_define(ref,length_key,self._js_array_number(result),attrs[0],False,False)
     def _js_symbol_key(self,key):
         kind,symbol=self._js_value(key)
         if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript symbol property key')
@@ -922,6 +926,7 @@ class Heap:
         if not units or len(units)>7 or len(units)>1 and units[0]==48 or any(c<48 or c>57 for c in units): return False
         return int(''.join(map(chr,units)))<len(boxed.value.units)
     def _js_check_wrapper_key_mutation(self,obj,key):
+        if obj.get('array_exotic') and (key.units==tuple(map(ord,'length')) or array_index(key.units) is not None): fail('UNSUPPORTED_FEATURE','JavaScript array accessor or generic descriptor')
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
@@ -1120,7 +1125,9 @@ class Heap:
     def js_object_set(self,ref,key,value,*,_depth=0):
         if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);cursor=ref
+        obj=self._js_object(ref)
+        if obj.get('array_exotic'): self.js_object_set_receiver(ref,key,value,DynamicValue(Type('jsobject'),ref));return
+        self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);cursor=ref
         while cursor is not None:
             candidate=self._js_object(cursor)
             self._js_check_intrinsic_key(candidate,key)
@@ -1235,8 +1242,20 @@ class Heap:
         attrs=target['data_descriptors'].get(key.units)
         if attrs is not None:
             if not attrs[0]: return False
+            if target.get('array_exotic'):
+                try: self.js_array_define_data_descriptor(receiver.value,key,value,*attrs)
+                except VMThrow as error:
+                    if error.type_name!='javascript.TypeError': raise
+                    return False
+                return True
             self._log(('js_property_set',receiver.value.object_id,key.units));target['properties'][key.units]=value;return True
         non_enumerable=key.units in target['non_enumerable']
+        if target.get('array_exotic'):
+            try: self.js_array_define_data_descriptor(receiver.value,key,value,True,True,True)
+            except VMThrow as error:
+                if error.type_name!='javascript.TypeError': raise
+                return False
+            return True
         self.js_object_define_data(receiver.value,key,value)
         if non_enumerable: target['non_enumerable'].add(key.units)
         return True
@@ -1472,7 +1491,9 @@ class Heap:
         return self.js_strict_equal(left,right)
     def js_object_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable):
         if not isinstance(key,Text) or any(type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript data descriptor')
-        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);k=key.units
+        obj=self._js_object(ref)
+        if obj.get('array_exotic'): return self.js_array_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
+        self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value);k=key.units
         old=obj['properties'].get(k);fresh=old is None
         if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
         attrs=obj['data_descriptors'].get(k,(True,k not in obj['non_enumerable'],True))
@@ -1488,7 +1509,9 @@ class Heap:
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
     def js_object_update_data_descriptor(self,ref,key,value,has_value,writable,enumerable,configurable):
         if not isinstance(key,Text) or type(has_value) is not bool or not has_value and writable is None or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
-        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value)
+        obj=self._js_object(ref)
+        if not obj.get('array_exotic'): self._js_check_wrapper_key_mutation(obj,key)
+        self._check(Type('dynamic'),value)
         old=obj['properties'].get(key.units);fresh=old is None
         if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')
         attrs=obj['data_descriptors'].get(key.units,(True,key.units not in obj['non_enumerable'],True)) if not fresh else (False,False,False)
@@ -1499,7 +1522,9 @@ class Heap:
         if attrs is not None and not attrs[2]: raise VMThrow('javascript.TypeError')
     def js_object_define_data(self,ref,key,value):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
-        obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
+        obj=self._js_object(ref)
+        if obj.get('array_exotic'): return self.js_array_define_data_descriptor(ref,key,value,True,True,True)
+        self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
         if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_define',ref.object_id,key.units));obj['data_descriptors'].pop(key.units,None);obj['properties'][key.units]=value;obj['non_enumerable'].discard(key.units)
