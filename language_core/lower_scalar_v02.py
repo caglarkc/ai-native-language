@@ -2,7 +2,7 @@
 import re
 import secrets
 import hashlib
-from .float_lower_v02 import i64_to_f64, unsigned_u64_to_f64
+from .float_lower_v02 import i64_to_f64, unsigned_u64_to_f64, f64_to_unsigned_checked
 from .codec import fail
 from .numeric_lower_v02 import signed_i64_to_bigint, bigint_to_signed_width
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, checked_shift_count, bigint_bit_binary, bigint_shift_dynamic, unsigned_shift_count
@@ -87,6 +87,10 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             return scope[node['name']]
         if k=='literal':
             out=ident();region.append({'op':'f64','id':out,'bits':node['bits']} if t=='f64' else {'op':'bytes','id':out,'units':node['value']} if t=='bytes' else {'op':'const','id':out,'type':descriptor(t),'value':node['value']});return out,t
+        if k=='castFloatUnsigned':
+            value,kind=expression(node['value'],region,scope,depth+1)
+            if kind!='f64' or t not in ('u8','u16','u32','u64'): fail('INVALID_PROGRAM','unsigned float cast contract')
+            return f64_to_unsigned_checked(region,ident,value,int(t[1:]),invalid_body=[{'op':'throw','type':'go.UnsupportedFloatConversion'}]),t
         if k=='castFloat':
             value,kind=expression(node['value'],region,scope,depth+1)
             if t!='f64': fail('INVALID_PROGRAM','float cast contract')

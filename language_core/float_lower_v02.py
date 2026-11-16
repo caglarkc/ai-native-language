@@ -244,3 +244,21 @@ def f64_to_i64_checked(region, ident, value, *, invalid_body):
     body.extend([{'op':'f64DivIEEE','id':halfpower,'left':power,'right':ftwo},{'op':'div','id':halfweight,'left':weight,'right':itwo}])
     region.append({'op':'loop','state':[{'id':rem,'initial':magnitude,'result':final_rem},{'id':power,'initial':upper,'result':final_power},{'id':weight,'initial':step,'result':final_weight},{'id':acc,'initial':izero,'result':result}],'condition':[{'op':'lt','id':active,'left':weight,'right':izero}],'test':active,'body':body,'next':[next_rem,halfpower,halfweight,next_acc]})
     positive=ident();return _choose(region,ident,negative,result,positive,'i64',no_body=[{'op':'sub','id':positive,'left':izero,'right':result}])
+
+
+def f64_to_unsigned_checked(region, ident, value, bits, *, invalid_body):
+    """Truncate finite binary64 to a bounded unsigned bigint."""
+    if bits not in (8,16,32,64): raise ValueError('unsigned width')
+    import struct
+    lower, upper, above, below, false = (ident() for _ in range(5))
+    region.extend([
+        {'op':'f64','id':lower,'bits':'bff0000000000000'},
+        {'op':'f64','id':upper,'bits':struct.pack('>d',float(1 << bits)).hex()},
+        {'op':'f64Gt','id':above,'left':value,'right':lower},
+        {'op':'f64Lt','id':below,'left':value,'right':upper},
+        {'op':'const','id':false,'type':{'kind':'bool'},'value':False},
+    ])
+    valid=_choose(region,ident,above,below,false,'bool')
+    invalid=ident();region.extend([{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':invalid_body,'else':[]}])
+    result,_,_=f64_to_bigint_finite(region,ident,value)
+    return result

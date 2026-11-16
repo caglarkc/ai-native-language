@@ -194,6 +194,7 @@ func (e *extractor) expr(x ast.Expr, depth int) map[string]any {
         return map[string]any{"kind":"binary","type":t,"op":op,"left":a,"right":b}
     case *ast.CallExpr:
         if info,ok:=e.info.Types[n.Fun];ok && info.IsType() {
+            if (t=="u8" || t=="u16" || t=="u32" || t=="u64") && len(n.Args)==1 && !n.Ellipsis.IsValid() { value:=e.expr(n.Args[0],depth+1);if value["type"]=="f64" { return map[string]any{"kind":"castFloatUnsigned","type":t,"value":value} } }
             if t=="f64" && len(n.Args)==1 && !n.Ellipsis.IsValid() { value:=e.expr(n.Args[0],depth+1);v,ok:=value["type"].(string);if !ok || (v!="i32" && v!="i64" && v!="u8" && v!="u16" && v!="u32" && v!="u64" && v!="f64") { reject() };return map[string]any{"kind":"castFloat","type":t,"value":value} }
             if len(n.Args)!=1 || n.Ellipsis.IsValid() || (t!="i32" && t!="i64" && t!="u8" && t!="u16" && t!="u32" && t!="u64") { reject() }
             value:=e.expr(n.Args[0],depth+1);v,ok:=value["type"].(string);if !ok || (v!="i32" && v!="i64" && v!="u8" && v!="u16" && v!="u32" && v!="u64") { reject() }
