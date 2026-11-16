@@ -40,7 +40,7 @@ def emit_rust_project(collection):
     # same project, while its weak heap reference still prevents foreign use.
     shared_graph=hashlib.sha256(canonical({'modules':collection['modules'],'classes':shared_classes})).hexdigest()
     shared_error_profile=('control' if operations.intersection({'try','cfgJump','jsIteratorGuard','jsIteratorGuardThrow'}) else 'exception' if effect_manifest is not None or operations.intersection({'exceptionNew','exceptionMessage','exceptionIs','throwValue','throw'}) or b'"bind":' in encoded_entries else None)
-    callback_creators={'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineReceiverSymbolAccessor'}
+    callback_creators={'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionNewVariadic','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineReceiverAccessor','jsObjectDefineCallablePropertyAccessor','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineReceiverSymbolAccessor'}
     # Callback errors and ordinary try/finally share the typed error ABI.
     # Nonlocal control and iterator guards remain separately gated.
     guarded_flow={'jsIteratorGuard','jsIteratorGuardThrow','cfgJump'}
