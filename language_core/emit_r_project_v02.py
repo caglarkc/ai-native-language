@@ -17,6 +17,11 @@ def emit_r_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);parts=[];names={};input_types={};input_specs={}
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','R sealed slice project effects')
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','R effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -25,7 +30,7 @@ def emit_r_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice));names[module['name']+'::'+entry['name']]=public
+            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];parts.append('  .entry_'+suffix+' <- '+emit_r(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice));names[module['name']+'::'+entry['name']]=public
     values=[];keys=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];keys.append('rawToChar(as.raw(c('+', '.join(str(x) for x in name.encode('utf-8'))+')))')
@@ -167,8 +172,15 @@ def emit_r_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         entry=names[step['module']+'::'+step['name']].removeprefix('run_')
-        startup.append('r <- .entry_'+entry+'$run(p); if(r$kind!="return") { if(is.list(r$value)) stop(structure(list(message=r$value$type,kind=r$value$type,payload=r$value),class=c("pthrow","error","condition"))) else stop(structure(list(message=r$value,kind=r$value),class=c("pthrow","error","condition"))) }')
+        bindings=',.effect_artifacts=artifacts,.effect_adapters=adapters,.effect_permissions=permissions' if effect_manifest is not None else ''
+        startup.append('r <- .entry_'+entry+'$run(.project=p'+bindings+'); if(r$kind!="return") { if(is.list(r$value)) stop(structure(list(message=r$value$type,kind=r$value$type,payload=r$value),class=c("pthrow","error","condition"))) else stop(structure(list(message=r$value,kind=r$value),class=c("pthrow","error","condition"))) }')
     first=next(iter(names.values())).removeprefix('run_');fields=['newInitializedProject=function(realmSetup=NULL) { p <- .entry_'+first+'$newProject(setNames(list('+', '.join(values)+'),c('+', '.join(keys)+'))); if(!is.null(realmSetup)) { if(!is.function(realmSetup)) stop("invalid realm setup"); realmSetup(p) }; '+ ('; '.join(startup)+'; ' if startup else '')+'p }','newArray=newArray','arrayItems=arrayItems','arrayAddress=arrayAddress','fieldAddress=fieldAddress','addressRead=addressRead','addressWrite=addressWrite','addressAdvance=addressAdvance','invalidateAddress=invalidateAddress','newObject=newObject','objectFields=objectFields','newList=newList','listItems=listItems','dynamicValue=dynamicValue','dynamicObject=dynamicObject','referenceKind=referenceKind','newDictionary=newDictionary','dictionaryItems=dictionaryItems']
+    if effect_manifest is not None and startup:
+        validation=['if(!is.list(artifacts) || !is.list(adapters) || !is.character(permissions) || length(artifacts)!='+str(len(effect_manifest['effects']))+'L || length(adapters)!='+str(len(effect_manifest['effects']))+'L) stop("invalid effect bindings")']
+        for effect in effect_manifest['effects']:
+            symbol=r(effect['symbol']);permission=r(effect['permission']);digest=r(effect['artifactSha256'])
+            validation.append('if(!('+permission+' %in% permissions) || !is.raw(artifacts[['+symbol+']]) || as.character(openssl::sha256(artifacts[['+symbol+']]))!='+digest+' || !is.function(adapters[['+symbol+']])) stop("invalid effect binding")')
+        fields[0]=fields[0].replace('newInitializedProject=function(realmSetup=NULL) { p <-', 'newInitializedProjectWithEffects=function(artifacts,adapters,permissions,realmSetup=NULL) { '+'; '.join(validation)+'; p <-',1)
     host='.entry_'+first+'$host'
     fields.extend([
       'newJSSymbol=function(p,description=NULL) '+host+'(p,"symbol",list(description))',
@@ -193,5 +205,7 @@ def emit_r_project(collection):
     for key,public in names.items():
         if key not in internal_entries:
             target='.entry_'+public.removeprefix('run_')+'$run'
-            fields.append(public+'=function(...) { a <- list(...); p <- if(!is.null(names(a)) && ".project" %in% names(a)) a[[".project"]] else a[[length(a)]]; if(!is.environment(p) || !identical(p$initialization_state,0L)) stop("CONFLICT: project initialization unavailable"); '+target+'(...) }' if guard_lifecycle else public+'='+target)
-    return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+            fields.append(public+'=function(...) { a <- list(...); p <- if(!is.null(names(a)) && ".project" %in% names(a)) a[[".project"]] else a[[length(a)'+('-3' if effect_manifest is not None else '')+']] ; if(!is.environment(p) || !identical(p$initialization_state,0L)) stop("CONFLICT: project initialization unavailable"); '+target+'(...) }' if guard_lifecycle else public+'='+target)
+    result={'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result

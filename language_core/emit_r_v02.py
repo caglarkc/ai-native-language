@@ -7,13 +7,24 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False):
+def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','R sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -34,12 +45,20 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','R address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
+    def _walk_dicts(root):
+        pending=[root]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                yield item
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     if global_manifest is not None:
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-        if effect_manifest is not None: fail('UNSUPPORTED_FEATURE','R shared effect callback context')
+        if effect_manifest is not None and any(item.get('op','').startswith('js') for item in _walk_dicts(instructions)): fail('UNSUPPORTED_FEATURE','R shared JavaScript effect callback context')
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '.v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
@@ -432,15 +451,17 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             name=text(declaration['name']);lines.append('    if(!('+name+' %in% names(initial))) stop("missing global"); assign('+name+',.global_check(p$heap,'+name+',initial[['+name+']]),envir=slots)')
         lines.extend(['    private_globals <- character(); p$restrict_globals <- function(names) { private_globals <<- unique(c(private_globals,names)); invisible(NULL) }; p$read_internal <- function(name) { if(!exists(name,envir=slots,inherits=FALSE)) stop("unknown global"); .global_check(p$heap,name,get(name,envir=slots,inherits=FALSE)) }; p$write_internal <- function(name,value) { if(!exists(name,envir=slots,inherits=FALSE)) stop("unknown global"); value <- .global_check(p$heap,name,value); assign(name,value,envir=slots); invisible(NULL) }; p$read <- function(name) { if(name %in% private_globals) stop("private lexical state"); p$read_internal(name) }; p$write <- function(name,value) { if(name %in% private_globals) stop("private lexical state"); p$write_internal(name,value) }', '    p','  }'])
     args=['.in'+str(i) for i in range(len(inputs))]
-    run_args=([a+'=NULL' for a in args] if global_manifest is not None and effect_manifest is None else args)+(['.project'] if global_manifest is not None else [])+(['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])+(['.host_op=NULL','.host_args=list()'] if global_manifest is not None and effect_manifest is None else [])
+    run_args=([a+'=NULL' for a in args] if global_manifest is not None else args)+(['.project'] if global_manifest is not None else [])+(['.effect_artifacts=NULL','.effect_adapters=NULL','.effect_permissions=NULL'] if effect_manifest is not None and global_manifest is not None else ['.effect_artifacts','.effect_adapters','.effect_permissions'] if effect_manifest is not None else [])+(['.host_op=NULL','.host_args=list()'] if global_manifest is not None else [])
     lines.append('  run <- function('+', '.join(run_args)+') {')
     if effect_manifest is not None:
+        if global_manifest is not None: lines.append('    if(is.null(.host_op)) {')
         lines.append('    if(!is.list(.effect_artifacts) || !is.list(.effect_adapters) || !is.character(.effect_permissions) || length(.effect_artifacts)!='+str(len(effect_manifest['effects']))+'L || length(.effect_adapters)!='+str(len(effect_manifest['effects']))+'L) stop("invalid effect bindings")')
         lines.append('    .effects <- list()')
         for effect in effect_manifest['effects']:
             symbol=text(effect['symbol']);permission=text(effect['permission']);digest=text(effect['artifactSha256'])
             lines.append('    if(!('+permission+' %in% .effect_permissions) || !is.raw(.effect_artifacts[['+symbol+']]) || as.character(openssl::sha256(.effect_artifacts[['+symbol+']]))!='+digest+' || !is.function(.effect_adapters[['+symbol+']])) stop("invalid effect binding"); .effects[['+symbol+']] <- .effect_adapters[['+symbol+']]')
-    if global_manifest is not None and effect_manifest is None: lines.append('    if(is.null(.host_op)) {')
+        if global_manifest is not None: lines.append('    }')
+    if global_manifest is not None: lines.append('    if(is.null(.host_op)) {')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
         if t.kind in ('ref','dict','array','address','dynamic'): continue
@@ -453,11 +474,11 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             upper='65535L' if t.kind=='text' else '255L' if t.kind=='bytes' else '1114111L';condition='!is.integer('+arg+') || length('+arg+')>1000000L || anyNA('+arg+') || any('+arg+'<0L | '+arg+'>'+upper+')'
             if t.nullable: condition='!is.null('+arg+') && ('+condition+')'
         lines.append('    if ('+condition+') stop("invalid input")')
-    if global_manifest is not None and effect_manifest is None: lines.append('    }')
+    if global_manifest is not None: lines.append('    }')
     if global_manifest is not None:
         lines.append('    if(!is.environment(.project) || !identical(.project$contract,'+text(contract)+')) stop("invalid project"); .heap <- .project$heap; '+'.event_start <- length(.heap$events)')
     else: lines.append('    .heap <- new.env(parent=emptyenv()); .heap$sequence <- 0L; .heap$elements <- 0L; .heap$key_units <- 0L; .heap$events <- list(); .heap$objects <- list(); .heap$dictionaries <- list(); .heap$arrays <- list()')
-    if global_manifest is not None and effect_manifest is None: lines.append('    if(is.null(.host_op)) {')
+    if global_manifest is not None: lines.append('    if(is.null(.host_op)) {')
     for i,op in enumerate(inputs):
         t=op['type'];arg=args[i]
         if t.kind=='ref':
@@ -470,7 +491,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     for i,op in enumerate(inputs):
         if op['type'].kind=='array':
             arg=args[i];lines.append(('    if(!is.null('+arg+')) { ' if op['type'].nullable else '    ')+ 'if(!is.list('+arg+') || !identical('+arg+'$owner,.heap) || !is.environment('+arg+'$value) || !identical(.heap$arrays[[as.character('+arg+'$value$id)]],'+arg+'$value) || !identical('+arg+'$value$kind,'+text(op['type'].element.kind)+')) stop("invalid array handle"); '+arg+' <- '+arg+'$value'+(' }' if op['type'].nullable else ''))
-    if global_manifest is not None and effect_manifest is None: lines.append('    }')
+    if global_manifest is not None: lines.append('    }')
     lines.extend([
            '    .log <- function(e) { if(length(.heap$events)>=100000L) stop("RESOURCE_LIMIT"); .heap$events[[length(.heap$events)+1L]] <- e }',
            '    if(is.null(.heap$js_objects)) { .heap$js_objects <- list(); .heap$js_iterators <- list(); .heap$js_iterator_units <- 0L }',
@@ -605,7 +626,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         lines.extend(lower(fn['body'],scope,'        ' if has_completion else '      '));lines.append('      NULL')
         if has_completion: lines.append('      }, preturn=function(e) e$value)')
         lines.append('    }')
-    if global_manifest is not None and effect_manifest is None:
+    if global_manifest is not None:
         lines.append('    if(!is.null(.host_op)) { if(!is.null(.heap$callback_graph)) stop("UNSUPPORTED_FEATURE: active host dispatch"); if(is.null(.heap$js_host_handles)) { .heap$js_host_handles <- list(); .heap$js_host_serial <- 0L }; store <- function(d) { .js_kind(d); if(.heap$js_host_serial>=1000000L) stop("RESOURCE_LIMIT"); .heap$js_host_serial <- .heap$js_host_serial+1L; token <- new.env(parent=emptyenv()); token$id <- .heap$js_host_serial; .heap$js_host_handles[[token$id]] <- list(token=token,value=d); token }; resolve <- function(token) { if(!is.environment(token) || is.null(token$id) || length(token$id)!=1L || token$id<1L || token$id>length(.heap$js_host_handles)) stop("invalid JavaScript handle"); record <- .heap$js_host_handles[[token$id]]; if(!identical(record$token,token)) stop("foreign JavaScript handle"); .js_kind(record$value); record$value }; obj <- function(token) { d <- resolve(token); if(.js_kind(d)!="jsobject") stop("invalid JavaScript object"); d$value }; op <- .host_op; a <- .host_args; if(op=="symbol") { d <- if(is.null(a[[1L]])) list(tag='+text(repr(Type('jsundefined')))+',value=NULL) else list(tag='+text(repr(Type('text')))+',value=a[[1L]]); if(!is.null(d$value) && (!is.integer(d$value) || length(d$value)>1000000L || anyNA(d$value) || any(d$value<0L | d$value>65535L))) stop("invalid text"); return(store(.js_symbol_new(d))) }; if(op=="iteratorSymbol") return(store(.js_symbol_iterator())); if(op=="bootstrapGlobalThis") { if(isTRUE(.heap$js_realm_used) || !is.null(.heap$js_global_this)) stop("CONFLICT: JavaScript realm already used or configured"); o <- .js_object_new(); .js_set_prototype(o,list(tag='+text(repr(Type('jsobject')))+',value=.js_object_default_prototype())); d <- list(tag='+text(repr(Type('jsobject')))+',value=o); .js_object_define_data_descriptor(o,as.integer(utf8ToInt("globalThis")),d,TRUE,FALSE,TRUE); .js_object_define_data_descriptor(o,as.integer(utf8ToInt("undefined")),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),FALSE,FALSE,FALSE); for(name in c("NaN","Infinity")) { bits <- if(name=="NaN") as.raw(c(127,248,0,0,0,0,0,0)) else as.raw(c(127,240,0,0,0,0,0,0)); .js_object_define_data_descriptor(o,as.integer(utf8ToInt(name)),list(tag='+text(repr(Type('f64')))+',value=bits),FALSE,FALSE,FALSE) }; for(name in c("Object","Symbol")) .js_object_define_data_descriptor(o,as.integer(utf8ToInt(name)),.js_intrinsic_callable(name),TRUE,FALSE,TRUE); reflect <- .js_object_new(); .js_set_prototype(reflect,list(tag='+text(repr(Type('jsobject')))+',value=.js_object_default_prototype())); for(name in c("apply","construct","defineProperty","deleteProperty","get","getOwnPropertyDescriptor","getPrototypeOf","has","isExtensible","ownKeys","preventExtensions","set","setPrototypeOf")) .js_object_define_data_descriptor(reflect,as.integer(utf8ToInt(name)),.js_intrinsic_callable(paste0("Reflect.",name)),TRUE,FALSE,TRUE); .js_object_update_property_data_descriptor(reflect,.js_symbol_well_known("toStringTag"),list(tag='+text(repr(Type('text')))+',value=as.integer(utf8ToInt("Reflect"))),TRUE,FALSE,FALSE,TRUE); .js_object_define_data_descriptor(o,as.integer(utf8ToInt("Reflect")),list(tag='+text(repr(Type('jsobject')))+',value=reflect),TRUE,FALSE,TRUE); .heap$js_global_this <- d; return(store(d)) }; if(op=="configureGlobalThis") { d <- resolve(a[[1L]]); if(isTRUE(.heap$js_realm_used) || !is.null(.heap$js_global_this)) stop("CONFLICT: JavaScript realm already used or configured"); if(.js_kind(d)!="jsobject") stop("invalid realm object"); .heap$js_global_this <- d; return(invisible(NULL)) }; if(op=="object") { o <- .js_object_new(); .js_set_prototype(o,list(tag='+text(repr(Type('jsobject')))+',value=.js_object_default_prototype())); return(store(list(tag='+text(repr(Type('jsobject')))+',value=o))) }; if(op=="bool") { if(!is.logical(a[[1L]]) || length(a[[1L]])!=1L || is.na(a[[1L]])) stop("invalid bool"); return(store(list(tag='+text(repr(Type('bool')))+',value=a[[1L]]))) }; if(op=="text") { v <- a[[1L]]; if(!is.integer(v) || length(v)>1000000L || anyNA(v) || any(v<0L | v>65535L)) stop("invalid text"); return(store(list(tag='+text(repr(Type('text')))+',value=as.integer(v)))) }; if(op=="get") return(store(.js_object_get_property(obj(a[[1L]]),resolve(a[[2L]])))); if(op=="has") { if(!is.logical(a[[3L]]) || length(a[[3L]])!=1L || is.na(a[[3L]])) stop("invalid flag"); return(.js_object_has_property(obj(a[[1L]]),resolve(a[[2L]]),a[[3L]])) }; if(op=="set") { if(!is.logical(a[[4L]]) || length(a[[4L]])!=1L || is.na(a[[4L]])) stop("invalid flag"); .js_object_set_property(obj(a[[1L]]),resolve(a[[2L]]),resolve(a[[3L]]),a[[4L]]); return(invisible(NULL)) }; if(op=="delete") return(.js_object_delete_property(obj(a[[1L]]),resolve(a[[2L]]))); if(op=="readBool") { d <- resolve(a[[1L]]); if(.js_kind(d)!="bool" || !is.logical(d$value) || length(d$value)!=1L || is.na(d$value)) stop("invalid bool"); return(d$value) }; if(op=="readGlobal") return(store(.project$read(a[[1L]]))); if(op=="writeGlobal") { .project$write(a[[1L]],resolve(a[[2L]])); return(invisible(NULL)) }; stop("invalid host operation") }')
     if _owned_aggregate:
         layouts=[(cid,[name for name,t in fields.items() if t.kind=='ref']) for cid,fields in classes.items() if all(t.kind in ('bool','i32','i64') or t.kind=='ref' and not t.nullable for t in fields.values())]
@@ -647,6 +668,6 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         pos=next(i for i,line in enumerate(lines) if line.startswith('  run <- function('));lines[pos:pos]=helper
         lines=[line.replace('list(run=run)', 'list(run=run,newDynamic=dynamicPrimitive)') for line in lines]
     if global_manifest is not None:
-        lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+(',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)' if effect_manifest is None else '')+')') for line in lines]
+        lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)'+')') for line in lines]
     import re
     return re.sub(r'}\n\s*else', '} else', '\n'.join(lines)+'\n')
