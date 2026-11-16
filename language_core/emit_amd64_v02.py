@@ -26,6 +26,8 @@ typedef long double max_align_t;
 #define UINT64_C(x) x##UL
 #define UINT64_MAX 18446744073709551615UL
 #define FLT_RADIX __FLT_RADIX__
+#define FLT_MANT_DIG __FLT_MANT_DIG__
+#define FLT_MAX_EXP __FLT_MAX_EXP__
 #define DBL_MANT_DIG __DBL_MANT_DIG__
 #define DBL_MAX_EXP __DBL_MAX_EXP__
 extern void *malloc(size_t);

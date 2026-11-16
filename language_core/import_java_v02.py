@@ -73,7 +73,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     if program_id is None: program_id=ident()
     elif not isinstance(program_id,str) or not re.fullmatch(r'(?!0{32}$)[0-9a-f]{32}',program_id): fail('INVALID_FORMAT','program ID')
     else: issued.add(program_id)
-    revision=ident(); mapping={'int':'i32','long':'i64','double':'f64','boolean':'bool','java.lang.String':'text','void':'unit'}
+    revision=ident(); mapping={'int':'i32','long':'i64','double':'f64','float':'f32','boolean':'bool','java.lang.String':'text','void':'unit'}
     def class_id(name):
         if nominal_namespace is None: return ident()
         value=hashlib.sha256((nominal_namespace+'\0class\0'+name).encode('utf-8')).hexdigest()[:32]
@@ -85,6 +85,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     for raw,kind in base_types:
         for depth in range(1,5): mapping[raw+'[]'*depth]='array:'*depth+kind
     def descriptor(kind):
+        if kind=='f32': return {'kind':'f64'}
         if kind.startswith('array:'): return {'kind':'array','element':descriptor(kind[6:]),'nullable':True}
         if kind=='text': return {'kind':'text','nullable':True}
         if kind.startswith('ref:'): return {'kind':'ref','nominal':kind[4:],'nullable':True}
@@ -99,7 +100,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         return False
     names_by_id={value:name for name,value in class_ids.items()}
     def compatible_java(actual,expected):
-        if actual==expected or (actual,expected) in (('i32','i64'),('i32','f64'),('i64','f64')): return True
+        if actual==expected or (actual,expected) in (('i32','i64'),('i32','f64'),('i64','f64'),('i32','f32'),('f32','f64')): return True
         return actual.startswith('ref:') and expected.startswith('ref:') and is_subclass(names_by_id[actual[4:]],names_by_id[expected[4:]])
     records={item['name']:item for item in parsed.get('classes',[])}
     def build_layout(name,active=None):
@@ -122,6 +123,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
     nonnull_ids=set();nonnull_text_ids=set();virtual_wrappers={};upcast_wrappers={};wrapper_definitions=[]
     def coerce(value,actual,expected,region):
         if actual==expected: return value
+        if (actual,expected)==('f32','f64'): return value
+        if (actual,expected)==('i32','f32'):
+            converted=ident();result=ident();region.extend([{'op':'i32ToF64','id':converted,'value':value},{'op':'f64RoundF32','id':result,'value':converted}]);return result
         if (actual,expected)==('i64','f64'): return i64_to_f64(region,ident,value)
         if (actual,expected)==('i32','f64'):
             result=ident();region.append({'op':'i32ToF64','id':result,'value':value});return result
@@ -212,6 +216,9 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         if kind=='literal':
             result=ident()
             if typ=='text': region.append({'op':'text','id':result,'units':list(Text.from_string(x['value']).units)});nonnull_text_ids.add(result)
+            elif typ=='f32':
+                if not re.fullmatch(r'[0-9a-f]{16}',x['value']): fail('INVALID_FORMAT','Java binary32 literal')
+                region.append({'op':'f64','id':result,'bits':x['value']})
             elif typ=='f64':
                 try: number=float(x['value'])
                 except (ValueError,OverflowError): fail('INVALID_FORMAT','Java binary64 literal')
@@ -269,13 +276,19 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             value,t=expression(x['value'],region,scope,depth+1)
             if t!=typ: fail('INVALID_PROGRAM','Java bitwise type')
             return bit_not(region,ident,value,t),t
+        if kind=='floatConvert':
+            value,t=expression(x['value'],region,scope,depth+1)
+            if typ=='f32' and t=='f64':
+                result=ident();region.append({'op':'f64RoundF32','id':result,'value':value});return result,'f32'
+            if not compatible_java(t,typ): fail('UNSUPPORTED_FEATURE','Java floating cast')
+            return coerce(value,t,typ,region),typ
         if kind=='floatToInteger':
             value,t=expression(x['value'],region,scope,depth+1)
-            if t!='f64' or typ not in ('i32','i64'): fail('INVALID_PROGRAM','Java floating narrowing')
+            if t not in ('f32','f64') or typ not in ('i32','i64'): fail('INVALID_PROGRAM','Java floating narrowing')
             return f64_to_java_integer(region,ident,value,typ),typ
         if kind=='floatUnary':
             value,t=expression(x['value'],region,scope,depth+1)
-            if t!='f64' or typ!='f64': fail('INVALID_PROGRAM','Java floating unary')
+            if t not in ('f32','f64') or typ!=t: fail('INVALID_PROGRAM','Java floating unary')
             if not x['negative']: return value,t
             result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,t
         if kind=='not':
@@ -306,13 +319,15 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if rt=='i64': narrowed=ident();region.append({'op':'i64ToI32','id':narrowed,'value':right});right=narrowed
                 count=masked_shift_count(region,ident,right,32 if lt=='i32' else 64)
                 return bit_shift(region,ident,left,count,lt,{'shiftLeft':'left','shiftRight':'right','shiftUnsignedRight':'unsignedRight'}[x['op']]),lt
-            if 'f64' in (lt,rt):
-                if lt not in ('f64','i32','i64') or rt not in ('f64','i32','i64'): fail('UNSUPPORTED_FEATURE','Java floating operands')
-                left=coerce(left,lt,'f64',region);right=coerce(right,rt,'f64',region)
+            if 'f64' in (lt,rt) or 'f32' in (lt,rt):
+                if lt not in ('f32','f64','i32','i64') or rt not in ('f32','f64','i32','i64'): fail('UNSUPPORTED_FEATURE','Java floating operands')
+                promoted='f64' if 'f64' in (lt,rt) else 'f32'
+                left=coerce(left,lt,promoted,region);right=coerce(right,rt,promoted,region)
                 operation={'add':'f64Add','sub':'f64Sub','mul':'f64Mul','div':'f64DivIEEE','eq':'f64Eq','ne':'f64Eq','lt':'f64Lt','le':'f64Le','gt':'f64Gt','ge':'f64Ge'}.get(x['op'])
                 if operation is None: fail('UNSUPPORTED_FEATURE','Java floating operation')
                 result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
                 if x['op']=='ne': inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
+                if typ=='f32': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':result});result=rounded
                 return result,typ
             if lt!=rt:
                 if {lt,rt}!={'i32','i64'}: fail('UNSUPPORTED_FEATURE','Java conversion')
@@ -462,6 +477,10 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
         fid,parameter_types,returns=signatures[method['signature']];current_return=returns;params=[];scope={}
         for param,t in zip(method['params'],parameter_types):
             pid=ident();params.append({'id':pid,'type':descriptor(t)});scope[param['name']]=(pid,t)
+        checks=[]
+        for param,t in zip(method['params'],parameter_types):
+            if t=='f32':
+                original,_=scope[param['name']];rounded=ident();checks.append({'op':'f64RoundF32','id':rounded,'value':original});scope[param['name']]=(rounded,t)
         if method['body']['kind']=='cfg':
             def cfg_record(node,depth=0):
                 if depth>64: fail('RESOURCE_LIMIT','Java CFG depth')
@@ -506,11 +525,11 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             body=lower_cfg(cfg_record(method['body']['body']),scope,ident=ident,expression=expression,descriptor=descriptor,leaf=cfg_leaf)
         else: body=statement(method['body'],scope)
         if returns=='unit': body.append({'op':'returnUnit'})
-        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':body})
+        definitions.append({'op':'function','id':fid,'params':params,'returns':descriptor(returns),'body':checks+body})
     if graph_metadata is not None:
         graph_metadata.update({'dependencies':parsed.get('dependencies',[]),'classSources':parsed.get('classSources',[]),'globals':parsed.get('globals',[]),'symbols':{m['signature']:{'id':signatures[m['signature']][0],'public':m['public']} for m in methods}})
     entry_id,entry_types,entry_return=signatures[entries[0]['signature']]
-    if any(t not in ('bool','i32','i64','f64','text') and not (project_handles and t.startswith(('ref:','array:'))) for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
+    if any(t not in ('bool','i32','i64','f32','f64','text') and not (project_handles and t.startswith(('ref:','array:'))) for t in entry_types): fail('UNSUPPORTED_FEATURE','entry input type')
     inputs=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_types]
     if entry_return=='unit': entry=[{'op':'callUnit','callee':entry_id,'args':[x['id'] for x in inputs]},{'op':'returnUnit'}]
     else:
