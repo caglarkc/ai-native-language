@@ -79,11 +79,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if len(names)!=len(set(names)) or set(names)&set(fn_names): fail('UNSUPPORTED_FEATURE','JavaScript target shadowing')
         signatures[name]=(ident(),args,returns)
     object_shapes={};object_fields={}
-    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False
+    pending_symbols=[tree];has_iterator_symbol=False;has_symbol_accessor=False;has_arbitrary_symbols=False;has_reflect_receiver=False
     while pending_symbols:
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
+            if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Reflect' and candidate['callee'].get('property',{}).get('name') in ('get','set'): has_reflect_receiver=True
             if candidate.get('type')=='MemberExpression' and candidate.get('object',{}).get('name')=='Symbol' and candidate.get('property',{}).get('name')=='iterator': has_iterator_symbol=True
             if candidate.get('type')=='Property' and candidate.get('computed') and candidate.get('kind') in ('get','set') and candidate.get('key',{}).get('type')=='MemberExpression' and candidate['key'].get('object',{}).get('name')=='Symbol' and candidate['key'].get('property',{}).get('name')=='iterator': has_symbol_accessor=True
             pending_symbols.extend(candidate.values())
@@ -373,11 +374,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         function=ident();region.append({'op':'jsFunctionNew','id':function,'callee':fid,'arity':len(parameters),'captures':[value for _,value,_ in captured]});region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':function} if symbol else {'op':'jsObjectDefineSymbolData' if arbitrary_symbol else 'jsObjectDefinePropertyData' if dynamic_property else 'jsObjectDefineData','object':obj,'key':key,'value':function})
                     elif prop['kind'] in ('get','set'):
                         try:
-                            if symbol or arbitrary_symbol or dynamic_property: fail('UNSUPPORTED_FEATURE','dynamic accessor requires callable lowering')
+                            if symbol or arbitrary_symbol or dynamic_property or has_reflect_receiver: fail('UNSUPPORTED_FEATURE','dynamic accessor requires callable lowering')
                             field=forward_accessor_field(prop)
                         except CoreError as error:
                             if error.code!='UNSUPPORTED_FEATURE': raise
                             accessor_node=prop.get('value',{});mode=prop['kind'];params=accessor_node.get('params',[]);items=accessor_node.get('body',{}).get('body',[])
+                            receiver_dynamic=has_reflect_receiver
+                            if receiver_dynamic and (symbol or arbitrary_symbol or dynamic_property): fail('UNSUPPORTED_FEATURE','dynamic receiver symbol accessor')
+                            this_mode='strict' if fn_strict or any(x.get('directive')=='use strict' for x in items[:1]) else 'sloppy'
+                            if items and items[0].get('directive')=='use strict': items=items[1:]
                             if accessor_node.get('type')!='FunctionExpression' or accessor_node.get('async') or accessor_node.get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript callable accessor body')
                             if len(items)!=1 or mode=='get' and items[0].get('type')!='ReturnStatement' or mode=='set' and items[0].get('type')!='ExpressionStatement':
                                 if (mode=='get' and params) or (mode=='set' and (len(params)!=1 or params[0].get('type')!='Identifier')): fail('UNSUPPORTED_FEATURE','JavaScript accessor parameters')
@@ -388,7 +393,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     if not isinstance(candidate,dict): continue
                                     if candidate.get('type') in ('ThrowStatement','TryStatement','FunctionDeclaration','ArrowFunctionExpression') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript accessor construct')
                                     pending.extend(candidate.values())
-                                receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];shadowed={p['name'] for p in params}
+                                receiver=ident();fid=ident();local={'@this':(receiver,'dynamic' if receiver_dynamic else 'jsobject')};arguments=[{'id':receiver,'type':descriptor('dynamic' if receiver_dynamic else 'jsobject')}];shadowed={p['name'] for p in params}
                                 for param in params:
                                     pid=ident();local[param['name']]=(pid,'dynamic');arguments.append({'id':pid,'type':descriptor('dynamic')})
                                 captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
@@ -410,8 +415,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
                                     else: body.append({'op':'returnUnit'})
                                 definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic' if mode=='get' else 'unit'),'body':body})
-                                region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
-                            receiver=ident();fid=ident();local={'@this':(receiver,'jsobject')};arguments=[{'id':receiver,'type':descriptor('jsobject')}];body=[]
+                                region.append({'op':'jsObjectDefineReceiverAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured],'thisMode':this_mode} if receiver_dynamic else {'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]});continue
+                            receiver=ident();fid=ident();local={'@this':(receiver,'dynamic' if receiver_dynamic else 'jsobject')};arguments=[{'id':receiver,'type':descriptor('dynamic' if receiver_dynamic else 'jsobject')}];body=[]
                             shadowed={p.get('name') for p in params if p.get('type')=='Identifier'}
                             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and (mutable.get(name) is False or kind.startswith('cell:'))]
                             if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
@@ -437,7 +442,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                     body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}])
                                 accessor_returns='unit'
                             definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(accessor_returns),'body':body})
-                            region.append({'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
+                            region.append({'op':'jsObjectDefineReceiverAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured],'thisMode':this_mode} if receiver_dynamic else {'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
                         else:
                             raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
@@ -588,6 +593,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 return out,'bool'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression':
             callee=node['callee'];prop=callee.get('property',{})
+            if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Reflect' and unshadowed_builtin('Reflect',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('get','set'):
+                method=prop['name'];arguments=node.get('arguments',[])
+                if len(arguments)!=(3 if method=='get' else 4) or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript Reflect receiver arguments')
+                evaluated=[expression(arg,region,scope,depth+1) for arg in arguments];obj,ot=evaluated[0]
+                if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Reflect target')
+                key,kt=evaluated[1]
+                if kt in ('symbol','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect symbol key')
+                key=property_key_value(key,kt,region);receiver,rt=evaluated[-1];receiver=dynamic_value(receiver,rt,region);result=ident()
+                if method=='get': region.append({'op':'jsObjectGetReceiver','id':result,'object':obj,'key':key,'receiver':receiver});return result,'dynamic'
+                value,vt=evaluated[2];value=dynamic_value(value,vt,region);region.append({'op':'jsObjectSetReceiver','id':result,'object':obj,'key':key,'receiver':receiver,'value':value});return result,'bool'
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign'):
                 method=prop['name'];arguments=node.get('arguments',[])
                 if method=='assign':
@@ -732,7 +747,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         name=fn['id']['name'];fid,kinds,returns=signatures[name];scope={};mutable={};params=[]
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':{'kind':t}})
-        top=fn['body']['body'];allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
+        top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top;allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
         literal_bindings={};aliases={};dynamic_names=set();global_literal_ids=set();user_method_names=set();pending=[top]
         while pending:
             item=pending.pop()
