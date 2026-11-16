@@ -871,7 +871,6 @@ class Heap:
         obj['date_time']=timestamp
         return Float64(0x7ff8000000000000) if timestamp is None else Float64.from_float(float(timestamp))
     def js_date_enable_setters(self):
-        if self._js_date_prototype is not None and not self._js_date_setters_enabled: fail('UNSUPPORTED_FEATURE','Date realm already initialized without setters')
         self._js_date_setters_enabled=True
         return self.js_date_default_prototype()
     def js_date_constructor(self):

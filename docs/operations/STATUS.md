@@ -4568,3 +4568,5 @@ Lua source now generates an early Date constructor descriptor and retains constr
 R source now generates an early Date constructor descriptor and retains constructor identity during later realm linkage without recreating a deleted property. Only source generation was checked; R parsing, execution and deletion behavior remain unverified.
 
 C/C++ generated Date runtimes now explicitly reject UTC setter invocation when the setter implementation was not emitted, avoiding a silent NaN result for invalid dates. Generated C and C++ basic rejection smokes passed; AMD64 reuses this source but was not re-executed.
+
+Because all Date prototype setters are now installed at initial prototype creation, the former guard against enabling setters after prototype creation has been removed from P and generated targets. P, generated JavaScript and generated C/C++ basic smokes created a prototype, deleted a setter and linked the constructor later without restoring the deleted property. Other targets are source changes without equivalent runtime verification; C/C++ still explicitly reject calls if their setter runtime was not emitted.
