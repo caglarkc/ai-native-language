@@ -2361,3 +2361,5 @@ Generated C/C++ projects using the shared JavaScript runtime now offer process-l
 AMD64 project emission now declares the integer limit used by the C Symbol handle registry; a shared-JS project generated assembly. The assembly was not linked or run, and the C registry lifetime/concurrency limits apply.
 
 Generated Kotlin multi-entry project source now includes heap-owned Symbol/iterator Symbol and JavaScript object/property host APIs; dynamic globals validate Symbol ownership. Project source generation succeeded, but Kotlin compilation and execution were unavailable. Dynamic collection Symbol ABI, callbacks outside active graph, descriptors and remaining target host ABIs remain open.
+
+Generated C# multi-entry project source now includes heap-owned Symbol/iterator Symbol and JavaScript object/property host APIs; dynamic globals validate Symbol ownership. Project source generation succeeded, but C# compilation and execution were unavailable. Dynamic collection Symbol ABI, callbacks outside active graph, descriptors and remaining target host ABIs remain open.
