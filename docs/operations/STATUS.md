@@ -3486,3 +3486,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Supported JS callable setters can assign scalar values to captured dynamic CFG-local cells, boxing before storage; one setter/getter observation passed in P and generated JavaScript. Other targets and escaped closure lifetime remain unverified.
 
 - Confined JavaScript mutable CFG-local cells can hold JS object references or Symbol-tagged values through dynamic storage, retaining object identity; a JS object property write/read passed in P and generated JavaScript. A separate two-iteration for-of getter retained the first iteration's value in P and Node. Symbol cells, escaping callbacks, unsupported object forms and other target behavior remain unverified.
+
+- Supported JavaScript expression statements now evaluate discarded expressions, preserving property getter effects and exceptions. A getter changing a captured local was observed in P; a for-of continue/return with a finalizer getter produced the expected value in P and generated JavaScript. General expression forms and target/IteratorClose parity remain unverified.

@@ -1144,6 +1144,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         zero=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
                     if t!=scope[var][1]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                     scope[var]=(value,t)
+                elif k=='ExpressionStatement':
+                    # Evaluate even discarded values: property reads and calls
+                    # can invoke accessors or throw.
+                    expression(item['expression'],region,scope,depth+1)
                 elif k=='IfStatement':
                     condition,t=expression(item['test'],region,scope)
                     condition=truthy(condition,t,region)
