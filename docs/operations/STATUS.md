@@ -3015,3 +3015,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java and Go Reflect.apply length conversion now attempts modeled ordinary-object Symbol.toPrimitive and valueOf/toString in order, with receiver-preserving calls. Primitive numeric cases still pass the basic generated-project smoke; string-result conversion and function-object coercion remain unsupported, and object coercion itself has not been executed or comprehensively verified.
 
 - Java Reflect.apply now converts string lengths using ECMAScript whitespace and numeric literal forms; generated Java examples for a hexadecimal string and an ordinary-object length compiled and ran. Function-object coercion, remaining targets and comprehensive verification remain open.
+
+- Go Reflect.apply now converts string lengths using ECMAScript whitespace and numeric literal forms; generated Go examples for a hexadecimal string and an ordinary-object length ran. Function-object coercion, remaining targets and comprehensive verification remain open.
