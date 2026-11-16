@@ -589,6 +589,9 @@ class Heap:
                 self.js_object_define_data_descriptor(method_backing,Text.from_string('length'),DynamicValue(Type('i32'),1 if method=='call' else 2),False,False,True)
                 self.js_object_define_data_descriptor(method_backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(method)),False,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string(method),method_value,True,False,True)
+            method=JSBuiltinPlaceholder('Function.prototype.hasInstance',self._heap_id)
+            self._js_builtin_functions[method.name]=method
+            self.js_object_update_property_data_descriptor(backing,self.js_symbol_well_known('hasInstance'),DynamicValue(Type('jsfunction'),method),True,False,False,False)
             self._js_object(backing)['intrinsic']='Function'; self._js_function_prototype=value
         return self._js_function_prototype
     def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
@@ -649,6 +652,7 @@ class Heap:
             metadata={name:(label,0) for name,label in names.items()}
             metadata.update({'Date.prototype.'+name:('[Symbol.toPrimitive]' if name=='toPrimitive' else name,arity) for name,arity in DATE_METHOD_ARITY.items()})
             metadata.update({'global.Date.parse':('parse',1),'global.Date.UTC':('UTC',7),'global.Date.now':('now',0)})
+            metadata['Function.prototype.hasInstance']=('[Symbol.hasInstance]',1)
             metadata['global.Object.defineProperty']=('defineProperty',3)
             metadata['global.Object.getOwnPropertyDescriptor']=('getOwnPropertyDescriptor',2)
             metadata['global.Object.hasOwn']=('hasOwn',2)
@@ -786,6 +790,25 @@ class Heap:
         name=target.name
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
+        if name=='Function.prototype.hasInstance':
+            if receiver_kind!='jsfunction': return DynamicValue(Type('bool'),False)
+            argument=args[0] if args else DynamicValue(Type('jsundefined'),None)
+            argument_kind,_=self._js_value(argument)
+            if argument_kind not in ('jsobject','jsfunction'): return DynamicValue(Type('bool'),False)
+            constructor=self._js_function_own_backing(receiver)
+            prototype=self.js_object_get_receiver(constructor,Text.from_string('prototype'),receiver)
+            prototype_kind,prototype_value=self._js_value(prototype)
+            if prototype_kind=='jsfunction': prototype_value=self._js_function_own_backing(prototype)
+            elif prototype_kind!='jsobject': raise VMThrow('javascript.TypeError')
+            current=self._js_function_own_backing(argument) if argument_kind=='jsfunction' else argument.value
+            seen=set()
+            while True:
+                current=self._js_object(current)['prototype']
+                if current is None: return DynamicValue(Type('bool'),False)
+                if current==prototype_value: return DynamicValue(Type('bool'),True)
+                if current in seen: fail('INVALID_PROGRAM','JavaScript prototype cycle')
+                seen.add(current)
+
         if name=='Date.prototype.toPrimitive':
             if receiver_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             hint=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(hint)
@@ -1838,10 +1861,7 @@ class Heap:
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
         if obj.get('intrinsic')=='Date': return
-        if obj.get('intrinsic')=='Function':
-            has_instance=self._js_well_known_symbols.get('hasInstance')
-            if has_instance is not None and has_instance.value==symbol: fail('UNSUPPORTED_FEATURE','Function.prototype Symbol.hasInstance')
-            return
+        if obj.get('intrinsic')=='Function': return
         if obj.get('intrinsic') is not None:
             known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
