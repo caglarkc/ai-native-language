@@ -34,7 +34,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','JavaScript script syntax')
     try: tree=json.loads(result.stdout)
     except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
-    error_intrinsics=('Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String','JSON','Map','Set','Number','Boolean','BigInt','RegExp','parseInt','parseFloat');used_errors=set()
+    error_intrinsics=('Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String','JSON','Map','Set','Number','Boolean','BigInt','RegExp','Math','parseInt','parseFloat');used_errors=set()
     pending_date=[tree];date_used=False
     while pending_date:
         item=pending_date.pop()
@@ -136,7 +136,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol'):
                 prop=x.get('property',{});symbol_iterator=x['object']['name']=='Symbol' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name') in ('iterator',*JS_WELL_KNOWN_SYMBOL_NAMES)
-                object_set_prototype=x['object']['name']=='Object' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name')=='setPrototypeOf'
+                object_set_prototype=x['object']['name']=='Object' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name') in ('setPrototypeOf','is')
                 if not symbol_iterator and not object_set_prototype: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='Reflect':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
@@ -209,7 +209,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         pending.extend(value for key,value in item.items() if key!='object');continue
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol'):
                         prop=item.get('property',{})
-                        if not (item['object']['name']=='Object' and not item.get('computed') and prop.get('type')=='Identifier' and prop.get('name')=='setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
+                        if not (item['object']['name']=='Object' and not item.get('computed') and prop.get('type')=='Identifier' and prop.get('name') in ('setPrototypeOf','is')): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Reflect':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if key not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply','construct','getOwnPropertyDescriptor','ownKeys'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')

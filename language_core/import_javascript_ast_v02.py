@@ -1110,6 +1110,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             binding_names=[name for group in param_bindings for name in group]+([rest_name] if rest_name is not None else [])
             if node.get('async') or node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
+            default_parameter_captures={}
             for i,default in enumerate(defaults):
                 if default is None: continue
                 pending_default=[default]
@@ -1126,7 +1127,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if not isinstance(element,dict): continue
                             if element.get('type')=='Identifier':
                                 name=element.get('name');binding=scope.get(name)
-                                if name in binding_names or binding is None or mutable.get(name,False) or binding[1].startswith(('cell:','param:')): fail('UNSUPPORTED_FEATURE','mutable or parameter capture in JavaScript default function')
+                                earlier={bound for group in param_bindings[:i] for bound in group}
+                                if name in earlier:
+                                    pending_writes=[node.get('body'),raw_parameters]
+                                    while pending_writes:
+                                        candidate=pending_writes.pop()
+                                        if isinstance(candidate,list): pending_writes.extend(candidate);continue
+                                        if not isinstance(candidate,dict): continue
+                                        target=candidate.get('left') if candidate.get('type')=='AssignmentExpression' else candidate.get('argument') if candidate.get('type')=='UpdateExpression' else None
+                                        if isinstance(target,dict) and target.get('type')=='Identifier' and target.get('name')==name: fail('UNSUPPORTED_FEATURE','mutable parameter captured by JavaScript default function')
+                                        pending_writes.extend(candidate.values())
+                                    default_parameter_captures.setdefault(i,set()).add(name)
+                                elif name in binding_names or binding is None or binding[1].startswith('param:') or mutable.get(name,False) and not binding[1].startswith('cell:') or binding[1] in ('cell:tdz-let','cell:tdz-const'): fail('UNSUPPORTED_FEATURE','unresolved capture in JavaScript default function')
                             if element.get('type') in ('ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','capturing JavaScript parameter default function')
                             check.extend(element.values())
                         continue
@@ -1253,7 +1265,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
                         if default.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(default))
                         default_value=dict(default,_inferredName=param['name']) if default.get('type')=='ArrowFunctionExpression' else default
-                        value,kind=expression(default_value,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
+                        temporary_mutability={name:mutable.get(name) for name in default_parameter_captures.get(position,())}
+                        try:
+                            for name in temporary_mutability: mutable[name]=False
+                            value,kind=expression(default_value,default_body,default_scope,depth+1)
+                        finally:
+                            for name,prior in temporary_mutability.items():
+                                if prior is None: mutable.pop(name,None)
+                                else: mutable[name]=prior
+                        value=dynamic_value(value,kind,default_body)
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                         blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
                     if fields is not None:

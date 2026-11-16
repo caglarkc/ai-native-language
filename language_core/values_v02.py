@@ -335,7 +335,7 @@ class Heap:
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
-        self._js_bigint_limit=4096;self._js_regexp_prototype=None
+        self._js_bigint_limit=4096;self._js_regexp_prototype=None;self._js_math_object=None
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
@@ -599,7 +599,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Math.abs','Math.floor','Math.ceil','Math.trunc','Math.sign','Math.min','Math.max','Math.imul','Math.clz32', 'RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+(name[7:] if name in ('Number.parseInt','Number.parseFloat') else name)
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -908,6 +908,7 @@ class Heap:
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
             metadata['global.BigInt.asIntN']=('asIntN',2);metadata['global.BigInt.asUintN']=('asUintN',2);metadata['BigInt#valueOf']=('valueOf',0);metadata['BigInt#toString']=('toString',1)
             metadata.update({'RegExp.prototype.symbol.'+name:('[Symbol.'+name+']',2 if name in ('replace','split') else 1) for name in ('match','search','replace','split')})
+            metadata.update({'global.Math.'+method:(method,2 if method in ('atan2','hypot','imul','min','max','pow') else 0 if method=='random' else 1) for method in self._JS_MATH_METHODS})
             metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
@@ -1131,6 +1132,7 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name.startswith('global.Math.'): return self.js_math_call(name[12:],args)
         if name=='global.RegExp': return self.js_regexp_construct(args,function)
         if name=='RegExp.species': return receiver
         if name.startswith('RegExp.prototype.'): return self.js_regexp_call(name,receiver,args)
@@ -3412,6 +3414,47 @@ class Heap:
         self.js_object_define_data(root,Text(()),value)
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
+
+    _JS_MATH_METHODS=('abs','acos','acosh','asin','asinh','atan','atanh','atan2','ceil','cbrt','expm1','clz32','cos','cosh','exp','floor','fround','hypot','imul','log','log1p','log2','log10','max','min','pow','random','round','sign','sin','sinh','sqrt','tan','tanh','trunc','f16round')
+    _JS_MATH_CONSTANTS=(('E',2.718281828459045),('LN10',2.302585092994046),('LN2',0.6931471805599453),('LOG10E',0.4342944819032518),('LOG2E',1.4426950408889634),('PI',3.141592653589793),('SQRT1_2',0.7071067811865476),('SQRT2',1.4142135623730951))
+    def js_math_object(self):
+        if self._js_math_object is not None: return self._js_math_object
+        ref=self.js_object_new();value=DynamicValue(Type('jsobject'),ref);self._js_math_object=value
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        for name in self._JS_MATH_METHODS[:-1]:
+            builtin=JSBuiltinPlaceholder('global.Math.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        for name,number in self._JS_MATH_CONSTANTS:
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('f64'),Float64.from_float(number)),False,False,False)
+        name='f16round';builtin=JSBuiltinPlaceholder('global.Math.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+        self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Math')),True,False,False,True)
+        return value
+
+    def js_math_call(self,name,args):
+        if name not in ('abs','floor','ceil','trunc','sign','min','max','imul','clz32'): fail('UNSUPPORTED_FEATURE','JavaScript Math method')
+        undefined=DynamicValue(Type('jsundefined'),None)
+        if name in ('min','max'):
+            result=math.inf if name=='min' else -math.inf;is_nan=False
+            for arg in args:
+                number=self.js_to_number(arg).to_float()
+                if math.isnan(number): is_nan=True
+                elif number<result if name=='min' else number>result: result=number
+                elif number==0 and result==0:
+                    if name=='min' and math.copysign(1,number)<0 or name=='max' and math.copysign(1,number)>0: result=number
+            return DynamicValue(Type('f64'),Float64.from_float(float('nan') if is_nan else result))
+        value=self.js_to_number(args[0] if args else undefined);number=value.to_float()
+        if name=='imul':
+            first=js_to_int32(value);second=js_to_int32(self.js_to_number(args[1] if len(args)>1 else undefined));product=(first*second)&0xffffffff
+            return DynamicValue(Type('i32'),product-(1<<32) if product>=1<<31 else product)
+        if name=='clz32':
+            integer=js_to_int32(value)&0xffffffff;return DynamicValue(Type('i32'),32-integer.bit_length())
+        if name=='abs': number=abs(number)
+        elif name=='sign': number=number if math.isnan(number) or number==0 else math.copysign(1.0,number)
+        elif math.isfinite(number) and number!=0:
+            rounded=math.floor(number) if name=='floor' else math.ceil(number) if name=='ceil' else math.trunc(number)
+            number=math.copysign(0.0,number) if rounded==0 else float(rounded)
+        return DynamicValue(Type('f64'),Float64.from_float(number))
 
     def js_regexp_prototype(self):
         if self._js_regexp_prototype is not None: return self._js_regexp_prototype
