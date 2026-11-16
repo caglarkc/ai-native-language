@@ -779,7 +779,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             base,kind=object_global(*expression(callee['object'],region,scope,depth+1),callee['object'],region,scope)
             if kind=='dynamic':
                 if callee.get('computed') and iterator_symbol(prop,scope): fail('UNSUPPORTED_FEATURE','dynamic symbol method lookup')
-                key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsPrimitiveGet','id':function,'value':base,'key':key})
+                key=js_property_key(callee,region,scope,depth+1);function=ident();region.append({'op':'jsPrimitiveGetReceiver','id':function,'value':base,'key':key})
                 arguments=node.get('arguments',[])
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript dynamic call arguments')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
