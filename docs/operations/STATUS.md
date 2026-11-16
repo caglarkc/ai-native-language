@@ -4190,3 +4190,5 @@ Dart now emits numeric UTC setters with BigInt calendar intermediates and explic
 Kotlin source generation now supports the numeric UTC setter primitive with exact BigInteger calendar intermediates. No Kotlin compiler is available; tree-sitter reported pre-existing errors elsewhere in the full generated source, with no error at the newly generated setter line. Compilation, execution and source-level method behavior remain unverified.
 
 C# source generation now supports numeric UTC setters using BigInteger intermediate calendar calculations. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime was available for verification.
+
+Swift source generation now includes numeric UTC setter slot updates using BigInt and direct binary64 decomposition for exact integer arguments. Generated Swift passed syntax parsing; full typechecking and runtime execution were not available because the required BigInt module is absent locally. Semantics beyond this check remain unverified.
