@@ -4238,3 +4238,5 @@ Lua now generates the experimental dynamic Date setter bootstrap and call dispat
 R now generates the experimental dynamic Date setter bootstrap and dispatch. No R parser or runtime is available locally; generated source, GMP conversion, callbacks and shared-context behavior are unverified beyond source generation.
 
 Rust now generates the experimental dynamic Date setter bootstrap and dispatch. The Date slot snapshot is copied before coercion and the heap borrow is released before callback invocation. Tree-sitter syntax parsing passed, but rustc is unavailable, so borrow/type checking, callback execution and shared-context behavior remain unverified.
+
+C/C++/AMD64 now generate dynamic Date setter bootstrap and dispatch through C, with GMP for exact setter arithmetic. Generated C and C++ compiled and executed focused custom override and Date-mutating `valueOf` cases; the captured timestamp was preserved. AMD64 assembly generated but was not executed. Build/link dependencies and general shared-realm conformance remain open.
