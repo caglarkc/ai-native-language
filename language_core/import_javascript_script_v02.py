@@ -108,7 +108,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         if isinstance(x,dict):
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='globalThis':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
+                if not isinstance(name,str) or name not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='Identifier' and x.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript script mutable intrinsic binding')
@@ -145,7 +145,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         if kind=='CallExpression':
                             callee=item.get('callee',{})
                             if callee.get('type')=='Identifier' and callee.get('name') in function_nodes: stack.append(callee['name'])
-                            elif callee.get('type')!='Identifier' or callee.get('name') not in ('Symbol',): fail('UNSUPPORTED_FEATURE','JavaScript script initializer dynamic call')
+                            elif callee.get('type')!='Identifier' or callee.get('name') not in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript script initializer dynamic call')
                         pending.extend(item.values())
                     elif isinstance(item,list): pending.extend(item)
         for step_kind,step in steps:
@@ -169,7 +169,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         if callee['name'] in function_nodes: check_static_call(callee['name'])
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                        if not isinstance(key,str) or key not in names | set(fn_names) | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
+                        if not isinstance(key,str) or key not in names | set(fn_names) | {'undefined','NaN','Infinity','Object','Symbol'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol','Reflect'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
                     if item.get('type')=='Identifier' and item.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript script initializer mutable intrinsic binding')
