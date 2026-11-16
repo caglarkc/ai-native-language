@@ -291,7 +291,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
             elif kind=='jsIntrinsicCallable':
                 record(op,('op','id','name'))
-                if op['name'] not in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+                if op['name'] not in ('Object','Symbol','Reflect.get','Reflect.set'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
