@@ -9,7 +9,7 @@ from .values_v02 import Type
 
 def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
-    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','R sealed dynamic options')
+    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None): fail('INVALID_FORMAT','R sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -38,27 +38,18 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         while pending:
             item=pending.pop()
             if isinstance(item,dict):
-                if isinstance(item.get('op'),str) and (item['op'].startswith('js') or item['op']=='effectCall'): fail('UNSUPPORTED_FEATURE','R sealed dynamic profile excludes JavaScript and effects')
+                if isinstance(item.get('op'),str) and item['op'].startswith('js'): fail('UNSUPPORTED_FEATURE','R sealed dynamic profile excludes JavaScript and effects')
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','R address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','R array input ABI')
-    def _walk_dicts(root):
-        pending=[root]
-        while pending:
-            item=pending.pop()
-            if isinstance(item,dict):
-                yield item
-                pending.extend(item.values())
-            elif isinstance(item,list): pending.extend(item)
     functions={op['id']:op for op in instructions if op['op']=='function'}
     if global_manifest is not None:
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-        if effect_manifest is not None and any(item.get('op','').startswith('js') for item in _walk_dicts(instructions)): fail('UNSUPPORTED_FEATURE','R shared JavaScript effect callback context')
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '.v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind

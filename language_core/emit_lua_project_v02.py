@@ -20,7 +20,6 @@ def emit_lua_project(collection):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
-    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','Lua sealed slice project effects')
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Lua effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
@@ -57,7 +56,7 @@ def emit_lua_project(collection):
             node=stack.pop()
             if isinstance(node,dict):
                 op=node.get('op')
-                if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','Lua sealed slice project does not expose effects or JavaScript')
+                if isinstance(op,str) and op.startswith('js'): fail('UNSUPPORTED_FEATURE','Lua sealed slice project does not expose JavaScript')
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         first=next(iter(names.values())).removeprefix('run_');entry='_entry_'+first
@@ -93,13 +92,15 @@ def emit_lua_project(collection):
           'local function _sealed_replace(token,name,values,nil_slice) local p=_sealed_state(token); if type(values)~="table" or type(nil_slice)~="boolean" or #values>1000000 or nil_slice and #values~=0 then error("invalid slice") end; local copy={}; local n=0; for k,v in pairs(values) do if math.type(k)~="integer" or k<1 or k>#values or type(v)~="string" then error("invalid slice") end; copy[k]=v; n=n+1 end; if n~=#values then error("invalid slice") end; p:write_internal(name,{kind=nil_slice and "goUnsignedSliceNil" or "goUnsignedSliceLiteral",values=copy}) end']
         exports=['newInitializedProject=_sealed_new','closeProject=_sealed_close','dynamicValue=_sealed_dynamic_value','dynamicCollection=_sealed_dynamic_collection','dynamicReference=_sealed_dynamic_reference','dynamicCollectionHandle=_sealed_dynamic_collection_handle','dynamicReferenceHandle=_sealed_dynamic_reference_handle','dynamicTag=_sealed_dynamic_tag','dynamicRead=_sealed_dynamic_read','newDictionary=_sealed_new_dict','dictionaryRead=_sealed_dict_read','dictionaryWrite=_sealed_dict_write','dictionaryDelete=_sealed_dict_delete','newArray=_sealed_new_array','arrayRead=_sealed_array_read','arrayWrite=_sealed_array_write','unsignedSliceHandle=_sealed_slice_handle','unsignedSliceRead=_sealed_read','unsignedSliceWrite=_sealed_write','unsignedSliceReplace=_sealed_replace']
         for key,public in names.items():
-            suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix
-            refs=' '.join('args['+str(i+1)+']=_sealed_resolve_handle(args[args.n],args['+str(i+1)+'],"'+t.nominal+'");' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
-            refs+=' '.join('args['+str(i+1)+']={owner=args[args.n].heap,value=_sealed_array_handle(args[args.n],args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='array')
-            refs+=' '.join('args['+str(i+1)+']={owner=args[args.n].heap,value=_sealed_dict_handle(args[args.n],args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='dict')
-            refs+=' '.join('args['+str(i+1)+']=_sealed_dynamic_resolve(args[args.n],args['+str(i+1)+']);' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
-            exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1)+' then error("invalid input count") end; args[args.n]=_sealed_state(args[args.n]); '+refs+' local ok,r=pcall('+target+'.run,table.unpack(args,1,args.n)); if not ok then error("PROJECT_EXECUTION_ERROR",0) end; local exception=_sealed_exception(r.value); local value=exception; if not value then if type(r.value)=="table" and rawget(r.value,"tag")~=nil then value=_sealed_dynamic_store(args[args.n],r.value) else value='+target+'.publicValue(r.value) end end; return {kind=r.kind,value=value,events=_sealed_events(r.events)} end')
-        return {'source':'local _sealed_shared_bint=require("bint")(32768)\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
+            suffix=public.removeprefix('run_');count=len(input_types[key]);target='_entry_'+suffix; state_index='args['+str(count+1)+']'; extra=3 if effect_manifest is not None else 0
+            refs=' '.join('args['+str(i+1)+']=_sealed_resolve_handle('+state_index+',args['+str(i+1)+'],"'+t.nominal+'");' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
+            refs+=' '.join('args['+str(i+1)+']={owner='+state_index+'.heap,value=_sealed_array_handle('+state_index+',args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='array')
+            refs+=' '.join('args['+str(i+1)+']={owner='+state_index+'.heap,value=_sealed_dict_handle('+state_index+',args['+str(i+1)+'],"'+t.element.kind+'")};' for i,t in enumerate(input_specs[key]) if t.kind=='dict')
+            refs+=' '.join('args['+str(i+1)+']=_sealed_dynamic_resolve('+state_index+',args['+str(i+1)+']);' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
+            exports.append(public+'=function(...) local args=table.pack(...); if args.n~='+str(count+1+extra)+' then error("invalid input count") end; '+state_index+'=_sealed_state('+state_index+'); '+refs+' local ok,r=pcall('+target+'.run,table.unpack(args,1,args.n)); if not ok then error("PROJECT_EXECUTION_ERROR",0) end; local exception=_sealed_exception(r.value); local value=exception; if not value then if type(r.value)=="table" and rawget(r.value,"tag")~=nil then value=_sealed_dynamic_store('+state_index+',r.value) else value='+target+'.publicValue(r.value) end end; return {kind=r.kind,value=value,events=_sealed_events(r.events)} end')
+        result={'source':'local _sealed_shared_bint=require("bint")(32768)\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(exports)+'}\n','public':names,'status':'unverified'}
+        if effect_manifest is not None: result['effectManifest']=effect_manifest
+        return result
     def lua(value): return 'string.char('+', '.join(str(x) for x in value.encode('utf-8'))+')'
     classes={};class_mro={}
     for module in collection['modules']:

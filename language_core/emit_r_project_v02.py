@@ -20,7 +20,6 @@ def emit_r_project(collection):
     from .effects_v02 import project_effect_manifests
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
-    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','R sealed slice project effects')
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','R effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
@@ -51,7 +50,7 @@ def emit_r_project(collection):
             node=stack.pop()
             if isinstance(node,dict):
                 op=node.get('op')
-                if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','R sealed slice project does not expose effects or JavaScript')
+                if isinstance(op,str) and op.startswith('js'): fail('UNSUPPORTED_FEATURE','R sealed slice project does not expose JavaScript')
                 stack.extend(node.values())
             elif isinstance(node,list): stack.extend(node)
         first=next(iter(names.values()));entry='.entry_'+first.removeprefix('run_')
@@ -97,15 +96,17 @@ def emit_r_project(collection):
           '  .sealed_dynamic_reference_handle <- function(token,handle,nominal) { p <- .sealed_state(token); d <- .sealed_dynamic_resolve(p,handle); tags <- setNames(c('+reftags+'),c('+refkeys+')); widths <- setNames(c('+widths+'),c('+refkeys+')); if(!identical(d$tag,tags[[nominal]]) || length(.sealed_handles)>=1000000L) stop("invalid dynamic reference"); '+entry+'$claimSlice(p$heap,d$value,nominal,widths[[nominal]]); h <- new.env(parent=emptyenv()); .sealed_handles[[length(.sealed_handles)+1L]] <<- list(token=h,state=p,object=d$value,kind="slice"); h }'])
         fields=['dynamicValue=.sealed_dynamic_value','dynamicCollection=.sealed_dynamic_collection','dynamicReference=.sealed_dynamic_reference','dynamicTag=.sealed_dynamic_tag','dynamicRead=.sealed_dynamic_read','dynamicCollectionHandle=.sealed_dynamic_collection_handle','dynamicReferenceHandle=.sealed_dynamic_reference_handle','newInitializedProject=.sealed_new','closeProject=.sealed_close','newDictionary=.sealed_new_dict','dictionaryRead=.sealed_dict_read','dictionaryWrite=.sealed_dict_write','dictionaryDelete=.sealed_dict_delete','newArray=.sealed_new_array','arrayRead=.sealed_array_read','arrayWrite=.sealed_array_write','unsignedSliceHandle=.sealed_slice_handle','unsignedSliceRead=.sealed_read','unsignedSliceWrite=.sealed_write','unsignedSliceReplace=.sealed_replace']
         for key,public in names.items():
-            count=len(input_types[key]);entry='.entry_'+public.removeprefix('run_');local='.sealed_run_'+public.removeprefix('run_')
+            count=len(input_types[key]);extra=3 if effect_manifest is not None else 0;entry='.entry_'+public.removeprefix('run_');local='.sealed_run_'+public.removeprefix('run_')
             converts='; '.join('if(!is.character(args[['+str(i+1)+'L]]) || length(args[['+str(i+1)+'L]])!=1L) stop("invalid numeric input"); args[['+str(i+1)+'L]] <- gmp::as.bigz(args[['+str(i+1)+'L]])' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
             refs='; '.join('args[['+str(i+1)+'L]] <- .sealed_resolve_handle(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]],"'+t.nominal+'")' for i,t in enumerate(input_specs[key]) if t.kind=='ref')
             refs+=(';' if refs and any(t.kind=='array' for t in input_specs[key]) else '')+'; '.join('args[['+str(i+1)+'L]] <- list(owner=args[['+str(count+1)+'L]]$heap,value=.sealed_array(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]],"'+t.element.kind+'"))' for i,t in enumerate(input_specs[key]) if t.kind=='array')
             refs+=(';' if refs and any(t.kind=='dict' for t in input_specs[key]) else '')+'; '.join('args[['+str(i+1)+'L]] <- list(owner=args[['+str(count+1)+'L]]$heap,value=.sealed_dict(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]],"'+t.element.kind+'"))' for i,t in enumerate(input_specs[key]) if t.kind=='dict')
             refs+=(';' if refs and any(t.kind=='dynamic' for t in input_specs[key]) else '')+'; '.join('args[['+str(i+1)+'L]] <- .sealed_dynamic_resolve(args[['+str(count+1)+'L]],args[['+str(i+1)+'L]])' for i,t in enumerate(input_specs[key]) if t.kind=='dynamic')
-            api.append('  '+local+' <- function(...) { args <- list(...); if(length(args)!='+str(count+1)+'L) stop("invalid input count"); args[['+str(count+1)+'L]] <- .sealed_state(args[['+str(count+1)+'L]]); '+converts+(';' if converts else '')+refs+(';' if refs else '')+' result <- tryCatch(do.call('+entry+'$run,args),error=function(e) stop("PROJECT_EXECUTION_ERROR")); list(kind=result$kind,value=if(is.list(result$value) && !is.null(result$value$tag)) .sealed_dynamic_store(args[['+str(count+1)+'L]],result$value) else .sealed_public(result$value),events=.sealed_events(result$events)) }')
+            api.append('  '+local+' <- function(...) { args <- list(...); if(length(args)!='+str(count+1+extra)+'L) stop("invalid input count"); args[['+str(count+1)+'L]] <- .sealed_state(args[['+str(count+1)+'L]]); '+converts+(';' if converts else '')+refs+(';' if refs else '')+' result <- tryCatch(do.call('+entry+'$run,args),error=function(e) stop("PROJECT_EXECUTION_ERROR")); list(kind=result$kind,value=if(is.list(result$value) && !is.null(result$value$tag)) .sealed_dynamic_store(args[['+str(count+1)+'L]],result$value) else .sealed_public(result$value),events=.sealed_events(result$events)) }')
             fields.append(public+'='+local)
-        return {'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
+        result={'source':'local({\n'+'\n'.join(parts)+'\n'+'\n'.join(api)+'\n  list('+', '.join(fields)+')\n})\n','public':names,'status':'unverified'}
+        if effect_manifest is not None: result['effectManifest']=effect_manifest
+        return result
     def r(value): return 'rawToChar(as.raw(c('+', '.join(str(x) for x in value.encode('utf-8'))+')))'
     classes={};class_mro={}
     for module in collection['modules']:

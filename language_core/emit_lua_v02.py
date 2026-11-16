@@ -10,7 +10,7 @@ from .values_v02 import Type
 
 def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
-    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','Lua sealed dynamic options')
+    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None): fail('INVALID_FORMAT','Lua sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -56,10 +56,12 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-        if effect_manifest is not None and has_js: fail('UNSUPPORTED_FEATURE','Lua shared JavaScript effect callback context')
     inputs=[op for op in instructions if op['op']=='input']
     def v(key): return '_v'+key
     def dict_kind(t): return repr(t) if t.kind=='ref' else t.kind
+    def callback_call(fid,args):
+        target='_f'+fid if global_manifest is None else '_heap.callback_dispatch['+text(fid)+']'
+        return target+'('+args+')'
     def text(value): return '"'+''.join('\\%03d'%x for x in value.encode('utf-8'))+'"'
     def contains_return(region):
         for op in region:
@@ -152,7 +154,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                     name='_functionCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                 args=', '.join(['_receiver']+['_args['+str(i+1)+']' for i in range(op['arity'])]+names)
                 data=op['name'].encode('utf-16-le','surrogatepass') if k=='jsFunctionNewObject' else b'';units=[data[i]|data[i+1]<<8 for i in range(0,len(data),2)]
-                t=Type('dynamic');expr='_heap:'+('js_function_new_object' if k=='jsFunctionNewObject' else 'js_function_new')+'('+str(op['arity'])+', function(_receiver,_args) '+check+'return _f'+op['callee']+'('+args+') end, '+str(len(names))+(', '+text(op['thisMode']) if k!='jsFunctionNew' else '')+(', {'+','.join(map(str,units))+'}, '+str(op['constructible']).lower() if k=='jsFunctionNewObject' else '')+')'
+                t=Type('dynamic');expr='_heap:'+('js_function_new_object' if k=='jsFunctionNewObject' else 'js_function_new')+'('+str(op['arity'])+', function(_receiver,_args) '+check+'return '+callback_call(op['callee'],args)+' end, '+str(len(names))+(', '+text(op['thisMode']) if k!='jsFunctionNew' else '')+(', {'+','.join(map(str,units))+'}, '+str(op['constructible']).lower() if k=='jsFunctionNewObject' else '')+')'
             elif k in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete'):
                 t=Type('dynamic' if k=='jsFunctionOwnGet' else 'bool');expr='_heap:'+{'jsFunctionOwnGet':'js_function_own_get','jsFunctionOwnHas':'js_function_own_has','jsFunctionOwnDelete':'js_function_own_delete'}[k]+'('+v(op['function'])+', '+v(op['key'])+')'
             elif k=='jsFunctionOwnSet': t=Type('bool');expr='_heap:js_function_own_set('+v(op['function'])+', '+v(op['key'])+', '+v(op['value'])+')'
@@ -222,7 +224,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                     for index,key in enumerate(spec['captures']):
                         name='_accessorCapture'+str(sequence)+'_'+str(index);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                     args=['_receiver']+(['_value'] if mode=='setter' else [])
-                    cb='function('+', '.join(args)+') '+check+'return _f'+spec['callee']+'('+', '.join(args+names)+') end'
+                    cb='function('+', '.join(args)+') '+check+'return '+callback_call(spec['callee'],', '.join(args+names))+' end'
                     callbacks.append('{callback='+cb+',captures='+str(len(names))+',this_mode='+text(spec['thisMode'])+'}')
                 flags=['nil' if op[x] is None else str(op[x]).lower() for x in ('enumerable','configurable')]
                 out.append(indent+'_heap:js_object_update_accessor_descriptor('+v(op['object'])+', '+v(op['key'])+', '+', '.join(callbacks+flags)+')');continue
@@ -232,7 +234,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                 args=['_receiver']+(['_value'] if op['mode']=='set' else [])
-                callback='function('+', '.join(args)+') '+check+'return _f'+op['callee']+'('+', '.join(args+names)+') end'
+                callback='function('+', '.join(args)+') '+check+'return '+callback_call(op['callee'],', '.join(args+names))+' end'
                 out.append(indent+'_heap:'+('js_object_define_receiver_property_accessor' if k=='jsObjectDefineReceiverPropertyAccessor' else 'js_object_define_receiver_accessor')+'('+v(op['object'])+', '+v(op['key'])+', '+text(op['mode'])+', '+callback+', '+str(len(names))+', '+text(op['thisMode'])+')');continue
             elif k=='jsObjectDefineForwardAccessor': out.append(indent+'_heap:js_object_define_forward_accessor('+v(op['object'])+', '+v(op['key'])+', '+text(op['mode'])+', '+v(op['field'])+')');continue
             elif k in ('jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsObjectDefineCallableSymbolAccessor','jsObjectDefineCallablePropertyAccessor'):
@@ -241,7 +243,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 for i,key in enumerate(op['captures']):
                     name='_accessorCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
                 args=['_receiver']+(['_value'] if op['mode']=='set' else []);call=args+names
-                callback='function('+', '.join(args)+') '+check+'return _f'+op['callee']+'('+', '.join(call)+') end'
+                callback='function('+', '.join(args)+') '+check+'return '+callback_call(op['callee'],', '.join(call))+' end'
                 method={'jsObjectDefineCallableIteratorAccessor':'js_object_define_callable_iterator_accessor','jsObjectDefineCallableAccessor':'js_object_define_callable_accessor','jsObjectDefineCallableSymbolAccessor':'js_object_define_callable_symbol_accessor','jsObjectDefineCallablePropertyAccessor':'js_object_define_callable_property_accessor'}[k];key='' if k=='jsObjectDefineCallableIteratorAccessor' else v(op['key'])+', ';out.append(indent+'_heap:'+method+'('+v(op['object'])+', '+key+text(op['mode'])+', '+callback+', '+str(len(names))+')');continue
             elif k=='jsObjectSetPrototype': out.append(indent+'_heap:js_set_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
             elif k=='jsObjectSetLiteralPrototype': out.append(indent+'_heap:js_set_literal_prototype('+v(op['object'])+', '+v(op['prototype'])+')');continue
@@ -250,7 +252,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 sequence+=1;names=[]
                 for i,key in enumerate(op['captures']):
                     name='_iteratorCapture'+str(sequence)+'_'+str(i);out.append(indent+'local '+name+' = '+v(key));names.append(name)
-                args=', '.join(['_receiver']+names);callback=lambda fid:'function(_receiver) '+check+'return _f'+fid+'('+args+') end';close='nil' if op['closeFunction'] is None else callback(op['closeFunction']);t=Type('jsiterator');expr='_heap:js_user_iterator_new('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', '+str(len(names))+')'
+                args=', '.join(['_receiver']+names);callback=lambda fid:'function(_receiver) '+check+'return '+callback_call(fid,args)+' end';close='nil' if op['closeFunction'] is None else callback(op['closeFunction']);t=Type('jsiterator');expr='_heap:js_user_iterator_new('+v(op['receiver'])+', '+callback(op['nextFunction'])+', '+close+', '+str(len(names))+')'
             elif k=='jsObjectOwnStringKeys': t=Type('jsiterator');expr='_heap:js_object_own_string_keys('+v(op['object'])+')'
             elif k in ('jsObjectKeys','jsObjectSymbolKeys'): t=Type('jsiterator');expr='_heap:'+('js_object_keys' if k=='jsObjectKeys' else 'js_object_symbol_keys')+'('+v(op['object'])+')'
             elif k in ('jsIteratorNext','jsIteratorDone'): t=Type('dynamic' if k=='jsIteratorNext' else 'bool');expr='_heap:'+('js_iterator_next' if k=='jsIteratorNext' else 'js_iterator_done')+'('+v(op['iterator'])+')'
@@ -624,9 +626,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         else: lines.append('    return nil')
         lines.append('  end')
     lines.append('  local function _execute()');lines.extend(lower(instructions,{},'    ',top=True));lines.append('    return nil');lines.append('  end')
-    if global_manifest is not None: lines.append('  local previousGraph=_heap.callback_graph; _heap.callback_graph='+text(graph_id))
+    if global_manifest is not None:
+        dispatch=', '.join('['+text(fid)+']=_f'+fid for fid in functions)
+        lines.append('  local previousGraph,previousDispatch=_heap.callback_graph,_heap.callback_dispatch; _heap.callback_graph='+text(graph_id)+'; _heap.callback_dispatch={'+dispatch+'}')
     lines.append('  local ok,value=pcall(_execute)')
-    if global_manifest is not None: lines.append('  _heap.callback_graph=previousGraph')
+    if global_manifest is not None: lines.append('  _heap.callback_graph=previousGraph; _heap.callback_dispatch=previousDispatch')
     if has_cfg_jump: lines.append('  if not ok and type(value)=="table" and value.tag==_returnTag then ok=true; value=value.value end')
     lines.extend([ ('  if ok then if _heap.objects[value] or _heap.dictionaries[value] or _heap.arrays[value] or _heap:address_known(value) then value={owner=_heap,value=value} end; return {kind="return",value=value,events=_heap.events} end' if global_manifest is not None else '  if ok then return {kind="return",value=value,events=_heap.events} end'), '  if type(value)=="table" and value.kind then return {kind="throw",value=value.payload or value.kind,events=_heap.events} end', '  error(value,0)', 'end', ('return {run=run,newDynamic=dynamicPrimitive}' if global_manifest is None else 'return {run=run}')])
     if global_manifest is not None:
