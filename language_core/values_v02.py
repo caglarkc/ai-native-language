@@ -714,8 +714,7 @@ class Heap:
             obj['intrinsic']='Array';self._js_array_prototype=ref
         return self._js_array_prototype
     def js_array_new(self):
-        # The public array operation is withheld until all property paths dispatch
-        # through the exotic descriptor algorithm and the Array prototype exists.
+        # Array prototype members outside the modeled subset reject explicitly.
         ref=self.js_object_new(); obj=self._js_object(ref)
         self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_array_default_prototype()))
         self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
