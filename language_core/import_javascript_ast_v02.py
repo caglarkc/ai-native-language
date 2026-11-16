@@ -478,10 +478,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if not isinstance(part,dict): continue
                             if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
                             pending_field.extend(part.values())
-                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method'): fail('UNSUPPORTED_FEATURE','nested JavaScript object parameter')
-                    name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','nested JavaScript object parameter')
+                    name=key if prop.get('computed') else key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                    if isinstance(name,dict):
+                        pending_key=[name]
+                        while pending_key:
+                            part=pending_key.pop()
+                            if isinstance(part,list): pending_key.extend(part);continue
+                            if not isinstance(part,dict): continue
+                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter key function')
+                            pending_key.extend(part.values())
                     if type(name) is int and 0<=name<1<<31: name=str(name)
-                    if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','nested JavaScript object key')
+                    if not isinstance(name,(str,dict)): fail('UNSUPPORTED_FEATURE','nested JavaScript object key')
                     if target.get('type')=='Identifier': fields.append((name,target['name'],field_default));names.append(target['name'])
                     elif target.get('type')=='ObjectPattern':
                         child,child_names=parse_nested_object(target,depth+1);fields.append((name,child,field_default));names.extend(child_names)
@@ -682,7 +690,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for key,target,field_default in tree:
                             if key is None:
                                 target_obj,parent,parent_box,value=(ident() for _ in range(4));region.extend([{'op':'jsObjectNew','id':target_obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':target_obj,'prototype':parent_box}]);copy_object_excluding(target_obj,checked,excluded,region);region.append({'op':'dynamicBox','id':value,'value':target_obj});nested_scope[target]=(value,'dynamic');bind[1](target,value,bind[0]);bind[0]+=1;continue
-                            raw=key.encode('utf-16-le','surrogatepass');key_text,key_id,value=(ident() for _ in range(3));region.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text},{'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':source}]);excluded.append(key_id)
+                            if isinstance(key,dict):
+                                key_scope=dict(nested_scope)
+                                for later in names[bind[0]:]: key_scope[later]=(None,'param:tdz')
+                                for group in param_bindings[position+1:]:
+                                    for later in group: key_scope[later]=(None,'param:tdz')
+                                if rest_name is not None: key_scope[rest_name]=(None,'param:tdz')
+                                key_value,key_kind=expression(key,region,key_scope,depth+1);key_value=dynamic_value(key_value,key_kind,region);key_id=ident();region.append({'op':'jsToPropertyKeyValue','id':key_id,'value':key_value})
+                            else:
+                                raw=key.encode('utf-16-le','surrogatepass');key_text,key_id=(ident() for _ in range(2));region.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text}])
+                            value=ident();region.append({'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':source});excluded.append(key_id)
                             if field_default is not None:
                                 is_missing=ident();region.append({'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}});entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(nested_scope)
                                 for later in names[bind[0]:]: default_scope[later]=(None,'param:tdz')
