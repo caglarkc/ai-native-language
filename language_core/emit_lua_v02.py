@@ -42,8 +42,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
-    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
-    if _sealed_dynamic and has_js: fail('UNSUPPORTED_FEATURE','Lua sealed dynamic profile excludes JavaScript operations')
+    if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None) and not _sealed_dynamic: fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
