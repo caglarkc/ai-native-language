@@ -4648,3 +4648,5 @@ Focused P and generated JS heap smokes checked Date.toJSON getter order: an over
 Explicitly realm-bound JS source calling Date.prototype.toJSON.call(...) succeeded through P and generated JavaScript shared projects for both a Date instance and an ordinary object with custom valueOf/toISOString methods. This is a narrow generic-receiver smoke; other target execution and coercion cases remain unverified.
 
 Rust structured-error source generation now rejects unrecognized spellings of known language-throw conversions rather than silently classifying them as infrastructure faults. A basic generation guard smoke covered a supported conversion and rejection of an unhandled spelling. rustc and end-to-end callback/handler validation remain unavailable.
+
+P and the 17 target generators now model javascript.RangeError as a child of javascript.Error for polymorphic exception matching. Basic P and generated JavaScript parent/mismatched-sibling checks passed; other generated targets were not executed. Rust typed throw names also include the modeled Java exception bases, with rustc validation still outstanding.

@@ -2272,6 +2272,7 @@ def try_catch_finally(body, handlers, cleanup):
 _EXCEPTION_PARENT={
     'javascript.TypeError':'javascript.Error',
     'javascript.ReferenceError':'javascript.Error',
+    'javascript.RangeError':'javascript.Error',
     'java.lang.ArithmeticException':'java.lang.RuntimeException',
     'java.lang.NullPointerException':'java.lang.RuntimeException',
     'java.lang.NegativeArraySizeException':'java.lang.RuntimeException',

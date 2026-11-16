@@ -49,6 +49,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     lines.insert(-1, 'function _dynamic(tag,value) { return Object.freeze({tag,value}); }')
     lines.insert(-1, '_parents.set("javascript.TypeError","javascript.Error");')
     lines.insert(-1, '_parents.set("javascript.ReferenceError","javascript.Error");')
+    lines.insert(-1, '_parents.set("javascript.RangeError","javascript.Error");')
     lines.insert(-1, 'function _dynamicUnbox(x,tag) { if(!x || x.tag!==tag) throw new VMThrow("python.TypeError"); return x.value; }')
     lines.insert(-1, 'function _big(x) { if (typeof x!=="bigint" || (x<0n?-x:x).toString().length>4096) throw new Error("RESOURCE_LIMIT"); return x; }')
     lines.insert(-1, 'function _bigDiv(a,b,kind) { if(b===0n) throw new VMThrow("python.ZeroDivisionError"); let q=a/b, r=a%b; if(r!==0n && ((a<0n)!==(b<0n))) { q-=1n; r+=b; } return _big(kind==="floorDiv"?q:r); }')
