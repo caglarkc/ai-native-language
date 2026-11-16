@@ -4092,3 +4092,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin, C#, PHP, Lua and R now generate `jsToPrimitiveHint` and hint-dependent ordinary fallback order. C#, PHP and Lua hinted output passed syntax parsing; Kotlin and R source generated. Their compilers/runtimes were unavailable, so target execution, receiver callbacks and hint ordering remain unverified.
 
 - C/C++/AMD64 and Rust now generate `jsToPrimitiveHint`; a hinted program generated for all 17 targets. P, JavaScript, Go, Java, Ruby, Dart and C executed a focused `string`-hint example selecting `toString` before `valueOf`; C/C++ syntax and Rust syntax parsing passed. Exotic Date objects, timezone semantics, callback lifetimes and remaining target execution remain unverified or unsupported.
+
+- A focused P smoke verified that `Symbol.toPrimitive` receives each explicit `default`, `number` and `string` hint along with the original receiver. Target callback behavior and Date/exotic intrinsic object support remain unverified or unsupported.
