@@ -227,6 +227,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='f64': t=Type('f64');expression='new F64(0x'+op['bits']+'UL)'
             elif kind=='i32ToF64': t=Type('f64');expression='new F64(unchecked((ulong)System.BitConverter.DoubleToInt64Bits((double)'+v(op['value'])+')))'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64RoundF32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');expression='((System.Func<double,int>)(n => double.IsNaN(n) || double.IsInfinity(n) ? 0 : unchecked((int)(long)(n % 4294967296.0))))(System.BitConverter.Int64BitsToDouble(unchecked((long)'+v(op['value'])+'.Bits)))'
             elif kind=='f64Neg': t=Type('f64');expression='new F64('+v(op['value'])+'.Bits ^ 0x8000000000000000UL)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+string_literal(kind)+')'

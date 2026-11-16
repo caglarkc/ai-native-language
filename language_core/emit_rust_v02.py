@@ -304,6 +304,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='f64': t=Type('f64');expression='0x'+op['bits']+'_u64'
             elif kind=='i32ToF64': t=Type('f64');expression='('+v(op['value'])+' as f64).to_bits()'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64_round_f32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');expression='{ let n=f64::from_bits('+v(op['value'])+'); if !n.is_finite() { 0 } else { (n.trunc() % 4294967296.0) as i64 as i32 } }'
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ (1_u64 << 63)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64_compare' if t.kind=='bool' else '_f64_op')+'('+v(op['left'])+', '+v(op['right'])+', '+rust_string(kind)+')?'

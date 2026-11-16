@@ -238,6 +238,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
             elif kind=='f64': t=Type('f64');expression='UInt64(0x'+op['bits']+')'
             elif kind=='i32ToF64': t=Type('f64');expression='Double('+v(op['value'])+').bitPattern'
             elif kind=='f64RoundF32': t=Type('f64');expression='_f64RoundF32('+v(op['value'])+')'
+            elif kind=='jsToInt32': t=Type('i32');expression='({ () -> Int32 in let n=Double(bitPattern:'+v(op['value'])+'); guard n.isFinite else { return 0 }; return Int32(truncatingIfNeeded: Int64(n.truncatingRemainder(dividingBy:4294967296).rounded(.towardZero))) })()'
             elif kind=='f64Neg': t=Type('f64');expression=v(op['value'])+' ^ (UInt64(1) << 63)'
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('try _f64Compare' if t.kind=='bool' else 'try _f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
