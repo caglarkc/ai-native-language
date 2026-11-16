@@ -18,7 +18,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Kotlin shared global type')
     classes,instructions=materialize(program)
@@ -587,7 +587,9 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
                     lines.append('      if(d.tag=='+text(repr(Type(k)))+' && d.value is '+typ+') { '+('_big(d.value); ' if k=='bigint' else 'require(d.value.length<=1000000); ' if k=='text' else '')+'return d }')
                 lines.append('      error("unsupported dynamic global")')
             elif kind=='f64': lines.append('      require(value is F64); return value')
-            elif kind=='bigint': lines.append('      require(value is java.math.BigInteger); return _big(value)')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' require(value.signum()>=0 && value.bitLength()<='+unsigned[10:]+');' if unsigned.startswith('unsigned:') else ''
+                lines.append('      require(value is java.math.BigInteger);'+check+' return _big(value)')
             elif kind in ('bool','i32','i64'): lines.append('      require(value is '+{'bool':'Boolean','i32':'Int','i64':'Long'}[kind]+'); return value')
             elif kind=='text': lines.append('      require(value is String && value.length<=1000000); return value')
             else:

@@ -18,7 +18,7 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Swift shared global type')
     import json
@@ -615,7 +615,9 @@ def emit_swift(program, *, effect_manifest=None, global_manifest=None, _owned_ag
                 lines.append('    case ('+text(repr(Type('jsobject')))+', .jsobject), ('+text(repr(Type('jsfunction')))+', .jsfunction), ('+text(repr(Type('jssymbol')))+', .jssymbol): _ = try heap.jsKind(d); return value')
                 if has_bigint: lines.append('    case ('+text(repr(Type('bigint')))+', .bigint(let x)): _ = _big(x); return value')
                 lines.append('    default: throw VMError.thrown("INVALID_GLOBAL") }')
-            elif kind=='bigint': lines.append('    if case let .bigint(x)=value { return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' guard x>=0 && x < (BigInt(1) << '+unsigned[10:]+') else { throw VMError.thrown("INVALID_GLOBAL") };' if unsigned.startswith('unsigned:') else ''
+                lines.append('    if case let .bigint(x)=value {'+check+' return .bigint(_big(x)) }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind in ('bool','i32','i64','f64'): lines.append('    if case .'+kind+' = value { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='bytes': lines.append('    if case let .bytes(x)=value, x.count<=1000000 { return value }; throw VMError.thrown("INVALID_GLOBAL")')
             elif kind=='text': lines.append('    if case let .text(x)=value { '+('if x == nil { return value }; ' if nullable else '')+'if let a=x, a.count<=1000000 { return value } }; throw VMError.thrown("INVALID_GLOBAL")')

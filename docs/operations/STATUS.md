@@ -3734,3 +3734,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java project emission now enforces unsigned bigint global ranges on initialization and source writes. A local JDK 17 smoke compiled a uint8 project, executed its step and rejected initial 256. General host global mutation ABI, other targets and broader behavior remain open.
 
 - Ruby and Dart project global adapters now validate unsigned bigint ranges before initialization and writes. Native Ruby and Dart smokes rejected a uint8 write of 256 and retained the initial value 255. Source writes, additional widths, target parity and broader state behavior remain unverified.
+
+- Swift, Kotlin and C# project sources now include unsigned bigint global initialization/write checks. Source generation succeeded for one uint8 graph. Swift BigInt dependency availability and Kotlin/C# compilation, execution, host mutation and broader parity were not verified.
