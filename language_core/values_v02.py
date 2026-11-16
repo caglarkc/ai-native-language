@@ -103,6 +103,14 @@ def bounded_bigint(value,limit=4096):
     if digits>limit: fail('RESOURCE_LIMIT','bigint limit')
     return value
 
+def js_to_int32(value):
+    """ECMAScript ToInt32 on an already converted binary64 value."""
+    number=value.to_float()
+    if not math.isfinite(number) or number==0: return 0
+    value=math.trunc(number) % (1 << 32)
+    return value-(1 << 32) if value >= (1 << 31) else value
+
+
 @dataclass(frozen=True)
 class ByteString:
     """Immutable bytes, including arbitrary non-UTF-8 Go string contents."""

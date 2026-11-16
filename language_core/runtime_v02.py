@@ -7,7 +7,7 @@ separate work. External callbacks require an explicitly validated adapter bindin
 import re
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
-from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, JSReceiverCallableAccessor, bounded_bigint, exception_matches, f64_ieee_div, f64_ieee_rem, f64_round_f32
+from .values_v02 import Completion, Heap, Ref, Text, UnicodeText, ByteString, Float64, DynamicValue, ExceptionValue, Type, VMThrow, JSReceiverCallableAccessor, bounded_bigint, exception_matches, f64_ieee_div, f64_ieee_rem, f64_round_f32, js_to_int32
 
 ID=re.compile(r'(?!0{32}$)[0-9a-f]{32}\Z')
 
@@ -151,6 +151,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','binary32 rounding operand')
                 new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind=='jsToInt32':
+                record(op,('op','id','value'))
+                if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','JavaScript ToInt32 operand')
+                new_id(op['id']);scope[op['id']]=Type('i32')
             elif kind=='f64Neg':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','binary64 operand')
@@ -797,6 +801,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='i32ToF64': scope[op['id']]=Float64.from_float(float(scope[op['value']]))
                 elif kind=='f64RoundF32': scope[op['id']]=f64_round_f32(scope[op['value']])
                 elif kind=='f64Neg': scope[op['id']]=Float64(scope[op['value']].bits ^ (1<<63))
+                elif kind=='jsToInt32': scope[op['id']]=js_to_int32(scope[op['value']])
                 elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                     a=scope[op['left']].to_float();b=scope[op['right']].to_float()
                     if kind=='f64Div' and b==0.0: raise VMThrow('python.ZeroDivisionError')

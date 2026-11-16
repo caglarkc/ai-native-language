@@ -204,6 +204,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         fa=ident();fb=ident();number=ident();numberout=ident();nbody=[{'op':'dynamicUnbox','id':fa,'value':left,'type':{'kind':'f64'}},{'op':'dynamicUnbox','id':fb,'value':right,'type':{'kind':'f64'}},{'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE','%':'f64RemIEEE'}[operator],'id':number,'left':fa,'right':fb},{'op':'dynamicBox','id':numberout,'value':number}]
         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':lb,'trueTarget':left_big,'trueArgs':[],'falseTarget':right_check,'falseArgs':[]}},{'id':left_big,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':both,'trueArgs':[],'falseTarget':mixed_left,'falseArgs':[]}},{'id':right_check,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':mixed_right,'trueArgs':[],'falseTarget':numeric,'falseArgs':[]}},{'id':both,'params':[],'body':bigbody,'term':{'kind':'yield','value':bigout}},{'id':mixed_left,'params':[],'body':lbody,'term':{'kind':'yield','value':dummy}},{'id':mixed_right,'params':[],'body':rbody,'term':{'kind':'yield','value':dummy}},{'id':numeric,'params':[],'body':nbody,'term':{'kind':'yield','value':numberout}}]
         blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
+    def dynamic_bitwise(left,right,operator,region):
+        ln=ident();rn=ident();lb=ident();rb=ident();dummy=ident()
+        region.extend([{'op':'jsToNumeric','id':ln,'value':left},{'op':'jsToNumeric','id':rn,'value':right},{'op':'dynamicIs','id':lb,'value':ln,'type':{'kind':'bigint'}},{'op':'dynamicIs','id':rb,'value':rn,'type':{'kind':'bigint'}},{'op':'jsUndefined','id':dummy}])
+        entry,left_big,right_check,both,mixed_left,mixed_right,numeric=(ident() for _ in range(7))
+        a=ident();b=ident();bigbody=[{'op':'dynamicUnbox','id':a,'value':ln,'type':{'kind':'bigint'}},{'op':'dynamicUnbox','id':b,'value':rn,'type':{'kind':'bigint'}}]
+        if operator=='>>>': bigbody.append({'op':'throw','type':'javascript.TypeError'});bigout=dummy
+        else:
+            value=bigint_shift_dynamic(bigbody,ident,a,b,'left' if operator=='<<' else 'right',reverse_negative=True) if operator in ('<<','>>') else bigint_bit_binary(bigbody,ident,a,b,{'&':'and','|':'or','^':'xor'}[operator])
+            bigout=ident();bigbody.append({'op':'dynamicBox','id':bigout,'value':value})
+        mixed=[{'op':'throw','type':'javascript.TypeError'}]
+        fa,fb,ia,ib=(ident() for _ in range(4));nbody=[{'op':'dynamicUnbox','id':fa,'value':ln,'type':{'kind':'f64'}},{'op':'dynamicUnbox','id':fb,'value':rn,'type':{'kind':'f64'}},{'op':'jsToInt32','id':ia,'value':fa},{'op':'jsToInt32','id':ib,'value':fb}]
+        if operator in ('<<','>>','>>>'):
+            count=masked_shift_count(nbody,ident,ib,32);value=bit_shift(nbody,ident,ia,count,'i32',{'<<':'left','>>':'right','>>>':'unsignedRight'}[operator])
+            if operator=='>>>': value=unsigned_i32_f64(nbody,ident,value)
+        else: value=bit_binary(nbody,ident,ia,ib,'i32',{'&':'and','|':'or','^':'xor'}[operator])
+        numberout=ident();nbody.append({'op':'dynamicBox','id':numberout,'value':value})
+        blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':lb,'trueTarget':left_big,'trueArgs':[],'falseTarget':right_check,'falseArgs':[]}},{'id':left_big,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':both,'trueArgs':[],'falseTarget':mixed_left,'falseArgs':[]}},{'id':right_check,'params':[],'body':[],'term':{'kind':'branch','condition':rb,'trueTarget':mixed_right,'trueArgs':[],'falseTarget':numeric,'falseArgs':[]}},{'id':both,'params':[],'body':bigbody,'term':{'kind':'yield','value':bigout}},{'id':mixed_left,'params':[],'body':mixed,'term':{'kind':'yield','value':dummy}},{'id':mixed_right,'params':[],'body':list(mixed),'term':{'kind':'yield','value':dummy}},{'id':numeric,'params':[],'body':nbody,'term':{'kind':'yield','value':numberout}}]
+        blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out
     def dynamic_addition(left,right,region):
         first=ident();second=ident();lt=ident();rt=ident()
         region.extend([{'op':'jsToPrimitive','id':first,'value':left},{'op':'jsToPrimitive','id':second,'value':right},{'op':'dynamicIs','id':lt,'value':first,'type':{'kind':'text','nullable':False}},{'op':'dynamicIs','id':rt,'value':second,'type':{'kind':'text','nullable':False}}])
@@ -738,6 +756,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 zero=ident();out=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'bigint'},'value':'0'},{'op':'sub','id':out,'left':zero,'right':value}]);return out,'bigint'
             if node['operator']=='~':
                 value,t=expression(node['argument'],region,scope,depth+1)
+                if numeric_coercion=='extended' and t not in ('i32','bigint'):
+                    value=dynamic_value(value,t,region);numeric=ident();is_big=ident();region.extend([{'op':'jsToNumeric','id':numeric,'value':value},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
+                    entry,big,number=(ident() for _ in range(3));a,b,i,boxed_big,boxed_number=(ident() for _ in range(5))
+                    bigbody=[{'op':'dynamicUnbox','id':a,'value':numeric,'type':{'kind':'bigint'}}];bigvalue=bit_not(bigbody,ident,a,'bigint');bigbody.append({'op':'dynamicBox','id':boxed_big,'value':bigvalue})
+                    numberbody=[{'op':'dynamicUnbox','id':b,'value':numeric,'type':{'kind':'f64'}},{'op':'jsToInt32','id':i,'value':b}];numbervalue=bit_not(numberbody,ident,i,'i32');numberbody.append({'op':'dynamicBox','id':boxed_number,'value':numbervalue})
+                    blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':big,'trueArgs':[],'falseTarget':number,'falseArgs':[]}},{'id':big,'params':[],'body':bigbody,'term':{'kind':'yield','value':boxed_big}},{'id':number,'params':[],'body':numberbody,'term':{'kind':'yield','value':boxed_number}}]
+                    blocks.sort(key=lambda block:block['id']);out=ident();region.append({'op':'cfg','id':out,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return out,'dynamic'
                 if t not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
                 return bit_not(region,ident,value,t),t
             if node['operator']=='!':
@@ -788,6 +813,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     converted=ident();out=ident();region.extend([{'op':'jsToPropertyKeyValue','id':converted,'value':key},{'op':'jsObjectHasProperty','id':out,'object':obj,'key':converted}]);return out,'bool'
                 key=property_key_value(key,kt,region)
                 out=ident();region.append({'op':'jsObjectHas','id':out,'object':obj,'key':key});return out,'bool'
+            if numeric_coercion=='extended' and operator in ('&','|','^','<<','>>','>>>'):
+                left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
+                return dynamic_bitwise(dynamic_value(left,lt,region),dynamic_value(right,rt,region),operator,region),'dynamic'
             if operator=='|' and node['right'].get('type')=='Literal' and type(node['right'].get('value')) is int and node['right']['value']==0 and node['left'].get('type')=='BinaryExpression' and node['left'].get('operator') in ('+','-'):
                 inner=node['left']
                 if inner.get('type')!='BinaryExpression' or inner['operator'] not in ('+','-'): fail('UNSUPPORTED_FEATURE','JavaScript ToInt32 operation')

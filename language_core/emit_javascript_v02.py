@@ -103,6 +103,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             elif kind=='i32ToF64': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64From(Number('+v(op['value'])+'));')
             elif kind=='f64RoundF32': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64RoundF32('+v(op['value'])+');')
             elif kind=='f64Neg': scope[op['id']]=Type('f64');lines.append(prefix+'let '+v(op['id'])+' = _f64Bits('+v(op['value'])+'.bits ^ (1n<<63n));')
+            elif kind=='jsToInt32': scope[op['id']]=Type('i32');lines.append(prefix+'let '+v(op['id'])+' = BigInt(_f64Number('+v(op['value'])+') | 0);')
             elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64RemIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 scope[op['id']]=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');lines.append(prefix+'let '+v(op['id'])+' = _f64Op('+v(op['left'])+', '+v(op['right'])+', '+q(kind)+');')
             elif kind=='bigintToIndex':
