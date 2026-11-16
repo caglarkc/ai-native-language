@@ -37,7 +37,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
-    if not _project_dynamic: reject_dynamic_inputs(instructions)
+    if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
     if any('\"'+op+'\"' in encoded_program for op in ('jsPrimitiveGet','jsToObject','jsSymbolNew','jsSymbolIterator','jsToPropertyKeyValue','jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol','jsObjectSetSymbol','jsObjectDefineSymbolData','jsObjectDefineCallableSymbolAccessor','jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty','jsObjectSetProperty','jsObjectDefinePropertyData','jsObjectDefineCallablePropertyAccessor','jsObjectSymbolKeys','jsObjectDefineReceiverAccessor','jsObjectGetReceiver','jsObjectSetReceiver','jsPrimitiveGetReceiver','jsPrimitiveSetReceiver','jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineDataDescriptor','jsObjectUpdateDataDescriptor','jsObjectUpdateGenericDescriptor','jsObjectUpdateAccessorDescriptor','jsObjectUpdateAccessorValueDescriptor','jsObjectDefineFromDescriptor','jsFunctionNewReceiver','jsSymbolWellKnown','jsPrimitivePrototype','jsGlobalObject','jsIntrinsicCallable','jsFunctionNewObject','jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete','jsFunctionOwnSet','jsFunctionOwnDefineData','jsFunctionOwnUpdateAccessor','jsObjectPropertyIsEnumerable','jsObjectUpdatePropertyDataDescriptor')) and '"try"' in encoded_program: fail('UNSUPPORTED_FEATURE','primitive property runtime errors inside try')
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
@@ -798,8 +798,16 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     for fn in functions.values():
         scope={p['id']:p['type'] for p in fn['params']};params=['Context *_ctx']+[typename(p['type'])+' '+v(p['id']) for p in fn['params']]
         lines.append('static '+typename(fn['returns'])+' _f'+fn['id']+'('+', '.join(params)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(fn['body']));lines.extend(lower(fn['body'],scope,'  ',required=True,returns=fn['returns']));lines.append('  abort();');lines.append('}')
+    standalone_dynamic=global_manifest is None and any(op['type'].kind=='dynamic' for op in inputs)
     args=[typename(op['type'])+' '+v(op['id']) for op in inputs];values=', '.join(v(op['id']) for op in inputs)
     lines.append('static Value _execute(Context *_ctx'+''.join(', '+a for a in args)+') {');lines.append('  bool _completion=false; Value _completion_value=_zero();');lines.extend(frame(instructions));lines.extend(lower(instructions,{},'  ',top=True,required=True));lines.append('  abort();');lines.append('}')
+    if standalone_dynamic:
+        lines=[line.replace('const Event *events; } Result;', 'const Event *events; int dynamic_kind; } Result;').replace('r->value=_zero(); }', 'r->value=_zero(); r->dynamic_kind=0; }') for line in lines]
+        lines.insert(1,'typedef struct DynamicInput DynamicInput; enum { DYNAMIC_BOOL=1, DYNAMIC_I32=2, DYNAMIC_F64=3, DYNAMIC_TEXT=4, DYNAMIC_JSNULL=5, DYNAMIC_JSUNDEFINED=6 };')
+        typedef_index=next(i for i,line in enumerate(lines) if 'typedef struct { int tag; union {' in line)
+        lines[typedef_index]+=' struct DynamicInput { int kind; Value value; };'
+        args=[('DynamicInput '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
+        values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     if _project_dynamic:
         args=[('JSHostHandle '+v(op['id'])) if op['type'].kind=='dynamic' else typename(op['type'])+' '+v(op['id']) for op in inputs]
         values=', '.join(('_checked_'+v(op['id'])) if op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
@@ -809,6 +817,11 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     lines.append('Result run('+(', '.join(args) if args else 'void')+') {')
     if global_manifest is not None: lines.append('  if(!project || project->ctx.project!=project) { Result bad={"INVALID_GLOBAL", _zero(), NULL, 0, NULL, false}; return bad; } Context *ctxp=&project->ctx; ctxp->error=NULL; ctxp->exception=NULL; size_t eventStart=ctxp->event_count;')
     else: lines.append('  Context ctx = {0};')
+    if standalone_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic':
+                a=v(op['id']);fmt='  if(!((%s.kind==1 && %s.value.tag==1) || (%s.kind==2 && %s.value.tag==2) || (%s.kind==3 && %s.value.tag==9) || (%s.kind==4 && %s.value.tag==4 && %s.value.data.t && %s.value.data.t->size<=1000000 && (!%s.value.data.t->size || %s.value.data.t->units)) || ((%s.kind==5 || %s.kind==6) && %s.value.tag==0))) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }';lines.append(fmt % tuple([a]*fmt.count('%s')))
+                lines.append('  if(%s.kind==4) for(size_t i=0;i<%s.value.data.t->size;i++) if(%s.value.data.t->units[i]>65535u) { Result bad={"INVALID_INPUT",_zero(),NULL,0,NULL,0}; return bad; }' % (a,a,a))
     for op in inputs:
         if op['type'].kind=='ref':
             arg=v(op['id']);allowed=[cid for cid in classes if op['type'].nominal in classes.mro[cid]];condition=' && '.join('strcmp(owned->kind,'+c_string(cid)+')!=0' for cid in allowed)
@@ -843,13 +856,24 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
             if not op['type'].nullable: lines.append('  if (!'+arg+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+' && ('+arg+'->size>1000000 || ('+arg+'->size && !'+arg+'->units))) { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
             lines.append('  if ('+arg+') for(size_t i=0;i<'+arg+'->size;i++) if ('+arg+'->units[i]>'+maximum+') { Result bad={"INVALID_INPUT", _zero(), NULL, 0, NULL}; return bad; }')
+    if standalone_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic':
+                a=v(op['id']);k=a+'.kind';tags=' : '.join(k+'=='+str(i)+' ? '+c_string(repr(Type(kind))) for i,kind in enumerate(('bool','i32','f64','text','jsnull','jsundefined'),1))+' : NULL'
+                lines.append('  Value _input_'+a+'='+a+'.value; if('+k+'==4) _input_'+a+'=_value_t(_new_text(&ctx,'+a+'.value.data.t->units,'+a+'.value.data.t->size)); Dynamic *_checked_'+a+'=_dynamic_box(&ctx,'+tags+',_input_'+a+');')
     if _owned_aggregate:
         roots=[v(op['id']) for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  { Obj *roots[]={'+(', '.join(roots) if roots else 'NULL')+'}; if(!_claim_owned(ctxp,roots,'+str(len(roots))+')) { Result bad={ctxp->error, _zero(), NULL, 0, NULL, false}; return bad; } }')
     if global_manifest is not None:
         lines.append('  const char *previousGraph=ctxp->callback_graph; ctxp->callback_graph='+c_string(graph_id)+';')
         lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  ctxp->callback_graph=previousGraph; if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
-    else: lines.extend(['  Value value = _execute(&ctx'+(' , '+values if values else '')+');', '  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;', '}'])
+    else:
+        lines.append('  Value value = _execute(&ctx'+(' , '+values if values else '')+');')
+        if standalone_dynamic:
+            cases=' '.join('if(strcmp(d->tag,'+c_string(repr(Type(k)))+')==0) result.dynamic_kind='+str(i)+';' for i,k in enumerate(('bool','i32','f64','text','jsnull','jsundefined'),1))
+            lines.append('  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events, 0}; if(!ctx.error && value.tag==11) { Dynamic *d=value.data.y; '+cases+' if(result.dynamic_kind) result.value=d->value; else { result.error="UNSUPPORTED_DYNAMIC_RESULT"; result.value=_zero(); } } return result;')
+        else: lines.append('  if(ctx.exception) value=_value_e(ctx.exception); Result result = {ctx.error, value, ctx.allocations, ctx.event_count, ctx.events}; return result;')
+        lines.append('}')
     if cpp: lines.append('}')
     return '\n'.join(lines)+'\n'
 
