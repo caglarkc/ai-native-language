@@ -519,9 +519,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             source=item.get('argument',{})
                             if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
                             obj,kind=object_global(*expression(source,region,scope,depth+1),source,region,scope)
-                            if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
+                            if kind not in ('jsobject','text'): fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
                             receiver=dynamic_value(obj,kind,region);method=ident();called=ident();iterator_obj=ident();iterator=ident()
-                            region.extend([{'op':'jsObjectGetIteratorSymbol','id':method,'object':obj},{'op':'jsCall','id':called,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':iterator_obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':iterator_obj}])
+                            if kind=='text':
+                                boxed_obj=ident();symbol=ident()
+                                region.extend([{'op':'jsToObject','id':boxed_obj,'value':receiver},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':receiver}])
+                            else: region.append({'op':'jsObjectGetIteratorSymbol','id':method,'object':obj})
+                            region.extend([{'op':'jsCall','id':called,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':iterator_obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':iterator_obj}])
                             current=ident();last=ident();value=ident();done=ident();test=ident();boxed=ident();key=ident();next_index=ident()
                             region.append({'op':'loop','state':[{'id':current,'initial':index,'result':last}],'condition':[{'op':'jsIteratorNext','id':value,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicBox','id':boxed,'value':current},{'op':'jsToPropertyKey','id':key,'value':boxed},{'op':'jsObjectDefineData','object':result,'key':key,'value':value},{'op':'add','id':next_index,'left':current,'right':one}],'next':[next_index]})
                             index=last

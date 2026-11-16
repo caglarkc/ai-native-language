@@ -557,6 +557,8 @@ class Heap:
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
         if name=='Array.prototype.values': return self.js_array_iterator_new(receiver)
         if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
+        if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
+        if name=='StringIterator.prototype.next': return self.js_string_iterator_next(receiver)
         if name in ('Function.prototype.call','Function.prototype.apply'):
             undefined=DynamicValue(Type('jsundefined'),None)
             if self._js_value(receiver)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -768,6 +770,37 @@ class Heap:
         self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
         obj['array_exotic']=True
         return ref
+    def js_string_iterator_new(self,receiver):
+        kind,raw=self._js_value(receiver)
+        if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        if kind=='jsobject':
+            receiver=self._js_object(raw).get('boxed')
+            if receiver is None: fail('UNSUPPORTED_FEATURE','JavaScript string iterator object conversion')
+            kind,raw=self._js_value(receiver)
+        if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript string iterator conversion')
+        proto=getattr(self,'_js_string_iterator_prototype',None)
+        if proto is None:
+            proto=self.js_object_new();self.js_object_set_prototype(proto,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            method=JSBuiltinPlaceholder('StringIterator.prototype.next',self._heap_id);self._js_builtin_functions[method.name]=method
+            self.js_object_define_data_descriptor(proto,Text.from_string('next'),DynamicValue(Type('jsfunction'),method),True,False,True)
+            self._js_object(proto)['intrinsic']='StringIterator';self._js_string_iterator_prototype=proto
+        iterator=self.js_object_new();obj=self._js_object(iterator);obj['string_iterator_text']=raw;obj['string_iterator_index']=0
+        self.js_object_set_prototype(iterator,DynamicValue(Type('jsobject'),proto))
+        return DynamicValue(Type('jsobject'),iterator)
+    def js_string_iterator_next(self,receiver):
+        kind,ref=self._js_value(receiver)
+        if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        iterator=self._js_object(ref);text=iterator.get('string_iterator_text')
+        if text is None: raise VMThrow('javascript.TypeError')
+        index=iterator['string_iterator_index'];done=index>=len(text.units)
+        if done: value=DynamicValue(Type('jsundefined'),None)
+        else:
+            end=index+1;first=text.units[index]
+            if 0xd800<=first<=0xdbff and end<len(text.units) and 0xdc00<=text.units[end]<=0xdfff: end+=1
+            iterator['string_iterator_index']=end;value=DynamicValue(Type('text'),Text(text.units[index:end]))
+        result=self.js_object_new();self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(result,Text.from_string('value'),value);self.js_object_define_data(result,Text.from_string('done'),DynamicValue(Type('bool'),done))
+        return DynamicValue(Type('jsobject'),result)
     def _js_array_ordinary_define(self,ref,key,value,writable,enumerable,configurable):
         obj=self._js_object(ref);obj['array_exotic']=False
         try: self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
@@ -966,6 +999,11 @@ class Heap:
                 key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
                 self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
             self._dict_key_units+=15
+            if category=='String':
+                if self._dict_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+                symbol=self.js_symbol_iterator().value;method=JSBuiltinPlaceholder('String.prototype.iterator',self._heap_id)
+                self._js_builtin_functions[method.name]=method;p['iterator_symbol']=DynamicValue(Type('jsfunction'),method)
+                p['symbol_descriptors'][symbol]=(True,False,True);p['symbol_order'].append(None);self._dict_key_units+=1
             if category=='Symbol':
                 key=tuple(map(ord,'description'));target=JSReceiverCallableAccessor(lambda receiver:self.js_symbol_description(receiver),(),'strict')
                 p['properties'][key]=JSForwardAccessor(target,None);p['non_enumerable'].add(key);self._dict_key_units+=len(key);self._js_accessor_units+=1
@@ -1006,7 +1044,7 @@ class Heap:
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic')=='Array' and symbol==self._js_symbol_iterator
+            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String') and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
