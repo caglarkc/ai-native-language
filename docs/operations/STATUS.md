@@ -3240,3 +3240,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Primitive string spread now lowers via boxed property lookup with the original primitive receiver and a modeled String iterator, including UTF-16 surrogate pairs. P and Node returned the expected value for one supplementary-character example. Primitive non-string conversion, iterator-prototype completeness, mutation/reentrancy and other target executions are unverified or explicitly rejected; String iterator support is not complete.
 
 - Java target now lowers the modeled primitive String iterator used by array spread, including paired UTF-16 surrogates and primitive receiver preservation. An A+emoji source example compiled and returned true; mutation, iterator prototype completeness and wider behavior remain unverified.
+
+- Go target now lowers the modeled primitive String iterator used by array spread, including paired UTF-16 surrogates and primitive receiver preservation. An A+emoji source example compiled and returned true; mutation, iterator prototype completeness and wider behavior remain unverified.
