@@ -136,7 +136,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol'):
                 prop=x.get('property',{});symbol_iterator=x['object']['name']=='Symbol' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name') in ('iterator',*JS_WELL_KNOWN_SYMBOL_NAMES)
-                if not symbol_iterator: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
+                object_set_prototype=x['object']['name']=='Object' and not x.get('computed') and prop.get('type')=='Identifier' and prop.get('name')=='setPrototypeOf'
+                if not symbol_iterator and not object_set_prototype: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='Reflect':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                 if name not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply','construct','getOwnPropertyDescriptor','ownKeys'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')
@@ -206,7 +207,9 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if not isinstance(key,str) or key not in names | set(fn_names) | ({'undefined','NaN','Infinity','Object','Symbol','Date'} | set(error_intrinsics)): fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
-                    if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
+                    if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol'):
+                        prop=item.get('property',{})
+                        if not (item['object']['name']=='Object' and not item.get('computed') and prop.get('type')=='Identifier' and prop.get('name')=='setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Reflect':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if key not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply','construct','getOwnPropertyDescriptor','ownKeys'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')

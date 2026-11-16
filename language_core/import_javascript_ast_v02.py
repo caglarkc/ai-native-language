@@ -971,6 +971,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
             if function_name is not None and (not isinstance(function_name,str) or not function_name): fail('INVALID_FORMAT','JavaScript function expression name')
             raw_parameters=node.get('params',[]);parameters=[];defaults=[];destructures=[];array_destructures={};object_rests={};nested_objects={};param_bindings=[];rest_name=None
+            def permit_closed_default_function(part,default,target):
+                if part is not default or part.get('type')!='ArrowFunctionExpression' or part.get('params') or part.get('async') or part.get('generator') or target.get('type')!='Identifier': return False
+                pending=[part.get('body')]
+                while pending:
+                    element=pending.pop()
+                    if isinstance(element,list): pending.extend(element);continue
+                    if not isinstance(element,dict): continue
+                    if element.get('type') in ('Identifier','ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): return False
+                    pending.extend(element.values())
+                part['_inferredName']=target['name'];return True
             def parse_nested_object(value,depth=0):
                 if depth>32: fail('RESOURCE_LIMIT','nested JavaScript parameter pattern')
                 fields=[];names=[]
@@ -988,7 +998,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             part=pending_field.pop()
                             if isinstance(part,list): pending_field.extend(part);continue
                             if not isinstance(part,dict): continue
-                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
+                                if not permit_closed_default_function(part,field_default,target): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                                continue
                             pending_field.extend(part.values())
                     if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method'): fail('UNSUPPORTED_FEATURE','nested JavaScript object parameter')
                     name=key if prop.get('computed') else key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
@@ -1024,7 +1036,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             part=pending_field.pop()
                             if isinstance(part,list): pending_field.extend(part);continue
                             if not isinstance(part,dict): continue
-                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
+                                if not permit_closed_default_function(part,field_default,target): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                                continue
                             pending_field.extend(part.values())
                     if target.get('type')=='Identifier':
                         if is_rest and (index!=len(items)-1 or field_default is not None): fail('INVALID_FORMAT','JavaScript array parameter rest')
@@ -1060,7 +1074,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 part=pending_field.pop()
                                 if isinstance(part,list): pending_field.extend(part);continue
                                 if not isinstance(part,dict): continue
-                                if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                                if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
+                                    if not permit_closed_default_function(part,field_default,target): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                                    continue
                                 pending_field.extend(part.values())
                         elements.append(((tree,names,nested_kind) if nested_target else target['name'],field_default,is_rest))
                     placeholder={'type':'Identifier','name':'@parameter:'+ident()};array_destructures[len(parameters)]=elements;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append([binding for name,_,_ in elements if name is not None for binding in (name[1] if isinstance(name,tuple) else [name])]);continue
@@ -1085,7 +1101,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             part=pending_field.pop()
                             if isinstance(part,list): pending_field.extend(part);continue
                             if not isinstance(part,dict): continue
-                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'):
+                                if not permit_closed_default_function(part,field_default,target): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                                continue
                             pending_field.extend(part.values())
                     fields.append((name,target['name'],field_default))
                 placeholder={'type':'Identifier','name':'@parameter:'+ident()};object_rests[len(parameters)]=object_rest;parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields]+([object_rest] if object_rest is not None else []))
@@ -1106,7 +1124,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             element=check.pop()
                             if isinstance(element,list): check.extend(element);continue
                             if not isinstance(element,dict): continue
-                            if element.get('type') in ('Identifier','ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','capturing JavaScript parameter default function')
+                            if element.get('type')=='Identifier':
+                                name=element.get('name');binding=scope.get(name)
+                                if name in binding_names or binding is None or mutable.get(name,False) or binding[1].startswith(('cell:','param:')): fail('UNSUPPORTED_FEATURE','mutable or parameter capture in JavaScript default function')
+                            if element.get('type') in ('ThisExpression','Super','MetaProperty','FunctionExpression','ArrowFunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','capturing JavaScript parameter default function')
                             check.extend(element.values())
                         continue
                     pending_default.extend(part.values())
@@ -1230,6 +1251,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for group in param_bindings[position:]:
                             for name in group: default_scope[name]=(None,'param:tdz')
                         if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
+                        if default.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(default))
                         default_value=dict(default,_inferredName=param['name']) if default.get('type')=='ArrowFunctionExpression' else default
                         value,kind=expression(default_value,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]

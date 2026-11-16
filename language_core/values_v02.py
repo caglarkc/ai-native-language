@@ -983,10 +983,8 @@ class Heap:
             return DynamicValue(Type('jsundefined'),None)
         return self.js_object_get_property_receiver(backing,key,function)
     def js_function_own_set(self,function,key,value):
-        backing=self._js_function_own_backing(function);kind,raw=self._js_property_key_value(key);obj=self._js_object(backing)
-        descriptor=obj['properties'].get(raw.units) if kind=='text' else (obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw))
-        receiver=function if isinstance(descriptor,JSForwardAccessor) else DynamicValue(Type('jsobject'),backing)
-        return self.js_object_set_property_receiver(backing,key,value,receiver)
+        backing=self._js_function_own_backing(function)
+        return self.js_object_set_property_receiver(backing,key,value,function)
     def js_function_own_define_data(self,function,key,value,writable,enumerable,configurable):
         self.js_object_update_property_data_descriptor(self._js_function_own_backing(function),key,value,True,writable,enumerable,configurable)
     def js_function_own_update_accessor(self,function,key,getter=_JS_DESCRIPTOR_ABSENT,setter=_JS_DESCRIPTOR_ABSENT,enumerable=None,configurable=None):
