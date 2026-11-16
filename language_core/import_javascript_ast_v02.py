@@ -1358,7 +1358,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 elif isinstance(candidate,list): pending.extend(candidate)
                             if init['kind']=='let':
                                 for name in local_names:
-                                    pending=[item['body']];captured=False
+                                    pending=[item];captured=False
                                     while pending:
                                         candidate=pending.pop()
                                         if isinstance(candidate,dict):
@@ -1382,6 +1382,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if captured_for:
                         post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}
                 body=cfg_record(item['body'],depth+1,handled)
+                if captured_for: prefix.append({'kind':'local','synthetic':'forCloneBindings','bindings':captured_for})
                 prefix.append({'kind':'loop','condition':condition,'body':body,'post':post})
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
