@@ -639,7 +639,12 @@ class Heap:
             obj=self._js_object(receiver_value)
             if 'date_time' not in obj: raise VMThrow('javascript.TypeError')
             timestamp=obj['date_time'];method=name.split('.',2)[2]
+            if method in ('toString','toUTCString') and timestamp is None: return DynamicValue(Type('text'),Text.from_string('Invalid Date'))
             if method=='toString': fail('UNSUPPORTED_FEATURE','Date local timezone formatting requires host timezone')
+            if method=='toUTCString':
+                year,month,day,weekday,hour,minute,second,_=self._js_date_utc_fields(timestamp)
+                y=('-' if year<0 else '')+str(abs(year)).rjust(4,'0')
+                return DynamicValue(Type('text'),Text.from_string(f"{('Sun','Mon','Tue','Wed','Thu','Fri','Sat')[weekday]}, {day:02d} {('Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec')[month-1]} {y} {hour:02d}:{minute:02d}:{second:02d} GMT"))
             if method=='toISOString':
                 if timestamp is None: raise VMThrow('javascript.RangeError')
                 year,month,day,_,hour,minute,second,millisecond=self._js_date_utc_fields(timestamp)
@@ -819,7 +824,7 @@ class Heap:
         if self._js_date_prototype is None:
             ref=self.js_object_new();obj=self._js_object(ref);obj['date_time']=None
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
-            names=('getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds','toISOString','toString')
+            names=('getTime','valueOf','getUTCFullYear','getUTCMonth','getUTCDate','getUTCDay','getUTCHours','getUTCMinutes','getUTCSeconds','getUTCMilliseconds','toISOString','toUTCString','toString')
             for name in names:
                 builtin=JSBuiltinPlaceholder('Date.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
