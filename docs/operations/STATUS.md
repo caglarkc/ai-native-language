@@ -3119,3 +3119,4 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java and Go source generation now also creates backing objects for modeled call/apply method name, length and prototype identity. Generator syntax was checked; the generated sources have not yet been recompiled or executed after this change.
 - Ruby and Dart source generation now also creates backing objects for call/apply name, length and prototype identity. Only generator syntax was checked; generated code execution remains unverified.
 - Swift and Kotlin source generation now creates call/apply backing objects with name, length and prototype identity. Only generator syntax was checked after this addition; target compilation and execution remain unverified.
+- C# and PHP source generation now creates call/apply backing objects with name, length and prototype identity. Only generator syntax was checked; emitted code execution remains unverified.
