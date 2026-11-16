@@ -2563,3 +2563,5 @@ C/C++ now generate generic descriptor updates for string and Symbol keys while p
 Kotlin and C# now generate generic descriptor updates for string and Symbol keys, preserving property kinds and checking non-configurable changes. Example source generated, but local compilers were unavailable and compilation/execution remain unverified. General accessor descriptors and broader validation remain open.
 
 Lua and R now generate generic descriptor updates for string and Symbol keys while preserving property kind and checking non-configurable changes. Example source generated, but local runtimes were unavailable; syntax and execution remain unverified. General accessor descriptors and broader validation remain open.
+
+PHP and Rust now generate generic descriptor updates for string and Symbol keys, preserving property kind and checking non-configurable changes. Example source generated, but local PHP and Rust tools were unavailable; parsing, compilation and execution remain unverified. Rust try regions containing the new operation explicitly reject; general accessor descriptors and broad validation remain open.
