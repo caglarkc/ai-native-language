@@ -915,6 +915,23 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             return region
         def cfg_record(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
+            if isinstance(item,ast.Match):
+                name='@python_match_'+ident();cases=[];wildcard=False
+                for index,case in enumerate(item.cases):
+                    if case.guard is not None: fail('UNSUPPORTED_FEATURE','Python match guard')
+                    pattern=case.pattern
+                    if isinstance(pattern,ast.MatchAs) and pattern.pattern is None and pattern.name is None:
+                        if wildcard or index+1!=len(item.cases): fail('UNSUPPORTED_FEATURE','Python match wildcard order')
+                        wildcard=True;patterns=[None]
+                    else: patterns=pattern.patterns if isinstance(pattern,ast.MatchOr) else [pattern]
+                    body={'kind':'sequence','items':[{'kind':'sequence','items':[cfg_record(x,depth+1) for x in case.body]},{'kind':'switchExit'}]}
+                    for position,part in enumerate(patterns):
+                        if part is None: condition=None
+                        elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool: condition={'synthetic':'pythonMatchBool','name':name,'value':part.value}
+                        elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int): condition={'synthetic':'pythonMatchInt','name':name,'value':part.value}
+                        else: fail('UNSUPPORTED_FEATURE','Python match pattern')
+                        cases.append({'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}})
+                return {'kind':'sequence','items':[{'kind':'local','synthetic':'pythonMatchInit','name':name,'source':item.subject},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
             if isinstance(item,ast.Try):
                 def local_writes(items):
                     return {n.id for stmt in items for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings}
@@ -1006,10 +1023,21 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         map_names.update(arg.arg for arg in fn.args.args if isinstance(arg.annotation,ast.Subscript) and isinstance(arg.annotation.value,ast.Name) and arg.annotation.value.id=='dict')
         supported_ranges=all((isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range') or isinstance(item.iter,ast.List) or isinstance(item.iter,ast.Constant) and isinstance(item.iter.value,str) or isinstance(item.iter,ast.Name) and item.iter.id in list_names|string_names|map_names or isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='enumerate' or isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Attribute) and item.iter.func.attr in ('keys','values','items') and isinstance(item.iter.func.value,ast.Name) and item.iter.func.value.id in map_names or item.orelse or any(isinstance(n,(ast.Break,ast.Continue)) for statement in item.body for n in ast.walk(statement)) for item in range_loops)
         try_needs_cfg=any(isinstance(item,ast.Try) and (bool(item.orelse) or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)) or any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt))) for item in ast.walk(fn))
-        use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops) or try_needs_cfg) and supported_ranges
+        use_cfg=(any(isinstance(item,(ast.While,ast.Match)) for item in ast.walk(fn)) or bool(range_loops) or try_needs_cfg) and supported_ranges
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             def cfg_expression(node,region,local):
+                if isinstance(node,dict) and node.get('synthetic') in ('pythonMatchBool','pythonMatchInt'):
+                    left,t=local[node['name']]
+                    if node['synthetic']=='pythonMatchBool':
+                        if t!='bool':
+                            result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':False});return result,'bool'
+                        right=ident();region.append({'op':'const','id':right,'type':{'kind':'bool'},'value':node['value']})
+                    else:
+                        right,rt=expr(node['value'],region,local)
+                        if t=='bool': left=bool_as_integer(left,rt,region);t=rt
+                        if t!=rt: fail('UNSUPPORTED_FEATURE','Python match numeric type')
+                    result=ident();region.append({'op':'eq','id':result,'left':left,'right':right});return result,'bool'
                 if isinstance(node,dict) and node.get('synthetic')=='listCondition':
                     obj,kind=local[node['list']];index,index_kind=local[node['counter']]
                     if not (kind.startswith(('list:','map:')) or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
@@ -1017,6 +1045,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 value,t=expr(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
+                if synthetic=='pythonMatchInit':
+                    value,t=expr(item['source'],region,local,depth)
+                    if t not in ('bool','i32','bigint'): fail('UNSUPPORTED_FEATURE','Python match subject type')
+                    local[item['name']]=(value,t);return region
                 if synthetic=='rangeValidate':
                     for name in item['names']:
                         value,kind=local[name]
