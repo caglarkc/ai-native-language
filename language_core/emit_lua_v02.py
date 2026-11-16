@@ -8,7 +8,7 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -32,7 +32,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         elif isinstance(item,list): pending.extend(item)
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','Lua address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Lua array input ABI')
@@ -548,9 +548,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             lines.append('  if permissions['+permission+']~=true or type(artifacts['+symbol+'])~="string" or type(adapters['+symbol+'])~="function" then error("invalid effect binding") end; local hash=_digest.new("sha256"):final(artifacts['+symbol+']); hash=(hash:gsub(".",function(c) return string.format("%02x",string.byte(c)) end)); if hash~='+digest+' then error("invalid effect binding") end; _effects['+symbol+']=adapters['+symbol+']')
 
     if global_manifest is not None:
-        lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; _heap.js_realm_used=true; local eventStart=#_heap.events')
+        lines.append('  local _state=args['+str(len(inputs)+1)+']; if type(_state)~="table" or _state.contract~='+text(contract)+' or type(_state.heap)~="table" then error("invalid project state") end; _heap=_state.heap; local eventStart=#_heap.events')
     for i,op in enumerate(inputs):
         t=op['type'];arg='_in'+str(i);lines.append('  local '+arg+' = args['+str(i+1)+']')
+        if t.kind=='dynamic' and _project_dynamic:
+            lines.append('  _heap:js_kind('+arg+')');continue
         if t.kind=='ref':
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]];tests=' and '.join(arg+'.value.kind~='+text(cid) for cid in allowed)
             lines.append(('  if '+arg+'~=nil then ' if t.nullable else '  ')+ 'if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value'+(' end' if t.nullable else ''));continue
@@ -573,6 +575,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         lines.append('  if '+condition+' then error("invalid input") end')
         if t.kind in ('text','unicode','bytes'):
             lines.append('  if '+arg+' ~= nil then local copy={}; local count=0; if #'+arg+'>1000000 then error("invalid input") end; for k,x in pairs('+arg+') do if math.type(k)~="integer" or k<1 or k>#'+arg+' or math.type(x)~="integer" or x<0 or x>'+upper+' then error("invalid input") end; count=count+1; copy[k]=x end; if count~=#'+arg+' then error("invalid input") end; '+arg+'=copy end')
+    if global_manifest is not None: lines.append('  _heap.js_realm_used=true')
     if _owned_aggregate:
         roots=['_in'+str(i) for i,op in enumerate(inputs) if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  do local roots={}; '+''.join('if '+root+'~=nil then roots[#roots+1]='+root+' end; ' for root in roots)+'_heap:claim_owned(roots) end')

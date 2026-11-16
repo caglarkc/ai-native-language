@@ -3370,3 +3370,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C# ortak proje dinamik giriş/çıktı host handle ve heap denetimine bağlandı; realm etkinleştirmesi giriş denetimini izler. Kaynak üretimi kontrol edildi, yerel C# derleyicisi yok ve derleme/çalıştırma doğrulanmadı; bağımsız dinamik girişler açık ret.
 
 - PHP ortak proje dinamik girdisi host değer ve proje heap doğrulamasına bağlandı; giriş doğrulaması realm etkinleştirmesini önceler. Temel kaynak üretimi kontrol edildi; PHP yerel çalıştırıcısı bulunmadığından derleme/çalıştırma doğrulanmadı. Bağımsız dinamik girişler açık ret.
+
+- Lua ortak proje dinamik girişleri proje sahipli opaque JS tokenlardan çözülür ve dinamik sonuçlar tekrar tokenlaştırılır; realm etkinleştirmesi giriş denetimini izler. Yalnız JS-kind değerler desteklenir, diğer dinamik değerler açıkça reddedilir. Temel kaynak üretimi kontrol edildi; yerel Lua çalıştırıcısı olmadığından çalışma doğrulanmadı, bağımsız dinamik giriş açık ret.

@@ -16,7 +16,7 @@ def emit_lua_project(collection):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);parts=[];names={}
+    manifest,initial=decode_initial_state(collection['state']);parts=[];names={};entry_inputs={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -25,7 +25,7 @@ def emit_lua_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
+            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];source=emit_lua(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);parts.append('local _entry_'+suffix+'=(function()\n'+source+'end)()');names[module['name']+'::'+entry['name']]=public
     values=[]
     for declaration in manifest['globals']:
         name=declaration['name'];value=initial[name];kind=declaration['type']['kind'];key='string.char('+', '.join(str(x) for x in name.encode('utf-8'))+')'
@@ -106,5 +106,7 @@ def emit_lua_project(collection):
     for key,public in names.items():
         if key not in internal_entries:
             target='_entry_'+public.removeprefix('run_')+'.run'
-            fields.append(public+'=function(...) local p=select(select("#",...),...); if _js_host_state(p).lifecycle~=0 then error("CONFLICT: project initialization unavailable") end; return '+target+'(...) end' if guard_lifecycle else public+'='+target)
+            checks=''.join(' a['+str(i+1)+']=_js_host_resolve(p,a['+str(i+1)+']);' for i in entry_inputs[key])
+            lifecycle=' if _js_host_state(p).lifecycle~=0 then error("CONFLICT: project initialization unavailable") end;' if guard_lifecycle else ''
+            fields.append(public+'=function(...) local a=table.pack(...); local p=a[a.n];'+lifecycle+checks+' local r='+target+'(table.unpack(a,1,a.n)); if r.kind=="return" and type(r.value)=="table" and r.value.tag~=nil then p.heap:js_kind(r.value); r.value=_js_host_store(p,r.value) end; return r end')
     return {'source':'\n'.join(parts)+'\n'+'\n'.join(api)+'\nreturn {'+', '.join(fields)+'}\n','public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
