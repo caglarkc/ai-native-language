@@ -557,7 +557,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -630,6 +630,8 @@ class Heap:
                     self.js_object_define_data_descriptor(backing,Text.from_string(method),self.js_intrinsic_callable('Object.'+method),True,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('is'),self.js_intrinsic_callable('Object.is'),True,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('setPrototypeOf'),self.js_intrinsic_callable('Object.setPrototypeOf'),True,False,True)
+                for method in ('create','defineProperties'):
+                    self.js_object_define_data_descriptor(backing,Text.from_string(method),self.js_intrinsic_callable('Object.'+method),True,False,True)
             names={'ThrowTypeError':'','Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
             from .javascript_intrinsics_v02 import DATE_METHOD_ARITY
             metadata={name:(label,0) for name,label in names.items()}
@@ -641,6 +643,7 @@ class Heap:
             metadata.update({'global.Object.'+method:(method,1) for method in ('getPrototypeOf','isExtensible','preventExtensions')})
             metadata['global.Object.is']=('is',2)
             metadata['global.Object.setPrototypeOf']=('setPrototypeOf',2)
+            metadata.update({'global.Object.'+method:(method,2) for method in ('create','defineProperties')})
             if raw.name=='global.Date':
                 self.js_date_constructor();backing=self._js_function_backings.get(raw)
             elif backing is None and raw.name in metadata:
@@ -654,7 +657,7 @@ class Heap:
                 if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
-    _JS_OBJECT_STATIC_NAMES=('assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','groupBy','isFrozen','isSealed','keys','seal','values')
+    _JS_OBJECT_STATIC_NAMES=('assign','entries','freeze','fromEntries','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','groupBy','isFrozen','isSealed','keys','seal','values')
 
     def _js_reject_missing_object_static(self,ref,key):
         self._js_guard_pending_object_static(self._js_object(ref),key)
@@ -912,6 +915,44 @@ class Heap:
         if name=='global.Object.is':
             undefined=DynamicValue(Type('jsundefined'),None)
             return DynamicValue(Type('bool'),self._js_same_value(args[0] if args else undefined,args[1] if len(args)>1 else undefined))
+        if name in ('global.Object.create','global.Object.defineProperties'):
+            undefined=DynamicValue(Type('jsundefined'),None)
+            target=args[0] if args else undefined
+            kind,raw=self._js_value(target)
+            if name=='global.Object.create':
+                if kind not in ('jsobject','jsfunction','jsnull'): raise VMThrow('javascript.TypeError')
+                ref=self.js_object_new()
+                self.js_object_set_prototype(ref,target)
+                target=DynamicValue(Type('jsobject'),ref)
+                if len(args)<2 or self._js_value(args[1])[0]=='jsundefined': return target
+            else:
+                if kind=='jsfunction': ref=self._js_function_own_backing(target)
+                elif kind=='jsobject': ref=raw
+                else: raise VMThrow('javascript.TypeError')
+            props=args[1] if len(args)>1 else undefined
+            pk,praw=self._js_value(props)
+            if pk in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            props_ref=self._js_function_own_backing(props) if pk=='jsfunction' else praw if pk=='jsobject' else self.js_to_object(props)
+            props_receiver=props if pk in ('jsobject','jsfunction') else DynamicValue(Type('jsobject'),props_ref)
+            keys=[]
+            for iterator in (self.js_keys_iterator(props_ref,all_keys=True),self.js_symbol_keys_iterator(props_ref)):
+                while True:
+                    item=self.js_iterator_next(iterator)
+                    if self.js_iterator_done(iterator): break
+                    keys.append(item)
+            pending=[]
+            for key in keys:
+                descriptor=self.js_object_own_property_descriptor(props_ref,key)
+                if self._js_value(descriptor)[0]=='jsundefined': continue
+                enumerable=self.js_object_get(descriptor.value,Text.from_string('enumerable'))
+                if not self.js_truthy(enumerable): continue
+                value=self.js_object_get_property_receiver(props_ref,key,props_receiver)
+                dk,draw=self._js_value(value)
+                if dk=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function descriptor object')
+                if dk!='jsobject': raise VMThrow('javascript.TypeError')
+                pending.append((key,self.js_object_descriptor_fields(draw)))
+            for key,fields in pending: self.js_object_apply_descriptor(ref,key,fields)
+            return target
         if name=='global.Object.setPrototypeOf':
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined;prototype=args[1] if len(args)>1 else undefined;kind,_=self._js_value(target)
             if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
