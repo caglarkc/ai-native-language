@@ -7,8 +7,9 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
+    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','R sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -17,10 +18,18 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:')) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
+    if _sealed_dynamic:
+        pending=[instructions]
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                if isinstance(item.get('op'),str) and (item['op'].startswith('js') or item['op']=='effectCall'): fail('UNSUPPORTED_FEATURE','R sealed dynamic profile excludes JavaScript and effects')
+                pending.extend(item.values())
+            elif isinstance(item,list): pending.extend(item)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','R address input requires project state')
@@ -612,7 +621,11 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if _project_dynamic:
         for i,op in enumerate(inputs):
             if op['type'].kind=='dynamic':
-                arg=args[i]; lines.append('    if(!is.environment('+arg+') || is.null('+arg+'$id) || is.null(.heap$js_host_handles) || '+arg+'$id<1L || '+arg+'$id>length(.heap$js_host_handles)) stop("invalid JavaScript handle"); .record <- .heap$js_host_handles[['+arg+'$id]]; if(!identical(.record$token,'+arg+')) stop("foreign JavaScript handle"); '+arg+' <- .record$value; if(!is.null(.collection_spec('+arg+'$tag))) '+arg+' <- .owned_collection(.heap,'+arg+') else .js_kind('+arg+')')
+                arg=args[i]
+                if _sealed_dynamic:
+                    refs=' || '.join('(identical('+arg+'$tag,'+text(repr(Type('ref',d['type']['nominal'])))+') && is.environment('+arg+'$value) && identical(.heap$objects[[as.character('+arg+'$value$id)]],'+arg+'$value) && identical('+arg+'$value$kind,'+text(d['type']['nominal'])+'))' for d in global_manifest['globals'] if d.get('constraint','').startswith('unsigned-slice:')) or 'FALSE'
+                    lines.append('    if(!is.list('+arg+') || is.null('+arg+'$tag)) stop("invalid dynamic"); if(!is.null(.collection_spec('+arg+'$tag))) '+arg+' <- .owned_collection(.heap,'+arg+') else if('+refs+') { } else .js_kind('+arg+')')
+                else: lines.append('    if(!is.environment('+arg+') || is.null('+arg+'$id) || is.null(.heap$js_host_handles) || '+arg+'$id<1L || '+arg+'$id>length(.heap$js_host_handles)) stop("invalid JavaScript handle"); .record <- .heap$js_host_handles[['+arg+'$id]]; if(!identical(.record$token,'+arg+')) stop("foreign JavaScript handle"); '+arg+' <- .record$value; if(!is.null(.collection_spec('+arg+'$tag))) '+arg+' <- .owned_collection(.heap,'+arg+') else .js_kind('+arg+')')
     if global_manifest is not None: lines.append('    .heap$js_realm_used <- TRUE')
     lines.append('    .execute <- function() {')
     if has_completion: lines.append('      tryCatch({')
@@ -623,7 +636,8 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         dispatch=', '.join(text(fid)+'=.f'+fid for fid in functions)
         lines.append('    .previous_graph <- .heap$callback_graph; .previous_dispatch <- .heap$callback_dispatch; .heap$callback_graph <- '+text(graph_id)+'; .heap$callback_dispatch <- list('+dispatch+'); on.exit({ .heap$callback_graph <- .previous_graph; .heap$callback_dispatch <- .previous_dispatch },add=TRUE)')
     lines.extend(['    result <- tryCatch(list(kind="return",value=.execute()), pthrow=function(e) list(kind="throw",value=if(is.null(e$payload)) e$kind else e$payload))', ('    if(result$kind=="return" && is.environment(result$value) && ((!is.null(.heap$address_records) && !is.null(result$value$id) && result$value$id>=1L && result$value$id<=length(.heap$address_records) && identical(.heap$address_records[[result$value$id]]$handle,result$value)) || (!is.null(result$value$id) && identical(.heap$objects[[as.character(result$value$id)]],result$value)) || (!is.null(result$value$id) && identical(.heap$dictionaries[[as.character(result$value$id)]],result$value)) || (!is.null(result$value$id) && identical(.heap$arrays[[as.character(result$value$id)]],result$value)))) result$value <- list(owner=.heap,value=result$value)' if global_manifest is not None else '    # no project handles'), '    result$events <- .heap$events; result', '  }', '  list(run=run)', '})'])
-    if _project_dynamic:
+    if _sealed_dynamic: lines=[line.replace('  list(run=run)', '  list(run=run,claimSlice=.slice_claim)') for line in lines]
+    if _project_dynamic and not _sealed_dynamic:
         lines=[line.replace('result$events <- .heap$events; result', 'if(result$kind=="return" && is.list(result$value) && !is.null(result$value$tag)) { if(!is.null(.collection_spec(result$value$tag))) result$value <- .owned_collection(.heap,result$value) else .js_kind(result$value); if(is.null(.heap$js_host_handles)) { .heap$js_host_handles <- list(); .heap$js_host_serial <- 0L }; if(.heap$js_host_serial>=1000000L) stop("RESOURCE_LIMIT"); .heap$js_host_serial <- .heap$js_host_serial+1L; token <- new.env(parent=emptyenv()); token$id <- .heap$js_host_serial; .heap$js_host_handles[[token$id]] <- list(token=token,value=result$value); result$value <- token }; result$events <- .heap$events; result') for line in lines]
     if global_manifest is None:
         kinds=('bool','i32','bigint','f64','text','jsnull','jsundefined')
