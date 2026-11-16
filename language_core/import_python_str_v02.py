@@ -920,11 +920,14 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 for index,case in enumerate(item.cases):
                     if case.guard is not None: fail('UNSUPPORTED_FEATURE','Python match guard')
                     pattern=case.pattern
-                    if isinstance(pattern,ast.MatchAs) and pattern.pattern is None and pattern.name is None:
+                    capture=None
+                    if isinstance(pattern,ast.MatchAs) and pattern.pattern is None:
                         if wildcard or index+1!=len(item.cases): fail('UNSUPPORTED_FEATURE','Python match wildcard order')
-                        wildcard=True;patterns=[None]
+                        wildcard=True;patterns=[None];capture=pattern.name
+                        if capture in global_bindings: fail('UNSUPPORTED_FEATURE','Python match global capture')
                     else: patterns=pattern.patterns if isinstance(pattern,ast.MatchOr) else [pattern]
-                    body={'kind':'sequence','items':[{'kind':'sequence','items':[cfg_record(x,depth+1) for x in case.body]},{'kind':'switchExit'}]}
+                    prefix=[] if capture is None else [{'kind':'local','synthetic':'pythonMatchCapture','name':capture,'subject':name}]
+                    body={'kind':'sequence','items':prefix+[{'kind':'sequence','items':[cfg_record(x,depth+1) for x in case.body]},{'kind':'switchExit'}]}
                     for position,part in enumerate(patterns):
                         if part is None: condition=None
                         elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool:
@@ -1056,6 +1059,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     value,t=expr(item['source'],region,local,depth)
                     if t not in ('bool','i32','bigint','unicode'): fail('UNSUPPORTED_FEATURE','Python match subject type')
                     if t=='bool' and item['exhaustive']: item['operation']['exhaustiveLast']=len(item['operation']['cases'])-1
+                    local[item['name']]=(value,t);return region
+                if synthetic=='pythonMatchCapture':
+                    value,t=local[item['subject']]
+                    if item['name'] in local and local[item['name']][1]!=t: fail('UNSUPPORTED_FEATURE','Python match capture type change')
                     local[item['name']]=(value,t);return region
                 if synthetic=='rangeValidate':
                     for name in item['names']:

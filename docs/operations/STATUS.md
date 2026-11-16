@@ -3624,3 +3624,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Java switch expression default is no longer restricted to the final source position; remaining case labels are checked before fallback. One default-first example passed in P with local JDK 17; richer switch rules and target parity remain open.
 
 - Python scalar match now supports string literal patterns and Unicode subjects; disjoint built-in scalar kinds compare as nonmatching while bool/int numeric matching remains intact. P matched/mismatched examples and one generated JavaScript result passed. Dynamic subclasses, other pattern types and target parity remain open.
+
+- Python scalar match supports an irrefutable local name capture, including assignment to an existing same-typed local. P checked capture within the arm and an existing local after match; generated JavaScript checked the latter. Newly introduced captures used after match, global/type-changing captures, guarded/compound patterns and target parity remain unsupported or unverified.
