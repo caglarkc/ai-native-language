@@ -3408,3 +3408,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Lua bağımsız girişte sınırlı JS-kind scalar dynamic fabrikası, değer doğrulaması ve UTF-16 metin kopyalama üretildi; bigint ve genel dynamic aggregate açık ret. Yalnız kaynak üretimi kontrol edildi; yerel Lua çalıştırıcısı yok ve davranış doğrulanmadı.
 
 - PHP bağımsız JS-kind dynamic scalar fabrikası ve giriş denetimi üretildi; GMP sayıları kopyalanır ve metin doğrulanır. Kaynak üretimi kontrol edildi; PHP çalıştırıcısı yok, davranış ve genel aggregate ABI doğrulanmadı.
+
+- R bağımsız girişte JS-kind scalar dynamic fabrikası ve payload/heap doğrulaması kaynak üretimine eklendi; gmp bigz, UTF-16 ve nullish koşulları sınırlandırılır. R çalıştırıcısı yok, yalnız kaynak üretimi kontrol edildi; genel aggregate ABI ve davranış doğrulaması açık.
