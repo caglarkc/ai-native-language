@@ -721,6 +721,17 @@ class Heap:
                 index=int(''.join(map(chr,units)))
                 if index<len(raw.units): return DynamicValue(Type('text'),Text((raw.units[index],)))
         return self.js_object_get_receiver(self._js_primitive_prototype(category),key,value)
+    def js_primitive_set_receiver(self,receiver,key,value):
+        kind,raw=self._js_value(receiver);self._check(Type('text'),key);self._check(Type('dynamic'),value)
+        if kind=='jsobject': return self.js_object_set_receiver(raw,key,value,receiver)
+        if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(kind)
+        if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
+        if kind=='text':
+            if key.units==tuple(map(ord,'length')): return False
+            units=key.units
+            if units and len(units)<=7 and all(48<=c<=57 for c in units) and (len(units)==1 or units[0]!=48) and int(''.join(map(chr,units)))<len(raw.units): return False
+        return self.js_object_set_receiver(self._js_primitive_prototype(category),key,value,receiver)
     def js_require_object(self,value):
         kind,ref=self._js_value(value)
         if kind!='jsobject': raise VMThrow('javascript.TypeError')

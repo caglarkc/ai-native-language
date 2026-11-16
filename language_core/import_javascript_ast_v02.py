@@ -262,7 +262,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
     def expression(node,region,scope,depth=0):
-        nonlocal returns, allowed_decls
+        nonlocal returns, allowed_decls, fn_strict
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
         if k=='ThisExpression':
@@ -402,10 +402,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for name,value,kind in captured:
                                     pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
                                 accessor_mutable={name:True for name in shadowed};accessor_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured});accessor_mutable['@this']=False
-                                previous_returns,previous_decls=returns,allowed_decls
+                                previous_returns,previous_decls,previous_strict=returns,allowed_decls,fn_strict
                                 try:
-                                    returns='dynamic' if mode=='get' else 'unit';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,accessor_mutable,depth+1)
-                                finally: returns,allowed_decls=previous_returns,previous_decls
+                                    returns='dynamic' if mode=='get' else 'unit';fn_strict=this_mode=='strict';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,accessor_mutable,depth+1)
+                                finally: returns,allowed_decls,fn_strict=previous_returns,previous_decls,previous_strict
                                 def accessor_terminates(region):
                                     if not region: return False
                                     last=region[-1]
@@ -438,9 +438,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 else:
                                     if target.get('type')!='MemberExpression' or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript callable setter body')
                                     base,bt=expression(target.get('object',{}),body,local,depth+1)
-                                    if bt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript callable setter receiver')
+                                    if bt not in ('jsobject','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript callable setter receiver')
                                     field_key=js_property_key(target,body,local,depth+1);value,vt=expression(assignment['right'],body,local,depth+1);value=dynamic_value(value,vt,body)
-                                    body.extend([{'op':'jsObjectSet','object':base,'key':field_key,'value':value},{'op':'returnUnit'}])
+                                    if bt=='dynamic':
+                                        applied=ident();body.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':base,'key':field_key,'value':value})
+                                        if this_mode=='strict':
+                                            failed=ident();body.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                                    else: body.append({'op':'jsObjectSet','object':base,'key':field_key,'value':value})
+                                    body.append({'op':'returnUnit'})
                                 accessor_returns='unit'
                             definitions.append({'op':'function','id':fid,'params':arguments+captured_params,'returns':descriptor(accessor_returns),'body':body})
                             region.append({'op':'jsObjectDefineReceiverAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured],'thisMode':this_mode} if receiver_dynamic else {'op':'jsObjectDefineCallableIteratorAccessor','object':obj,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]} if symbol else {'op':'jsObjectDefineCallableSymbolAccessor' if arbitrary_symbol else 'jsObjectDefineCallablePropertyAccessor' if dynamic_property else 'jsObjectDefineCallableAccessor','object':obj,'key':key,'mode':mode,'callee':fid,'captures':[value for _,value,_ in captured]})
@@ -813,7 +818,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(item,list): pending.extend(item);continue
             if not isinstance(item,dict): continue
             if item.get('type')=='SwitchStatement': complex_control=True
-            if item.get('type')=='Property' and (item.get('kind') in ('get','set') or item.get('method')):
+            if item.get('type')=='Property' and (item.get('kind') in ('get','set') or item.get('method') or has_reflect_receiver and item.get('key',{}).get('name') in ('get','set') and item.get('value',{}).get('type')=='FunctionExpression'):
                 accessor=item.get('value',{});shadowed={p.get('name') for p in accessor.get('params',[]) if p.get('type')=='Identifier'};search=[accessor.get('body',{})]
                 while search:
                     part=search.pop()
@@ -887,6 +892,13 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
                             symbol=target.get('computed') and iterator_symbol(target.get('property',{}),scope);key,kt=(None,None) if symbol else object_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
                             region.append({'op':'jsObjectSetIteratorSymbol','object':base_value[0],'value':value} if symbol else {'op':{'symbol':'jsObjectSetSymbol','property':'jsObjectSetProperty','text':'jsObjectSet'}[kt],'object':base_value[0],'key':key,'value':value});continue
+                        if has_reflect_receiver and base_value[1] in ('dynamic','text','bool','i32','bigint'):
+                            if target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript optional assignment')
+                            key=js_property_key(target,region,scope,depth);receiver=dynamic_value(base_value[0],base_value[1],region);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident()
+                            region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':receiver,'key':key,'value':value})
+                            if fn_strict:
+                                failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+                            continue
                         if base_value[1].startswith('object:'):
                             obj,name,field_type=object_member(target,scope,region,base_value);value,t=expression(assignment['right'],region,scope)
                             if t!=field_type: fail('UNSUPPORTED_FEATURE','JavaScript object field type')
