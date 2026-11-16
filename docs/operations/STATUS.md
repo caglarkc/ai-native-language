@@ -4496,3 +4496,5 @@ Rust source now generates Date prototype own-string order and modeled deletion/r
 PHP source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; PHP parsing/runtime verification remains outstanding and unmodeled descriptor access stays guarded.
 
 Lua source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; Lua parsing, local-variable limits and runtime execution remain unverified, and unmodeled descriptor access stays guarded.
+
+R source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; R parsing/runtime verification remains outstanding, and unmodeled descriptor access stays guarded.
