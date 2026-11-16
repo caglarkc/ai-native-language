@@ -2939,3 +2939,5 @@ Java and Go now support Reflect.set on backed callable own properties and map ca
 Ruby, Dart and Swift now support Reflect.set on backed callable own properties, preserving function receiver for accessor dispatch and using backing storage for data writes. Generated prototype assignment projects executed and returned true. Other receiver shapes, inherited function properties and shared lifetime remain unverified.
 
 Kotlin, C#, PHP, Lua and R now generate Reflect.set on backed callable own properties with accessor-first receiver handling. Example sources generated; local toolchains were unavailable, so syntax, runtime behavior and callback lifetime remain unverified. Missing inherited properties and callable prototype operations still reject.
+
+C/C++ and Rust now generate Reflect.set for backed callable own properties with accessor-first receiver handling. A generated C prototype assignment project executed successfully; C++/AMD64 sources generated, while the Rust shared project example explicitly rejected its callback/throw combination. Rust compilation and wider native receiver/lifetime cases remain unverified.
