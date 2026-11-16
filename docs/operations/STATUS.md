@@ -3572,3 +3572,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A basic P shared-project check of JavaScript switch break inside for-of observed a subsequent getter before iterator close, then exactly one close on return. This is a focused ordering check, not a complete iterator or target conformance result.
 
 - JavaScript switch cases may now contain confined `let`/`const` declarations when all name uses remain after the declaration in that same case. A basic case-local example passed in P/generated JavaScript, and cross-case use was rejected. General switch-wide lexical instantiation/TDZ, cross-case bindings and target parity remain open.
+
+- Java int switch case bodies may now contain javac-validated local declarations when the shared CFG can resolve their use within the selected case. A case-local assignment example passed in P with JDK 17. Cross-case state, richer scoping, cleanup and generated target behavior remain unverified or may be rejected.

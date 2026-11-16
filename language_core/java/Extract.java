@@ -419,8 +419,6 @@ class Extract {
         if(branch.getCaseKind()!=CaseTree.CaseKind.STATEMENT || branch.getStatements()==null) throw new IllegalArgumentException("CFG switch rule");
         TreePath bp=new TreePath(path,branch);StringJoiner statements=new StringJoiner(",","[","]");
         for(StatementTree part:branch.getStatements()) {
-          Boolean declares=new TreeScanner<Boolean,Void>() { @Override public Boolean reduce(Boolean a,Boolean b) { return Boolean.TRUE.equals(a)||Boolean.TRUE.equals(b); } @Override public Boolean visitVariable(VariableTree n,Void p) { return true; } }.scan(part,null);
-          if(Boolean.TRUE.equals(declares)) throw new IllegalArgumentException("CFG switch local declaration");
           statements.add(cfgStatement(new TreePath(bp,part),returns,depth+1));
         }
         String body="{\"kind\":\"sequence\",\"items\":"+statements+"}";List<? extends ExpressionTree> labels=branch.getExpressions();
