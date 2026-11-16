@@ -4412,3 +4412,5 @@ Go Date.prototype now links its constructor and permits modeled string property 
 Java Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths while retaining modeled-key information after deletion. One generated source example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
 
 Ruby Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths while tracking modeled keys after deletion. A generated source example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
+
+Dart Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths, tracking modeled keys after deletion. A generated example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
