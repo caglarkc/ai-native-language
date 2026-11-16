@@ -2299,3 +2299,5 @@ Ruby and Dart now dispatch dynamic JavaScript property keys through the existing
 Swift now dispatches dynamic JavaScript property keys to its text and symbol operations, including callable accessors. A compiled inherited-symbol-accessor example returned true. Symbol-aware copying, primitive accessor receivers, shared symbol ABI and remaining targets are still open.
 
 C/C++ now dispatch dynamic JavaScript property keys to their text and symbol implementations, including callable descriptors. A small inherited-symbol getter compiled and returned true in both C and C++. Generic property operations combined with try explicitly reject due to the existing C error channel; AMD64 execution and broader semantics remain unverified.
+
+Kotlin source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor program generated source; Kotlin compilation and execution were unavailable and remain unverified. Broader Symbol behavior, primitive receivers and shared ABI remain open.
