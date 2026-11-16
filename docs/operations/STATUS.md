@@ -2303,3 +2303,5 @@ C/C++ now dispatch dynamic JavaScript property keys to their text and symbol imp
 Kotlin source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor program generated source; Kotlin compilation and execution were unavailable and remain unverified. Broader Symbol behavior, primitive receivers and shared ABI remain open.
 
 C# source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; no C# compiler was available, so compilation and execution remain unverified. Broader Symbol semantics and shared ABI remain open.
+
+PHP source generation now dispatches dynamic property keys to text or symbol operations, including callable accessors. A dynamic-symbol accessor example generated source; the PHP runtime was unavailable, so parsing and execution remain unverified. Broader Symbol semantics and shared ABI remain open.
