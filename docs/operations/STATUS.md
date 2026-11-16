@@ -3231,3 +3231,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A source-level object `valueOf` assigned to an array length subsequently returned the expected length in both P and generated Node output. Reentrant mutations, function-object conversions and other target executions remain unverified.
 
 - Java array length source lowering now performs observable object-to-number conversion twice and re-reads length after conversion, with partial shrink failures reported separately from conversion errors. One source example using `valueOf` compiled and returned true with the existing local JDK; reentrant callbacks and general exception/descriptor combinations remain unverified.
+
+- Go array length lowering now performs object-to-number conversion twice and re-reads length after conversion, with partial shrink failure distinct from conversion errors. One generated source example using `valueOf` compiled and returned true; reentrant callbacks and general exception/descriptor combinations remain unverified.
