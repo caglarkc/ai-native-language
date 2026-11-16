@@ -4578,3 +4578,5 @@ JavaScript/TypeScript generated heaps now materialize Date builtin function name
 Go generated heaps now materialize Date builtin function name and length data descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Go heap smoke checked a setter length, alias name and constructor length. Other target metadata and broader source behavior remain unverified or incomplete.
 
 Java generated heaps now materialize Date builtin function name and length data descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Java heap compiled and passed setter-length, alias-name and constructor-length smokes. Other target metadata and broader source behavior remain unverified or incomplete.
+
+Ruby generated heaps now materialize Date builtin function name and length descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Ruby heap smoke checked a setter length, alias name and constructor length. Other target metadata and broader source behavior remain unverified or incomplete.
