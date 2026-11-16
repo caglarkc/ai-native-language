@@ -81,3 +81,15 @@ def bit_shift(region, ident, value, count, kind, mode):
             entry,yes,no,next_value=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[],'term':{'kind':'yield','value':unsigned}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':signed}}];blocks.sort(key=lambda b:b['id']);body.append({'op':'cfg','id':next_value,'type':{'kind':kind},'entry':entry,'args':[],'blocks':blocks})
     body.append({'op':'sub','id':next_remaining,'left':remaining,'right':one_count})
     region.append({'op':'loop','state':[{'id':cursor,'initial':value,'result':result},{'id':remaining,'initial':count,'result':remaining_result}],'condition':[{'op':'lt','id':test,'left':zero_count,'right':remaining}],'test':test,'body':body,'next':[next_value,next_remaining]});return result
+
+
+def bigint_shift_constant(region, ident, value, count, mode):
+    """Shift an arbitrary-precision value by a bounded nonnegative constant."""
+    if type(count) is not int or not 0<=count<=256 or mode not in ('left','right'): fail('UNSUPPORTED_FEATURE','bigint shift count')
+    zero,one,two,initial=(ident() for _ in range(4))
+    region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':two,'type':{'kind':'bigint'},'value':'2'},{'op':'const','id':initial,'type':{'kind':'i32'},'value':str(count)}])
+    cursor,remaining,result,end,test,next_value,next_remaining=(ident() for _ in range(7))
+    region.append({'op':'loop','state':[{'id':cursor,'initial':value,'result':result},{'id':remaining,'initial':initial,'result':end}],
+                   'condition':[{'op':'lt','id':test,'left':zero,'right':remaining}],'test':test,
+                   'body':[{'op':'mul' if mode=='left' else 'floorDiv','id':next_value,'left':cursor,'right':two},{'op':'sub','id':next_remaining,'left':remaining,'right':one}],
+                   'next':[next_value,next_remaining]});return result

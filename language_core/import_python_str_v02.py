@@ -4,6 +4,7 @@ import copy
 import hashlib
 import re
 import secrets
+from .bitwise_lower_v02 import bigint_shift_constant
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -521,6 +522,13 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
             low=ident();valid=ident();invalid=ident();region.extend([{'op':'lt','id':low,'left':normalized,'right':zero},{'op':'if','condition':low,'then':index_error('string index out of range'),'else':[]},{'op':'lt','id':valid,'left':normalized,'right':length},{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':index_error('string index out of range'),'else':[]}])
             result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':normalized});return result,'unicode'
+        if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.LShift,ast.RShift)):
+            count=node.right.value if isinstance(node.right,ast.Constant) and type(node.right.value) is int else None
+            if type(count) is not int or not 0<=count<=256 or integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python bigint shift count')
+            value,kind=expr(node.left,region,scope,depth+1)
+            if kind=='bool': value=bool_as_integer(value,'bigint',region);kind='bigint'
+            if kind!='bigint': fail('UNSUPPORTED_FEATURE','Python shift operand')
+            return bigint_shift_constant(region,ident,value,count,'left' if isinstance(node.op,ast.LShift) else 'right'),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod)):
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
             if integer_profile=='bigint' and lt in ('bool','bigint') and rt in ('bool','bigint'):

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
-from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count
+from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
@@ -687,6 +687,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 count=ident();region.append({'op':'const','id':count,'type':{'kind':'i32'},'value':str(amount%32)})
                 return bit_shift(region,ident,left,count,'i32','unsignedRight'),'i32'
             if operator in ('<<','>>'):
+                rhs=node['right'];negative=rhs.get('type')=='UnaryExpression' and rhs.get('operator')=='-';literal=rhs.get('argument',{}) if negative else rhs
+                if literal.get('type')=='Literal' and isinstance(literal.get('bigint'),str):
+                    raw=literal['bigint']
+                    if not re.fullmatch(r'(0|[1-9][0-9]*)',raw) or len(raw)>3 or int(raw)>256: fail('UNSUPPORTED_FEATURE','JavaScript BigInt shift count')
+                    left,lt=expression(node['left'],region,scope,depth+1)
+                    if lt!='bigint': fail('UNSUPPORTED_FEATURE','JavaScript mixed BigInt shift')
+                    mode='left' if (operator=='<<') != negative else 'right'
+                    return bigint_shift_constant(region,ident,left,int(raw),mode),'bigint'
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript shift operand')
                 count=masked_shift_count(region,ident,right,32)
