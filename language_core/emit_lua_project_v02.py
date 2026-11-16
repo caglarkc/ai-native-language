@@ -21,6 +21,13 @@ def emit_lua_project(collection):
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Lua effect initializer requires private lifecycle entries')
+    shared_js=False; pending=[collection['modules']]
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if isinstance(item.get('op'),str) and item['op'].startswith('js'): shared_js=True
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -29,7 +36,7 @@ def emit_lua_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice);
+            _,ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[i for i,op in enumerate(x for x in ops if x['op']=='input') if op['type'].kind=='dynamic'];input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_lua(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice,_shared_js=shared_js);
             if unsigned_slice:
                 marker='local _bint=require("bint")(32768)'
                 if source.count(marker)!=1: fail('INVALID_PROGRAM','Lua shared bigint runtime layout')

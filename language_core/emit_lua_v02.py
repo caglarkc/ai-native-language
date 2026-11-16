@@ -8,8 +8,9 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False, _allow_extra_effects=False, _shared_js=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
+    if type(_shared_js) is not bool or _shared_js and global_manifest is None: fail('INVALID_FORMAT','Lua shared JavaScript runtime')
     if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None): fail('INVALID_FORMAT','Lua sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -42,6 +43,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if isinstance(item.get('op'),str) and item['op'].startswith('js'): has_js=True
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
+    has_js = has_js or _shared_js
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None) and not _sealed_dynamic: fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
