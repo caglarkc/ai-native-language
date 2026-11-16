@@ -740,7 +740,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             if isinstance(candidate,list): pending.extend(candidate);continue
                             if not isinstance(candidate,dict): continue
                             if candidate.get('type')=='ThisExpression': uses_this=True
-                            if candidate.get('type') in ('ThrowStatement','FunctionDeclaration','ArrowFunctionExpression') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript method construct')
+                            if candidate.get('type') in ('ThrowStatement','FunctionDeclaration') or candidate.get('type')=='Property' and (candidate.get('method') or candidate.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript method construct')
                             pending.extend(candidate.values())
                         dynamic_receiver=has_define_property and uses_this
                         method_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
@@ -754,10 +754,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         for name,value,kind in captured:
                             pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
                         method_mutable={name:True for name in shadowed};method_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured});method_mutable['@this']=False
-                        previous_returns,previous_decls=returns,allowed_decls
+                        method_lexicals={decl.get('id',{}).get('name') for item in items if item.get('type')=='VariableDeclaration' and item.get('kind') in ('let','const') for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+                        method_lets={decl.get('id',{}).get('name') for item in items if item.get('type')=='VariableDeclaration' and item.get('kind')=='let' for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
+                        method_nested={name for name in shadowed|method_lets if captures_name(items,name)};method_prologue=[]
+                        for name in shadowed & method_nested:
+                            value,_=local[name];length,index,cell=(ident() for _ in range(3));method_prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
+                        previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
                         try:
-                            returns='dynamic';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,method_mutable,depth+1)
-                        finally: returns,allowed_decls=previous_returns,previous_decls
+                            returns='dynamic';fn_strict=method_strict;mutable=method_mutable;captured_mutables=method_nested;lexical_names=lexical_names|method_lexicals;allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'}
+                            forward_lexical_cells(items,local,method_mutable,method_prologue);body=method_prologue+statements(items,local,method_mutable,depth+1)
+                        finally: returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names=previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals
                         def method_terminates(region):
                             if not region: return False
                             last=region[-1]
