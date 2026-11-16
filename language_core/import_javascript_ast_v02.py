@@ -989,7 +989,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks.sort(key=lambda block:block['id'])
                 region.append({'op':'cfg','id':out,'type':{'kind':'jsobject'},'entry':entry,'args':[],'blocks':blocks})
                 return out,'jsobject'
-            if t not in ('bool','i32','bigint','text','symbol'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
+            if t not in ('bool','i32','f64','bigint','text','symbol'): fail('UNSUPPORTED_FEATURE','JavaScript Object constructor value')
             value=dynamic_value(value,t,region);out=ident();region.append({'op':'jsToObject','id':out,'value':value});return out,'jsobject'
         if k=='CallExpression' and node.get('callee',{}).get('type')=='Identifier' and not node.get('optional'):
             name=node['callee']['name']
@@ -1002,16 +1002,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if name in scope or name not in signatures: fail('UNRESOLVED_BINDING','JavaScript call target')
             fid,expected,callee_returns=signatures[name]
             binding=global_bindings.get(name,{})
+            def widen_args(args):
+                if len(args)!=len(expected): fail('INVALID_PROGRAM','JavaScript call signature')
+                widened=[]
+                for (value,kind),want in zip(args,expected):
+                    if kind=='i32' and want=='f64':
+                        converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,kind=converted,'f64'
+                    widened.append((value,kind))
+                return widened
             if binding.get('scriptFunction'):
                 function,_=expression(node['callee'],region,scope,depth+1)
                 receiver=ident();region.append({'op':'jsUndefined','id':receiver})
-                args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
+                args=widen_args([expression(arg,region,scope,depth+1) for arg in node['arguments']])
                 if len(args)!=len(expected) or any(want!='dynamic' and t!=want for (_,t),want in zip(args,expected)): fail('INVALID_PROGRAM','JavaScript call signature')
                 args=[dynamic_value(value,t,region) for value,t in args]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args})
                 if callee_returns=='dynamic': return result,'dynamic'
                 out=ident();region.append({'op':'dynamicUnbox','id':out,'value':result,'type':descriptor(callee_returns)});return out,callee_returns
-            args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
+            args=widen_args([expression(arg,region,scope,depth+1) for arg in node['arguments']])
             if len(args)!=len(expected) or any(want!='dynamic' and t!=want for (_,t),want in zip(args,expected)): fail('INVALID_PROGRAM','JavaScript call signature')
             values=[dynamic_value(value,t,region) if want=='dynamic' else value for (value,t),want in zip(args,expected)]
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':values});return out,callee_returns
@@ -1119,6 +1127,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                     else: value,t=expression(item['argument'],region,scope)
                     if returns=='dynamic': value=dynamic_value(value,t,region);t='dynamic'
+                    if returns=='f64' and t=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value,t=converted,'f64'
                     if t!=returns: fail('INVALID_PROGRAM','JavaScript return type')
                     region.append({'op':'return','value':value});break
                 if k=='VariableDeclaration':
