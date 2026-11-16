@@ -4170,3 +4170,5 @@ The same bounded runtime Date ISO parsing operation is now emitted for Java, usi
 The bounded dynamic ISO operation is also emitted for Ruby. One generated -1 ms parser executed and returned the expected binary64 bit pattern; broad parsing and target conformance remain unverified.
 
 Bounded dynamic UTC ISO parsing now also emits for Dart and Kotlin. Generated Dart executed the -1 ms case; Kotlin source was generated but no compiler was available. Other forms, general Date parsing, UTC setters and remaining targets remain open.
+
+Bounded dynamic UTC ISO parsing source generation was added for Swift and C#. Generated Swift passed a syntax parse only; full Swift typechecking and C# compilation/execution are not available here. Both target paths remain unverified beyond generation/syntax, with the existing unsupported-form boundary.
