@@ -4532,3 +4532,5 @@ Lua source now generates Date prototype method descriptors and the toGMTString/t
 PHP source now generates Date prototype method descriptors and the toGMTString/toUTCString identity alias, with unsupported calls guarded before receiver checks. Only source generation was checked; PHP parsing, execution, source integration and remaining Date semantics are unverified or incomplete.
 
 R source now generates Date prototype method descriptors and the toGMTString/toUTCString identity alias, with unsupported calls guarded before receiver checks. Only source generation was checked; R parsing, execution, source integration and remaining Date semantics are unverified or incomplete.
+
+C/C++ generated heaps now install Date prototype method data descriptors and preserve toGMTString/toUTCString identity; unsupported calls reject before receiver checks. Generated C and C++ heaps compiled and passed descriptor-flag and alias-identity smokes; AMD64 assembly was generated but not executed. Source integration, constructor descriptor before realm linkage, function metadata and most Date method behavior remain incomplete. Heap resource use increases.
