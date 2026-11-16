@@ -3436,3 +3436,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift ortak proje dynamic array/dictionary handle, element/nullable etiket ve heap kayıt doğrulaması eklendi; generic P echo, nested array/dictionary ve foreign heap reddi temel Swift çalışmasında geçti. BigInt koleksiyonları, JS-kind kaynak sınırı, döngüsel grafikler ve kapsamlı ömür doğrulaması açık.
 
 - Kotlin ortak proje dynamic array/dictionary handle, element/nullable etiketleri ve heap kayıt doğrulaması kaynak üretimine eklendi; saklama/giriş/global sınırlarında kontrol uygulanır. Yalnız kaynak üretimi kontrol edildi; Kotlin derleyicisi yok, derleme/çalıştırma, döngüsel grafik ve genel ömür doğrulaması açık.
+
+- C# ortak proje dynamic array/dictionary handle, element/nullable etiketleri ve heap kayıt doğrulaması kaynak üretimine eklendi; giriş/global/saklama sınırlarında kontrol uygulanır. Yalnız kaynak üretimi kontrol edildi; C# derleyicisi yok, derleme/çalıştırma, döngüsel grafik ve genel ömür doğrulaması açık.
