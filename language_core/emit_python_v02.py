@@ -54,10 +54,10 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='callUnit': lines.append(prefix+'_f'+op['callee']+'('+', '.join(v(x) for x in op['args'])+')')
             elif kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _state.read('+repr(op['name'])+', '+repr(op['type'])+')')
+                scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _state.read('+repr(op['name'])+', '+repr(op['type'])+', _internal=True)')
             elif kind=='globalStore':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                lines.append(prefix+'_state.write('+repr(op['name'])+', '+repr(op['type'])+', '+v(op['value'])+')')
+                lines.append(prefix+'_state.write('+repr(op['name'])+', '+repr(op['type'])+', '+v(op['value'])+', _internal=True)')
             elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 scope[op['id']]=op['type'];lines.append(prefix+v(op['id'])+' = _effects['+repr(op['symbol'])+']('+', '.join(v(x) for x in op['args'])+')')
