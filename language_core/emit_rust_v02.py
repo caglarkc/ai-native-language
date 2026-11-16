@@ -11,12 +11,23 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -36,7 +47,6 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','Rust array input ABI')
     functions={op['id']:op for op in instructions if op['op']=='function'}
     if global_manifest is not None:
-        if effect_manifest is not None: fail('UNSUPPORTED_FEATURE','Rust shared effect callback context')
         import hashlib
         from .codec import canonical
         graph_id=_callback_graph or hashlib.sha256(canonical({'classes':program['classes'],'functions':sorted((x for x in program['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
@@ -613,6 +623,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             symbol=rust_string(effect['symbol']);permission=rust_string(effect['permission']);digest=rust_string(effect['artifactSha256'])
             lines.append('    { let symbol='+symbol+'; if !permissions.contains(&'+permission+') { return Err("INVALID_EFFECT_BINDING".into()) }; let bytes=artifacts.get(&symbol).ok_or("INVALID_EFFECT_BINDING")?; if format!("{:x}",sha2::Sha256::digest(bytes))!='+digest+' { return Err("INVALID_EFFECT_BINDING".into()) }; let adapter=adapters.get(&symbol).cloned().ok_or("INVALID_EFFECT_BINDING")?; out.insert(symbol,adapter); }')
         lines.extend(['    Ok(out)','}'])
+        if global_manifest is not None: lines.append('struct _EffectGuard { heap:Rc<RefCell<Heap>>, previous:Option<std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>> } impl Drop for _EffectGuard { fn drop(&mut self) { if let Some(previous)=self.previous.take() { self.heap.borrow_mut().effects=previous; } } }')
     collection_cases=' '.join('if tag=='+rust_string(repr(Type(container,nullable=nullable,element=Type(kind))))+'.as_str() { return Some(("'+container+'","'+kind+'",'+str(nullable).lower()+')) }' for container,kinds in (('array',('bool','i32','i64','f64','dynamic')),('dict',('bool','i32','i64','f64','unicode','dynamic'))) for kind in kinds for nullable in (False,True))
     lines.append('fn _dynamic_collection_spec(tag:&str)->Option<(&\'static str,&\'static str,bool)> { '+collection_cases+' None }')
     lines.append('fn _owned_dynamic_collection(heap:&Heap,d:&Dynamic)->bool { let (container,kind,nullable)=match _dynamic_collection_spec(&d.tag) { Some(x)=>x, None=>return false }; match (&d.value,container) { (Value::Array(None),"array") | (Value::Dict(None),"dict") => nullable, (Value::Array(Some(a)),"array") => heap.arrays.iter().any(|x| Rc::ptr_eq(x,a)) && a.borrow().kind==kind, (Value::Dict(Some(dct)),"dict") => heap.dictionaries.iter().any(|x| Rc::ptr_eq(x,dct)) && dct.borrow().kind==kind, _=>false } }')
@@ -724,7 +735,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     values=', '.join((v(op['id'])+'.map(|h| h.value.clone())' if op['type'].nullable else 'Some('+v(op['id'])+'.value.clone())') if op['type'].kind in ('ref','dict','array','address') else '_checked_'+v(op['id']) if (_project_dynamic or global_manifest is None) and op['type'].kind=='dynamic' else v(op['id']) for op in inputs)
     if global_manifest is not None: args+=['project:&Project']
     if effect_manifest is not None: args+=['effect_artifacts:std::collections::HashMap<String,Vec<u8>>','effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,String>>>','effect_permissions:std::collections::HashSet<String>']
-    bind=' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };' if effect_manifest is not None else ''
+    bind=(' let next_effects=match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>v, Err(e)=>return Outcome { result:Err(e), events:vec![] } }; let previous=std::mem::replace(&mut heap.borrow_mut().effects,next_effects); let _effect_guard=_EffectGuard { heap:heap.clone(),previous:Some(previous) };' if global_manifest is not None else ' match _bind_effects(effect_artifacts,effect_adapters,effect_permissions) { Ok(v)=>heap.borrow_mut().effects=v, Err(e)=>return Outcome { result:Err(e), events:vec![] } };') if effect_manifest is not None else ''
     heap_init=('if project.contract!='+rust_string(contract)+' { return Outcome {result:Err("INVALID_GLOBAL".into()),events:vec![]} }; let heap=project.heap.clone(); let event_start=heap.borrow().events.len();' if global_manifest is not None else 'let heap=Rc::new(RefCell::new(Heap::default()));')
     for op in inputs:
         if op['type'].kind=='ref':

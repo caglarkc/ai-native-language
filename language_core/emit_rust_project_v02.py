@@ -18,6 +18,10 @@ def emit_rust_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set();host_wrappers=[]
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','Rust effect initializer requires private lifecycle entries')
     pending=[collection['modules']]; operations=set()
     while pending:
         node=pending.pop()
@@ -34,7 +38,7 @@ def emit_rust_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_rust(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_rust(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=True);match=re.search(r'\nfn (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','Rust emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -49,7 +53,7 @@ def emit_rust_project(collection):
             if module['name']+'::'+entry['name'] not in internal_entries:
                 signature=re.search(r'pub fn '+re.escape(public)+r'\((.*?)\) -> Outcome',tail)
                 if not signature: fail('INVALID_PROGRAM','Rust public entry signature')
-                _,ops=materialize(program);call_args=['_v'+op['id'] for op in ops if op['op']=='input']+['project']
+                _,ops=materialize(program);call_args=['_v'+op['id'] for op in ops if op['op']=='input']+['project']+(['effect_artifacts','effect_adapters','effect_permissions'] if effect_manifest is not None else [])
                 host_wrappers.append('pub fn '+public+'_host('+signature.group(1)+')->(Outcome,Option<JSHostHandle>) { let outcome='+public+'('+', '.join(call_args)+'); let handle=match &outcome.result { Ok(Value::Dynamic(d)) if _owned_dynamic_collection(&project.heap.borrow(),d) || project.heap.borrow().js_kind(d).is_ok() => Some(js_host_wrap(project,d.clone())), _=>None }; (outcome,handle) }')
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
     values=[]
@@ -167,11 +171,18 @@ def emit_rust_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('  '+call+'(&p).result?;')
+        bindings=',effect_artifacts.clone(),effect_adapters.clone(),effect_permissions.clone()' if effect_manifest is not None else ''
+        startup.append('  '+call+'(&p'+bindings+').result?;')
     if startup: prefix=prefix.replace('pub fn new_project(', 'fn new_project(',1)
     error_type='PError' if startup and 'pub enum PError' in prefix else 'String'
     init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { new_initialized_project_with_realm(None) }\npub fn new_initialized_project_with_realm(setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
+    if effect_manifest is not None and startup:
+        result_type='PError' if error_type=='PError' else 'String'
+        bindings='effect_artifacts:std::collections::HashMap<String,Vec<u8>>,effect_adapters:std::collections::HashMap<String,Rc<dyn Fn(Vec<Value>)->Result<Value,'+result_type+'>>>,effect_permissions:std::collections::HashSet<String>'
+        init='\npub fn new_initialized_project_with_effects('+bindings+',setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+result_type+'> { _bind_effects(effect_artifacts.clone(),effect_adapters.clone(),effect_permissions.clone())?; let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
     if guard_lifecycle:
         init='\nstruct _ProjectInitGuard<\'a>(&\'a std::cell::Cell<u8>); impl Drop for _ProjectInitGuard<\'_> { fn drop(&mut self) { if self.0.get()==1 { self.0.set(2) } } }\n'+init
         init=init.replace('let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }','let p=new_project(initial)?; p.initialization_state.set(1); let guard=_ProjectInitGuard(&p.initialization_state); if let Some(f)=setup { f(&p)?; }',1).replace('  Ok(p)\n}','  p.initialization_state.set(0); drop(guard); Ok(p)\n}',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+'\n'.join(host_wrappers)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'publicDynamic':{k:v+'_host' for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+'\n'.join(host_wrappers)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'publicDynamic':{k:v+'_host' for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
