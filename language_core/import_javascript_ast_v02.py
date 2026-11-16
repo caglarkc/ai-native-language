@@ -102,7 +102,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 fail('UNSUPPORTED_FEATURE','JavaScript mutable intrinsic binding requires realm lookup')
             if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Object' and global_bindings.get('Object',{}).get('scriptIntrinsic'):
                 prop=item.get('property',{});name=prop.get('value') if item.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not item.get('computed') and prop.get('type')=='Identifier' else None
-                if isinstance(name,str) and name in {'assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values'}:
+                if isinstance(name,str) and name in {'assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values'}:
                     fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
