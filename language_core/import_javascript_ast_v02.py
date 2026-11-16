@@ -611,6 +611,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if dt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript descriptor object type')
                     key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key})
                     region.append({'op':'jsObjectDefineFromDescriptor','object':target,'key':converted,'descriptor':descriptor_value});return target,'jsobject'
+                props=arguments[2].get('properties',[])
+                names=[];needs_dynamic=False
+                for item in props:
+                    key_node=item.get('key',{});name=key_node.get('name') if key_node.get('type')=='Identifier' else key_node.get('value') if key_node.get('type')=='Literal' else None
+                    if item.get('type')!='Property' or item.get('computed') or item.get('kind')!='init' or name not in ('get','set','value','writable','enumerable','configurable') or name in names: needs_dynamic=True
+                    names.append(name)
+                    value=item.get('value',{})
+                    if name in ('writable','enumerable','configurable') and not (value.get('type')=='Literal' and type(value.get('value')) is bool): needs_dynamic=True
+                if needs_dynamic:
+                    dynamic_literal_ids.add(id(arguments[2]));descriptor_value,dt=expression(arguments[2],region,scope,depth+1)
+                    if dt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript descriptor object type')
+                    key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key})
+                    region.append({'op':'jsObjectDefineFromDescriptor','object':target,'key':converted,'descriptor':descriptor_value});return target,'jsobject'
                 property_key=kt in ('symbol','dynamic')
                 if property_key:
                     key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted
