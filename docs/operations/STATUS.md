@@ -4388,3 +4388,5 @@ Go shared projects now generate a permission- and SHA-256-checked, revocable typ
 Java shared projects now generate a permission- and SHA-256-checked, revocable local-time adapter for multi-argument Date construction. Component normalization precedes the typed i64 boundary; a fixed-offset generated example compiled and ran. DST gap/fold policy belongs to the host, and broader semantic validation remains open.
 
 Ruby shared projects now expose an authorized, revocable local-time adapter for multi-argument Date construction, with integer range checks and calendar normalization before the callback. One generated fixed-offset example ran. Host DST policy and broader behavior remain unverified.
+
+Dart dynamic-realm projects now provide a revocable permission- and SHA-256-checked local-time adapter for multi-argument Date construction, with BigInt normalization and i64 boundary checks. A generated fixed-offset example ran using the existing crypto package; host DST policy and broader behavior remain unverified.
