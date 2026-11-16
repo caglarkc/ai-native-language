@@ -603,9 +603,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Object' and unshadowed_builtin('Object',scope) and prop.get('type')=='Identifier' and prop.get('name')=='defineProperty':
                 if has_object_assign: fail('UNSUPPORTED_FEATURE','JavaScript defineProperty with Object.assign')
                 arguments=node.get('arguments',[])
-                if len(arguments)!=3 or any(arg.get('type')=='SpreadElement' for arg in arguments) or arguments[2].get('type')!='ObjectExpression': fail('UNSUPPORTED_FEATURE','JavaScript inline accessor descriptor')
+                if len(arguments)!=3 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript descriptor arguments')
                 target,tt=expression(arguments[0],region,scope,depth+1);key,kt=expression(arguments[1],region,scope,depth+1)
                 if tt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript descriptor target')
+                if arguments[2].get('type')!='ObjectExpression':
+                    descriptor_value,dt=expression(arguments[2],region,scope,depth+1)
+                    if dt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript descriptor object type')
+                    key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key})
+                    region.append({'op':'jsObjectDefineFromDescriptor','object':target,'key':converted,'descriptor':descriptor_value});return target,'jsobject'
                 property_key=kt in ('symbol','dynamic')
                 if property_key:
                     key=dynamic_value(key,kt,region);converted=ident();region.append({'op':'jsToPropertyKeyValue','id':converted,'value':key});key=converted

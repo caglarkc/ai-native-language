@@ -941,6 +941,23 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_object_define_from_descriptor(self,ref,key,descriptor):
+        self._js_object(ref);self._js_property_key_value(key);self._js_object(descriptor)
+        fields={}
+        for name in ('enumerable','configurable','value','writable','get','set'):
+            text=Text.from_string(name)
+            if self.js_object_has(descriptor,text):
+                value=self.js_object_get(descriptor,text)
+                fields[name]=self.js_function_accessor(value) if name in ('get','set') else self.js_truthy(value) if name in ('enumerable','configurable','writable') else value
+        if ('get' in fields or 'set' in fields) and ('value' in fields or 'writable' in fields): raise VMThrow('javascript.TypeError')
+        enumerable=fields.get('enumerable');configurable=fields.get('configurable')
+        if 'get' in fields or 'set' in fields:
+            kwargs={name:fields[source] for name,source in (('getter','get'),('setter','set')) if source in fields}
+            self.js_object_update_accessor_descriptor(ref,key,enumerable=enumerable,configurable=configurable,**kwargs)
+        elif 'value' in fields or 'writable' in fields:
+            value=fields.get('value',DynamicValue(Type('jsundefined'),None))
+            self.js_object_update_property_data_descriptor(ref,key,value,'value' in fields,fields.get('writable'),enumerable,configurable)
+        else: self.js_object_update_generic_descriptor(ref,key,enumerable,configurable)
     def js_function_accessor(self,value):
         kind,ref=self._js_value(value)
         if kind=='jsundefined': return None
