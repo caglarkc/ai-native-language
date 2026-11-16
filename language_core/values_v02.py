@@ -489,10 +489,15 @@ class Heap:
                 cursor=self._js_object(cursor)['prototype']
             return DynamicValue(Type('bool'),False)
         if name=='toString':
-            if receiver_kind=='jssymbol': fail('UNSUPPORTED_FEATURE','JavaScript symbol builtin receiver')
-            label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String'}[receiver_kind]
-            if receiver_kind=='jsobject':
-                obj=self._js_object(receiver_value);boxed=obj.get('boxed');label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
+            label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String','jssymbol':'Symbol'}[receiver_kind]
+            if receiver_kind not in ('jsnull','jsundefined'):
+                if receiver_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object toStringTag')
+                objref=receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+                obj=self._js_object(objref);boxed=obj.get('boxed')
+                label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
+                tag=self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag'))
+                if tag.type.kind=='text':
+                    return DynamicValue(Type('text'),Text(tuple(map(ord,'[object '))+tag.value.units+(93,)))
             return DynamicValue(Type('text'),Text.from_string('[object '+label+']'))
         if receiver_kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
         if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript primitive receiver boxing')
