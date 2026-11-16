@@ -2861,3 +2861,5 @@ Java and Go emit Reflect.get/set callable behavior including optional receivers 
 Ruby, Dart and Swift now emit Reflect.get/set callable paths with key and receiver handling. Ruby syntax and Swift compilation passed; Dart analysis reported warnings and no errors. Execution and full accessor behavior remain unverified; Reflect bootstrap remains absent.
 
 Kotlin, C#, PHP, Lua and R now generate Reflect.get/set callable paths with property-key and receiver handling. Basic sources generated; local compilers/runtimes were unavailable, so syntax, execution, host dispatcher and accessor interactions remain unverified. Reflect bootstrap remains absent.
+
+C/C++ now emit Reflect.get/set callable paths and minimal sources compiled; AMD64 assembly generated. Rust source generation routes Reflect through the outer dispatcher so its heap borrow is released before accessor invocation, but rustc and execution were unavailable. Full accessor behavior, function-object targets and general key coercion remain open; source lowering and global Reflect bootstrap are not enabled.
