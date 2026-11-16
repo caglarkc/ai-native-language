@@ -4194,3 +4194,5 @@ C# source generation now supports numeric UTC setters using BigInteger intermedi
 Swift source generation now includes numeric UTC setter slot updates using BigInt and direct binary64 decomposition for exact integer arguments. Generated Swift passed syntax parsing; full typechecking and runtime execution were not available because the required BigInt module is absent locally. Semantics beyond this check remain unverified.
 
 Rust source generation now includes the numeric UTC setter primitive with BigInt intermediate arithmetic and binary64 bit decomposition. Generated Rust passed tree-sitter syntax parsing, but rustc is unavailable, so typechecking, borrow checking and runtime behavior remain unverified.
+
+PHP source generation now includes numeric UTC setters using GMP and explicit binary64 decomposition. Generated PHP passed tree-sitter syntax parsing; PHP/GMP runtime execution and broad edge cases could not be verified locally.
