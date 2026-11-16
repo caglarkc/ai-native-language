@@ -870,6 +870,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     if any('func (h *Heap) jsObjectGetReceiver(' in line for line in lines):
         lines.append('func (h *Heap) jsRejectMissingObjectStatic(o *JSObj,key *Text) { fn,ok:=h.jsFunctionBackingValues[o]; if !ok { return }; builtin,ok:=fn.value.(*JSBuiltin); if !ok || (builtin.name!="global.Object" && builtin.name!="global.Symbol") { return }; if _,present:=o.properties[_jsKey(key)]; present { return }; names:=[]string{}; if builtin.name=="global.Symbol" { names=[]string{} }; for _,name:=range names { if len(key.Units)!=len(name) { continue }; match:=true; for i:=range name { if key.Units[i]!=uint16(name[i]) { match=false; break } }; if match { panic("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled") } } }')
         lines.append('func (h *Heap) jsRejectIncompleteObjectStatics(o *JSObj) { for _,name:=range []string{} { units:=make([]uint16,len(name)); for i:=range name { units[i]=uint16(name[i]) }; h.jsRejectMissingObjectStatic(o,&Text{Units:units}) } }')
+        helpers=lines[-2:];del lines[-2:]
+        runtime_end=next((i for i,line in enumerate(lines) if line.startswith(('func _f','func _execute('))),len(lines))
+        lines[runtime_end:runtime_end]=helpers
     if global_manifest is not None:
         lines=[line.replace('Events:_heap.events}', 'Events:append([]any{},_heap.events[eventStart:]...)}') for line in lines]
     return '\n'.join(lines)+'\n'
