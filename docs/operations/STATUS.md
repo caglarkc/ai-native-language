@@ -3462,3 +3462,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby dynamic collection host giriş/sonuç/global/list/array/dictionary yolu proje-kimli opaque tokenlara taşındı. Token kayıtları proje ömrünce güçlü tutulur ve 1.000.000 ile sınırlıdır; WeakMap frozen değer/erken GC davranışı nedeniyle kullanılmaz. Ruby temel kontrolünde generic echo, nested/global erişim ve foreign token reddi geçti. Ruby heap/introspection erişimi nedeniyle karşıt host izolasyonu tam değildir.
 
 - Ruby collection tokenları dondurulup kimlik karşılaştırmalı güçlü sicilde tutulur; token dışı dynamic değerler Hash aramasına sokulmaz. Temel Ruby kontrolünde GC sonrası token ve scalar echo çalıştı; daha geniş ömür doğrulaması açık.
+
+- P ortak projede kullanıcı iteratorü ve for-of try/finally üzerinden iki temel kontrol: return iteratorü bir kez kapattı; gövdedeki TypeError, return() tarafından atılan Error önünde korundu ve kapanış bir kez çağrıldı. Diğer ani bitişler, getter yan etkileri ve 17 hedefte eşdeğerlik kapsamlı doğrulanmadı.
