@@ -4594,3 +4594,5 @@ Rust source now generates Date method and static builtin name/length descriptors
 PHP source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, execution and other target metadata remain unverified or incomplete.
 
 Lua source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, local-variable limits, execution and other target metadata remain unverified or incomplete.
+
+R source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; parsing, execution and other target metadata remain unverified or incomplete.
