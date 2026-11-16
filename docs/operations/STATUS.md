@@ -2925,3 +2925,5 @@ P, Python and JavaScript/TypeScript now support partial callable-own accessor de
 Java and Go now emit callable own accessor descriptor updates and retain the callable as accessor receiver for setter dispatch. Basic generated sloppy-getter receiver-identity examples executed and returned true; setter behavior, shared callback lifetime and broader descriptor transitions remain unverified.
 
 Ruby, Dart and Swift now emit callable own accessor descriptor updates and retain callable receiver identity during setter dispatch. Basic generated sloppy-getter receiver-identity examples executed and returned true; setter execution, shared lifetime and wider descriptor transitions remain unverified.
+
+Kotlin, C#, PHP, Lua and R now generate callable own accessor descriptor and receiver-aware setter paths. Basic sources generated; local compilers/runtimes were unavailable, so syntax, getter/setter execution, callback lifetimes and descriptor transitions remain unverified. Function.prototype inheritance and source lowering remain open.
