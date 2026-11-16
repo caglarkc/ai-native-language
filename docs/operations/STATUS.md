@@ -2421,3 +2421,5 @@ Java emission now lowers primitive assignment through receiver-aware inherited s
 Go emission now lowers primitive assignment through receiver-aware inherited setters; a compiled strict setter example observed the original numeric receiver and returned true. Nullish sloppy this, Symbol keys, non-default descriptors and other target lowerings remain open.
 
 Ruby, Dart and Swift emission now lower primitive assignment through receiver-aware inherited setters. Small strict setter examples returned true in each target. Nullish sloppy this, Symbol keys, non-default descriptors and remaining target lowerings remain open; comprehensive verification is deferred.
+
+C/C++ emission now lowers primitive assignment through receiver-aware inherited setters; compiled strict setter examples returned true in both. Primitive property operations inside try still explicitly reject, and AMD64 execution, Symbol keys, full descriptors and other target lowerings remain unverified or unsupported.
