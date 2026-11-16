@@ -4550,3 +4550,5 @@ Java generated heaps now install the Date constructor descriptor during prototyp
 Ruby generated heaps now install the Date constructor descriptor during prototype creation and retain its function identity when linking the realm constructor, without recreating a user-deleted property. A generated Ruby heap identity/deletion smoke passed. Remaining targets and broader source behavior are unverified or incomplete.
 
 Dart generated heaps now install the Date constructor descriptor during prototype creation and retain its function identity when linking the realm constructor, without recreating a user-deleted property. A generated Dart heap identity/deletion smoke passed. Remaining targets and broader source behavior are unverified or incomplete.
+
+C/C++ generated heaps now install the Date constructor descriptor during prototype creation and retain its identity when linking the realm constructor, without recreating a user-deleted property. Generated C and C++ heaps compiled against the existing local GMP and passed identity/deletion smokes; AMD64 assembly was generated but not executed. Remaining targets and broader source behavior are unverified or incomplete.
