@@ -228,7 +228,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -555,6 +555,8 @@ class Heap:
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
         if name=='Function.prototype': return DynamicValue(Type('jsundefined'),None)
+        if name=='Array.prototype.values': return self.js_array_iterator_new(receiver)
+        if name=='ArrayIterator.prototype.next': return self.js_array_iterator_next(receiver)
         if name in ('Function.prototype.call','Function.prototype.apply'):
             undefined=DynamicValue(Type('jsundefined'),None)
             if self._js_value(receiver)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -719,8 +721,46 @@ class Heap:
             ref=self.js_object_new();obj=self._js_object(ref)
             self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             self.js_object_define_data_descriptor(ref,Text.from_string('length'),self._js_array_number(0),True,False,False)
+            method=JSBuiltinPlaceholder('Array.prototype.values',self._heap_id);self._js_builtin_functions[method.name]=method
+            value=DynamicValue(Type('jsfunction'),method)
+            self.js_object_define_data_descriptor(ref,Text.from_string('values'),value,True,False,True)
+            if self._dict_key_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript symbol property limit')
+            symbol=self.js_symbol_iterator().value;obj['iterator_symbol']=value;obj['symbol_descriptors'][symbol]=(True,False,True);obj['symbol_order'].append(None);self._dict_key_units+=1
             obj['intrinsic']='Array';self._js_array_prototype=ref
         return self._js_array_prototype
+    def js_array_iterator_prototype(self):
+        if self._js_array_iterator_prototype is None:
+            ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+            method=JSBuiltinPlaceholder('ArrayIterator.prototype.next',self._heap_id);self._js_builtin_functions[method.name]=method
+            self.js_object_define_data_descriptor(ref,Text.from_string('next'),DynamicValue(Type('jsfunction'),method),True,False,True)
+            self._js_object(ref)['intrinsic']='ArrayIterator';self._js_array_iterator_prototype=ref
+        return self._js_array_iterator_prototype
+    def js_array_iterator_new(self,receiver):
+        kind,ref=self._js_value(receiver)
+        if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript array iterator primitive receiver')
+        iterator=self.js_object_new();obj=self._js_object(iterator);obj['array_iterator_target']=ref;obj['array_iterator_index']=0;obj['array_iterator_done']=False
+        self.js_object_set_prototype(iterator,DynamicValue(Type('jsobject'),self.js_array_iterator_prototype()))
+        return DynamicValue(Type('jsobject'),iterator)
+    def js_array_iterator_next(self,receiver):
+        kind,ref=self._js_value(receiver)
+        if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        iterator=self._js_object(ref)
+        if 'array_iterator_target' not in iterator: raise VMThrow('javascript.TypeError')
+        target=iterator['array_iterator_target'];index=iterator['array_iterator_index']
+        if iterator['array_iterator_done']: done=True;value=DynamicValue(Type('jsundefined'),None)
+        else:
+            length=self._js_argument_length(self.js_object_get(target,Text.from_string('length')))
+            if length>1000000: fail('RESOURCE_LIMIT','JavaScript array iterator length')
+            done=index>=length
+            if done: iterator['array_iterator_done']=True;value=DynamicValue(Type('jsundefined'),None)
+            else:
+                iterator['array_iterator_index']=index+1
+                value=self.js_object_get(target,Text.from_string(str(index)))
+        result=self.js_object_new();self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self.js_object_define_data(result,Text.from_string('value'),value)
+        self.js_object_define_data(result,Text.from_string('done'),DynamicValue(Type('bool'),done))
+        return DynamicValue(Type('jsobject'),result)
     def js_array_new(self):
         # Array prototype members outside the modeled subset reject explicitly.
         ref=self.js_object_new(); obj=self._js_object(ref)
@@ -939,7 +979,7 @@ class Heap:
         return ref
     def _js_check_intrinsic_symbol(self,obj,symbol):
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values())
+            known=obj.get('intrinsic')=='Symbol' and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic')=='Array' and symbol==self._js_symbol_iterator
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
@@ -982,7 +1022,7 @@ class Heap:
         self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol']
             if value is not None:
                 self._log(('js_iterator_symbol_get',ref.object_id))
@@ -998,7 +1038,7 @@ class Heap:
         self._js_object(ref);cursor=ref;found=False
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') not in (None,'Array'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             if obj['iterator_symbol'] is not None: found=True;break
             cursor=obj['prototype']
         self._log(('js_iterator_symbol_has_inherited',ref.object_id));return found
