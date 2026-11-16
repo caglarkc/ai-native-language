@@ -1192,7 +1192,19 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if kind.startswith('array:'):
                     result=ident();region.append({'op':'arrayLength','id':result,'array':value});return result,'i32'
             if kind=='dynamic':
-                key=js_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
+                if node.get('computed'):
+                    raw_key,key_kind=expression(node.get('property',{}),region,scope,depth+1)
+                    if key_kind in ('symbol','dynamic'):
+                        boxed,result=ident(),ident()
+                        region.append({'op':'jsToObject','id':boxed,'value':value})
+                        if key_kind=='dynamic':
+                            key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
+                        else: key=raw_key
+                        region.append({'op':'jsObjectGetPropertyReceiver','id':result,'object':boxed,'key':key,'receiver':value})
+                        return result,'dynamic'
+                    key=property_key_value(raw_key,key_kind,region)
+                else: key=js_property_key(node,region,scope,depth)
+                result=ident();region.append({'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind in ('text','bool','i32') and (node.get('computed') or has_reflect_receiver):
                 key=js_property_key(node,region,scope,depth);value=dynamic_value(value,kind,region);result=ident();region.append({'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':result,'value':value,'key':key});return result,'dynamic'
             if kind.startswith('object:'):
