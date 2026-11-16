@@ -98,7 +98,12 @@ class SharedProject:
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
             self._check_global(name,t,initial_values[name])
             self._values[name]=initial_values[name]
-        if javascript_realm_setup is not None: javascript_realm_setup(self)
+        if javascript_realm_setup is not None:
+            self._initialization='configuring'
+            try: javascript_realm_setup(self)
+            except BaseException:
+                self._initialization='failed';raise
+            self._initialization='open'
         if 'initializers' in collection:
             results=self.initialize(collection['initializers'])
             if results and results[-1][0].kind=='throw': fail('INITIALIZATION_FAILED',str(results[-1][0].value))
@@ -340,7 +345,7 @@ class SharedProject:
         self._initialization='ready';return out
     def run(self,module,name,*,arguments=None,max_steps=100000,effect_manifest=None,effect_artifacts=None,effect_adapters=None,effect_permissions=None):
         key=(module,name)
-        if self._initialization in ('running','failed'): fail('CONFLICT','project initialization unavailable')
+        if self._initialization in ('configuring','running','failed'): fail('CONFLICT','project initialization unavailable')
         if key not in self._entries or key in self._internal_entries: fail('UNRESOLVED_BINDING','public entry')
         if type(max_steps) is not int or not 0<=max_steps<=1000000: fail('RESOURCE_LIMIT','step limit')
         handlers=self._effect_handlers(key,effect_manifest,effect_artifacts,effect_adapters,effect_permissions)

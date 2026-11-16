@@ -44,15 +44,16 @@ def emit_javascript_project(collection,*,typescript=False):
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression=json.dumps({'tag':repr(value.type),'value':None},separators=(',',':'))
         else: fail('UNSUPPORTED_FEATURE','JavaScript project global initializer')
         values.append('['+json.dumps(name,ensure_ascii=True)+','+expression+']')
-    lines=parts+['function newInitializedProject(realmSetup=null) {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+']));', '  if(realmSetup!==null) { if(typeof realmSetup!=="function") throw new TypeError("invalid JavaScript realm setup"); realmSetup(p); }']
+    lines=parts+['function newInitializedProject(realmSetup=null) {', '  const p=_entry_'+first+'.createProjectState(new Map(['+', '.join(values)+'])); p._projectInitialization="running";', '  try { if(realmSetup!==null) { if(typeof realmSetup!=="function") throw new TypeError("invalid JavaScript realm setup"); realmSetup(p); }']
     for step in collection.get('initializers',[]):
         suffix=names[step['module']+'::'+step['name']].removeprefix('run_')
         lines.append('  { const r=_entry_'+suffix+'.run(p); if(r.result.kind==="throw") throw new _entry_'+suffix+'.VMThrow(r.result.value); }')
-    lines.extend(['  return p;', '}'])
+    lines.extend(['  p._projectInitialization="ready"; return p;', '  } catch(error) { p._projectInitialization="failed"; throw error; }', '}'])
     specs=json.dumps({c['id']:c['fields'] for c in shared_classes},ensure_ascii=True,separators=(',',':'))
     for public in names.values():
         original='_entry_'+public.removeprefix('run_')+'.run'
-        if public not in owned_inputs: lines.append('const '+public+'='+original+';');continue
+        if public not in owned_inputs:
+            lines.append('function '+public+'(...args) { const p=args[args.length-1]; if(!p || p._projectInitialization!=="ready") throw new Error("CONFLICT: project initialization unavailable"); return '+original+'(...args); }');continue
         inputs,classes=owned_inputs[public];count=len(inputs);checks=[];roots=[]
         for i,t in enumerate(inputs):
             v='args['+str(i)+']'
@@ -69,7 +70,7 @@ def emit_javascript_project(collection,*,typescript=False):
             if t.kind=='ref': checks.append(('if('+v+'!==null) ' if t.nullable else '')+'heap.objectValidate('+v+','+specs+');')
         claims='heap.claimOwnedRoots(['+','.join(roots)+'].filter(x=>x!==null),'+specs+');'
         contract=json.dumps(json.dumps(manifest,ensure_ascii=True,sort_keys=True,separators=(',',':')))
-        lines.append('function '+public+'(...args) { if(args.length!=='+str(count+1)+' || !args['+str(count)+']?._storage?.heap || args['+str(count)+'].contract!=='+contract+') throw new TypeError("invalid project input"); const heap=args['+str(count)+']._storage.heap; '+''.join(checks)+claims+' return '+original+'(...args); }')
+        lines.append('function '+public+'(...args) { if(args['+str(count)+']?._projectInitialization!=="ready") throw new Error("CONFLICT: project initialization unavailable"); if(args.length!=='+str(count+1)+' || !args['+str(count)+']?._storage?.heap || args['+str(count)+'].contract!=='+contract+') throw new TypeError("invalid project input"); const heap=args['+str(count)+']._storage.heap; '+''.join(checks)+claims+' return '+original+'(...args); }')
     visible_names={key:value for key,value in names.items() if key not in internal_entries}
     exports=['newInitializedProject']+list(visible_names.values())
     lines.append(('export {'+', '.join(exports)+'};') if typescript else ('module.exports = {'+', '.join(exports)+'};'))
