@@ -114,6 +114,8 @@ def emit_dart_project(collection):
         startup.append('  { final result='+call+'(p); if(result["kind"]!="return") { final value=result["value"]; if(value is PException) throw VMThrow.object(value); throw VMThrow(value as String); } }')
     if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
     constructor='ProjectState._' if startup else 'ProjectState'
+    private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
     init='\nProjectState newInitializedProject([void Function(ProjectState)? realmSetup]) { final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
+    init=init.replace(' realmSetup?.call(p);', ' p._restrictGlobals(<String>{'+', '.join(dart(name) for name in private_globals)+'}); realmSetup?.call(p);',1)
     if guard_lifecycle: init=init.replace(' realmSetup?.call(p);',' p.initializationState=1; try { realmSetup?.call(p);',1).replace('  return p; }','  p.initializationState=0; return p; } catch (_) { p.initializationState=2; rethrow; } }',1)
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}

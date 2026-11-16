@@ -172,10 +172,10 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 out.append(indent+'else { throw StateError("invalid virtual target"); }');scope[op['id']]=t;continue
             if kind=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                t=op['type'];expression='_state.read('+text(op['name'])+') as '+typename(t)
+                t=op['type'];expression='_state._readInternal('+text(op['name'])+') as '+typename(t)
             elif kind=='globalStore':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                out.append(indent+'_state.write('+text(op['name'])+', '+v(op['value'])+');');continue
+                out.append(indent+'_state._writeInternal('+text(op['name'])+', '+v(op['value'])+');');continue
             elif kind=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=[]
@@ -559,11 +559,11 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
           'class AddressHandle { final Heap _owner; final Addr _value; AddressHandle._(this._owner,this._value); }',
           'class DictionaryHandle { final Heap _owner; final Dict _value; DictionaryHandle._(this._owner,this._value); }',
           'class ObjectHandle { final Heap _owner; final Obj _value; ObjectHandle._(this._owner,this._value); }',
-          'class ProjectState { int initializationState=0; final Heap heap=Heap(); final Map<String,Object?> _globals={}; final String contract='+text(contract)+';',
+          'class ProjectState { int initializationState=0; final Set<String> _privateGlobals={}; final Heap heap=Heap(); final Map<String,Object?> _globals={}; final String contract='+text(contract)+';',
           '  ProjectState(Map<String,Object?> initial) { if(initial.length!='+str(len(global_manifest['globals']))+') throw ArgumentError("invalid globals");'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);lines.append('    if(!initial.containsKey('+name+')) throw ArgumentError("missing global"); _globals['+name+']=_globalCheck(heap,'+name+',initial['+name+']);')
-        lines.extend(['  }', '  Object? read(String name) { if(!_globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return _globalCheck(heap,name,_globals[name]); }', '  void write(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); _globals[name]=value; }', '}'])
+        lines.extend(['  }', '  void _restrictGlobals(Iterable<String> names) { _privateGlobals.addAll(names); } Object? _readInternal(String name) { if(!_globals.containsKey(name)) throw ArgumentError("unknown global"); heap.log(["global_load",name]); return _globalCheck(heap,name,_globals[name]); } void _writeInternal(String name,Object? value) { value=_globalCheck(heap,name,value); heap.log(["global_store",name]); _globals[name]=value; } Object? read(String name) { if(_privateGlobals.contains(name)) throw ArgumentError("private lexical state"); return _readInternal(name); } void write(String name,Object? value) { if(_privateGlobals.contains(name)) throw ArgumentError("private lexical state"); _writeInternal(name,value); }', '}'])
     if has_cfg_jump: lines.extend(['class _CfgJump { final String target; final List<Object?> args; _CfgJump(this.target,this.args); }','class _StateRef { final Object? Function() get; _StateRef(this.get); }','Object? _resolveSlot(Object? value) => value is _StateRef ? value.get() : value;'])
     lines.append('class Program { late Heap _heap; bool _running=false;'+(' late ProjectState _state;' if global_manifest is not None else ''))
     for fn in functions.values():

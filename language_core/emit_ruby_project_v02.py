@@ -107,6 +107,8 @@ def emit_ruby_project(collection):
         startup.append('    result='+klass+'.new.run(project_state:state); raise VMThrow.new(result[:value]) unless result[:kind]=="return"')
     private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
     create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
+    private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
     factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project(&realm_setup)\n    state='+create+'\n    realm_setup.call(state) if realm_setup\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
+    factory=factory.replace('    realm_setup.call(state) if realm_setup\n','    state.restrict_globals(['+', '.join(rb(name) for name in private_globals)+'])\n    realm_setup.call(state) if realm_setup\n',1)
     if guard_lifecycle: factory=factory.replace('    realm_setup.call(state) if realm_setup\n','    state.initialization_state=1\n    begin\n    realm_setup.call(state) if realm_setup\n',1).replace('    state\n  end\nend\n','    state.initialization_state=0; state\n    rescue Exception\n      state.initialization_state=2; raise\n    end\n  end\nend\n',1)
     return {'source':shared_header+'\n'.join(parts)+factory,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
