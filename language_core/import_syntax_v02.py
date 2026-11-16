@@ -1795,11 +1795,36 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
         def convert(item,depth=0,nested=False,implicit=False):
             if depth>64: fail('RESOURCE_LIMIT','Rust CFG depth')
             kind=item['type'];parts=children(item)
+            if kind=='empty_statement': return {'kind':'sequence','items':[]}
             if kind=='block':
                 return {'kind':'sequence','items':[convert(x,depth+1,nested,not nested and i==len(parts)-1) for i,x in enumerate(parts)]}
-            if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','loop_expression','for_expression','if_expression','break_expression','continue_expression'):
-                tail_value=implicit and parts[0]['type']=='if_expression' and not text(item).rstrip().endswith(';')
+            if kind=='expression_statement' and len(parts)==1 and parts[0]['type'] in ('while_expression','loop_expression','for_expression','if_expression','break_expression','continue_expression','match_expression'):
+                tail_value=implicit and parts[0]['type'] in ('if_expression','match_expression') and not text(item).rstrip().endswith(';')
                 return convert(parts[0],depth+1,nested,tail_value)
+            if kind=='match_expression':
+                if implicit: fail('UNSUPPORTED_FEATURE','Rust match expression result')
+                name='@rust_match_'+ident();body=field(item,'body');arms=children(body);cases=[];default_seen=False
+                if body['type']!='match_block' or not arms: fail('UNSUPPORTED_FEATURE','Rust match body')
+                for arm_index,arm in enumerate(arms):
+                    if arm['type']!='match_arm': fail('UNSUPPORTED_FEATURE','Rust match arm')
+                    pattern=field(arm,'pattern');value=field(arm,'value')
+                    if pattern['type']!='match_pattern' or value['type']!='block': fail('UNSUPPORTED_FEATURE','Rust match form')
+                    if any(part.get('field')=='condition' for part in pattern['children']): fail('UNSUPPORTED_FEATURE','Rust match guard')
+                    entries=children(pattern)
+                    if not entries and text(pattern)=='_':
+                        if default_seen or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match wildcard order')
+                        default_seen=True;labels=[None]
+                    else:
+                        if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match guard')
+                        labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
+                        if not labels or any(label['type'] not in ('integer_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
+                        pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
+                        if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
+                    wrapped={'kind':'sequence','items':[convert(value,depth+1,True),{'kind':'switchExit'}]}
+                    for index,label in enumerate(labels):
+                        cases.append({'condition':None if label is None else {'synthetic':'rustMatchEq','name':name,'case':label},'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                if not default_seen: fail('UNSUPPORTED_FEATURE','Rust match exhaustiveness')
+                return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'rustMatchInit','name':name,'value':field(item,'value')}},{'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}]}
             if kind=='while_expression':
                 body=field(item,'body')
                 if body['type']!='block': fail('UNSUPPORTED_FEATURE','Rust CFG loop body')
@@ -1879,6 +1904,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if kind.startswith('borrow_mut:') or mutable.get(name,False) and kind.startswith('class:'): mutable_refs.add(value)
         def leaf(item,local,depth):
             source=item['source']
+            if source.get('synthetic')=='rustMatchInit':
+                refresh_mutable(local);region=[];value,t=expression(source['value'],region,local)
+                if t not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Rust match selector type')
+                local[source['name']]=(value,t);return region
             if source.get('synthetic','').startswith('rustArrayFor'):
                 meta=source['meta'];kind=source['synthetic'];region=[]
                 if kind=='rustArrayForInit':
@@ -1936,6 +1965,10 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             refresh_mutable(local);wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return rust_block(wrapper,local,mutable,returns,depth)
         def condition(node,region,local):
+            if node.get('synthetic')=='rustMatchEq':
+                refresh_mutable(local);left,t=local[node['name']];right,rt=expression(node['case'],region,local)
+                if t!=rt: fail('UNSUPPORTED_FEATURE','Rust match case type')
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
             if node.get('synthetic')=='rustTrue':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
             if node.get('synthetic')=='rustArrayForCondition':
@@ -1995,7 +2028,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
-                if item['type'] in ('while_expression','loop_expression','for_expression') or item['type']=='if_expression' and returns=='rustunit' or item['type']=='expression_statement' and any(child['type']=='if_expression' for child in children(item)): has_loop=True;break
+                if item['type'] in ('while_expression','loop_expression','for_expression','match_expression') or item['type']=='if_expression' and returns=='rustunit' or item['type']=='expression_statement' and any(child['type']=='if_expression' for child in children(item)): has_loop=True;break
                 pending.extend(children(item))
             rust_mutable={name:record['parameterMutable'].get(name,False) or name=='@this' and record['receiverMutable'] for name in scope}
             lowered=rust_cfg(body,scope,rust_mutable,returns) if has_loop else rust_block(body,scope,rust_mutable,returns)
