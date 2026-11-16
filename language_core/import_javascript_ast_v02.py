@@ -427,7 +427,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def arguments_property_key(node,region,scope,depth):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
-        if type(raw) is int and raw>=0 or isinstance(raw,str) and raw not in ('callee','caller','__proto__'):
+        if type(raw) is int and raw>=0 or isinstance(raw,str) and (raw not in ('callee','caller','__proto__') or raw=='callee' and '@argumentsCalleeSelf' in scope):
             units=str(raw).encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[units[i]|units[i+1]<<8 for i in range(0,len(units),2)]});return key
         if node.get('computed') and raw is None:
             value,kind=expression(prop,region,scope,depth+1)
@@ -600,7 +600,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if part.get('type')=='Identifier' and part.get('name')=='arguments': uses_own_arguments=True
                     if part.get('type')=='MemberExpression' and not part.get('computed'): argument_search.append(part.get('object'));continue
                     argument_search.extend(part.values())
-            non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures)
+            non_simple=rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)
             mapped_arguments=uses_own_arguments and not function_strict and not non_simple
             variadic=rest_name is not None or uses_own_arguments
             shadowed=set(binding_names)|{p['name'] for p in parameters};receiver=ident();fid=ident();local={};arguments=[{'id':receiver,'type':descriptor('dynamic')}]
@@ -616,16 +616,20 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not is_arrow: local['@this']=(receiver,'dynamic')
             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:'))) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
             if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
-            if len(captured)+(1 if function_name is not None and function_name not in shadowed else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
+            named_self=function_name is not None and function_name not in shadowed;needs_self=named_self or mapped_arguments
+            if len(captured)+(1 if needs_self else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
             for name,value,kind in captured:
                 pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
             self_cell=None
-            if function_name is not None and function_name not in shadowed:
-                length=ident();zero=ident();self_cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length}])
-                pid=ident();local[function_name]=(pid,'cell:dynamic');arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
+            if needs_self:
+                length=ident();self_index=ident();self_cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':self_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length}])
+                pid=ident();arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
+                if named_self: local[function_name]=(pid,'cell:dynamic')
+                if mapped_arguments: local['@argumentsCalleeSelf']=(pid,'cell:dynamic')
             arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured})
             if not is_arrow: arrow_mutable.update({name:False for name in local if name.startswith('@arguments:')})
-            if self_cell is not None: arrow_mutable[function_name]=False
+            if named_self: arrow_mutable[function_name]=False
+            if mapped_arguments: arrow_mutable['@argumentsCalleeSelf']=False
             local_lets={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind')=='let' for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
             local_lexicals={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind') in ('let','const') for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
             nested_captures=set();todo=[(body_node,False)]
@@ -656,6 +660,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     condition=[{'op':'lt','id':test,'left':cursor,'right':actual_length}];body=[{'op':'arrayLoad','id':item,'array':actual_array,'index':cursor},{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':key_value,'value':key_box},{'op':'jsObjectDefinePropertyData','object':obj,'key':key_value,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}]
                     prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':body,'next':[next_cursor]},{'op':'dynamicBox','id':obj_box,'value':obj}]);local['@argumentsObject']=(obj_box,'dynamic');arrow_mutable['@argumentsObject']=False
                     iterator_symbol_id,iterator_method=(ident() for _ in range(2));prologue.extend([{'op':'jsSymbolIterator','id':iterator_symbol_id},{'op':'jsArgumentsIterator','id':iterator_method},{'op':'jsObjectUpdatePropertyDataDescriptor','object':obj,'key':iterator_symbol_id,'value':iterator_method,'hasValue':True,'writable':True,'enumerable':False,'configurable':True}])
+                    if mapped_arguments:
+                        callee_index,callee,callee_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':callee_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':callee,'array':local['@argumentsCalleeSelf'][0],'index':callee_index},{'op':'text','id':callee_key,'units':list(map(ord,'callee'))},{'op':'jsObjectDefineDataDescriptor','object':obj,'key':callee_key,'value':callee,'writable':True,'enumerable':False,'configurable':True}])
                     if mapped_arguments:
                         for slot in sorted((name for name in local if name.startswith('@argmap:')),key=lambda name:int(name.split(':')[1])):
                             index=int(slot.split(':')[1]);zero,live,index_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':local['@arglive:'+str(index)][0],'index':zero},{'op':'text','id':index_key,'units':list(map(ord,str(index)))},{'op':'if','condition':live,'then':[{'op':'jsArgumentsMap','object':obj,'key':index_key,'cell':local[slot][0]}],'else':[]}])
@@ -855,7 +861,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             region.append({'op':'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
             if not variadic and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
-            if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':zero,'value':function})
+            if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':self_index,'value':function})
             return function,'dynamic'
         if k=='ThisExpression':
             if '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript this binding')
