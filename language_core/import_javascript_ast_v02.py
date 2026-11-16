@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from .codec import CoreError, fail
-from .numeric_lower_v02 import trunc_bigint_divmod
+from .numeric_lower_v02 import trunc_bigint_divmod, bigint_power
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -702,9 +702,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if lt==rt=='bigint': return bigint_bit_binary(region,ident,left,right,{'&':'and','|':'or','^':'xor'}[operator]),'bigint'
                 if lt!='i32' or rt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript bitwise operand')
                 return bit_binary(region,ident,left,right,'i32',{'&':'and','|':'or','^':'xor'}[operator]),'i32'
-            if operator in ('+','-','*','/','%'):
+            if operator in ('+','-','*','/','%','**'):
                 left,lt=expression(node['left'],region,scope,depth+1);right,rt=expression(node['right'],region,scope,depth+1)
                 if lt==rt=='bigint':
+                    if operator=='**': return bigint_power(region,ident,left,right,negative_error='javascript.RangeError'),'bigint'
                     if operator in ('/','%'): return trunc_bigint_divmod(region,ident,left,right,remainder=operator=='%'),'bigint'
                     out=ident();region.append({'op':{'+':'add','-':'sub','*':'mul'}[operator],'id':out,'left':left,'right':right});return out,'bigint'
                 if operator!='+' or lt!='text' or rt!='text': fail('UNSUPPORTED_FEATURE','JavaScript arithmetic operands')
@@ -718,7 +719,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     return out,'bool'
                 if operator in ('===','!==') and descriptor(lt)!=descriptor(rt):
                     out=ident();region.append({'op':'const','id':out,'type':{'kind':'bool'},'value':operator=='!==' });return out,'bool'
-                if lt!=rt and descriptor(lt)!=descriptor(rt) or operator not in ('===','!==') and lt!='i32': fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
+                if lt!=rt and descriptor(lt)!=descriptor(rt) or operator not in ('===','!==') and lt not in ('i32','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript comparison types')
                 if operator in ('>','<='): left,right=right,left
                 out=ident();region.append({'op':'eq' if operator in ('===','!==') else 'lt','id':out,'left':left,'right':right})
                 if operator in ('!==','<=','>='):

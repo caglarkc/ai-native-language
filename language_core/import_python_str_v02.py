@@ -8,7 +8,7 @@ from .bitwise_lower_v02 import bigint_shift_constant, bigint_shift_dynamic, bit_
 from .codec import fail
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
-from .numeric_lower_v02 import unsigned_i32_decimal
+from .numeric_lower_v02 import unsigned_i32_decimal, bigint_power
 from .collection_lower_v02 import normalize_bound, normalize_reverse_bound, ordered_end, copy_range, delete_range, replace_range, stride_copy, stride_unicode, delete_stride, stride_count, stride_write, _choose
 
 def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,global_bindings=None,integer_profile="i32",float_profile=False,project_handles=False,nominal_namespace=None):
@@ -534,6 +534,12 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':negative,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'add','id':adjusted,'left':index,'right':length}],'term':{'kind':'yield','value':adjusted}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':index}}];blocks.sort(key=lambda b:b['id']);region.append({'op':'cfg','id':normalized,'type':{'kind':'i32'},'entry':entry,'args':[],'blocks':blocks})
             low=ident();valid=ident();invalid=ident();region.extend([{'op':'lt','id':low,'left':normalized,'right':zero},{'op':'if','condition':low,'then':index_error('string index out of range'),'else':[]},{'op':'lt','id':valid,'left':normalized,'right':length},{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':index_error('string index out of range'),'else':[]}])
             result=ident();region.append({'op':'unicodeAt','id':result,'text':value,'index':normalized});return result,'unicode'
+        if isinstance(node,ast.BinOp) and isinstance(node.op,ast.Pow):
+            if integer_profile!='bigint' or not isinstance(node.right,ast.Constant) or type(node.right.value) is not int or node.right.value<0: fail('UNSUPPORTED_FEATURE','Python integer power exponent')
+            base,kind=expr(node.left,region,scope,depth+1);exponent,count_kind=expr(node.right,region,scope,depth+1)
+            if kind=='bool': base=bool_as_integer(base,'bigint',region);kind='bigint'
+            if kind!='bigint' or count_kind!='bigint': fail('UNSUPPORTED_FEATURE','Python integer power operands')
+            return bigint_power(region,ident,base,exponent,negative_error='python.ValueError'),'bigint'
         if isinstance(node,ast.BinOp) and isinstance(node.op,(ast.BitAnd,ast.BitOr,ast.BitXor)):
             if integer_profile!='bigint': fail('UNSUPPORTED_FEATURE','Python arbitrary integer bitwise')
             left,lt=expr(node.left,region,scope,depth+1);right,rt=expr(node.right,region,scope,depth+1)
