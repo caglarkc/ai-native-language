@@ -119,7 +119,10 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                             if name in local:
                                 value=ident();region.append({'op':'stateGet','id':value,'slot':slots[name]});local[name]=(value,scope[name][1])
                     def expr_fn(node,region,local):
-                        refresh(region,local);return expression(node,region,local)
+                        refresh(region,local);prior=dict(local);result=expression(node,region,local)
+                        for name in slot_names:
+                            if name in local and local[name]!=prior[name]: region.append({'op':'stateSet','slot':slots[name],'value':local[name][0]})
+                        return result
                     def leaf_fn(node,local,level):
                         region=[];refresh(region,local);prior=dict(local);region.extend(leaf(node,local,level))
                         for name in slot_names:
