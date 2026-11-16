@@ -2279,3 +2279,5 @@ C/C++ now emit heap-owned arbitrary symbols, symbol-keyed data/accessor operatio
 AMD64 freestanding declarations now include the string and GMP sign operations required by the C symbol/BigInt lowering. Symbol-literal and BigInt-truthiness examples generated AMD64 assembly; neither assembly artifact was linked or executed.
 
 C# source generation now includes heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed data/accessor operations and Symbol.iterator aliasing. One symbol-keyed literal generated source; C# compilation and execution were unavailable and remain unverified. Shared symbol ABI, primitive receiver accessors, symbol-aware copying and broad behavior remain open.
+
+Kotlin source generation now includes heap-owned arbitrary symbols, ToPropertyKeyValue, symbol-keyed data/accessor operations and Symbol.iterator aliasing. A symbol-keyed literal generated source; the Kotlin compiler was unavailable, so compilation and execution remain unverified. Shared symbol ABI, primitive receiver accessors, symbol-aware copying and broader behavior remain open.
