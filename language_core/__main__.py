@@ -59,6 +59,12 @@ def main(argv=None):
     jgraph=sub.add_parser('import-java-graph-v02'); jgraph.add_argument('manifest'); jgraph.add_argument('entries'); jgraph.add_argument('--root',required=True); jgraph.add_argument('--jar',action='append',default=[]); jgraph.add_argument('--java'); jgraph.add_argument('--output',required=True)
     script=sub.add_parser('import-javascript-script-v02'); script.add_argument('source'); script.add_argument('signatures'); script.add_argument('entries'); script.add_argument('--output',required=True)
     ts_script=sub.add_parser('import-typescript-script-v02'); ts_script.add_argument('source'); ts_script.add_argument('entries'); ts_script.add_argument('--number-profile',choices=('i32','f64'),default='i32'); ts_script.add_argument('--output',required=True)
+    project_emit=sub.add_parser('emit-javascript-project-v02'); project_emit.add_argument('collection'); project_emit.add_argument('--output',required=True)
+    local_model=sub.add_parser('review-local-mlx-javascript-v02'); local_model.add_argument('program'); local_model.add_argument('--request',required=True); local_model.add_argument('--transaction-id',required=True); local_model.add_argument('--model',required=True); local_model.add_argument('--manifest',required=True); local_model.add_argument('--python',required=True); local_model.add_argument('--max-tokens',type=int,default=512); local_model.add_argument('--timeout',type=int,default=50); local_model.add_argument('--output',required=True)
+    model_request=sub.add_parser('javascript-proposal-request-v02'); model_request.add_argument('program'); model_request.add_argument('--request',required=True); model_request.add_argument('--output',required=True)
+    model_review=sub.add_parser('review-javascript-proposal-v02'); model_review.add_argument('program'); model_review.add_argument('response'); model_review.add_argument('--request',required=True); model_review.add_argument('--transaction-id',required=True); model_review.add_argument('--output',required=True)
+    review=sub.add_parser('review-javascript-edit-v02'); review.add_argument('program'); review.add_argument('edits'); review.add_argument('--request',required=True); review.add_argument('--transaction-id',required=True); review.add_argument('--output',required=True)
+    accept=sub.add_parser('accept-javascript-review-v02'); accept.add_argument('program'); accept.add_argument('review'); accept.add_argument('--output',required=True)
     entry_emit=sub.add_parser('emit-entry-v02'); entry_emit.add_argument('collection'); entry_emit.add_argument('--module',required=True); entry_emit.add_argument('--entry',required=True); entry_emit.add_argument('--target',required=True); entry_emit.add_argument('--output',required=True)
     jse2=sub.add_parser('emit-javascript-v02'); jse2.add_argument('program'); jse2.add_argument('--output',required=True)
     tse2=sub.add_parser('emit-typescript-v02'); tse2.add_argument('program'); tse2.add_argument('--output',required=True)
@@ -124,6 +130,25 @@ def main(argv=None):
                         if not isinstance(descriptor,dict) or not isinstance(descriptor.get('path'),str): raise CoreError('INVALID_FORMAT','Java build descriptor')
                         files={descriptor['path']:read_bounded(rooted(descriptor['path']))}
                 result=canonical(import_java_graph_collection(manifest,sources,entries,java=args.java,dependency_artifacts=jars if build is not None or jars else None,build_files=files))
+            elif args.command=='emit-javascript-project-v02':
+                from .emit_javascript_project_v02 import emit_javascript_project
+                document=parse(read_bounded(args.collection)); collection=document.get('collection',document) if isinstance(document,dict) else document
+                result=canonical(emit_javascript_project(collection))
+            elif args.command=='review-local-mlx-javascript-v02':
+                from .project_pipeline_v02 import local_mlx_javascript_review
+                result=canonical(local_mlx_javascript_review(parse(read_bounded(args.program)),args.request,args.transaction_id,model_path=args.model,manifest_path=args.manifest,python_path=args.python,max_tokens=args.max_tokens,timeout_seconds=args.timeout))
+            elif args.command=='javascript-proposal-request-v02':
+                from .project_pipeline_v02 import javascript_edit_provider_request
+                result=canonical(javascript_edit_provider_request(parse(read_bounded(args.program)),args.request))
+            elif args.command=='review-javascript-proposal-v02':
+                from .project_pipeline_v02 import review_javascript_proposal
+                result=canonical(review_javascript_proposal(parse(read_bounded(args.program)),args.request,parse(read_bounded(args.response)),args.transaction_id))
+            elif args.command=='review-javascript-edit-v02':
+                from .project_pipeline_v02 import review_javascript_edit
+                result=canonical(review_javascript_edit(parse(read_bounded(args.program)),args.request,parse(read_bounded(args.edits)),args.transaction_id))
+            elif args.command=='accept-javascript-review-v02':
+                from .project_pipeline_v02 import accept_javascript_review
+                result=canonical(accept_javascript_review(parse(read_bounded(args.program)),parse(read_bounded(args.review))))
             elif args.command=='emit-entry-v02':
                 document=parse(read_bounded(args.collection));collection=document.get('collection',document) if isinstance(document,dict) else document
                 result=canonical(emit_collection_entry_source(collection,args.module,args.entry,args.target))

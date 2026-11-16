@@ -312,10 +312,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     def copy_object_data(target,source,region,*,define=False):
         symbol_iterator=ident();region.append({'op':'jsObjectSymbolKeys','id':symbol_iterator,'object':source})
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
-        region.append({'op':'jsObjectOwnStringKeys' if has_define_property else 'jsObjectKeys','id':iterator,'object':source})
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},({'op':'jsObjectPropertyIsEnumerable','id':present,'object':source,'key':item} if has_define_property else {'op':'jsObjectHasOwn','id':present,'object':source,'key':key}),{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
+        region.append({'op':'jsObjectOwnStringKeys','id':iterator,'object':source})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectPropertyIsEnumerable','id':present,'object':source,'key':item},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
         item_symbol=ident();done_symbol=ident();test_symbol=ident();present_symbol=ident();symbol_value=ident()
-        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[({'op':'jsObjectPropertyIsEnumerable','id':present_symbol,'object':source,'key':item_symbol} if has_define_property else {'op':'jsObjectHasOwnSymbol','id':present_symbol,'object':source,'key':item_symbol}),{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[{'op':'jsObjectPropertyIsEnumerable','id':present_symbol,'object':source,'key':item_symbol},{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
     def copy_object_excluding(target,source,excluded,region):
         strings,symbols=(ident() for _ in range(2));region.extend([{'op':'jsObjectOwnStringKeys','id':strings,'object':source},{'op':'jsObjectSymbolKeys','id':symbols,'object':source}])
         for iterator in (strings,symbols):
@@ -442,6 +442,75 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
         k=node.get('type')
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='ChainExpression':
+            return expression(dict(node['callee'],_continuationCall=node),region,scope,depth+1)
+        if k=='CallExpression' and any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
+            return expression({'type':'ChainExpression','expression':node},region,scope,depth+1)
+        if k=='ChainExpression':
+            # Build each optional segment inside the preceding segment's live
+            # branch. A member keeps its original receiver for a later call.
+            segments=[]
+            def chain_parts(part,level=0):
+                if level>64: fail('RESOURCE_LIMIT','JavaScript optional chain depth')
+                if part.get('type')=='MemberExpression':
+                    base=chain_parts(part['object'],level+1);segments.append(('member',part));return base
+                if part.get('type')=='CallExpression':
+                    base=chain_parts(part['callee'],level+1);segments.append(('call',part));return base
+                return part
+            root=chain_parts(node.get('expression',{}))
+            if not segments: fail('UNSUPPORTED_FEATURE','JavaScript optional chain form')
+            if root.get('type')=='ChainExpression' and segments[0][0]=='call':
+                if len(segments)!=1 or node.get('_continuationCall') is not None: fail('UNSUPPORTED_FEATURE','nested optional call receiver')
+                return expression(dict(root,_continuationCall=segments[0][1]),region,scope,depth+1)
+            current,kind=expression(root,region,scope,depth+1)
+            def invoke(current,kind,receiver,call_part,target):
+                function=dynamic_value(current,kind,target)
+                this_value=receiver
+                if this_value is None: this_value=ident();target.append({'op':'jsUndefined','id':this_value})
+                arguments=call_part.get('arguments',[])
+                if any(arg.get('type')=='SpreadElement' for arg in arguments):
+                    # Build the argument list through the same iterator path
+                    # as array spread, then invoke the immutable intrinsic.
+                    array_node={'type':'ArrayExpression','elements':arguments};dynamic_literal_ids.add(id(array_node))
+                    array,array_type=expression(array_node,target,scope,depth+1);array=dynamic_value(array,array_type,target)
+                    intrinsic,undefined,result=(ident() for _ in range(3));target.extend([{'op':'jsIntrinsicCallable','id':intrinsic,'name':'Reflect.apply'},{'op':'jsUndefined','id':undefined},{'op':'jsCallBuiltin','id':result,'function':intrinsic,'receiver':undefined,'args':[function,this_value,array]}])
+                else:
+                    args=[]
+                    for arg in arguments:
+                        value,value_type=expression(arg,target,scope,depth+1);args.append(dynamic_value(value,value_type,target))
+                    result=ident();target.append({'op':'jsCall','id':result,'function':function,'receiver':this_value,'args':args})
+
+                return result
+            continuation=node.get('_continuationCall')
+            def continue_call(current,kind,receiver,target):
+                if not continuation.get('optional'): return invoke(current,kind,receiver,continuation,target)
+                if kind!='dynamic': return invoke(current,kind,receiver,continuation,target)
+                is_null,is_undefined,equal,condition=(ident() for _ in range(4));target.extend([{'op':'dynamicIs','id':is_null,'value':current,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':current,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
+                called=[];value=invoke(current,kind,receiver,continuation,called);missing=ident();entry,yes,no,result=(ident() for _ in range(4))
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'jsUndefined','id':missing}],'term':{'kind':'yield','value':missing}},{'id':no,'params':[],'body':called,'term':{'kind':'yield','value':value}}]
+                blocks.sort(key=lambda block:block['id']);target.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
+            def chain_segment(index,current,kind,receiver,body):
+                if index==len(segments):
+                    return continue_call(current,kind,receiver,body) if continuation is not None else dynamic_value(current,kind,body)
+                segment,part=segments[index]
+                def apply(target):
+                    if segment=='member':
+                        temporary='@optional:'+ident();local=dict(scope);local[temporary]=(current,kind)
+                        dereference=dict(part,optional=False,object={'type':'Identifier','name':temporary})
+                        value,value_type=expression(dereference,target,local,depth+1)
+                        this_value=dynamic_value(current,kind,target)
+                        return chain_segment(index+1,value,value_type,this_value,target)
+                    result=invoke(current,kind,receiver,part,target)
+                    return chain_segment(index+1,result,'dynamic',None,target)
+                if not part.get('optional'): return apply(body)
+                condition=ident()
+                if kind=='dynamic':
+                    is_null,is_undefined,equal=(ident() for _ in range(3));body.extend([{'op':'dynamicIs','id':is_null,'value':current,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':current,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
+                else: body.append({'op':'const','id':condition,'type':{'kind':'bool'},'value':False})
+                present=[];value=apply(present);missing=ident();missing_body=[{'op':'jsUndefined','id':missing}];missing_value=continue_call(missing,'dynamic',None,missing_body) if continuation is not None else missing;entry,yes,no,result=(ident() for _ in range(4))
+                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
+                blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
+            return chain_segment(0,current,kind,None,region),'dynamic'
         if k in ('ArrowFunctionExpression','FunctionExpression'):
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
@@ -965,7 +1034,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         continue
                     if prop.get('type')=='SpreadElement':
                         source=prop.get('argument',{});value,vt=expression(source,region,scope,depth+1)
-                        if vt=='dynamic' and nullish_literal(source,scope) or vt in ('bool','i32'): continue
+                        if vt=='dynamic':
+                            is_null,is_undefined,non_null,boxed=(ident() for _ in range(4))
+                            region.extend([{'op':'dynamicIs','id':is_null,'value':value,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':value,'type':{'kind':'jsundefined'}},{'op':'eq','id':non_null,'left':is_null,'right':is_undefined}])
+                            copied=[{'op':'jsToObject','id':boxed,'value':value}];copy_object_excluding(obj,boxed,[],copied)
+                            region.append({'op':'if','condition':non_null,'then':copied,'else':[]});continue
+                        if vt in ('bool','i32'): continue
                         if vt=='text': copy_text_data(obj,value,region,define=accessors or default_prototype);continue
                         if vt.startswith('array:'): copy_array_data(obj,value,vt.split(':')[1],region,define=accessors or default_prototype);continue
                         if vt!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript object spread operand')
@@ -1311,21 +1385,30 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if fn_strict:
                     failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                 return out,'bool'
-        if k=='LogicalExpression' and node.get('operator') in ('&&','||'):
-            left,lt=expression(node['left'],region,scope,depth+1);condition=truthy(left,lt,region)
+        if k=='LogicalExpression' and node.get('operator') in ('&&','||','??'):
+            left,lt=expression(node['left'],region,scope,depth+1)
+            if node['operator']=='??':
+                condition=ident()
+                if lt=='dynamic':
+                    is_null,is_undefined,equal=(ident() for _ in range(3));region.extend([{'op':'dynamicIs','id':is_null,'value':left,'type':{'kind':'jsnull'}},{'op':'dynamicIs','id':is_undefined,'value':left,'type':{'kind':'jsundefined'}},{'op':'eq','id':equal,'left':is_null,'right':is_undefined},{'op':'not','id':condition,'value':equal}])
+                else: region.append({'op':'const','id':condition,'type':{'kind':'bool'},'value':False})
+            else: condition=truthy(left,lt,region)
             right_region=[];right,rt=expression(node['right'],right_region,scope,depth+1)
-            if lt!=rt: fail('UNSUPPORTED_FEATURE','JavaScript logical operand types')
-            entry=ident();yes=ident();no=ident();out=ident();is_and=node['operator']=='&&'
+            if lt!=rt:
+                left=dynamic_value(left,lt,region);right=dynamic_value(right,rt,right_region);lt='dynamic'
+            entry=ident();yes=ident();no=ident();out=ident();take_right=node['operator'] in ('&&','??')
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
-                    {'id':yes,'params':[],'body':right_region if is_and else [],'term':{'kind':'yield','value':right if is_and else left}},
-                    {'id':no,'params':[],'body':[] if is_and else right_region,'term':{'kind':'yield','value':left if is_and else right}}]
+                    {'id':yes,'params':[],'body':right_region if take_right else [],'term':{'kind':'yield','value':right if take_right else left}},
+                    {'id':no,'params':[],'body':[] if take_right else right_region,'term':{'kind':'yield','value':left if take_right else right}}]
             blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':out,'type':descriptor(lt),'entry':entry,'args':[],'blocks':blocks});return out,lt
         if k=='ConditionalExpression':
             condition,t=expression(node['test'],region,scope,depth+1)
             condition=truthy(condition,t,region)
             yes_region=[];yes_value,yes_type=expression(node['consequent'],yes_region,scope,depth+1)
             no_region=[];no_value,no_type=expression(node['alternate'],no_region,scope,depth+1)
-            if yes_type!=no_type or yes_type.startswith(('array:','object:')): fail('UNSUPPORTED_FEATURE','JavaScript conditional type')
+            if yes_type!=no_type:
+                yes_value=dynamic_value(yes_value,yes_type,yes_region);no_value=dynamic_value(no_value,no_type,no_region);yes_type='dynamic'
+            if yes_type.startswith(('array:','object:')): fail('UNSUPPORTED_FEATURE','JavaScript conditional type')
             entry=ident();yes=ident();no=ident();out=ident()
             blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},
                     {'id':yes,'params':[],'body':yes_region,'term':{'kind':'yield','value':yes_value}},
@@ -1802,6 +1885,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         for param,t in zip(fn['params'],kinds):
             pid=ident();scope[param['name']]=(pid,t);mutable[param['name']]=True;params.append({'id':pid,'type':descriptor(t)})
         top=fn['body']['body'];fn_strict=tree.get('sourceType')=='module' or bool(top and top[0].get('directive')=='use strict');top=top[1:] if top and top[0].get('directive')=='use strict' else top;allowed_decls={id(node) for node in top if node.get('type')=='VariableDeclaration'};expansion=[0]
+        # JavaScript functions that reach the end return undefined. Keep an
+        # explicit terminal in dynamic-return CFGs, including mixed branches.
+        if returns=='dynamic' and (not top or top[-1].get('type') not in ('ReturnStatement','ThrowStatement')):
+            top=list(top)+[{'type':'ReturnStatement','argument':None}]
         literal_bindings={};aliases={};dynamic_names=set();global_literal_ids=set();user_method_names=set();pending=[top]
         while pending:
             item=pending.pop()
@@ -1826,6 +1913,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 base=item.get('object',{});prop=item.get('property',{})
                 if base.get('type')=='Identifier' and (item.get('computed') or prop.get('name') in ('__proto__','hasOwnProperty','propertyIsEnumerable','isPrototypeOf','toString','valueOf','toLocaleString')): dynamic_names.add(base['name'])
             if item.get('type')=='BinaryExpression' and item.get('operator')=='in' and item.get('right',{}).get('type')=='Identifier': dynamic_names.add(item['right']['name'])
+            if item.get('type')=='ThrowStatement' and item.get('argument',{}).get('type')=='Identifier': dynamic_names.add(item['argument']['name'])
             if item.get('type')=='CallExpression':
                 callee=item.get('callee',{});base=callee.get('object',{});prop=callee.get('property',{})
                 if callee.get('type')=='MemberExpression' and base.get('type')=='Identifier' and base.get('name')=='Object' and prop.get('name') in ('create','getPrototypeOf','setPrototypeOf','hasOwn','assign','keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries','groupBy'):
@@ -1915,7 +2003,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 k=item.get('type')
                 if k=='EmptyStatement': continue
                 if k=='ThrowStatement':
-                    region.append({'op':'throw','type':'javascript.Error'});break
+                    argument=item.get('argument',{})
+                    if argument.get('type') in ('ObjectExpression','ArrayExpression'): dynamic_literal_ids.add(id(argument))
+                    value,t=expression(argument,region,scope,depth+1);value=dynamic_value(value,t,region)
+                    region.append({'op':'jsThrow','value':value});break
                 if k=='ReturnStatement':
                     if item.get('argument') is None:
                         if returns=='unit': region.append({'op':'returnUnit'});break
@@ -1952,9 +2043,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     expression(item['expression'],region,scope)
                 elif k=='ExpressionStatement' and item['expression'].get('type')=='AssignmentExpression':
                     assignment=item['expression'];target=assignment['left']
-                    if assignment['operator'] in ('&=','|=','^='):
+                    if assignment['operator'] in ('+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^='):
+                        # Identifier references are evaluated once; retain the old
+                        # value before evaluating the right-hand operand. Property
+                        # references need a distinct reference model and stay closed.
                         if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript compound assignment target')
-                        assignment={'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'BinaryExpression','operator':assignment['operator'][0],'left':target,'right':assignment['right']}}
+                        assignment={'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'BinaryExpression','operator':assignment['operator'][:-1],'left':target,'right':assignment['right']}}
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
                         base_node=target.get('object',{})
@@ -2154,17 +2248,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='VariableDeclaration': return {'kind':'local','source':item}
             if kind=='ExpressionStatement': return {'kind':'local','source':item}
             if kind=='ReturnStatement': return {'kind':'return','source':item,'cleanupOnReturn':True}
-            if kind=='ThrowStatement':
-                value=item.get('argument',{});callee=value.get('callee',{})
-                if not handled or value.get('type')!='NewExpression' or callee.get('type')!='Identifier' or callee.get('name')!='Error' or value.get('arguments') or 'Error' in global_bindings or 'Error' in signatures: fail('UNSUPPORTED_FEATURE','JavaScript throw outside closed Error handler')
-                pending=[fn['body']]+fn['params']
-                while pending:
-                    candidate=pending.pop()
-                    if isinstance(candidate,dict):
-                        if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('name')=='Error' or candidate.get('type')=='Identifier' and candidate in fn['params'] and candidate.get('name')=='Error': fail('UNSUPPORTED_FEATURE','JavaScript Error shadowing')
-                        pending.extend(candidate.values())
-                    elif isinstance(candidate,list): pending.extend(candidate)
-                return {'kind':'return','source':item}
+            if kind=='ThrowStatement': return {'kind':'return','source':item}
             if kind in ('BreakStatement','ContinueStatement'):
                 label=item.get('label')
                 if label is not None and label.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript loop label')
@@ -2188,17 +2272,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='TryStatement':
                 handler=item.get('handler');finalizer=item.get('finalizer')
                 if handler is None and finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try form')
+                catch_name=None
                 if handler is not None:
                     param=handler.get('param')
-                    if param is not None:
-                        if param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch binding')
-                        name=param['name'];pending=[handler['body']]
-                        while pending:
-                            candidate=pending.pop()
-                            if isinstance(candidate,dict):
-                                if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript catch binding use')
-                                pending.extend(candidate.values())
-                            elif isinstance(candidate,list): pending.extend(candidate)
+                    if param is not None and param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch binding pattern')
+                    catch_name=param['name'] if param is not None else '@catch:'+ident()
+                    if catch_name in scope or catch_name in global_bindings or catch_name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript catch binding shadow')
+                    # Captures require a separately owned lexical catch cell.
+                    pending=[handler['body']]
+                    while pending:
+                        candidate=pending.pop()
+                        if isinstance(candidate,dict):
+                            if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript catch closure')
+                            pending.extend(candidate.values())
+                        elif isinstance(candidate,list): pending.extend(candidate)
+                    mutable[catch_name]=True
                 locals_declared={param['name'] for param in fn['params']};pending=[fn['body']]
                 while pending:
                     candidate=pending.pop()
@@ -2206,6 +2294,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if candidate.get('type')=='VariableDeclarator' and candidate.get('id',{}).get('type')=='Identifier': locals_declared.add(candidate['id']['name'])
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
+                if catch_name is not None:
+                    if catch_name in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript catch binding shadow')
+                    locals_declared.add(catch_name)
                 roots=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);pending=list(roots);iterator_declarations=set();stateful=False;stateful_names=set()
                 while pending:
                     candidate=pending.pop()
@@ -2229,8 +2320,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             elif target.get('type')!='MemberExpression': fail('UNSUPPORTED_FEATURE','JavaScript CFG try assignment')
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
-                handlers=[{'type':'javascript.Error','body':cfg_record(handler['body'],depth+1,handled)}] if handler is not None else []
-                return {'kind':'try','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,handled or handler is not None),'handlers':handlers,'finally':cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}}
+                cleanup=cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}
+                if handler is not None:
+                    return {'kind':'jsTry','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,True),'catchName':catch_name,'catch':cfg_record(handler['body'],depth+1,handled),'finally':cleanup}
+                return {'kind':'try','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,handled),'handlers':[],'finally':cleanup}
             if kind=='SwitchStatement':
                 token=ident();name='__p_switch_'+token
                 pending=[fn['body']]+fn['params']

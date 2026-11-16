@@ -52,6 +52,8 @@ class MemoryProject:
                     yield from regions(op['then']);yield from regions(op['else'])
                 elif kind=='loop':
                     yield from regions(op['condition']);yield from regions(op['body'])
+                elif kind=='jsTry':
+                    yield from regions(op['body']);yield from regions(op['catch']);yield from regions(op['finally'])
                 elif kind=='try':
                     yield from regions(op['body'])
                     handlers=op['handlers'].values() if isinstance(op['handlers'],dict) else (h['body'] for h in op['handlers'])

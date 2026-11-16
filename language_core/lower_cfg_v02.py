@@ -121,7 +121,7 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items([item['then']],yes,ys,(join,names),loop_stack,depth+1)
                 compile_items([item['else']],no,ns,(join,names),loop_stack,depth+1)
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
-            if kind=='try':
+            if kind in ('try','jsTry'):
                 names=list(scope);join,joined=block_for(scope);slots=_slots;expr_fn=expression;leaf_fn=leaf;state=[]
                 changed=item.get('statefulNames',names)
                 slot_names=([name for name in names if name not in _slots and name in changed] if _slots else names) if item.get('stateful',False) else []
@@ -146,11 +146,18 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expr_fn,leaf=leaf_fn,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1,_slots=slots)
                 protected=inner(item['body'],(join,names))
                 cleanup=inner(item.get('finally',{'kind':'sequence','items':[]}),None)
-                source_handlers=item.get('handlers',{})
-                if isinstance(source_handlers,dict): handlers={name:inner(body,(join,names)) for name,body in source_handlers.items()}
-                elif isinstance(source_handlers,list): handlers=[{'type':entry['type'],'body':inner(entry['body'],(join,names))} for entry in source_handlers]
-                else: fail('INVALID_PROGRAM','CFG handlers')
-                operation={'op':'try','body':protected,'handlers':handlers,'finally':cleanup}
+                if kind=='jsTry':
+                    catch_name=item.get('catchName')
+                    if not isinstance(catch_name,str) or not catch_name or catch_name in scope: fail('INVALID_PROGRAM','JavaScript catch binding')
+                    catch_id=ident();catch_scope=dict(scope);catch_scope[catch_name]=(catch_id,'dynamic')
+                    handler=lower_cfg(item['catch'],catch_scope,ident=ident,expression=expr_fn,leaf=leaf_fn,descriptor=descriptor,_continuation=(join,names),_loops=loop_stack,_nesting=_nesting+1,_slots=slots)
+                    operation={'op':'jsTry','body':protected,'catchId':catch_id,'catch':handler,'finally':cleanup}
+                else:
+                    source_handlers=item.get('handlers',{})
+                    if isinstance(source_handlers,dict): handlers={name:inner(body,(join,names)) for name,body in source_handlers.items()}
+                    elif isinstance(source_handlers,list): handlers=[{'type':entry['type'],'body':inner(entry['body'],(join,names))} for entry in source_handlers]
+                    else: fail('INVALID_PROGRAM','CFG handlers')
+                    operation={'op':'try','body':protected,'handlers':handlers,'finally':cleanup}
                 block['body'].append({'op':'stateScope','slots':state,'body':[operation]} if owns_slots else operation)
                 block['term']={'kind':'yieldUnit'}
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return

@@ -276,6 +276,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='throwValue':
                 record(op,('op','value'))
                 if resolve(scope,op['value'])!=Type('exception'): fail('INVALID_PROGRAM','exception throw')
+            elif kind=='jsThrow':
+                record(op,('op','value'))
+                if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript throw value')
             elif kind=='dynamicBox':
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
@@ -635,6 +638,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','iterator','body'))
                 if resolve(scope,op['iterator'])!=Type('jsiterator'): fail('INVALID_PROGRAM','JavaScript iterator guard')
                 check(op['body'],TypeScope(scope),depth+1,expected_return)
+            elif kind=='jsTry':
+                record(op,('op','body','catchId','catch','finally'))
+                check(op['body'],TypeScope(scope),depth+1,expected_return)
+                local=TypeScope(scope);new_id(op['catchId']);local[op['catchId']]=Type('dynamic')
+                check(op['catch'],local,depth+1,expected_return)
+                check(op['finally'],TypeScope(scope),depth+1,expected_return)
             elif kind=='try':
                 record(op,('op','body','handlers','finally')); handlers=op['handlers']
                 checked=handler_items(handlers)
@@ -703,9 +712,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             functions[op['id']]=op
     def terminates(region):
         for op in region:
-            if op.get('op') in ('return','returnUnit','throw','throwValue','cfgJump'): return True
+            if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','cfgJump'): return True
             if op.get('op')=='if' and terminates(op['then']) and terminates(op['else']): return True
             if op.get('op') in ('stateScope','jsIteratorGuardThrow','jsIteratorGuard') and terminates(op['body']): return True
+            if op.get('op')=='jsTry' and (terminates(op['finally']) or terminates(op['body']) and terminates(op['catch'])): return True
             if op.get('op')=='try' and (terminates(op['finally']) or terminates(op['body']) and all(terminates(body) for _,body,_,_ in handler_items(op['handlers']))): return True
             if op.get('op')=='cfgUnit' and cfg_terminates(op,terminates): return True
         return False
@@ -862,6 +872,9 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='exceptionMessage': scope[op['id']]=scope[op['value']].message
                 elif kind=='exceptionIs': scope[op['id']]=exception_matches(scope[op['value']],op['name'])
                 elif kind=='throwValue': return Completion.throwing(scope[op['value']])
+                elif kind=='jsThrow':
+                    value=scope[op['value']];heap._js_value(value)
+                    return Completion.throwing(value)
                 elif kind=='dynamicBox': scope[op['id']]=DynamicValue(value_types[op['value']],scope[op['value']])
                 elif kind in ('jsUndefined','jsNull'): scope[op['id']]=DynamicValue(Type('jsundefined' if kind=='jsUndefined' else 'jsnull'),None)
                 elif kind=='jsTruthy': scope[op['id']]=heap.js_truthy(scope[op['value']])
@@ -1117,9 +1130,20 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                         try: heap.js_iterator_close(scope[op['iterator']])
                         except VMThrow: pass
                     if pending.kind!='normal': return pending
+                elif kind=='jsTry':
+                    pending=execute(op['body'],dict(scope),depth+1)
+                    thrown_type=pending.value.type_name if isinstance(pending.value,ExceptionValue) else pending.value
+                    missing_js_error=pending.kind=='throw' and isinstance(thrown_type,str) and thrown_type.startswith('javascript.')
+                    if missing_js_error: fail('UNSUPPORTED_FEATURE','JavaScript error object unavailable for catch')
+                    if pending.kind=='throw' and isinstance(pending.value,DynamicValue):
+                        local=dict(scope);local[op['catchId']]=pending.value
+                        pending=execute(op['catch'],local,depth+1)
+                    final=execute(op['finally'],dict(scope),depth+1)
+                    if final.kind!='normal': return final
+                    if pending.kind!='normal': return pending
                 elif kind=='try':
                     pending=execute(op['body'],dict(scope),depth+1)
-                    if pending.kind=='throw':
+                    if pending.kind=='throw' and not isinstance(pending.value,DynamicValue):
                         for name,body,polymorphic,bind in handler_items(op['handlers']):
                             if exception_matches(pending.value,name) if polymorphic else (pending.value.type_name if isinstance(pending.value,ExceptionValue) else pending.value)==name:
                                 local=dict(scope)

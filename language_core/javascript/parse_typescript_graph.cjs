@@ -11,32 +11,51 @@ process.stdin.on('end',()=>{
     function resolve(name,from) {
       if(!name.startsWith('./')&&!name.startsWith('../')) throw Error('external');
       const base=path.normalize(path.join(path.dirname(from),name));
-      const candidates=base.endsWith('.ts')?[base]:[base+'.ts'];
-      const found=candidates.filter(p=>files.has(p)); if(found.length!==1) throw Error('unresolved'); return found[0];
+      const candidates=base.endsWith('.ts')?[base]:base.endsWith('.js')?[base.slice(0,-3)+'.ts']:[base+'.ts',path.join(base,'index.ts')];
+      const found=candidates.find(p=>files.has(p)); if(!found) throw Error('unresolved'); return found;
     }
-    function typ(node) { if(!node) throw Error('annotation'); if(node.kind===ts.SyntaxKind.NumberKeyword) return 'i32'; if(node.kind===ts.SyntaxKind.BooleanKeyword) return 'bool'; if(node.kind===ts.SyntaxKind.StringKeyword) return 'text'; if(node.kind===ts.SyntaxKind.AnyKeyword) return 'dynamic'; throw Error('annotation'); }
-    const opts={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Node10,strict:true,noEmit:true,noImplicitReturns:true,skipLibCheck:true,allowImportingTsExtensions:true};
+    const opts={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Node10,strict:true,noEmit:true,noImplicitReturns:false,skipLibCheck:true,allowImportingTsExtensions:true};
     const host=ts.createCompilerHost(opts),get=host.getSourceFile.bind(host),exists=host.fileExists.bind(host),read=host.readFile.bind(host);
     host.fileExists=f=>files.has(f)||exists(f); host.readFile=f=>files.has(f)?files.get(f):read(f);
     host.getSourceFile=(f,version,...rest)=>files.has(f)?ts.createSourceFile(f,files.get(f),version,true,ts.ScriptKind.TS):get(f,version,...rest);
     host.resolveModuleNames=(names,from)=>names.map(n=>{try{return {resolvedFileName:resolve(n,from),extension:ts.Extension.Ts,isExternalLibraryImport:false}}catch(_){return undefined}});
     const program=ts.createProgram([...files.keys()],opts,host);
     if(ts.getPreEmitDiagnostics(program).some(d=>d.category===ts.DiagnosticCategory.Error)) throw Error('types');
+    const checker=program.getTypeChecker();
+    function typ(node) {
+      if(!node) throw Error('annotation');
+      function classify(t) {
+        const f=t.flags;
+        if(f & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral)) return 'i32';
+        if(f & (ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral)) return 'bool';
+        if(f & (ts.TypeFlags.String | ts.TypeFlags.StringLiteral)) return 'text';
+        if(f & (ts.TypeFlags.Any | ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) return 'dynamic';
+        if(t.isUnion()) { for(const member of t.types) classify(member); return 'dynamic'; }
+        throw Error('annotation');
+      }
+      return classify(checker.getTypeFromTypeNode(node));
+    }
     const output=[];
     for(const [filename,source] of files) {
       const sf=program.getSourceFile(filename), signatures={}; if(!sf || sf.parseDiagnostics.length || sf.referencedFiles.length || sf.typeReferenceDirectives.length || sf.libReferenceDirectives.length) throw Error('parse');
       for(const item of sf.statements) {
-        if(ts.isImportDeclaration(item)) { if(item.importClause?.isTypeOnly) throw Error('type import'); resolve(item.moduleSpecifier.text,filename); continue; }
-        if(ts.isExportDeclaration(item)) { if(item.isTypeOnly || item.moduleSpecifier) throw Error('reexport'); continue; }
-        if(ts.isVariableStatement(item)) { for(const d of item.declarationList.declarations) { if(!ts.isIdentifier(d.name) || !d.type || !d.initializer) throw Error('global'); typ(d.type); } continue; }
+        if(ts.isImportDeclaration(item)) { resolve(item.moduleSpecifier.text,filename); continue; }
+        if(ts.isExportDeclaration(item)) { if(item.moduleSpecifier) resolve(item.moduleSpecifier.text,filename); continue; }
+        if(ts.isExportAssignment(item) && !item.isExportEquals) continue;
+        if(ts.isInterfaceDeclaration(item) || ts.isTypeAliasDeclaration(item)) { if(item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword)) throw Error('type declaration'); continue; }
+        if(ts.isVariableStatement(item)) { for(const d of item.declarationList.declarations) { if(!ts.isIdentifier(d.name) || !d.type || !d.initializer && (item.declarationList.flags & ts.NodeFlags.Const)) throw Error('global'); typ(d.type); } continue; }
         // The downstream ES-module importer checks the narrower runtime statement profile.
         if(ts.isExpressionStatement(item) || ts.isIfStatement(item) || ts.isWhileStatement(item) || ts.isForStatement(item)) continue;
-        if(!ts.isFunctionDeclaration(item)||!item.name||!item.body||item.asteriskToken||item.typeParameters?.length||item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword)) throw Error('function');
-        const name=item.name.text;if(Object.hasOwn(signatures,name)||item.parameters.length>64) throw Error('signature');
+        if(!ts.isFunctionDeclaration(item)||!item.body||item.asteriskToken||item.typeParameters?.length||item.modifiers?.some(m=>m.kind!==ts.SyntaxKind.ExportKeyword && m.kind!==ts.SyntaxKind.DefaultKeyword)) throw Error('function');
+        const name=item.name?.text || (item.modifiers?.some(m=>m.kind===ts.SyntaxKind.DefaultKeyword)?'default':null);if(!name||Object.hasOwn(signatures,name)||item.parameters.length>64) throw Error('signature');
         const params=item.parameters.map(p=>{ if(!ts.isIdentifier(p.name)||p.questionToken||p.dotDotDotToken||p.initializer||p.modifiers?.length) throw Error('parameter'); return typ(p.type); });
         signatures[name]={params,returns:typ(item.type)};
       }
       const transformer=context=>root=>ts.visitNode(root,function visit(n){
+        if(ts.isExportDeclaration(n) && n.moduleSpecifier) {
+          const target=resolve(n.moduleSpecifier.text,filename), rel=path.relative(path.dirname(filename),target), spec=rel.startsWith('.')?rel:'./'+rel;
+          return ts.factory.updateExportDeclaration(n,n.modifiers,n.isTypeOnly,n.exportClause,ts.factory.createStringLiteral(spec),n.attributes);
+        }
         if(ts.isImportDeclaration(n)) {
           const target=resolve(n.moduleSpecifier.text,filename), rel=path.relative(path.dirname(filename),target), spec=rel.startsWith('.')?rel:'./'+rel;
           return ts.factory.updateImportDeclaration(n,n.modifiers,n.importClause,ts.factory.createStringLiteral(spec),n.attributes);

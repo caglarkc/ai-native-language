@@ -45,6 +45,9 @@ def inventory(program):
                 region(op['body'])
             elif kind=='if': region(op['then']); region(op['else'])
             elif kind=='loop': region(op['condition']); region(op['body'])
+            elif kind=='jsTry':
+                handlers += 1
+                region(op['body']); region(op['catch']); region(op['finally'])
             elif kind=='try':
                 region(op['body'])
                 handler_bodies=list(op['handlers'].values()) if isinstance(op['handlers'],dict) else [item['body'] for item in op['handlers']]

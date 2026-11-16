@@ -17,6 +17,23 @@ process.stdin.on('end', () => {
         seen.add(name);
         return type(aliases.get(name), seen);
       }
+      if (ts.isParenthesizedTypeNode(node)) return type(node.type, seen);
+      if (node.kind === ts.SyntaxKind.UndefinedKeyword || node.kind === ts.SyntaxKind.VoidKeyword ||
+          ts.isLiteralTypeNode(node) && node.literal.kind === ts.SyntaxKind.NullKeyword) return 'dynamic';
+      if (ts.isLiteralTypeNode(node)) {
+        if (ts.isNumericLiteral(node.literal)) return 'i32';
+        if (ts.isStringLiteral(node.literal)) return 'text';
+        if (node.literal.kind === ts.SyntaxKind.TrueKeyword || node.literal.kind === ts.SyntaxKind.FalseKeyword) return 'bool';
+        throw Error('literal annotation');
+      }
+      if (ts.isUnionTypeNode(node)) {
+        for (const part of node.types) {
+          if (part.kind === ts.SyntaxKind.UndefinedKeyword ||
+              ts.isLiteralTypeNode(part) && part.literal.kind === ts.SyntaxKind.NullKeyword) continue;
+          type(part, new Set(seen));
+        }
+        return 'dynamic';
+      }
       if (node.kind === ts.SyntaxKind.NumberKeyword) return 'i32';
       if (node.kind === ts.SyntaxKind.BooleanKeyword) return 'bool';
       if (node.kind === ts.SyntaxKind.StringKeyword) return 'text';
@@ -41,7 +58,7 @@ process.stdin.on('end', () => {
       });
       signatures[name] = {params,returns:type(fn.type)};
     }
-    const options={target:ts.ScriptTarget.ES2022,strict:true,noEmit:true,noImplicitReturns:true,skipLibCheck:true};
+    const options={target:ts.ScriptTarget.ES2022,strict:true,noEmit:true,noImplicitReturns:!script,skipLibCheck:true};
     const host=ts.createCompilerHost(options);
     const originalGet=host.getSourceFile.bind(host);
     host.getSourceFile=(file,version,...rest) => file==='input.ts' ? parsed : originalGet(file,version,...rest);

@@ -864,38 +864,10 @@ class Heap:
         while len(arguments)<info['arity']: arguments.append(DynamicValue(Type('jsundefined'),None))
         result=info['callback'](actual,*arguments,*info['captures']);self._check(Type('dynamic'),result);return result
     def _js_argument_length(self,value):
-        kind,raw=self._js_value(value)
-        if kind in ('jsnull','jsundefined'): return 0
-        if kind=='bool': return int(raw)
-        if kind=='i32': return max(0,raw)
-        if kind=='jsobject':
-            exotic=self.js_object_get_symbol(raw,self.js_symbol_well_known('toPrimitive'))
-            exotic_kind,_=self._js_value(exotic)
-            if exotic_kind not in ('jsundefined','jsnull'):
-                if exotic_kind!='jsfunction': raise VMThrow('javascript.TypeError')
-                primitive=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string('number'))])
-                if self._js_value(primitive)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
-                return self._js_argument_length(primitive)
-            for name in ('valueOf','toString'):
-                method=self.js_object_get(raw,Text.from_string(name))
-                if self._js_value(method)[0]!='jsfunction': continue
-                primitive=self.js_call(method,value,[])
-                if self._js_value(primitive)[0] not in ('jsobject','jsfunction'): return self._js_argument_length(primitive)
-            raise VMThrow('javascript.TypeError')
-        if kind=='f64': n=raw.to_float()
-        elif kind=='text':
-            # ECMAScript StringNumericLiteral whitespace is deliberately explicit.
-            text=''.join(chr(x) for x in raw.units).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
-            if not text: return 0
-            if re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text):
-                digits=text[2:].lstrip('0')
-                if len(digits)>20: return 1000001
-                n=int(text,0)
-            elif re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): n=float(text)
-            else: return 0
-        elif kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
-        else: fail('UNSUPPORTED_FEATURE','JavaScript argument-list length conversion')
-        return 0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
+        # ToLength applies ToNumber before truncation and the implementation's
+        # argument-count limit.  Keep the original receiver during conversion.
+        n=self.js_to_number(value).to_float()
+        return 0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>=1000001 else int(n)
     def js_ordinary_has_instance(self,receiver,argument):
         if self._js_value(receiver)[0]!='jsfunction': return DynamicValue(Type('bool'),False)
         _,raw=self._js_value(receiver)
@@ -1067,7 +1039,6 @@ class Heap:
                 text=Text.from_string(name)
                 if not function_list: return self.js_object_get(ref,text)
                 key=DynamicValue(Type('text'),text)
-                if not self.js_object_has_property(ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype argument-list lookup')
                 return self.js_object_get_property_receiver(ref,key,arguments)
             count=self._js_argument_length(get_argument_property('length'))
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
@@ -1415,9 +1386,30 @@ class Heap:
             if category=='Symbol':
                 description=self._js_symbols[raw.symbol_id];units=tuple(map(ord,'Symbol('))+(description.units if description is not None else ())+tuple(map(ord,')'))
                 return DynamicValue(Type('text'),Text(units))
-            if category in ('Number','BigInt') and args: fail('UNSUPPORTED_FEATURE','JavaScript numeric toString radix')
+            if category in ('Number','BigInt'):
+                radix=10
+                if args and self._js_value(args[0])[0]!='jsundefined':
+                    number=self.js_to_number(args[0]).to_float()
+                    if not math.isfinite(number):
+                        if math.isnan(number): number=0
+                        else: raise VMThrow('javascript.RangeError')
+                    radix=math.trunc(number)
+                    if not 2<=radix<=36: raise VMThrow('javascript.RangeError')
+                if radix==10:
+                    result=js_number_to_string(raw) if receiver_kind=='f64' else str(raw)
+                else:
+                    number=raw.to_float() if receiver_kind=='f64' else raw
+                    if isinstance(number,float) and not math.isfinite(number):
+                        result=js_number_to_string(raw)
+                    else:
+                        if isinstance(number,float) and not number.is_integer(): fail('UNSUPPORTED_FEATURE','JavaScript fractional numeric toString radix')
+                        number=int(number);negative=number<0;number=abs(number)
+                        digits='0123456789abcdefghijklmnopqrstuvwxyz';parts=[]
+                        while number:
+                            number,remainder=divmod(number,radix);parts.append(digits[remainder])
+                        result=('-' if negative else '')+(''.join(reversed(parts)) or '0')
+                return DynamicValue(Type('text'),Text.from_string(result))
             if receiver_kind=='text': return receiver_value
-            if receiver_kind=='f64': fail('UNSUPPORTED_FEATURE','JavaScript Number toString f64')
             result=('true' if raw else 'false') if receiver_kind=='bool' else str(raw)
             return DynamicValue(Type('text'),Text.from_string(result))
         if name=='isPrototypeOf':
@@ -1435,13 +1427,15 @@ class Heap:
         if name=='toString':
             label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String','jssymbol':'Symbol'}[receiver_kind]
             if receiver_kind not in ('jsnull','jsundefined'):
-                if receiver_kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function object toStringTag')
-                objref=receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver)
+                objref=(self._js_function_own_backing(receiver) if receiver_kind=='jsfunction'
+                        else receiver_value if receiver_kind=='jsobject' else self.js_to_object(receiver))
                 obj=self._js_object(objref);boxed=obj.get('boxed')
                 if 'date_time' in obj: label='Date'
+                if obj.get('array_exotic'): label='Array'
                 if obj.get('arguments_exotic'): label='Arguments'
                 label=({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(boxed.type.kind) if boxed is not None else None) or label
-                tag=self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag'))
+                tag=(self.js_object_get_property_receiver(objref,self.js_symbol_well_known('toStringTag'),receiver)
+                     if receiver_kind=='jsfunction' else self.js_object_get_symbol(objref,self.js_symbol_well_known('toStringTag')))
                 if tag.type.kind=='text':
                     return DynamicValue(Type('text'),Text(tuple(map(ord,'[object '))+tag.value.units+(93,)))
             return DynamicValue(Type('text'),Text.from_string('[object '+label+']'))
@@ -2035,7 +2029,7 @@ class Heap:
         if obj.get('intrinsic')=='Date': return
         if obj.get('intrinsic')=='Function': return
         if obj.get('intrinsic') is not None:
-            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator
+            known=obj.get('intrinsic') in ('Symbol','Date') and any(item.value==symbol for item in self._js_well_known_symbols.values()) or obj.get('intrinsic') in ('Array','String','Iterator','ArrayIterator','StringIterator') and symbol==self._js_symbol_iterator or obj.get('intrinsic') in ('Array','String') and self._js_well_known_symbols.get('toStringTag') is not None and symbol==self._js_well_known_symbols['toStringTag'].value
             if not known: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
     def _js_check_symbol_mutation(self,obj,symbol):
         if obj.get('boxed') is not None: fail('UNSUPPORTED_FEATURE','JavaScript wrapper symbol mutation')
@@ -2056,7 +2050,7 @@ class Heap:
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
-        if kind=='Function' and key.units not in obj['properties'] and key.units not in {tuple(map(ord,name)) for name in ('enumerable','configurable','value','writable','get','set')}: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
+        if kind=='Function' and key.units not in obj['properties'] and array_index(key.units) is None and key.units not in {tuple(map(ord,name)) for name in ('enumerable','configurable','value','writable','get','set')}: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
         if kind=='Date' and key.units in obj.get('date_modeled_keys',()): return
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
             fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
@@ -2899,12 +2893,12 @@ class Heap:
 
 @dataclass(frozen=True)
 class Completion:
-    """Normal, return, or typed throw; host exceptions are never swallowed."""
+    """Normal, return, or typed/dynamic throw; host exceptions are never swallowed."""
     kind: str
     value: object = None
     def __post_init__(self):
         if self.kind not in ('normal','return','throw'): fail('INVALID_PROGRAM','completion kind')
-        if self.kind=='throw' and not isinstance(self.value,ExceptionValue) and (not isinstance(self.value,str) or not self.value): fail('INVALID_PROGRAM','exception type')
+        if self.kind=='throw' and not isinstance(self.value,(ExceptionValue,DynamicValue)) and (not isinstance(self.value,str) or not self.value): fail('INVALID_PROGRAM','exception type')
     @classmethod
     def normal(cls,value=None): return cls('normal',value)
     @classmethod
@@ -2927,7 +2921,7 @@ def try_catch_finally(body, handlers, cleanup):
         if not isinstance(result,Completion): fail('INVALID_PROGRAM','region completion')
         return result
     pending=invoke(body)
-    if pending.kind=='throw' and pending.value in handlers: pending=invoke(handlers[pending.value])
+    if pending.kind=='throw' and isinstance(pending.value,str) and pending.value in handlers: pending=invoke(handlers[pending.value])
     final=invoke(cleanup)
     return pending if final.kind=='normal' else final
 
