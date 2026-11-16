@@ -432,12 +432,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
                 fields=[]
                 for prop in pattern.get('properties',[]):
-                    key=prop.get('key',{});target=prop.get('value',{})
+                    key=prop.get('key',{});target=prop.get('value',{});field_default=None
+                    if target.get('type')=='AssignmentPattern': field_default=target.get('right');target=target.get('left',{})
                     if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method') or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object parameter pattern')
                     name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
                     if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object parameter key')
-                    fields.append((name,target['name']))
-                placeholder={'type':'Identifier','name':'@parameter:'+ident()};parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name in fields])
+                    if field_default is not None:
+                        pending_field=[field_default]
+                        while pending_field:
+                            part=pending_field.pop()
+                            if isinstance(part,list): pending_field.extend(part);continue
+                            if not isinstance(part,dict): continue
+                            if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
+                            pending_field.extend(part.values())
+                    fields.append((name,target['name'],field_default))
+                placeholder={'type':'Identifier','name':'@parameter:'+ident()};parameters.append(placeholder);defaults.append(default);destructures.append(fields);param_bindings.append([name for _,name,_ in fields])
             binding_names=[name for group in param_bindings for name in group]
             if node.get('async') or node.get('generator') or len(parameters)>64 or len(set(binding_names))!=len(binding_names) or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
@@ -456,7 +465,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
             local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
             allowed_functions={id(item) for item in local_function_nodes}
-            pending=[body_node]+[value for value in defaults if value is not None];uses_this=False;used_names=set()
+            pending=[body_node]+[value for value in defaults if value is not None]+[default for fields in destructures if fields is not None for _,_,default in fields if default is not None];uses_this=False;used_names=set()
             while pending:
                 candidate=pending.pop()
                 if isinstance(candidate,list): pending.extend(candidate);continue
@@ -512,8 +521,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if fields is not None:
                         if not fields:
                             checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original})
-                        for key,name in fields:
-                            raw=key.encode('utf-16-le','surrogatepass');key_id=ident();value=ident();prologue.extend([{'op':'text','id':key_id,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsPrimitiveGetReceiver','id':value,'value':original,'key':key_id}]);local[name]=(value,'dynamic')
+                        for field_position,(key,name,field_default) in enumerate(fields):
+                            raw=key.encode('utf-16-le','surrogatepass');key_id=ident();value=ident();prologue.extend([{'op':'text','id':key_id,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsPrimitiveGetReceiver','id':value,'value':original,'key':key_id}])
+                            if field_default is not None:
+                                is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}})
+                                entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
+                                for _,later,_ in fields[field_position:]: default_scope[later]=(None,'param:tdz')
+                                for group in param_bindings[position+1:]:
+                                    for later in group: default_scope[later]=(None,'param:tdz')
+                                replacement,replacement_kind=expression(field_default,default_body,default_scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,default_body)
+                                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}]
+                                blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
+                            local[name]=(value,'dynamic')
                 for name in shadowed & nested_captures:
                     value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
                 lexical_names=lexical_names|local_lexicals
@@ -1453,7 +1472,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if not isinstance(item,dict): continue
             if item.get('type')=='SwitchStatement': complex_control=True
             if item.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration'):
-                shadowed={p.get('name') if p.get('type')=='Identifier' else p.get('left',{}).get('name') for p in item.get('params',[]) if p.get('type')=='Identifier' or p.get('type')=='AssignmentPattern' and p.get('left',{}).get('type')=='Identifier'};search=[item.get('body',{})]+[p.get('right') for p in item.get('params',[]) if p.get('type')=='AssignmentPattern']
+                shadowed={p.get('name') if p.get('type')=='Identifier' else p.get('left',{}).get('name') for p in item.get('params',[]) if p.get('type')=='Identifier' or p.get('type')=='AssignmentPattern' and p.get('left',{}).get('type')=='Identifier'};search=[item.get('body',{})]+[p.get('right') for p in item.get('params',[]) if p.get('type')=='AssignmentPattern']+[p for p in item.get('params',[]) if p.get('type')=='ObjectPattern']
                 while search:
                     part=search.pop()
                     if isinstance(part,list): search.extend(part);continue
