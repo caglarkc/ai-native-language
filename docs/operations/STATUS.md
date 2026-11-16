@@ -4462,3 +4462,5 @@ PHP source now generates Date.prototype parent replacement, modeled enumerable s
 Lua source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; Lua parsing, execution, local-variable limits and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
 
 R source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. Shared source generation succeeded; R parsing, execution and Symbol/descriptor behavior remain unverified. Full own-string enumeration remains guarded.
+
+Rust source now generates Date.prototype parent replacement, modeled enumerable string and Symbol property/own-symbol enumeration paths. A shared Reflect source generated. Rust compilation, borrow checking, execution and Symbol/descriptor behavior remain unverified; callback plus structured exception composition and full own-string enumeration remain guarded.
