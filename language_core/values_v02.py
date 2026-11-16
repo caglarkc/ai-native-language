@@ -610,7 +610,7 @@ class Heap:
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         backing=self._js_function_backings.get(raw)
         if backing is None and isinstance(raw,JSBuiltinPlaceholder):
-            names={'Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
+            names={'ThrowTypeError':'','Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
             from .javascript_intrinsics_v02 import DATE_METHOD_ARITY
             metadata={name:(label,0) for name,label in names.items()}
             metadata.update({'Date.prototype.'+name:('[Symbol.toPrimitive]' if name=='toPrimitive' else name,arity) for name,arity in DATE_METHOD_ARITY.items()})
@@ -622,8 +622,10 @@ class Heap:
                 parent=self.js_function_default_prototype();backing=self.js_object_new()
                 self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
                 self.js_object_set_prototype(backing,parent)
-                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,True)
-                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(label)),False,False,True)
+                configurable=raw.name!='ThrowTypeError'
+                self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),arity),False,False,configurable)
+                self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(label)),False,False,configurable)
+                if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
     def js_function_own_get(self,function,key):
