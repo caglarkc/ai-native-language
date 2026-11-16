@@ -330,6 +330,7 @@ class Heap:
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
+        self._js_new_target=None
         self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
@@ -833,7 +834,13 @@ class Heap:
         if self._js_symbol_iterator is None:
             self._js_symbol_iterator=self.js_symbol_new(DynamicValue(Type('text'),Text.from_string('Symbol.iterator'))).value
         return DynamicValue(Type('jssymbol'),self._js_symbol_iterator)
-    def js_call(self,function,receiver,args):
+    def js_new_target(self):
+        return self._js_new_target if self._js_new_target is not None else DynamicValue(Type('jsundefined'),None)
+    def js_call(self,function,receiver,args,*,_new_target=None):
+        previous=self._js_new_target;self._js_new_target=_new_target
+        try: return self._js_call_inner(function,receiver,args)
+        finally: self._js_new_target=previous
+    def _js_call_inner(self,function,receiver,args):
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder): return self.js_call_builtin(function,receiver,args)
@@ -1559,7 +1566,7 @@ class Heap:
         if proto_kind=='jsfunction': proto_value=self._js_function_own_backing(prototype);proto_kind='jsobject'
         if proto_kind!='jsobject': proto_value=self.js_object_default_prototype()
         obj=self.js_object_new();self.js_object_set_prototype(obj,DynamicValue(Type('jsobject'),proto_value))
-        receiver=DynamicValue(Type('jsobject'),obj);result=self.js_call(function,receiver,args)
+        receiver=DynamicValue(Type('jsobject'),obj);result=self.js_call(function,receiver,args,_new_target=new_target)
         return result if self._js_value(result)[0] in ('jsobject','jsfunction') else receiver
     def js_date_new(self, value):
         if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')

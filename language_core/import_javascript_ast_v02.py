@@ -580,6 +580,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
             function_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
+            target_search=[body_node]+[value for value in defaults if value is not None]+raw_parameters
+            needs_new_target=False
+            while target_search:
+                item=target_search.pop()
+                if isinstance(item,list): target_search.extend(item);continue
+                if not isinstance(item,dict): continue
+                if item.get('type') in ('FunctionDeclaration','FunctionExpression'): continue
+                if item.get('type')=='MetaProperty' and item.get('meta',{}).get('name')=='new' and item.get('property',{}).get('name')=='target': needs_new_target=True;continue
+                target_search.extend(item.values())
             duplicate_parameters=len(set(binding_names))!=len(binding_names)
             if duplicate_parameters and (is_arrow or function_strict or rest_name is not None or any(value is not None for value in defaults) or any(fields is not None for fields in destructures) or bool(array_destructures) or bool(nested_objects)): fail('UNSUPPORTED_FEATURE','duplicate JavaScript parameters outside sloppy simple profile')
             local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
@@ -621,7 +630,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 else: actual_parameters.append(pid)
                 if not is_arrow and not uses_own_arguments and (function_strict or parameter_length!=len(parameters) or rest_name is not None): local['@arguments:'+str(index)]=(pid,'dynamic')
             if not is_arrow: local['@this']=(receiver,'dynamic')
-            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name!='@this' or is_arrow) and (is_arrow or not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:'))) and (mutable.get(name) is False or kind.startswith('cell:') or name=='@this')]
+            new_target_id=ident() if not is_arrow and needs_new_target else None
+            if new_target_id is not None: local['@newtarget']=(new_target_id,'dynamic')
+            captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name not in ('@this','@newtarget') or is_arrow) and (is_arrow or not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:'))) and (mutable.get(name) is False or kind.startswith('cell:') or name in ('@this','@newtarget'))]
             if any(name in used_names and name not in shadowed and name!=function_name and mutable.get(name) is True and not kind.startswith('cell:') for name,(_,kind) in scope.items()): fail('UNSUPPORTED_FEATURE','mutable JavaScript closure binding requires a cell')
             named_self=function_name is not None and function_name not in shadowed;needs_self=named_self or mapped_arguments
             if len(captured)+(1 if needs_self else 0)>64: fail('RESOURCE_LIMIT','JavaScript function capture limit')
@@ -649,6 +660,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if part.get('type')=='MemberExpression' and not part.get('computed'): todo.append((part.get('object'),nested));continue
                 todo.extend((value,nested) for value in part.values())
             prologue=[]
+            if new_target_id is not None: prologue.append({'op':'jsNewTarget','id':new_target_id})
             previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
             try:
                 returns='dynamic';mutable=arrow_mutable;captured_mutables=nested_captures
@@ -875,6 +887,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='ThisExpression':
             if '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript this binding')
             return scope['@this']
+        if k=='MetaProperty' and node.get('meta',{}).get('name')=='new' and node.get('property',{}).get('name')=='target':
+            if '@newtarget' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript new.target binding')
+            return scope['@newtarget']
         if k=='Identifier':
             if node['name'] not in scope and node['name'] in global_bindings:
                 binding=global_bindings[node['name']]
