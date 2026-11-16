@@ -4386,3 +4386,5 @@ JavaScript/TypeScript shared realms now provide an authorized, revocable `timezo
 Go shared projects now generate a permission- and SHA-256-checked, revocable typed local-time adapter for multi-argument Date construction. Component normalization uses BigInt before the i64 adapter boundary; nonfinite components become invalid Date and out-of-i64 local values reject. A generated fixed-offset example compiled and ran; DST policy and callback behavior remain host responsibilities and broader testing is pending.
 
 Java shared projects now generate a permission- and SHA-256-checked, revocable local-time adapter for multi-argument Date construction. Component normalization precedes the typed i64 boundary; a fixed-offset generated example compiled and ran. DST gap/fold policy belongs to the host, and broader semantic validation remains open.
+
+Ruby shared projects now expose an authorized, revocable local-time adapter for multi-argument Date construction, with integer range checks and calendar normalization before the callback. One generated fixed-offset example ran. Host DST policy and broader behavior remain unverified.
