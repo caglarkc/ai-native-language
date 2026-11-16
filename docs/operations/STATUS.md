@@ -2937,3 +2937,5 @@ P and JavaScript/TypeScript now support Reflect.set on explicitly backed callabl
 Java and Go now support Reflect.set on backed callable own properties and map callable data receivers to their private storage only after accessor dispatch. Generated Java/Go prototype assignment projects executed and returned true. Missing inherited properties and callable prototype-chain operations remain unsupported; wider receiver and lifetime cases remain unverified.
 
 Ruby, Dart and Swift now support Reflect.set on backed callable own properties, preserving function receiver for accessor dispatch and using backing storage for data writes. Generated prototype assignment projects executed and returned true. Other receiver shapes, inherited function properties and shared lifetime remain unverified.
+
+Kotlin, C#, PHP, Lua and R now generate Reflect.set on backed callable own properties with accessor-first receiver handling. Example sources generated; local toolchains were unavailable, so syntax, runtime behavior and callback lifetime remain unverified. Missing inherited properties and callable prototype operations still reject.
