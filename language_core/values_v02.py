@@ -642,9 +642,18 @@ class Heap:
                 if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
+    def _js_reject_missing_object_static(self,ref,key):
+        value=self._js_function_backing_values.get(ref)
+        if value is None or not isinstance(value.value,JSBuiltinPlaceholder) or value.value.name!='global.Object': return
+        names=('assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values')
+        if any(key.units==tuple(map(ord,name)) for name in names): fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
+
     def js_function_own_get(self,function,key):
         backing=self._js_function_own_backing(function)
-        if not self.js_object_has_property(backing,key,own=True): return DynamicValue(Type('jsundefined'),None)
+        if not self.js_object_has_property(backing,key,own=True):
+            kind,raw=self._js_property_key_value(key)
+            if kind=='text': self._js_reject_missing_object_static(backing,raw)
+            return DynamicValue(Type('jsundefined'),None)
         return self.js_object_get_property_receiver(backing,key,function)
     def js_function_own_set(self,function,key,value):
         backing=self._js_function_own_backing(function);kind,raw=self._js_property_key_value(key);obj=self._js_object(backing)
@@ -1739,6 +1748,7 @@ class Heap:
             obj=self._js_object(cursor)
             self._js_check_intrinsic_key(obj,key)
             self._js_arguments_sync(obj,key.units);value=obj['properties'].get(key.units)
+            if value is None: self._js_reject_missing_object_static(cursor,key)
             if value is not None:
                 self._log(('js_property_get',ref.object_id,key.units))
                 if isinstance(value,JSBuiltinPlaceholder): return DynamicValue(Type('jsfunction'),value)
@@ -1834,6 +1844,7 @@ class Heap:
         self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor);self._js_check_intrinsic_key(obj,key);self._js_arguments_sync(obj,key.units);value=obj['properties'].get(key.units)
+            if value is None: self._js_reject_missing_object_static(cursor,key)
             if value is not None:
                 self._log(('js_property_get',ref.object_id,key.units))
                 if isinstance(value,JSBuiltinPlaceholder): return DynamicValue(Type('jsfunction'),value)

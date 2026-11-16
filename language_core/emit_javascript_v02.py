@@ -579,6 +579,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             line=line.replace('label=boxed ? labels[this.jsValue(boxed)[0]] : labels[rk]','label=object?.argumentsExotic ? "Arguments" : object && Object.hasOwn(object,"dateTime") ? "Date" : boxed ? labels[this.jsValue(boxed)[0]] : labels[rk]',1)
             lines[i]=line;date_builtin_inserted=True
     if not date_builtin_inserted: fail('INVALID_PROGRAM','JavaScript Date builtin insertion')
+    heap_end=lines.index('  };',heap_start)
+    lines.insert(heap_end,',   jsRejectMissingObjectStatic(o,key) { const value=jsFunctionBackingValues.get(o); if(!value || value.value?.name!=="global.Object") return; const names=["assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values"]; if(names.some(name=>Array.from(name,c=>c.charCodeAt(0)).join(",")==key.join(","))) throw new Error("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
     for i,line in enumerate(lines):
         if 'jsIntrinsicCallable(name)' in line:
             line=line.replace('["Object","Symbol"].includes(name)', '["Object","Symbol","Object.defineProperty"].includes(name)')
@@ -587,6 +589,12 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             marker='if(f.name==="ThrowTypeError") jsObjects.get(backing).extensible=false;'
             setup='if(f.name==="global.Object") { const text=s=>Array.from(s,c=>c.charCodeAt(0)); this.jsObjectDefineDataDescriptor(backing,text("prototype"),_dynamic('+q(repr(Type('jsobject')))+',this.jsObjectDefaultPrototype()),false,false,false); this.jsObjectDefineDataDescriptor(backing,text("defineProperty"),this.jsIntrinsicCallable("Object.defineProperty"),true,false,true); } '
             line=line.replace(marker,setup+marker,1)
+            line=line.replace('if(!this.jsObjectHasProperty(b,key,true)) return _dynamic(', 'if(!this.jsObjectHasProperty(b,key,true)) { const [kind,raw]=this.jsPropertyKeyParts(key); if(kind==="text") this.jsRejectMissingObjectStatic(b,raw); return _dynamic(',1)
+            line=line.replace('null); return this.jsObjectGetPropertyReceiver(b,key,f); }, jsFunctionOwnHas', 'null); } return this.jsObjectGetPropertyReceiver(b,key,f); }, jsFunctionOwnHas',1)
+        if 'jsObjectGetReceiver(o,key,receiver)' in line:
+            line=line.replace('const p=obj.properties.get(k); if(!p) continue;', 'const p=obj.properties.get(k); if(!p) { this.jsRejectMissingObjectStatic(x,key); continue; }',1)
+        if 'jsObjectGet(o,key,depth=0)' in line:
+            line=line.replace('const p=jsObjects.get(x).properties; if(p.has(k))', 'const p=jsObjects.get(x).properties; if(!p.has(k)) this.jsRejectMissingObjectStatic(x,key); if(p.has(k))',1)
         if 'jsCallBuiltin(fn,receiver,args)' in line:
             marker='if(f.name==="global.Reflect.apply")'
             setup='if(f.name==="global.Object.defineProperty") { const result=this.jsCallBuiltin(this.jsIntrinsicCallable("Reflect.defineProperty"),undef(),args); if(result.value!==true) throw new VMThrow("javascript.TypeError"); return args[0]; } '
