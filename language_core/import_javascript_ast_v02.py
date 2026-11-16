@@ -162,7 +162,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if kind=='jsuseriterator': return {'kind':'jsiterator'}
         if kind.startswith('object:'): return {'kind':'ref','nominal':kind[7:],'nullable':False}
         if kind=='text': return {'kind':'text','nullable':False}
-        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:] in ('text','jsobject','symbol') else kind[5:]},'nullable':False}
+        if kind.startswith('cell:'): return {'kind':'array','element':{'kind':'dynamic' if kind[5:] in ('text','jsobject','symbol','tdz-let','tdz-const') else kind[5:]},'nullable':False}
         if kind.startswith('array:'):
             _,element,_=kind.split(':');return {'kind':'array','element':{'kind':'dynamic' if element=='text' else element},'nullable':False}
         return {'kind':kind}
@@ -249,6 +249,22 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending.extend((value,inside) for value in candidate.values())
             elif isinstance(candidate,list): pending.extend((value,inside) for value in candidate)
         return False
+    def forward_lexical_cells(items,scope,mutable,region):
+        """Allocate observable lexical cells before closures which capture them."""
+        declarations=[]
+        for index,item in enumerate(items):
+            if item.get('type')!='VariableDeclaration' or item.get('kind') not in ('let','const'): continue
+            for decl in item.get('declarations',[]):
+                name=decl.get('id',{}).get('name')
+                if not isinstance(name,str): continue
+                earlier=items[:index]+([decl.get('init')] if decl.get('init') is not None else [])+[x for x in items if x.get('type')=='FunctionDeclaration']
+                if any(captures_name(node,name) for node in earlier if node is not None): declarations.append((name,item['kind']))
+        if len({name for name,_ in declarations})!=len(declarations): fail('UNSUPPORTED_FEATURE','duplicate forward lexical binding')
+        for name,kind in declarations:
+            if name in scope or name in signatures: fail('UNSUPPORTED_FEATURE','forward lexical shadowing')
+            length,index,cell,flag,boxed=(ident() for _ in range(5));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'2'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'const','id':flag,'type':{'kind':'bool'},'value':False},{'op':'dynamicBox','id':boxed,'value':flag},{'op':'arrayStore','array':cell,'index':index,'value':boxed}]);scope[name]=(cell,'cell:tdz-'+kind);mutable[name]=kind=='let'
+    def guard_lexical_cell(region,cell):
+        index,boxed,ready,missing=(ident() for _ in range(4));region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':'1'},{'op':'arrayLoad','id':boxed,'array':cell,'index':index},{'op':'dynamicUnbox','id':ready,'value':boxed,'type':{'kind':'bool'}},{'op':'not','id':missing,'value':ready},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
     def safe_user_iterator_body(node):
         def expression_safe(x):
             if not isinstance(x,dict): return False
@@ -439,7 +455,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if function_name is not None and function_name not in shadowed:
                 length=ident();zero=ident();self_cell=ident();region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':self_cell,'element':{'kind':'dynamic'},'length':length}])
                 pid=ident();local[function_name]=(pid,'cell:dynamic');arguments.append({'id':pid,'type':descriptor('cell:dynamic')})
-            arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured})
+            arrow_mutable={name:True for name in shadowed};arrow_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured})
             if self_cell is not None: arrow_mutable[function_name]=False
             local_lets={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind')=='let' for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
             local_lexicals={decl.get('id',{}).get('name') for item in (items or []) if item.get('type')=='VariableDeclaration' and item.get('kind') in ('let','const') for decl in item.get('declarations',[]) if decl.get('id',{}).get('type')=='Identifier'}
@@ -464,6 +480,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     fn_strict=fn_strict or bool(items and items[0].get('directive')=='use strict');items=items[1:] if items and items[0].get('directive')=='use strict' else items
                     allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'}
                     hoisted=[];hoisted_cells={}
+                    forward_lexical_cells(items,local,arrow_mutable,hoisted)
                     if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
                     for declaration in local_function_nodes:
                         name=declaration.get('id',{}).get('name')
@@ -512,7 +529,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
             value,kind=scope[node['name']]
             if kind.startswith('cell:'):
-                index=ident();result=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':result,'array':value,'index':index}]);return array_unbox(result,kind[5:],region),kind[5:]
+                if kind in ('cell:tdz-let','cell:tdz-const'): guard_lexical_cell(region,value)
+                element='dynamic' if kind in ('cell:tdz-let','cell:tdz-const') else kind[5:]
+                index=ident();result=ident();region.extend([{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':result,'array':value,'index':index}]);return array_unbox(result,element,region),element
             return value,kind
         if k=='Literal':
             x=node.get('value')
@@ -605,7 +624,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript method capture limit')
                         for name,value,kind in captured:
                             pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
-                        method_mutable={name:True for name in shadowed};method_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured});method_mutable['@this']=False
+                        method_mutable={name:True for name in shadowed};method_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured});method_mutable['@this']=False
                         previous_returns,previous_decls=returns,allowed_decls
                         try:
                             returns='dynamic';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,method_mutable,depth+1)
@@ -649,7 +668,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if len(captured)>64: fail('RESOURCE_LIMIT','JavaScript accessor capture limit')
                                 for name,value,kind in captured:
                                     pid=ident();local[name]=(pid,kind);arguments.append({'id':pid,'type':descriptor(kind)})
-                                accessor_mutable={name:True for name in shadowed};accessor_mutable.update({name:kind.startswith('cell:') for name,_,kind in captured});accessor_mutable['@this']=False
+                                accessor_mutable={name:True for name in shadowed};accessor_mutable.update({name:kind.startswith('cell:') and kind!='cell:tdz-const' for name,_,kind in captured});accessor_mutable['@this']=False
                                 previous_returns,previous_decls,previous_strict=returns,allowed_decls,fn_strict
                                 try:
                                     returns='dynamic' if mode=='get' else 'unit';fn_strict=this_mode=='strict';allowed_decls={id(item) for item in items if item.get('type')=='VariableDeclaration'};body=statements(items,local,accessor_mutable,depth+1)
@@ -1447,13 +1466,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         target=declaration['id']
                         if target.get('type')!='Identifier' or declaration.get('init') is None and item['kind']!='let': fail('UNSUPPORTED_FEATURE','JavaScript declaration')
                         var=target['name']
-                        if var in scope or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
+                        forward=var in scope and scope[var][1] in ('cell:tdz-let','cell:tdz-const')
+                        if (var in scope and not forward) or var in signatures: fail('UNSUPPORTED_FEATURE','JavaScript binding shadowing')
                         if declaration.get('init') is None:
                             value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                         else:
                             if declaration['init'].get('type') in ('ArrowFunctionExpression','FunctionExpression'): declaration['init']['_inferredName']=var
                             value,t=expression(declaration['init'],region,scope)
                         mutable[var]=item['kind']=='let'
+                        if forward:
+                            cell=scope[var][0];value=dynamic_value(value,t,region);zero,one,ready,boxed=(ident() for _ in range(4));region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':cell,'index':zero,'value':value},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':ready,'type':{'kind':'bool'},'value':True},{'op':'dynamicBox','id':boxed,'value':ready},{'op':'arrayStore','array':cell,'index':one,'value':boxed}]);continue
                         if var in captured_mutables:
                             if t not in ('bool','i32','bigint','text','dynamic','jsobject','symbol'): fail('UNSUPPORTED_FEATURE','mutable accessor capture type')
                             length=ident();zero=ident();cell=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic' if t in ('text','jsobject','symbol') else t},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);scope[var]=(cell,'cell:'+t)
@@ -1544,9 +1566,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if var not in scope or not mutable[var]: fail('UNRESOLVED_BINDING','JavaScript assignment target')
                     if branch: fail('UNSUPPORTED_FEATURE','JavaScript loop branch assignment')
                     value,t=expression(assignment['right'],region,scope)
-                    if scope[var][1] in ('dynamic','cell:dynamic'): value=dynamic_value(value,t,region);t='dynamic'
+                    if scope[var][1] in ('dynamic','cell:dynamic','cell:tdz-let','cell:tdz-const'): value=dynamic_value(value,t,region);t='dynamic'
                     if scope[var][1].startswith('cell:'):
-                        if t!=scope[var][1][5:]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
+                        if scope[var][1] in ('cell:tdz-let','cell:tdz-const'): guard_lexical_cell(region,scope[var][0])
+                        expected='dynamic' if scope[var][1] in ('cell:tdz-let','cell:tdz-const') else scope[var][1][5:]
+                        if t!=expected: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                         zero=ident();value=array_box(value,t,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':scope[var][0],'index':zero,'value':value}]);continue
                     if t!=scope[var][1]: fail('UNSUPPORTED_FEATURE','JavaScript variable type change')
                     scope[var]=(value,t)
@@ -1807,6 +1831,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 prefix.append({'kind':'loop','condition':condition,'body':body,'post':post,'postTest':kind=='DoWhileStatement'})
                 return {'kind':'sequence','items':prefix}
             fail('UNSUPPORTED_FEATURE','JavaScript CFG statement')
+        forward_lexical_cells(top,scope,mutable,parameter_cells)
         local_function_nodes=[item for item in top if item.get('type')=='FunctionDeclaration'];local_function_names={item.get('id',{}).get('name') for item in local_function_nodes};hoisted_cells={}
         if len(local_function_names)!=len(local_function_nodes): fail('UNSUPPORTED_FEATURE','duplicate JavaScript function declarations')
         for declaration in local_function_nodes:
