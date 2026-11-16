@@ -19,3 +19,16 @@ PRIMITIVE_PROTOTYPE_NAMES = {
     'Iterator': [],
 }
 PRIMITIVE_PROTOTYPE_KEYS = {kind: frozenset(tuple(map(ord, name)) for name in names) for kind, names in PRIMITIVE_PROTOTYPE_NAMES.items()}
+
+# Initial string-key order of the supported Date prototype profile (including
+# the legacy Annex B methods). Unmodeled methods remain opaque on access.
+DATE_PROTOTYPE_OWN_STRING_ORDER = (
+    "constructor toString toDateString toTimeString toISOString toUTCString toGMTString "
+    "getDate setDate getDay getFullYear setFullYear getHours setHours "
+    "getMilliseconds setMilliseconds getMinutes setMinutes getMonth setMonth "
+    "getSeconds setSeconds getTime setTime getTimezoneOffset getUTCDate setUTCDate "
+    "getUTCDay getUTCFullYear setUTCFullYear getUTCHours setUTCHours "
+    "getUTCMilliseconds setUTCMilliseconds getUTCMinutes setUTCMinutes "
+    "getUTCMonth setUTCMonth getUTCSeconds setUTCSeconds valueOf getYear setYear "
+    "toJSON toLocaleString toLocaleDateString toLocaleTimeString"
+).split()

@@ -849,7 +849,7 @@ class Heap:
                 self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
             builtin=JSBuiltinPlaceholder('Date.prototype.toPrimitive',self._heap_id);self._js_builtin_functions[builtin.name]=builtin
             self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toPrimitive'),DynamicValue(Type('jsfunction'),builtin),True,False,False,True)
-            obj['date_modeled_keys']=set(obj['properties']);obj['intrinsic']='Date';self._js_date_prototype=ref
+            obj['date_modeled_keys']=set(obj['properties']);obj['date_reordered_keys']=set();obj['intrinsic']='Date';self._js_date_prototype=ref
         return self._js_date_prototype
     def js_date_parse_extended(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
@@ -2013,13 +2013,20 @@ class Heap:
         attrs=obj['data_descriptors'].get(key.units)
         if attrs is not None and not attrs[2]: return False
         if key.units in obj['properties']:
+            if obj.get('intrinsic')=='Date' and key.units in obj.get('date_modeled_keys',()): obj['date_reordered_keys'].add(key.units)
             obj['data_descriptors'].pop(key.units,None);old=obj['properties'].pop(key.units);obj['non_enumerable'].discard(key.units);self._dict_key_units-=len(key.units)
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
     def js_keys_iterator(self,ref,*,all_keys=False):
         obj=self._js_object(ref)
-        if obj.get('intrinsic') is not None and not (obj.get('intrinsic')=='Date' and not all_keys): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
+        if obj.get('intrinsic') is not None and obj.get('intrinsic')!='Date': fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
         keys=[key for key in obj['properties'] if all_keys or key not in obj['non_enumerable']]
+        if obj.get('intrinsic')=='Date' and all_keys:
+            from .javascript_intrinsics_v02 import DATE_PROTOTYPE_OWN_STRING_ORDER
+            original=[tuple(map(ord,name)) for name in DATE_PROTOTYPE_OWN_STRING_ORDER]
+            modeled=obj['date_modeled_keys'];reordered=obj['date_reordered_keys'];present=obj['properties']
+            keys=[key for key in original if key not in reordered and (key not in modeled or key in present)]
+            keys.extend(key for key in present if key not in original or key in reordered)
         indices=sorted((array_index(k),k) for k in keys if array_index(k) is not None)
         ordered=[k for _,k in indices]+[k for k in keys if array_index(k) is None]
         size=sum(len(k)+1 for k in ordered)
