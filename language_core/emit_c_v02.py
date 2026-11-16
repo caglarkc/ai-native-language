@@ -1048,6 +1048,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
                 lines.insert(i,declarations)
                 break
     for i,line in enumerate(lines):
+        if 'static Dynamic *_js_to_property_key_value(Context *c,Dynamic *value) {' in line:
+            marker='static Dynamic *_js_to_property_key_value(Context *c,Dynamic *value) {'
+            line=line.replace(marker,'static Dynamic *_js_to_primitive(Context *,Dynamic *,const char *); static const Text *_js_primitive_to_string(Context *,Dynamic *); '+marker,1)
+            line=line.replace('if(kind==10) return value; const Text *key=_js_to_property_key(c,value);', 'if(kind==3 || kind==8) { value=_js_to_primitive(c,value,"string"); if(c->error) return NULL; kind=_js_kind(c,value); if(c->error) return NULL; } if(kind==10) return value; const Text *key=_js_primitive_to_string(c,value);',1)
         if 'struct Context { Dynamic *js_arguments_thrower;' in line:
             line=line.replace('*js_intrinsic_object,*js_intrinsic_symbol', '*js_intrinsic_object,*js_intrinsic_object_define_property,*js_intrinsic_symbol')
         if 'static Dynamic *_js_intrinsic_callable(Context *c,const char *name)' in line:
