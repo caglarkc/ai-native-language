@@ -2325,3 +2325,5 @@ Ruby now emits ordered own-symbol snapshots for object copying, including Symbol
 Dart now emits ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A small symbol spread example returned true; general descriptors, shared Symbol ABI and remaining target lowerings remain open.
 
 Swift now emits ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A compiled symbol spread example returned true; general descriptors, shared Symbol ABI and remaining target lowerings remain open.
+
+C/C++ now emit ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. Small compiled symbol spread examples returned true in both targets. Symbol snapshots inside try explicitly reject due to the existing C error channel; AMD64 execution, general descriptors and shared Symbol ABI remain open.
