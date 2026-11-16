@@ -4144,3 +4144,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift, Kotlin and C# Date sources now generate `toUTCString` and invalid-date string behavior. Swift and C# output passed syntax parsing; Kotlin source generated. Toolchains needed for full execution/type checks were unavailable; expanded years, invalid dates and target parity remain unverified.
 
 - Rust, PHP, Lua and R Date sources now generate `toUTCString` and invalid-date string behavior; one UTC-string source generates for all 17 targets. Rust, PHP and Lua output passed syntax parsing; R source generated. These runtimes are unavailable, so execution, expanded years, invalid dates and target parity remain unverified.
+
+- A focused invalid-Date `toString` example returned `Invalid Date` in generated JavaScript, Go, Java, Ruby, Dart and C. This does not validate valid local-time formatting, other unavailable runtimes, setters, timezone behavior or Date object ownership across entries.
