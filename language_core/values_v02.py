@@ -408,7 +408,7 @@ class Heap:
         if a=='jsfunction': return x is y if isinstance(x,JSBuiltinPlaceholder) else x==y
         return x==y
     def js_intrinsic_callable(self,name):
-        if name not in ('Object','Symbol','Reflect.get','Reflect.set'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Object', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -475,6 +475,8 @@ class Heap:
                 return self.js_object_get_property_receiver(target_ref,key,receiver)
             value=args[2] if len(args)>2 else undefined;receiver=args[3] if len(args)>3 else target
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
+        if name.startswith('global.Reflect.'):
+            fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
         if name=='global.Symbol':
             return self.js_symbol_new(args[0] if args else DynamicValue(Type('jsundefined'),None))
         if name=='global.Object':
