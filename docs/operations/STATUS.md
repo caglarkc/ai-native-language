@@ -2991,3 +2991,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R emitted runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. One source generation smoke passed; execution and comprehensive behavior remain unverified.
 
 - C runtime now generates extensibility state and property/receiver/prototype checks for the modeled object subset. Generated C/C++ examples compiled and AMD64 source was produced; execution and comprehensive behavior remain unverified.
+
+- Rust runtime source now contains extensibility state and property/receiver/prototype checks for the modeled object subset. The generated shared-project example remains explicitly rejected by the existing callback/throw guard; Rust compilation and comprehensive behavior remain unverified.
