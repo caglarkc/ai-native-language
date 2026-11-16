@@ -4044,3 +4044,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin and C# now generate default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. One C# output passed syntax parsing and Kotlin source generated; compilers and runtimes are unavailable, so type checking, callbacks, Number formatting and execution remain unverified.
 
 - Rust now generates default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. A generated source passed syntax parsing; Rust compiler/type checks, execution, callback lifetime and Number formatting beyond the bounded common subset remain unverified.
+
+- PHP, Lua and R now generate default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. PHP and Lua output passed syntax parsing; R source generated. None of these runtimes was available, so callback execution, Number formatting and runtime equivalence remain unverified.
