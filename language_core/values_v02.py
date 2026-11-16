@@ -335,7 +335,7 @@ class Heap:
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
-        self._js_bigint_limit=4096
+        self._js_bigint_limit=4096;self._js_regexp_prototype=None
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
@@ -599,7 +599,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+(name[7:] if name in ('Number.parseInt','Number.parseFloat') else name)
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -816,7 +816,7 @@ class Heap:
         function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
         info=self._js_user_functions[function.value.object_id]
         info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
-        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Number','global.Boolean','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,parent)
         self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
@@ -890,6 +890,7 @@ class Heap:
             metadata.update({'global.Number.'+name:(name,1) for name in ('isFinite','isNaN','isInteger','isSafeInteger')})
             metadata['global.parseInt']=('parseInt',2);metadata['global.parseFloat']=('parseFloat',1)
             metadata['global.BigInt.asIntN']=('asIntN',2);metadata['global.BigInt.asUintN']=('asUintN',2);metadata['BigInt#valueOf']=('valueOf',0);metadata['BigInt#toString']=('toString',1)
+            metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
             metadata.update({'Number.prototype.'+method:(method,1) for method in ('toFixed','toExponential','toPrecision')})
@@ -913,7 +914,9 @@ class Heap:
             metadata['global.Object.assign']=('assign',2)
             metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
-            if raw.name=='global.BigInt':
+            if raw.name=='global.RegExp':
+                self.js_regexp_constructor();backing=self._js_function_backings.get(raw)
+            elif raw.name=='global.BigInt':
                 self.js_bigint_constructor();backing=self._js_function_backings.get(raw)
             elif raw.name in ('global.Number','global.Boolean'):
                 self.js_scalar_constructor(raw.name[7:]);backing=self._js_function_backings.get(raw)
@@ -1112,6 +1115,9 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='global.RegExp': return self.js_regexp_construct(args,function)
+        if name=='RegExp.species': return receiver
+        if name.startswith('RegExp.prototype.'): return self.js_regexp_call(name,receiver,args)
         if name=='ThrowTypeError': raise VMThrow('javascript.TypeError')
         if name=='global.Map.groupBy': return self.js_map_group_by(args)
         if name in ('global.Map','global.Set'): raise VMThrow('javascript.TypeError')
@@ -2422,7 +2428,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
+            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
     def _js_constructor_prototype(self,new_target,default):
@@ -2437,6 +2443,7 @@ class Heap:
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='global.RegExp': return self.js_regexp_construct(args,new_target)
             if target.name in ('global.Number','global.Boolean'): return self.js_scalar_construct(target.name[7:],args,new_target)
             if target.name in ('global.Map','global.Set'): return self.js_collection_construct(target.name[7:],args,new_target)
             if target.name=='global.String': return self.js_string_construct(args,new_target)
@@ -3364,6 +3371,119 @@ class Heap:
         self.js_object_define_data(root,Text(()),value)
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
+
+    def js_regexp_prototype(self):
+        if self._js_regexp_prototype is not None: return self._js_regexp_prototype
+        ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        self._js_regexp_prototype=ref;obj=self._js_object(ref);obj['regexp_prototype']=True
+        for name in ('exec','test','toString'):
+            builtin=JSBuiltinPlaceholder('RegExp.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        for name in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets'):
+            builtin=JSBuiltinPlaceholder('RegExp.prototype.get.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_update_accessor_value_descriptor(ref,DynamicValue(Type('text'),Text.from_string(name)),getter=DynamicValue(Type('jsfunction'),builtin),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
+        for symbol in ('match','matchAll','replace','search','split'):
+            builtin=JSBuiltinPlaceholder('RegExp.prototype.symbol.'+symbol,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known(symbol),DynamicValue(Type('jsfunction'),builtin),True,True,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('RegExp'),True,False,True)
+        return ref
+
+    def js_regexp_constructor(self):
+        function=self.js_intrinsic_callable('RegExp');raw=function.value
+        if raw in self._js_function_backings: return function
+        prototype=self.js_regexp_prototype();backing=self.js_object_new()
+        self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,self.js_function_default_prototype())
+        for key,value,writable,configurable in (('length',DynamicValue(Type('i32'),2),False,True),('name',DynamicValue(Type('text'),Text.from_string('RegExp')),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
+            self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        getter=JSBuiltinPlaceholder('RegExp.species',self._heap_id);self._js_builtin_functions[getter.name]=getter
+        self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
+        return function
+
+    def js_regexp_create(self,pattern,flags,prototype=None):
+        self._check(Type('text'),pattern)
+        if not isinstance(flags,str): fail('INVALID_PROGRAM','JavaScript RegExp flags')
+        if any(flag not in 'dgimsuvy' for flag in flags) or len(set(flags))!=len(flags) or 'u' in flags and 'v' in flags: raise VMThrow('javascript.SyntaxError')
+        if any(flag not in 'gy' for flag in flags): fail('UNSUPPORTED_FEATURE','JavaScript RegExp flags')
+        if any(unit in (40,41,42,43,46,63,91,92,93,94,123,124,125,36) for unit in pattern.units): fail('UNSUPPORTED_FEATURE','JavaScript RegExp pattern syntax')
+        ref=self.js_object_new();obj=self._js_object(ref);obj['regexp_pattern']=pattern;obj['regexp_flags']=''.join(flag for flag in 'gy' if flag in flags)
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_regexp_prototype() if prototype is None else prototype))
+        self.js_object_define_data_descriptor(ref,Text.from_string('lastIndex'),DynamicValue(Type('i32'),0),True,False,False)
+        return DynamicValue(Type('jsobject'),ref)
+
+    def js_regexp_construct(self,args,new_target):
+        undefined=DynamicValue(Type('jsundefined'),None);pattern=args[0] if args else undefined;flags=args[1] if len(args)>1 else undefined
+        kind,raw=self._js_value(pattern)
+        if kind=='jsobject' and 'regexp_pattern' in self._js_object(raw): fail('UNSUPPORTED_FEATURE','RegExp from existing RegExp')
+        if kind in ('jsobject','jsfunction'):
+            match=self.js_object_get_property_receiver(self.js_property_base(pattern),self.js_symbol_well_known('match'),pattern)
+            if self.js_truthy(match): fail('UNSUPPORTED_FEATURE','RegExp from regexp-like pattern')
+        text=Text(()) if kind=='jsundefined' else self.js_primitive_to_string(self.js_to_primitive(pattern,'string'))
+        flag_text=Text(()) if self._js_value(flags)[0]=='jsundefined' else self.js_primitive_to_string(self.js_to_primitive(flags,'string'))
+        prototype=self._js_constructor_prototype(new_target,self.js_regexp_prototype)
+        return self.js_regexp_create(text,''.join(map(chr,flag_text.units)),prototype)
+
+    def js_regexp_call(self,name,receiver,args):
+        undefined=DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(receiver);method=name[len('RegExp.prototype.'):]
+        if method.startswith('symbol.'): fail('UNSUPPORTED_FEATURE','RegExp symbol protocol')
+        if method=='toString':
+            if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            ref=self.js_property_base(receiver);key=lambda name:DynamicValue(Type('text'),Text.from_string(name))
+            source=self.js_primitive_to_string(self.js_to_primitive(self.js_object_get_property_receiver(ref,key('source'),receiver),'string'))
+            flags=self.js_primitive_to_string(self.js_to_primitive(self.js_object_get_property_receiver(ref,key('flags'),receiver),'string'))
+            return DynamicValue(Type('text'),Text((47,)+source.units+(47,)+flags.units))
+        if method=='get.flags':
+            if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            ref=self.js_property_base(receiver);out=[]
+            for key,flag in (('hasIndices','d'),('global','g'),('ignoreCase','i'),('multiline','m'),('dotAll','s'),('unicode','u'),('unicodeSets','v'),('sticky','y')):
+                if self.js_truthy(self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string(key)),receiver)): out.append(ord(flag))
+            return DynamicValue(Type('text'),Text(tuple(out)))
+        if method=='test':
+            if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            text=self.js_primitive_to_string(self.js_to_primitive(args[0] if args else undefined,'string'))
+            exec_method=self.js_object_get_property_receiver(self.js_property_base(receiver),DynamicValue(Type('text'),Text.from_string('exec')),receiver)
+            if self._js_value(exec_method)[0]=='jsfunction':
+                result=self.js_call(exec_method,receiver,[DynamicValue(Type('text'),text)]);result_kind,_=self._js_value(result)
+                if result_kind=='jsnull': return DynamicValue(Type('bool'),False)
+                if result_kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+                return DynamicValue(Type('bool'),True)
+            return DynamicValue(Type('bool'),self._js_value(self.js_regexp_exec(receiver,text))[0]!='jsnull')
+        if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        obj=self._js_object(raw);is_proto=obj.get('regexp_prototype',False)
+        if method.startswith('get.'):
+            property_name=method[4:]
+            if is_proto: pattern=Text(());flags=''
+            elif 'regexp_pattern' in obj: pattern=obj['regexp_pattern'];flags=obj['regexp_flags']
+            else: raise VMThrow('javascript.TypeError')
+            if property_name=='source':
+                if not pattern.units: return DynamicValue(Type('text'),Text.from_string('(?:)'))
+                escaped=[]
+                for unit in pattern.units:
+                    escaped.extend((92,47) if unit==47 else (92,110) if unit==10 else (92,114) if unit==13 else tuple(map(ord,'\\u2028')) if unit==0x2028 else tuple(map(ord,'\\u2029')) if unit==0x2029 else (unit,))
+                return DynamicValue(Type('text'),Text(tuple(escaped)))
+            if is_proto: return undefined
+            return DynamicValue(Type('bool'),property_name=='global' and 'g' in flags or property_name=='sticky' and 'y' in flags)
+        if method == 'exec':
+            text=self.js_primitive_to_string(self.js_to_primitive(args[0] if args else undefined,'string'))
+            return self.js_regexp_exec(receiver,text)
+        fail('UNSUPPORTED_FEATURE','JavaScript RegExp method')
+
+    def js_regexp_exec(self,receiver,text):
+        kind,ref=self._js_value(receiver)
+        if kind!='jsobject': raise VMThrow('javascript.TypeError')
+        obj=self._js_object(ref)
+        if 'regexp_pattern' not in obj: raise VMThrow('javascript.TypeError')
+        flags=obj['regexp_flags'];key=DynamicValue(Type('text'),Text.from_string('lastIndex'));start=0
+        if 'g' in flags or 'y' in flags: start=self._js_argument_length(self.js_object_get_property_receiver(ref,key,receiver))
+        source=''.join(map(chr,text.units));pattern=''.join(map(chr,obj['regexp_pattern'].units))
+        position=-1 if start>len(text.units) else start if 'y' in flags and source.startswith(pattern,start) else -1 if 'y' in flags else source.find(pattern,start)
+        if 'g' in flags or 'y' in flags:
+            next_index=0 if position<0 else position+len(obj['regexp_pattern'].units)
+            if not self.js_object_set_property_receiver(ref,key,self._js_array_number(next_index),receiver): raise VMThrow('javascript.TypeError')
+        if position<0: return DynamicValue(Type('jsnull'),None)
+        result=self.js_array_new();self.js_object_define_data(result,Text.from_string('0'),DynamicValue(Type('text'),Text(text.units[position:position+len(obj['regexp_pattern'].units)])))
+        self.js_object_define_data(result,Text.from_string('index'),self._js_array_number(position));self.js_object_define_data(result,Text.from_string('input'),DynamicValue(Type('text'),text));self.js_object_define_data(result,Text.from_string('groups'),DynamicValue(Type('jsundefined'),None))
+        return DynamicValue(Type('jsobject'),result)
 
     def js_bigint_constructor(self):
         function=self.js_intrinsic_callable('BigInt');raw=function.value

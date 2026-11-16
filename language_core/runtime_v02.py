@@ -295,6 +295,11 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             elif kind=='jsSetFunctionName':
                 record(op,('op','function','key','prefix'))
                 if resolve(scope,op['function'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or op['prefix'] not in ('','get','set'): fail('INVALID_PROGRAM','JavaScript function name operands')
+            elif kind=='jsRegExpNew':
+                record(op,('op','id','pattern','flags'))
+                if not isinstance(op['pattern'],list) or any(type(unit) is not int or not 0<=unit<=65535 for unit in op['pattern']) or not isinstance(op['flags'],str): fail('INVALID_PROGRAM','JavaScript RegExp literal')
+                if len(op['pattern'])>1000000 or len(op['flags'])>1000000: fail('RESOURCE_LIMIT','JavaScript RegExp literal size')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrivateName':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsprivate')
             elif kind=='jsPrivateAccessorDefine':
@@ -405,7 +410,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsIntrinsicCallable':
                 record(op,('op','id','name'))
-                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'Number', 'Boolean', 'BigInt', 'parseInt', 'parseFloat', 'Map', 'Set', 'JSON.parse', 'JSON.stringify', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'Number', 'Boolean', 'BigInt', 'RegExp', 'parseInt', 'parseFloat', 'Map', 'Set', 'JSON.parse', 'JSON.stringify', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
@@ -992,6 +997,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
                 elif kind=='jsTemplateObject': scope[op['id']]=heap.js_template_object(op['site'],op['raw'],op['cooked'])
                 elif kind=='jsSetFunctionName': heap.js_set_function_name(scope[op['function']],scope[op['key']],op['prefix'])
+                elif kind=='jsRegExpNew': scope[op['id']]=heap.js_regexp_create(Text(tuple(op['pattern'])),op['flags'])
                 elif kind=='jsPrivateName': scope[op['id']]=heap.js_private_name()
                 elif kind=='jsPrivateAccessorDefine': heap.js_private_accessor_define(scope[op['object']],scope[op['name']],scope[op['getter']],scope[op['setter']])
                 elif kind=='jsPrivateDefine': heap.js_private_define(scope[op['object']],scope[op['name']],scope[op['value']],op['kind'])
