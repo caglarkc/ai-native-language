@@ -13,7 +13,7 @@ from .values_v02 import Type
 def emit_dart_project(collection):
     validate_collection(collection,allow_initializers=True);validate_shared_classes(collection)
     encoded_collection=canonical(collection)
-    realm_clock=any(marker in encoded_collection for marker in (b'"dynamic-realm"',b'"jsDateConstructor"',b'"jsConstruct"')) or b'"op":"jsDateNew"' in encoded_collection and b'"op":"jsCall"' in encoded_collection
+    realm_clock=any(marker in encoded_collection for marker in (b'"dynamic-realm"',b'"jsDateConstructor"',b'"jsConstruct"')) or b'"op":"jsDateParseExtended"' in encoded_collection or b'"op":"jsDateNew"' in encoded_collection and b'"op":"jsCall"' in encoded_collection
     if 'state' not in collection: fail('UNRESOLVED_BINDING','project state contract')
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
