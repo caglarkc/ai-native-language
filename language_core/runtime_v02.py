@@ -286,6 +286,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','description'))
                 if resolve(scope,op['description'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript symbol description')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSymbolWellKnown':
+                record(op,('op','id','name'))
+                if op['name'] not in ('toPrimitive','toStringTag'): fail('INVALID_PROGRAM','JavaScript well-known symbol')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsSymbolIterator':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsToPropertyKeyValue':
@@ -791,6 +795,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsObjectSetIteratorSymbol': heap.js_object_set_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsObjectDefineIteratorSymbol': heap.js_object_define_iterator_symbol(scope[op['object']],scope[op['value']])
                 elif kind=='jsSymbolNew': scope[op['id']]=heap.js_symbol_new(scope[op['description']])
+                elif kind=='jsSymbolWellKnown': scope[op['id']]=heap.js_symbol_well_known(op['name'])
                 elif kind=='jsSymbolIterator': scope[op['id']]=heap.js_symbol_iterator()
                 elif kind=='jsToPropertyKeyValue': scope[op['id']]=heap.js_to_property_key_value(scope[op['value']])
                 elif kind=='jsObjectPropertyIsEnumerable': scope[op['id']]=heap.js_object_property_is_enumerable(scope[op['object']],scope[op['key']])

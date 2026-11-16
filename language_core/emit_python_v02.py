@@ -118,6 +118,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 lines.append(prefix+v(op['id'])+' = _heap.js_function_new('+str(op['arity'])+', '+callback(op['callee'])+', '+captures+(', '+repr(op['thisMode']) if kind=='jsFunctionNewReceiver' else '')+')')
             elif kind=='jsSymbolNew':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_new('+v(op['description'])+')')
+            elif kind=='jsSymbolWellKnown': scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_well_known('+repr(op['name'])+')')
             elif kind=='jsSymbolIterator':
                 scope[op['id']]=Type('dynamic');lines.append(prefix+v(op['id'])+' = _heap.js_symbol_iterator()')
             elif kind=='jsToPropertyKeyValue':

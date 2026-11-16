@@ -226,7 +226,7 @@ class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
-        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
+        self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -368,7 +368,7 @@ class Heap:
         if kind=='text':
             self._js_check_intrinsic_key(obj,raw);result=raw.units in obj['properties'] and raw.units not in obj['non_enumerable']
         else:
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             attrs=obj['symbol_descriptors'].get(raw)
             result=value is not None and (attrs is None or attrs[1])
@@ -423,6 +423,13 @@ class Heap:
         identifier=self._js_allocate_id();symbol=JSSymbol(self._heap_id,identifier)
         self._js_symbols[identifier]=text;self._js_symbol_units+=size;self._log(('js_symbol_new',identifier))
         return DynamicValue(Type('jssymbol'),symbol)
+    def js_symbol_well_known(self,name):
+        if name not in ('toPrimitive','toStringTag'): fail('UNSUPPORTED_FEATURE','JavaScript well-known symbol')
+        value=self._js_well_known_symbols.get(name)
+        if value is None:
+            value=self.js_symbol_new(DynamicValue(Type('text'),Text.from_string('Symbol.'+name)))
+            self._js_well_known_symbols[name]=value
+        return value
     def js_symbol_iterator(self):
         if self._js_symbol_iterator is None:
             self._js_symbol_iterator=self.js_symbol_new(DynamicValue(Type('text'),Text.from_string('Symbol.iterator'))).value
@@ -453,7 +460,7 @@ class Heap:
         if '#' in name:
             category,method=name.split('#',1)
             expected={'String':('text',),'Boolean':('bool',),'Number':('i32','f64'),'BigInt':('bigint',),'Symbol':('jssymbol',)}
-            if category not in expected or method not in ('toString','valueOf'): fail('UNSUPPORTED_FEATURE','JavaScript primitive builtin')
+            if category not in expected or method not in ('toString','valueOf','toPrimitive'): fail('UNSUPPORTED_FEATURE','JavaScript primitive builtin')
             if receiver_kind=='jsobject':
                 obj=self._js_object(receiver_value)
                 if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript intrinsic prototype receiver')
@@ -462,7 +469,7 @@ class Heap:
                 receiver_kind,raw=self._js_value(receiver_value)
             else: raw=receiver_value;receiver_value=receiver
             if receiver_kind not in expected[category]: raise VMThrow('javascript.TypeError')
-            if method=='valueOf': return receiver_value
+            if method in ('valueOf','toPrimitive'): return receiver_value
             if category=='Symbol':
                 description=self._js_symbols[raw.symbol_id];units=tuple(map(ord,'Symbol('))+(description.units if description is not None else ())+tuple(map(ord,')'))
                 return DynamicValue(Type('text'),Text(units))
@@ -509,7 +516,7 @@ class Heap:
             return self.js_object_get_iterator_symbol(ref)
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') is not None and symbol not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['symbol_properties'].get(symbol)
             if value is not None:
                 self._log(('js_symbol_get',ref.object_id,symbol.symbol_id))
@@ -528,7 +535,7 @@ class Heap:
         if symbol==self._js_symbol_iterator: return self.js_object_has_own_iterator_symbol(ref) if own else self.js_object_has_iterator_symbol(ref)
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') is not None and symbol not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             if symbol in obj['symbol_properties']: found=True;break
             cursor=None if own else obj['prototype']
         self._log(('js_symbol_has',ref.object_id,symbol.symbol_id,own));return found
@@ -541,7 +548,7 @@ class Heap:
         if not define:
             while cursor is not None:
                 candidate=self._js_object(cursor)
-                if candidate.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+                if candidate.get('intrinsic') is not None and symbol not in candidate['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
                 descriptor=candidate['symbol_properties'].get(symbol)
                 if isinstance(descriptor,JSForwardAccessor):
                     self._log(('js_symbol_set',ref.object_id,symbol.symbol_id))
@@ -604,7 +611,7 @@ class Heap:
         proto=self._js_primitive_prototypes.get(category)
         if proto is None:
             root=self.js_object_default_prototype()
-            if self._dict_key_units+15+(11 if category=='Symbol' else 0)>1000000 or category=='Symbol' and self._js_accessor_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
+            if self._dict_key_units+15+(13 if category=='Symbol' else 0)>1000000 or category=='Symbol' and self._js_accessor_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
             proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category
             for name in ('toString','valueOf'):
                 key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
@@ -613,6 +620,10 @@ class Heap:
             if category=='Symbol':
                 key=tuple(map(ord,'description'));target=JSReceiverCallableAccessor(lambda receiver:self.js_symbol_description(receiver),(),'strict')
                 p['properties'][key]=JSForwardAccessor(target,None);p['non_enumerable'].add(key);self._dict_key_units+=len(key);self._js_accessor_units+=1
+                for name,value in (('toPrimitive',DynamicValue(Type('jsfunction'),JSBuiltinPlaceholder('Symbol#toPrimitive',self._heap_id))),('toStringTag',DynamicValue(Type('text'),Text.from_string('Symbol')))):
+                    symbol=self.js_symbol_well_known(name).value
+                    if name=='toPrimitive': self._js_builtin_functions['Symbol#toPrimitive']=value.value
+                    p['symbol_properties'][symbol]=value;p['symbol_descriptors'][symbol]=(False,False,True);p['symbol_order'].append(symbol);self._dict_key_units+=1
             self._js_primitive_prototypes[category]=proto
         return proto
     def js_symbol_description(self,receiver):
@@ -1088,7 +1099,7 @@ class Heap:
         self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             value=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             if value is not None:
                 self._log(('js_symbol_get',ref.object_id,raw.symbol_id))
@@ -1111,7 +1122,7 @@ class Heap:
         self._check(Type('dynamic'),value);self._js_value(receiver);self._js_object(ref);cursor=ref
         while cursor is not None:
             obj=self._js_object(cursor)
-            if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
+            if obj.get('intrinsic') is not None and raw not in obj['symbol_properties']: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype symbol')
             descriptor=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_symbol_set',ref.object_id,raw.symbol_id));setter=descriptor.setter
