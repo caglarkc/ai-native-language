@@ -2631,3 +2631,5 @@ JS/TS source methods using `this` in the defineProperty profile now use dynamic 
 Java now emits dynamic-receiver functions: strict calls retain primitive receivers and sloppy calls box supported primitives, while sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver compiled and returned true. Symbol boxing, other targets and broad validation remain open.
 
 Go now emits dynamic-receiver functions: strict calls retain primitive receivers and sloppy calls box supported primitives, while sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
+
+Ruby now emits dynamic-receiver functions with strict primitive retention and supported sloppy primitive boxing; sloppy nullish global this rejects. A strict `Reflect.get` example with an i32 receiver returned true. Symbol boxing, other targets and broad validation remain open.
