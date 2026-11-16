@@ -50,8 +50,8 @@ def import_java_graph_collection(manifest,sources,entries,*,java=None,dependency
             if any(a not in current or b not in current for a,b in normalized): fail('UNRESOLVED_BINDING','Java external dependency')
             globals_=[]
             for item in metadata['globals']:
-                if not isinstance(item,dict) or set(item)!={'name','type','initial'} or item['type'] not in ('int','long','boolean'): fail('INVALID_FORMAT','Java static field')
-                kind={'int':'i32','long':'i64','boolean':'bool'}[item['type']]
+                if not isinstance(item,dict) or set(item)!={'name','type','initial'} or item['type'] not in ('int','long','boolean','double'): fail('INVALID_FORMAT','Java static field')
+                kind={'int':'i32','long':'i64','boolean':'bool','double':'f64'}[item['type']]
                 initial=(item['initial']=='true') if kind=='bool' else item['initial']
                 globals_.append({'name':item['name'],'type':{'kind':kind},'initial':initial})
             globals_.sort(key=lambda x:x['name']);current_state={'format':'0.1','globals':globals_}
