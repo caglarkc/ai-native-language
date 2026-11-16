@@ -932,7 +932,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 elif target.get('kind')=='UnaryOperator' and target.get('opcode')=='*' and len(target.get('inner',[]))==1:
                     obj,pt=expr(target['inner'][0],region)
                     if not pt.startswith('scalarptr:'): fail('UNSUPPORTED_FEATURE','C arithmetic pointer target')
-                    guard_pointer(obj,pt,region);t=pt[10:];sink=(obj,'value')
+                    guard_pointer(obj,pt,region);t=pt[10:];sink=(obj,None,'address') if array_pointer_mode else (obj,'value')
                 elif target.get('kind')=='MemberExpr' and len(target.get('inner',[]))==1:
                     obj,member=field_location(target,region);t=member[1]
                     if member[3]:
@@ -945,9 +945,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     else: sink=(array,index,'array')
                 else: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
                 if t not in ('i32','i64','f64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
-                if t=='f64' and target.get('kind')=='UnaryOperator': fail('UNSUPPORTED_FEATURE','C floating pointer compound assignment')
                 if sink is not None:
-                    left=ident();region.append({'op':'arrayLoad','id':left,'array':sink[0],'index':sink[1]} if len(sink)==3 else {'op':'load','id':left,'object':sink[0],'field':sink[1]})
+                    left=ident();region.append({'op':'arrayLoad','id':left,'array':sink[0],'index':sink[1]} if len(sink)==3 and sink[2]=='array' else {'op':'addressLoad','id':left,'address':sink[0]} if len(sink)==3 and sink[2]=='address' else {'op':'load','id':left,'object':sink[0],'field':sink[1]})
                 else: left=original
                 operator='+' if n['opcode']=='++' else '-' if n['opcode']=='--' else n['opcode'][0]
                 if n['opcode'] in ('++','--'):
@@ -961,7 +960,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     if operator not in ('+','-','*','/'): fail('UNSUPPORTED_FEATURE','C floating compound operator')
                     value=ident();region.append({'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE'}[operator],'id':value,'left':left,'right':right})
                 else: value,_=(checked_signed if operator in ('+','-') else checked_product_or_division)(left,right,t,operator,region)
-                if sink is not None: region.append({'op':'arrayStore','array':sink[0],'index':sink[1],'value':value} if len(sink)==3 else {'op':'store','object':sink[0],'field':sink[1],'value':value})
+                if sink is not None: region.append({'op':'arrayStore','array':sink[0],'index':sink[1],'value':value} if len(sink)==3 and sink[2]=='array' else {'op':'addressStore','address':sink[0],'value':value} if len(sink)==3 and sink[2]=='address' else {'op':'store','object':sink[0],'field':sink[1],'value':value})
                 else: local[ref]=(value,t)
                 return region
             if kind=='CXXOperatorCallExpr' and len(children)==3:
