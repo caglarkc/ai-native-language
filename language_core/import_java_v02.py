@@ -327,7 +327,7 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
                 if lt not in ('f32','f64','i32','i64') or rt not in ('f32','f64','i32','i64'): fail('UNSUPPORTED_FEATURE','Java floating operands')
                 promoted='f64' if 'f64' in (lt,rt) else 'f32'
                 left=coerce(left,lt,promoted,region);right=coerce(right,rt,promoted,region)
-                operation={'add':'f64Add','sub':'f64Sub','mul':'f64Mul','div':'f64DivIEEE','eq':'f64Eq','ne':'f64Eq','lt':'f64Lt','le':'f64Le','gt':'f64Gt','ge':'f64Ge'}.get(x['op'])
+                operation={'add':'f64Add','sub':'f64Sub','mul':'f64Mul','div':'f64DivIEEE','rem':'f64RemIEEE','eq':'f64Eq','ne':'f64Eq','lt':'f64Lt','le':'f64Le','gt':'f64Gt','ge':'f64Ge'}.get(x['op'])
                 if operation is None: fail('UNSUPPORTED_FEATURE','Java floating operation')
                 result=ident();region.append({'op':operation,'id':result,'left':left,'right':right})
                 if x['op']=='ne': inverted=ident();region.append({'op':'not','id':inverted,'value':result});result=inverted
@@ -340,6 +340,8 @@ def import_java(source,filename,*,java=None,program_id=None,timeout=20,entry_sig
             if x['op'] in ('bitAnd','bitOr','bitXor'):
                 return bit_binary(region,ident,left,right,typ,{'bitAnd':'and','bitOr':'or','bitXor':'xor'}[x['op']]),typ
             op=x['op']
+            if op=='rem':
+                quotient=ident();product=ident();result=ident();region.extend([{'op':'div','id':quotient,'left':left,'right':right},{'op':'mul','id':product,'left':quotient,'right':right},{'op':'sub','id':result,'left':left,'right':product}]);return result,typ
             if op in ('ne','le','gt','ge'):
                 if op in ('le','gt'): left,right=right,left
                 result=ident();region.append({'op':'eq' if op=='ne' else 'lt','id':result,'left':left,'right':right})
