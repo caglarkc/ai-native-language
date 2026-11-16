@@ -24,7 +24,7 @@ def emit_c_project(collection,*,cpp=False):
     _,effect_union=project_effect_manifests(collection)
     effect_manifest=effect_union if effect_union['effects'] else None
     if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','C effect initializer requires private lifecycle entries')
-    pending=[collection['modules']];has_date_instance=False;has_js_call=False;has_extended_date_parse=False
+    pending=[collection['modules']];has_date_instance=False;has_js_call=False;has_extended_date_parse=False;has_abstract_equal=False
     while pending:
         node=pending.pop()
         if isinstance(node,dict):
@@ -33,6 +33,7 @@ def emit_c_project(collection,*,cpp=False):
                 if node['op']=='jsDateNew': has_date_instance=True
                 if node['op']=='jsCall': has_js_call=True
                 if node['op']=='jsDateParseExtended': has_extended_date_parse=True
+                if node['op']=='jsAbstractEqual': has_abstract_equal=True
                 if node['op']=='input' and node.get('type',{}).get('kind')=='dynamic': has_dynamic_input=True
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
@@ -46,7 +47,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic,_force_date_construct=need_date_constructor,_force_date_setter=has_date_instance and has_js_call);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic,_force_date_construct=need_date_constructor,_force_date_setter=has_date_instance and has_js_call,_force_abstract_equal=has_abstract_equal);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
