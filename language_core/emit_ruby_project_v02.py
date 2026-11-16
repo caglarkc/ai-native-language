@@ -70,6 +70,7 @@ def emit_ruby_project(collection):
     api.extend([
       '  def self.new_js_symbol(state,description=nil); d=description.nil? ? Dynamic.new('+rb(repr(Type('jsundefined')))+',nil).freeze : Dynamic.new('+rb(repr(Type('text')))+',state.check(description,["text",false])).freeze; state.heap.js_symbol_new(d); end',
       '  def self.js_iterator_symbol(state); state.heap.js_symbol_iterator; end',
+      '  def self.configure_js_global_this(state,value); state.heap.js_configure_global_this(value); end',
       '  def self.new_js_object(state); heap=state.heap; o=heap.js_object_new; heap.js_set_prototype(o,Dynamic.new('+rb(repr(Type('jsobject')))+',heap.js_object_default_prototype).freeze); Dynamic.new('+rb(repr(Type('jsobject')))+',o).freeze; end',
       '  def self.js_host_object(state,object); raise ArgumentError unless state.heap.js_kind(object)=="jsobject"; object.value; end',
       '  def self.js_host_key(state,key); return Dynamic.new('+rb(repr(Type('text')))+',state.check(key,["text",false])).freeze if key.instance_of?(Array); raise ArgumentError unless state.heap.js_kind(key)=="jssymbol"; key; end',
