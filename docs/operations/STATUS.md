@@ -2929,3 +2929,5 @@ Ruby, Dart and Swift now emit callable own accessor descriptor updates and retai
 Kotlin, C#, PHP, Lua and R now generate callable own accessor descriptor and receiver-aware setter paths. Basic sources generated; local compilers/runtimes were unavailable, so syntax, getter/setter execution, callback lifetimes and descriptor transitions remain unverified. Function.prototype inheritance and source lowering remain open.
 
 C/C++ and Rust now generate callable own accessor descriptor updates and receiver-aware setter dispatch. A generated C sloppy-getter receiver-identity example compiled and returned true; C++/AMD64 and Rust sources generated but were not executed, and rustc was unavailable. Rust shared projects conservatively reject callback/throw combinations involving the new callable operations. Setter behavior, shared lifetime and broad descriptor validation remain open.
+
+A direct P/Node callable-own accessor setter smoke now confirms that sloppy setter `this` is the original callable, not the private backing object. This checks one local callback path; shared-project lifetime and other targets remain unverified.
