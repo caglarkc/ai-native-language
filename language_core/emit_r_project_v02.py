@@ -107,6 +107,8 @@ def emit_r_project(collection):
       'jsReadBool=function(p,value) '+host+'(p,"readBool",list(value))',
       'jsReadGlobal=function(p,name) '+host+'(p,"readGlobal",list(name))',
       'jsWriteGlobal=function(p,name,value) '+host+'(p,"writeGlobal",list(name,value))'])
+    private_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
+    fields[0]=fields[0].replace('; if(!is.null(realmSetup))', '; p$restrict_globals(c('+', '.join(r(name) for name in private_globals)+')); if(!is.null(realmSetup))',1)
     if guard_lifecycle:
         fields[0]=fields[0].replace('; if(!is.null(realmSetup))', '; p$initialization_state <- 1L; tryCatch({ if(!is.null(realmSetup))',1).replace('p }', 'p$initialization_state <- 0L; p },error=function(e) { p$initialization_state <- 2L; stop(e) }) }',1)
     for key,public in names.items():

@@ -79,10 +79,10 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 out.extend([indent+'else error("invalid virtual target")',indent+'end']);scope[op['id']]=t;continue
             if k=='globalLoad':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                t=op['type'];expr='_state:read('+text(op['name'])+')'
+                t=op['type'];expr='_state:read_internal('+text(op['name'])+')'
             elif k=='globalStore':
                 if global_manifest is None: fail('UNSUPPORTED_FEATURE','global manifest required')
-                out.append(indent+'_state:write('+text(op['name'])+', '+v(op['value'])+')');continue
+                out.append(indent+'_state:write_internal('+text(op['name'])+', '+v(op['value'])+')');continue
             elif k=='effectCall':
                 if effect_manifest is None: fail('UNSUPPORTED_FEATURE','effect manifest required')
                 t=op['type'];args=['_effect_value('+v(arg)+', "bytes")' if param.kind=='bytes' else v(arg) for arg,param in zip(op['args'],op['params'])];expr='_effect_value(_effects['+text(op['symbol'])+']('+', '.join(args)+'), '+text(t.kind)+')'
@@ -513,7 +513,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         helper.extend(['  error("unknown global")','end', 'local function newProject(initial) if type(initial)~="table" then error("invalid globals") end; local n=0; for _ in pairs(initial) do n=n+1 end; if n~='+str(len(global_manifest['globals']))+' then error("invalid globals") end; local slots={}; local state={heap=_new_heap(),contract='+text(contract)+'}'])
         for declaration in global_manifest['globals']:
             name=text(declaration['name']);helper.append('  if initial['+name+']==nil then error("missing global") end; slots['+name+']=_global_check(state.heap,'+name+',initial['+name+'])')
-        helper.extend(['  function state:read(name) if slots[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(self.heap,name,slots[name]) end', '  function state:write(name,value) value=_global_check(self.heap,name,value); self.heap:log({"global_store",name}); slots[name]=value end', '  return state','end'])
+        helper.extend(['  local private_globals={}; function state:restrict_globals(names) for _,name in ipairs(names) do private_globals[name]=true end end; function state:read_internal(name) if slots[name]==nil then error("unknown global") end; self.heap:log({"global_load",name}); return _global_check(self.heap,name,slots[name]) end; function state:read(name) if private_globals[name] then error("private lexical state") end; return self:read_internal(name) end', '  function state:write_internal(name,value) value=_global_check(self.heap,name,value); self.heap:log({"global_store",name}); slots[name]=value end; function state:write(name,value) if private_globals[name] then error("private lexical state") end; return self:write_internal(name,value) end', '  return state','end'])
         lines[insert_at:insert_at]=helper
     if effect_manifest is not None:
         lines.insert(0,'local _digest = require("openssl.digest")')
