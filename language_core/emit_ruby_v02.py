@@ -597,6 +597,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         if 'def js_object_set_iterator_symbol(' in line: line=line.replace('while x;', 'while x; js_visible(x) unless x.intrinsic=="Date";',1)
         if any(x in line for x in ('def js_object_set(o,key,','def js_property_fresh(')): line=line.replace('js_check(o);','js_check(o); js_check_wrapper_key(o,key);',1)
         if 'def js_object_delete(o,key)' in line: line=line.replace('js_check(o); log("js_property_delete",o.id);','js_check(o); if o.intrinsic=="Date";js_visible_key(o,key);elsif o.intrinsic;raise "UNSUPPORTED_FEATURE: JavaScript intrinsic descriptor";end; log("js_property_delete",o.id); return false if js_wrapper_fixed(o,key);',1)
+        if 'def js_object_has_iterator_symbol(' in line: line=line.replace('"Date","Array","String"','"Date","Function","Array","String"',1)
         if any(x in line for x in ('def js_object_set_iterator_symbol(', 'def js_object_delete_iterator_symbol(', 'def js_object_define_iterator_symbol(', 'def js_object_define_callable_iterator_accessor(')): line=line.replace('js_check(o);','js_check(o); js_reject_wrapper(o);',1)
         if 'def js_object_has_own_iterator_symbol(' in line or 'def js_object_keys(' in line: line=line.replace('js_check(o);','js_check(o); js_visible(o) unless o.intrinsic=="Date";',1)
         if 'def js_call_builtin(' in line:
