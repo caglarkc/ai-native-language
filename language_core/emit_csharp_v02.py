@@ -12,7 +12,7 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None):
+def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
@@ -26,7 +26,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','C# shared global type')
     classes,instructions=materialize(program)
-    reject_dynamic_inputs(instructions)
+    if not _project_dynamic: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
     if global_manifest is None and any(op['op']=='input' and op['type'].kind=='address' for op in instructions): fail('UNSUPPORTED_FEATURE','C# address input requires project state')
     if any(op['op']=='input' and op['type'].kind=='array' and (op['type'].element.nullable or op['type'].element.kind not in ('bool','i32','i64','bigint','f64','dynamic')) for op in instructions): fail('UNSUPPORTED_FEATURE','C# array input ABI')
@@ -632,8 +632,8 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     lines.extend(lower(instructions,{},'      ' if has_return_signal else '    ',top=True,required=True))
     if has_return_signal: lines.extend(['      throw new System.InvalidOperationException("unreachable region end");','    } catch (_ReturnSignal _return) { return _return.Value; }'])
     lines.append('  }')
-    args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else 'AddressHandle' if op['type'].kind=='address' else typename(op['type']))+' '+v(op['id']) for op in inputs]
-    values=', '.join(v(op['id'])+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
+    args=[('ObjectHandle' if op['type'].kind=='ref' else 'DictionaryHandle' if op['type'].kind=='dict' else 'ArrayHandle' if op['type'].kind=='array' else 'AddressHandle' if op['type'].kind=='address' else 'DynamicHandle' if _project_dynamic and op['type'].kind=='dynamic' else typename(op['type']))+' '+v(op['id']) for op in inputs]
+    values=', '.join(('_checked_'+v(op['id']) if _project_dynamic and op['type'].kind=='dynamic' else v(op['id']))+(('?.value' if op['type'].nullable else '.value') if op['type'].kind in ('ref','dict','array','address') else '') for op in inputs)
     if global_manifest is not None: args+=['Project project']
     if effect_manifest is not None: args+=['System.Collections.Generic.Dictionary<string,byte[]> effectArtifacts','System.Collections.Generic.Dictionary<string,System.Func<object[],object>> effectAdapters','System.Collections.Generic.HashSet<string> effectPermissions']
     lines.append('  public static Result Run('+', '.join(args)+') {')
@@ -647,7 +647,7 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>255) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
             if kind=='unicode':
                 lines.append('    if ('+arg+' != null) { foreach (int point in '+arg+') if (point<0 || point>1114111) throw new System.ArgumentException("invalid input"); '+arg+' = (int[])'+arg+'.Clone(); }')
-    if global_manifest is not None: lines.append('    if(project==null || project.contract!='+string_literal(contract)+') throw new System.ArgumentException("invalid project"); var _heap=project.heap; _heap.JSRealmUsed=true; int eventStart=_heap.Events.Count;')
+    if global_manifest is not None: lines.append('    if(project==null || project.contract!='+string_literal(contract)+') throw new System.ArgumentException("invalid project"); var _heap=project.heap; int eventStart=_heap.Events.Count;')
     else: lines.append('    var _heap = new Heap();')
     for op in inputs:
         if op['type'].kind=='ref':
@@ -663,12 +663,16 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
         if op['type'].kind=='address':
             arg=v(op['id']);condition=arg+'.owner!=_heap || !_heap.AddressIs('+arg+'.value,'+string_literal(op['type'].element.kind)+')'
             lines.append('    if('+ (arg+'!=null && ('+condition+')' if op['type'].nullable else arg+'==null || '+condition)+') throw new System.ArgumentException("invalid address handle");')
+    if _project_dynamic:
+        for op in inputs:
+            if op['type'].kind=='dynamic': lines.append('    var _checked_'+v(op['id'])+'=JSHostValue(project,'+v(op['id'])+');')
+    if global_manifest is not None: lines.append('    _heap.JSRealmUsed=true;')
     if effect_manifest is not None: lines.append('    var previousEffects=_heap.Effects; _heap.Effects = _bindEffects(effectArtifacts,effectAdapters,effectPermissions);')
     if _owned_aggregate:
         roots=[v(op['id'])+' == null ? null : '+v(op['id'])+'.value' for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('    _heap.ClaimOwned(new Obj[]{'+', '.join(roots)+'});')
     if global_manifest is not None: lines.append('    string previousGraph=_heap.CallbackGraph; _heap.CallbackGraph='+string_literal(graph_id)+';')
-    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', ('    finally { '+('_heap.CallbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.Effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '  }', '}'])
-    if global_manifest is None: lines=[line.replace('if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', '') for line in lines]
+    lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', ('    finally { '+('_heap.CallbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.Effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '  }', '}'])
+    if global_manifest is None: lines=[line.replace('if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', '') for line in lines]
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'

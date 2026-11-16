@@ -26,7 +26,7 @@ def emit_csharp_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_csharp(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            source=emit_csharp(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\n  private static [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match or not source.endswith('}\n'): fail('INVALID_PROGRAM','C# emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:-2]
             if prefix is None: prefix=head
@@ -35,7 +35,7 @@ def emit_csharp_project(collection):
             tail=tail.replace('_execute(', '_execute_'+suffix+'(').replace('public static Result Run(', 'public static Result '+public+'(')
             if module['name']+'::'+entry['name'] in internal_entries: tail=tail.replace('public static Result '+public+'(', 'private static Result '+public+'(',1)
             elif guard_lifecycle:
-                marker='var _heap=project.heap; _heap.JSRealmUsed=true;'
+                marker='var _heap=project.heap;'
                 if tail.count(marker)!=1: fail('INVALID_PROGRAM','C sharp project lifecycle layout')
                 tail=tail.replace(marker,'if(project.initializationState!=0) throw new System.InvalidOperationException("CONFLICT: project initialization unavailable"); '+marker,1)
             parts.append(tail);names[module['name']+'::'+entry['name']]=public
