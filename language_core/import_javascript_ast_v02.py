@@ -487,6 +487,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             raw=field.encode('utf-16-le','surrogatepass');target=ident();region.append({'op':'text','id':target,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
                             region.append({'op':'jsObjectDefineForwardAccessor','object':obj,'key':key,'mode':prop['kind'],'field':target})
                     else:
+                        if prop['value'].get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(prop['value']))
                         value,vt=expression(prop['value'],region,scope,depth+1);value=dynamic_value(value,vt,region)
                         region.append({'op':'jsObjectDefineIteratorSymbol' if has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':obj,'value':value} if symbol else {'op':'jsObjectDefineSymbolData' if arbitrary_symbol else 'jsObjectDefinePropertyData' if dynamic_property else 'jsObjectDefineData' if accessors or default_prototype else 'jsObjectSet','object':obj,'key':key,'value':value})
                 return obj,'jsobject'
