@@ -4284,3 +4284,5 @@ Kotlin now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstr
 C# now generates experimental `jsDateConstructor`/`jsConstruct` and `BootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; no C# compiler or runtime is available, so typechecking, user-constructor and shared bootstrap behavior remain unverified.
 
 Swift now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Full generated source passed Swift syntax parsing; unavailable BigInt module prevents full typechecking and runtime verification, including user constructors and shared bootstrap.
+
+PHP now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; PHP/GMP runtime, user constructors and shared bootstrap remain unverified locally.
