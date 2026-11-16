@@ -4312,3 +4312,5 @@ Shared Date constructors in P/Python and JavaScript/TypeScript now expose `Date.
 Go shared Date constructors now expose `Date.UTC`, using ordered argument conversion and arbitrary-precision calendar normalization before TimeClip. A generated shared-project example compiled and ran. Edge cases and side-effect conformance remain unverified.
 
 Java shared Date constructors now expose `Date.UTC` with ordered numeric conversion and arbitrary-precision calendar normalization. A generated shared project compiled and produced the expected result for one example; broader semantics remain unverified.
+
+Ruby shared Date constructors now expose `Date.UTC`; a generated shared project ran one expected-result example. Argument coercion and calendar edge cases remain unverified.
