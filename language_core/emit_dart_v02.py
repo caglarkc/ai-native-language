@@ -18,7 +18,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Dart shared global type')
     classes,instructions=materialize(program)
@@ -574,7 +574,9 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 lines.append('    if(d.tag=='+text(repr(Type('bool')))+' && d.value is bool || d.tag=='+text(repr(Type('i32')))+' && d.value is int && (d.value as int)>=-2147483648 && (d.value as int)<=2147483647 || d.tag=='+text(repr(Type('i64')))+' && d.value is int || d.tag=='+text(repr(Type('f64')))+' && d.value is F64 || d.tag=='+text(repr(Type('bigint')))+' && d.value is BigInt && identical(_big(d.value as BigInt),d.value)) return d;')
                 lines.append('    if(d.tag=='+text(repr(Type('text')))+' && d.value is List<int> && (d.value as List<int>).length<=1000000 && (d.value as List<int>).every((x)=>x>=0 && x<=65535)) return Dynamic(d.tag,List<int>.unmodifiable(d.value as List<int>)); throw ArgumentError("unsupported dynamic global");')
             elif kind=='f64': lines.append('    if(value is! F64) throw ArgumentError("invalid global"); return value;')
-            elif kind=='bigint': lines.append('    if(value is! BigInt) throw ArgumentError("invalid global"); return _big(value);')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' if(value.isNegative || value.bitLength>'+unsigned[10:]+') throw ArgumentError("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
+                lines.append('    if(value is! BigInt) throw ArgumentError("invalid global");'+check+' return _big(value);')
             elif kind=='bool': lines.append('    if(value is! bool) throw ArgumentError("invalid global"); return value;')
             elif kind in ('i32','i64'): lines.append('    if(value is! int'+(' || value < -2147483648 || value > 2147483647' if kind=='i32' else '')+') throw ArgumentError("invalid global"); return value;')
             else:
