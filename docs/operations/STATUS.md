@@ -3444,3 +3444,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Lua ortak proje dynamic array/dictionary için token çözme/sarma, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; nested koleksiyon giriş/sonuç yolu oluşturuldu. Lua çalıştırıcısı yok, yalnız kaynak üretimi kontrol edildi; heap iç tabloları erişilebilir olduğundan karşıt host için opaque sahiplik garantisi ve döngüsel grafik/ömür davranışı doğrulanmadı.
 
 - R ortak proje dynamic array/dictionary token köprüsü, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; nested giriş/sonuç yolu oluşturuldu. R çalıştırıcısı yok, yalnız kaynak üretimi kontrol edildi; heap ortamları erişilebilir, karşıt host direnci ve döngüsel grafik/ömür davranışı doğrulanmadı.
+
+- Rust ortak proje dynamic array/dictionary için zayıf heap kimlikli handle, element/nullable tag ve heap kayıt denetimi kaynak üretimine eklendi; giriş/global/saklama ve çağrı-bağlı sonuç köprüsü dahil. Yalnız kaynak üretimi kontrol edildi; Rust derleyicisi yok, borrow davranışı, derleme/çalışma ve döngüsel grafik/ömür doğrulanmadı.
