@@ -3432,3 +3432,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby ortak projede dynamic array/dictionary için element/nullable tag, heap sahibi ve host sarma/açma eklendi; sözlükler element türünü heap üzerinde korur. Temel Ruby kontrolünde generic P echo, nested array/dictionary ve foreign heap reddi geçti. Döngüsel grafikler, tüm element türleri ve kapsamlı ömür/kaynak sınırı doğrulaması açık.
 
 - Dart ortak proje dynamic array/dictionary handle, element/nullable tag ve heap sahiplik sicili eklendi. Temel Dart kontrolünde generic P echo, nested koleksiyon, yabancı heap ve aynı heap üzerinde sahte koleksiyon reddi geçti. Döngüsel grafikler, tüm element türleri ve kapsamlı ömür doğrulaması açık.
+
+- Swift ortak proje dynamic array/dictionary handle, element/nullable etiket ve heap kayıt doğrulaması eklendi; generic P echo, nested array/dictionary ve foreign heap reddi temel Swift çalışmasında geçti. BigInt koleksiyonları, JS-kind kaynak sınırı, döngüsel grafikler ve kapsamlı ömür doğrulaması açık.
