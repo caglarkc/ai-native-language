@@ -1673,7 +1673,7 @@ class Heap:
         if obj.get('intrinsic') is not None or self._js_wrapper_key_is_fixed(obj,key): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic or fixed string wrapper descriptor')
     def _js_check_intrinsic_key(self,obj,key):
         kind=obj.get('intrinsic')
-        if kind=='Function' and key.units not in obj['properties']: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
+        if kind=='Function' and key.units not in obj['properties'] and key.units not in {tuple(map(ord,name)) for name in ('enumerable','configurable','value','writable','get','set')}: fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype descriptor')
         if kind=='Date' and key.units in obj.get('date_modeled_keys',()): return
         if kind is not None and kind!='Function' and (kind not in PRIMITIVE_PROTOTYPE_KEYS or key.units in PRIMITIVE_PROTOTYPE_KEYS[kind] and key.units not in obj['properties']):
             fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype descriptor')
