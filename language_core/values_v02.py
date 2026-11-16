@@ -559,6 +559,18 @@ class Heap:
                     builtin=JSBuiltinPlaceholder(name,self._heap_id);self._js_builtin_functions[name]=builtin;obj['properties'][key]=builtin
             obj['non_enumerable'].update(keys);self._dict_key_units+=units;self._js_default_prototype=ref
         return self._js_default_prototype
+    def _js_primitive_prototype(self,category):
+        if category not in ('String','Boolean','Number','BigInt'): fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
+        proto=self._js_primitive_prototypes.get(category)
+        if proto is None:
+            root=self.js_object_default_prototype()
+            if self._dict_key_units+15>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
+            proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category
+            for name in ('toString','valueOf'):
+                key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
+                self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
+            self._dict_key_units+=15;self._js_primitive_prototypes[category]=proto
+        return proto
     def js_to_object(self,value):
         kind,raw=self._js_value(value)
         if kind=='jsobject': return raw
@@ -571,15 +583,7 @@ class Heap:
             units=sum(len(str(i)) for i in range(len(raw.units)))
             if self._dict_key_units+units+6>1000000: fail('RESOURCE_LIMIT','JavaScript wrapper properties')
             keys=[tuple(map(ord,str(i))) for i in range(len(raw.units))]
-        proto=self._js_primitive_prototypes.get(category)
-        if proto is None:
-            root=self.js_object_default_prototype()
-            if self._dict_key_units+15>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
-            proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category
-            for name in ('toString','valueOf'):
-                key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
-                self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
-            self._dict_key_units+=15;self._js_primitive_prototypes[category]=proto
+        proto=self._js_primitive_prototype(category)
         if kind=='text' and self._dict_key_units+sum(map(len,keys))+6>1000000: fail('RESOURCE_LIMIT','JavaScript wrapper properties')
         ref=self.js_object_new();obj=self._js_object(ref);obj['prototype']=proto;obj['boxed']=value
         if kind=='text':
@@ -704,6 +708,19 @@ class Heap:
                 inherited=self._js_object(self._js_default_prototype)['properties'][key.units]
                 if isinstance(inherited,DynamicValue): return inherited
         fail('UNSUPPORTED_FEATURE','JavaScript primitive property requires prototype boxing')
+    def js_primitive_get_receiver(self,value,key):
+        kind,raw=self._js_value(value);self._check(Type('text'),key)
+        if kind=='jsobject': return self.js_object_get(raw,key)
+        if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+        category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(kind)
+        if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
+        if kind=='text':
+            if key.units==tuple(map(ord,'length')): return DynamicValue(Type('i32'),len(raw.units))
+            units=key.units
+            if units and len(units)<=7 and all(48<=c<=57 for c in units) and (len(units)==1 or units[0]!=48):
+                index=int(''.join(map(chr,units)))
+                if index<len(raw.units): return DynamicValue(Type('text'),Text((raw.units[index],)))
+        return self.js_object_get_receiver(self._js_primitive_prototype(category),key,value)
     def js_require_object(self,value):
         kind,ref=self._js_value(value)
         if kind!='jsobject': raise VMThrow('javascript.TypeError')

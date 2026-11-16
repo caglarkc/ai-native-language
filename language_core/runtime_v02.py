@@ -334,7 +334,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript ToObject value')
                 new_id(op['id']);scope[op['id']]=Type('jsobject')
-            elif kind=='jsPrimitiveGet':
+            elif kind in ('jsPrimitiveGet','jsPrimitiveGetReceiver'):
                 record(op,('op','id','value','key'))
                 if resolve(scope,op['value'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript primitive property')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
@@ -758,7 +758,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=heap.js_object_get_symbol(obj,key) if kind=='jsObjectGetSymbol' else heap.js_object_has_symbol(obj,key,own=kind=='jsObjectHasOwnSymbol') if kind in ('jsObjectHasSymbol','jsObjectHasOwnSymbol') else heap.js_object_delete_symbol(obj,key)
                 elif kind in ('jsObjectSetSymbol','jsObjectDefineSymbolData'): heap.js_object_set_symbol(scope[op['object']],scope[op['key']],scope[op['value']],define=kind=='jsObjectDefineSymbolData')
                 elif kind=='jsToObject': scope[op['id']]=heap.js_to_object(scope[op['value']])
-                elif kind=='jsPrimitiveGet': scope[op['id']]=heap.js_primitive_get(scope[op['value']],scope[op['key']])
+                elif kind in ('jsPrimitiveGet','jsPrimitiveGetReceiver'): scope[op['id']]=(heap.js_primitive_get if kind=='jsPrimitiveGet' else heap.js_primitive_get_receiver)(scope[op['value']],scope[op['key']])
                 elif kind=='jsRequireObject': scope[op['id']]=heap.js_require_object(scope[op['value']])
                 elif kind=='jsIteratorFromObject':
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
