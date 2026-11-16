@@ -487,9 +487,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if element is None: elements.append((None,None,False));continue
                         is_rest=element.get('type')=='RestElement';target=element.get('argument',{}) if is_rest else element;field_default=None
                         if target.get('type')=='AssignmentPattern': field_default=target.get('right');target=target.get('left',{})
-                        if target.get('type')=='ObjectPattern' and not is_rest and field_default is None:
-                            tree,names=parse_nested_object(target);elements.append(((tree,names),None,False));continue
-                        if target.get('type')!='Identifier' or is_rest and (index!=len(pattern['elements'])-1 or field_default is not None): fail('UNSUPPORTED_FEATURE','JavaScript array parameter pattern')
+                        nested_target=target.get('type')=='ObjectPattern' and not is_rest
+                        if nested_target:
+                            tree,names=parse_nested_object(target)
+                        elif target.get('type')!='Identifier' or is_rest and (index!=len(pattern['elements'])-1 or field_default is not None): fail('UNSUPPORTED_FEATURE','JavaScript array parameter pattern')
                         if field_default is not None:
                             pending_field=[field_default]
                             while pending_field:
@@ -498,7 +499,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 if not isinstance(part,dict): continue
                                 if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript parameter default function')
                                 pending_field.extend(part.values())
-                        elements.append((target['name'],field_default,is_rest))
+                        elements.append(((tree,names) if nested_target else target['name'],field_default,is_rest))
                     placeholder={'type':'Identifier','name':'@parameter:'+ident()};array_destructures[len(parameters)]=elements;parameters.append(placeholder);defaults.append(default);destructures.append(None);param_bindings.append([binding for name,_,_ in elements if name is not None for binding in (name[1] if isinstance(name,tuple) else [name])]);continue
                 if pattern.get('type')!='ObjectPattern': fail('UNSUPPORTED_FEATURE','JavaScript function parameter pattern')
                 if any(prop.get('value',{}).get('type')=='ObjectPattern' for prop in pattern.get('properties',[])):
@@ -678,6 +679,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 array,index0,one,cursor,finish,item,done,test,key_box,key,next_cursor,boxed=(ident() for _ in range(12));prologue.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':index0,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}]);condition=[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}];loop_body=[{'op':'dynamicBox','id':key_box,'value':cursor},{'op':'jsToPropertyKeyValue','id':key,'value':key_box},{'op':'jsObjectDefinePropertyData','object':array,'key':key,'value':item},{'op':'add','id':next_cursor,'left':cursor,'right':one}];prologue.extend([{'op':'loop','state':[{'id':cursor,'initial':index0,'result':finish}],'condition':condition,'test':test,'body':loop_body,'next':[next_cursor]},{'op':'dynamicBox','id':boxed,'value':array}]);local[name]=(boxed,'dynamic');continue
                             value=ident();prologue.append({'op':'jsIteratorNext','id':value,'iterator':iterator})
                             if name is None: continue
+                            if field_default is not None:
+                                slot_length,slot_index,slot,is_missing=(ident() for _ in range(4));prologue.extend([{'op':'const','id':slot_length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':slot_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':slot_length},{'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}}])
+                                entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
+                                for later,_,_ in elements[element_position:]:
+                                    if later is not None:
+                                        for binding in (later[1] if isinstance(later,tuple) else [later]): default_scope[binding]=(None,'param:tdz')
+                                for group in param_bindings[position+1:]:
+                                    for later in group: default_scope[later]=(None,'param:tdz')
+                                if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
+                                replacement,replacement_kind=expression(field_default,default_body,default_scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,default_body)
+                                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);saved=ident();prologue.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':slot,'index':slot_index,'value':result}]},{'op':'arrayLoad','id':saved,'array':slot,'index':slot_index}]);value=saved
                             if isinstance(name,tuple):
                                 tree,names=name;slot_length,slot_index,slot=(ident() for _ in range(3));prologue.extend([{'op':'const','id':slot_length,'type':{'kind':'i32'},'value':str(len(names))},{'op':'const','id':slot_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':slot_length}]);nested_body=[];indices=[]
                                 for i in range(len(names)):
@@ -694,17 +706,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 for binding,index in zip(names,indices):
                                     saved=ident();prologue.append({'op':'arrayLoad','id':saved,'array':slot,'index':index});local[binding]=(saved,'dynamic')
                                 continue
-                            if field_default is not None:
-                                slot_length,slot_index,slot,is_missing=(ident() for _ in range(4));prologue.extend([{'op':'const','id':slot_length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':slot_index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':slot,'element':{'kind':'dynamic'},'length':slot_length},{'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}}])
-                                entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
-                                for later,_,_ in elements[element_position:]:
-                                    if later is not None:
-                                        for binding in (later[1] if isinstance(later,tuple) else [later]): default_scope[binding]=(None,'param:tdz')
-                                for group in param_bindings[position+1:]:
-                                    for later in group: default_scope[later]=(None,'param:tdz')
-                                if rest_name is not None: default_scope[rest_name]=(None,'param:tdz')
-                                replacement,replacement_kind=expression(field_default,default_body,default_scope,depth+1);replacement=dynamic_value(replacement,replacement_kind,default_body)
-                                blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':replacement}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);saved=ident();prologue.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':slot,'index':slot_index,'value':result}]},{'op':'arrayLoad','id':saved,'array':slot,'index':slot_index}]);value=saved
                             local[name]=(value,'dynamic')
                         finished,unfinished=(ident() for _ in range(2));prologue.extend([{'op':'jsIteratorDone','id':finished,'iterator':iterator},{'op':'not','id':unfinished,'value':finished},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}])
                 if rest_name is not None:
