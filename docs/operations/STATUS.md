@@ -3219,3 +3219,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Rust array length source lowering handles Boolean, null and undefined and raises TypeError for BigInt/Symbol; text and object conversion remain explicit rejections. Generated source only was checked; rustc is unavailable and shared-callback guards still reject some array examples.
 
 - C/C++ array length accepts whitespace-trimmed integer strings in decimal, hexadecimal, binary and octal, with range checks; other numeric-string forms and object conversion still explicitly reject. Generated C compiled, but conversion paths and C++ execution remain unverified.
+
+- PHP array length source conversion also handles primitive numeric strings including radix prefixes and whitespace; object coercion remains explicitly unsupported. PHP is unavailable locally, so generated conversion code has not been compiled or executed.
