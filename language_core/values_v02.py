@@ -557,7 +557,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+name
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -630,7 +630,7 @@ class Heap:
                     self.js_object_define_data_descriptor(backing,Text.from_string(method),self.js_intrinsic_callable('Object.'+method),True,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('is'),self.js_intrinsic_callable('Object.is'),True,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string('setPrototypeOf'),self.js_intrinsic_callable('Object.setPrototypeOf'),True,False,True)
-                for method in ('create','defineProperties','assign','keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries'):
+                for method in ('create','defineProperties','assign','keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries','groupBy'):
                     self.js_object_define_data_descriptor(backing,Text.from_string(method),self.js_intrinsic_callable('Object.'+method),True,False,True)
             names={'ThrowTypeError':'','Array.prototype.values':'values','Array.prototype.keys':'keys','Array.prototype.entries':'entries','ArrayIterator.prototype.next':'next','String.prototype.iterator':'[Symbol.iterator]','StringIterator.prototype.next':'next','Iterator.prototype.iterator':'[Symbol.iterator]'}
             from .javascript_intrinsics_v02 import DATE_METHOD_ARITY
@@ -645,6 +645,7 @@ class Heap:
             metadata['global.Object.setPrototypeOf']=('setPrototypeOf',2)
             metadata.update({'global.Object.'+method:(method,2) for method in ('create','defineProperties')})
             metadata['global.Object.assign']=('assign',2)
+            metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
             if raw.name=='global.Date':
                 self.js_date_constructor();backing=self._js_function_backings.get(raw)
@@ -659,7 +660,7 @@ class Heap:
                 if not configurable: self._js_object(backing)['extensible']=False
         if backing is None: fail('UNSUPPORTED_FEATURE','JavaScript function object metadata')
         return backing
-    _JS_OBJECT_STATIC_NAMES=('groupBy',)
+    _JS_OBJECT_STATIC_NAMES=()
 
     def _js_reject_missing_object_static(self,ref,key):
         self._js_guard_pending_object_static(self._js_object(ref),key)
@@ -917,6 +918,35 @@ class Heap:
         if name=='global.Object.is':
             undefined=DynamicValue(Type('jsundefined'),None)
             return DynamicValue(Type('bool'),self._js_same_value(args[0] if args else undefined,args[1] if len(args)>1 else undefined))
+        if name=='global.Object.groupBy':
+            undefined=DynamicValue(Type('jsundefined'),None);iterable=args[0] if args else undefined;callback=args[1] if len(args)>1 else undefined
+            if self._js_value(iterable)[0] in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
+            if self._js_value(callback)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+            kind,raw=self._js_value(iterable)
+            source=self._js_function_own_backing(iterable) if kind=='jsfunction' else raw if kind=='jsobject' else self.js_to_object(iterable)
+            method=self.js_object_get_property_receiver(source,self.js_symbol_iterator(),iterable)
+            iterator_value=self.js_call(method,iterable,[])
+            if self._js_value(iterator_value)[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','function-valued JavaScript iterator object')
+            iterator=self.js_iterator_from_object(self.js_require_object(iterator_value));groups={};index=0
+            result=self.js_object_new()
+            while True:
+                item=self.js_iterator_next(iterator)
+                if self.js_iterator_done(iterator): break
+                try:
+                    if index>=1000000: fail('RESOURCE_LIMIT','JavaScript groupBy iteration limit')
+                    raw_key=self.js_call(callback,undefined,[item,DynamicValue(Type('i32'),index)])
+                    key=self.js_to_property_key_value(raw_key);key_kind,key_raw=self._js_property_key_value(key)
+                    token=(key_kind,key_raw.units if key_kind=='text' else key_raw)
+                    group=groups.get(token)
+                    if group is None:
+                        ref=self.js_array_new();group=[ref,0];groups[token]=group
+                        self.js_object_update_property_data_descriptor(result,key,DynamicValue(Type('jsobject'),ref),True,True,True,True)
+                    self.js_object_define_data(group[0],Text.from_string(str(group[1])),item);group[1]+=1;index+=1
+                except VMThrow:
+                    try: self.js_iterator_close(iterator)
+                    except VMThrow: pass
+                    raise
+            return DynamicValue(Type('jsobject'),result)
         if name=='global.Object.fromEntries':
             undefined=DynamicValue(Type('jsundefined'),None);iterable=args[0] if args else undefined;kind,raw=self._js_value(iterable)
             if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
