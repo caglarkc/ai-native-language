@@ -637,5 +637,18 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         lines.append('  $_heap->claimOwned(['+', '.join(roots)+']);')
     if global_manifest is not None: lines.append('  $previousGraph=$_heap->callbackGraph; $_heap->callbackGraph='+text(graph_id)+';')
     lines.extend([ '  try { $value=_execute($_heap'+''.join(', '+a for a in args)+'); '+('$value=$value instanceof Obj ? new ObjectHandle($_heap,$value) : ($value instanceof PDict ? new DictionaryHandle($_heap,$value) : ($value instanceof Arr ? new ArrayHandle($_heap,$value) : ($_heap->addressKnown($value) ? new AddressHandle($_heap,$value) : $value))); ' if global_manifest is not None else '')+'return ["kind"=>"return","value"=>$value,"events"=>$_heap->events]; }','  catch (VMThrow $e) { return ["kind"=>"throw","value"=>($e->payload ?? $e->kind),"events"=>$_heap->events]; }', ('  finally { '+('$_heap->callbackGraph=$previousGraph; ' if global_manifest is not None else '')+('$_heap->effects=$previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),'}'])
+    for i,line in enumerate(lines):
+        if 'function jsIntrinsicCallable($name)' in line:
+            line=line.replace('$name!=="Object" && $name!=="Symbol"', '$name!=="Object" && $name!=="Symbol" && $name!=="Object.defineProperty"')
+        if 'function jsFunctionOwnBacking($fn)' in line:
+            line=line.replace('$statics=["global.Date.parse"', '$statics=["global.Object"=>["Object",1],"global.Object.defineProperty"=>["defineProperty",3],"global.Date.parse"')
+            marker='if($name==="ThrowTypeError") $b->nonExtensible=true;'
+            setup='if($name==="global.Object") { $this->jsObjectDefineDataDescriptor($b,array_map("ord",str_split("prototype")),new Dynamic('+text(repr(Type('jsobject')))+',$this->jsObjectDefaultPrototype()),false,false,false); $this->jsObjectDefineDataDescriptor($b,array_map("ord",str_split("defineProperty")),$this->jsIntrinsicCallable("Object.defineProperty"),true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'function jsCallBuiltin($fn,$receiver,$args)' in line:
+            marker='if($name==="global.Reflect.apply")'
+            setup='if($name==="global.Object.defineProperty") { $result=$this->jsCallBuiltin($this->jsIntrinsicCallable("Reflect.defineProperty"),new Dynamic('+text(repr(Type('jsundefined')))+',null),$args); if($result->value()!==true) throw new VMThrow("javascript.TypeError"); return $args[0]; } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None: lines=[line.replace('$_heap->events]', 'array_slice($_heap->events,$eventStart)]') for line in lines]
     return '\n'.join(lines)+'\n'

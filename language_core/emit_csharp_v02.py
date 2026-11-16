@@ -743,5 +743,18 @@ def emit_csharp(program, *, effect_manifest=None, global_manifest=None, _owned_a
     if global_manifest is not None: lines.append('    string previousGraph=_heap.CallbackGraph; _heap.CallbackGraph='+string_literal(graph_id)+';')
     lines.extend([ '    try { object value = _execute(_heap'+(' , '+values if values else '')+'); if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; return new Result { Kind = "return", Value = value, Events = _heap.Events.ToArray() }; }', '    catch (PThrow error) { return new Result { Kind = "throw", Value = error.Payload != null ? (object)error.Payload : error.Kind, Events = _heap.Events.ToArray() }; }', '    catch (System.DivideByZeroException) { return new Result { Kind = "throw", Value = "java.lang.ArithmeticException", Events = _heap.Events.ToArray() }; }', ('    finally { '+('_heap.CallbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.Effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''), '  }', '}'])
     if global_manifest is None: lines=[line.replace('if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; else if(value is Obj) value=new ObjectHandle { owner=_heap, value=(Obj)value }; else if(value is Dict) value=new DictionaryHandle { owner=_heap, value=(Dict)value }; else if(value is Arr) value=new ArrayHandle { owner=_heap, value=(Arr)value }; else if(value is Addr) value=new AddressHandle { owner=_heap, value=(Addr)value }; ', 'if(value is Dynamic) value=new DynamicHandle { value=(Dynamic)value }; ') for line in lines]
+    for i,line in enumerate(lines):
+        if 'Dynamic JSIntrinsicCallable(string name)' in line:
+            line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
+        if 'JSObj JSFunctionOwnBacking(Dynamic fn)' in line:
+            line=line.replace('case "global.Date.parse": label="parse"', 'case "global.Object": label="Object";arity=1;break; case "global.Object.defineProperty": label="defineProperty";arity=3;break; case "global.Date.parse": label="parse"')
+            marker='if(builtin.Name=="ThrowTypeError") b.NonExtensible=true;'
+            setup='if(builtin.Name=="global.Object") { JSObjectDefineDataDescriptor(b,"prototype",new Dynamic('+string_literal(repr(Type('jsobject')))+',JSObjectDefaultPrototype()),false,false,false); JSObjectDefineDataDescriptor(b,"defineProperty",JSIntrinsicCallable("Object.defineProperty"),true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'Dynamic JSCallBuiltin(' in line:
+            marker='if(name=="global.Reflect.apply")'
+            setup='if(name=="global.Object.defineProperty") { var result=JSCallBuiltin(JSIntrinsicCallable("Reflect.defineProperty"),new Dynamic('+string_literal(repr(Type('jsundefined')))+',null),args); if(!object.Equals(result.Value,true)) throw new PThrow("javascript.TypeError"); return args[0]; } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None: lines=[line.replace('_heap.Events.ToArray()', '_heap.Events.GetRange(eventStart,_heap.Events.Count-eventStart).ToArray()') for line in lines]
     return '\n'.join(lines)+'\n'
