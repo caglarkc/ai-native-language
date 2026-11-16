@@ -3039,3 +3039,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C runtime now converts integer and unsigned radix string lengths for Reflect.apply with ECMAScript whitespace; other string numeric forms remain explicitly unsupported. One generated C project with a hexadecimal string length compiled and ran. C++/AMD64 execution and comprehensive verification remain open.
 
 - Rust Reflect.apply runtime source now includes bounded ECMAScript-style string length conversion with explicit decimal/radix syntax. Shared callback/throw project guard and absent Rust compiler prevent compilation or execution; comprehensive verification and function-object coercion remain open.
+
+- P/JS Reflect.apply now accepts backed callable argument-list objects when length and each accessed index are own properties, preserving callable receiver identity for getters. Missing properties reject explicitly because Function.prototype remains unmodeled. One zero-length callable-list shared-project smoke passed in P/Node; other targets remain unsupported.

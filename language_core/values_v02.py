@@ -539,12 +539,18 @@ class Heap:
             receiver=args[1] if len(args)>1 else undefined
             arguments=args[2] if len(args)>2 else undefined
             kind,ref=self._js_value(arguments)
-            if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function argument-list object')
-            if kind!='jsobject': raise VMThrow('javascript.TypeError')
-            length_value=self.js_object_get(ref,Text.from_string('length'))
-            count=self._js_argument_length(length_value)
+            function_list=kind=='jsfunction'
+            if function_list: ref=self._js_function_own_backing(arguments)
+            elif kind!='jsobject': raise VMThrow('javascript.TypeError')
+            def get_argument_property(name):
+                text=Text.from_string(name)
+                if not function_list: return self.js_object_get(ref,text)
+                key=DynamicValue(Type('text'),text)
+                if not self.js_object_has_property(ref,key,own=True): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype argument-list lookup')
+                return self.js_object_get_property_receiver(ref,key,arguments)
+            count=self._js_argument_length(get_argument_property('length'))
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
-            values=[self.js_object_get(ref,Text.from_string(str(i))) for i in range(count)]
+            values=[get_argument_property(str(i)) for i in range(count)]
             return self.js_call(target,receiver,values)
         if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
