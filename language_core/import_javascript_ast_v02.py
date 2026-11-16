@@ -433,12 +433,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             for i,default in enumerate(defaults):
                 if default is None: continue
-                pending_default=[default];later={p['name'] for p in parameters[i:]}
+                pending_default=[default]
                 while pending_default:
                     part=pending_default.pop()
                     if isinstance(part,list): pending_default.extend(part);continue
                     if not isinstance(part,dict): continue
-                    if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration') or part.get('type')=='Identifier' and part.get('name') in later: fail('UNSUPPORTED_FEATURE','JavaScript default parameter scope')
+                    if part.get('type') in ('FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'): fail('UNSUPPORTED_FEATURE','nested JavaScript default parameter function')
                     pending_default.extend(part.values())
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
@@ -486,10 +486,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             previous_returns,previous_decls,previous_strict,previous_mutable,previous_captures,previous_lexicals=returns,allowed_decls,fn_strict,mutable,captured_mutables,lexical_names
             try:
                 returns='dynamic';mutable=arrow_mutable;captured_mutables=nested_captures
-                for param,default in zip(parameters,defaults):
+                for position,(param,default) in enumerate(zip(parameters,defaults)):
                     if default is None: continue
                     original,_=local[param['name']];is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':original,'type':{'kind':'jsundefined'}})
-                    entry,missing,present,result=(ident() for _ in range(4));default_body=[];value,kind=expression(default,default_body,local,depth+1);value=dynamic_value(value,kind,default_body)
+                    entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
+                    for later_param in parameters[position:]: default_scope[later_param['name']]=(None,'param:tdz')
+                    value,kind=expression(default,default_body,default_scope,depth+1);value=dynamic_value(value,kind,default_body)
                     blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                     blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic')
                 for name in shadowed & nested_captures:
@@ -551,6 +553,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 out=ident();region.append({'op':'jsUndefined','id':out});return out,'dynamic'
             if node['name'] not in scope: fail('UNRESOLVED_BINDING','JavaScript variable')
             value,kind=scope[node['name']]
+            if kind=='param:tdz':
+                undefined=ident();region.extend([{'op':'jsUndefined','id':undefined},{'op':'throw','type':'javascript.ReferenceError'}]);return undefined,'dynamic'
             if kind.startswith('cell:'):
                 if kind in ('cell:tdz-let','cell:tdz-const'): guard_lexical_cell(region,value)
                 element='dynamic' if kind in ('cell:tdz-let','cell:tdz-const') else kind[5:]
