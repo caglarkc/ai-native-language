@@ -901,6 +901,10 @@ class Heap:
     def js_primitive_set_receiver(self,receiver,key,value):
         kind,raw=self._js_value(receiver);self._check(Type('text'),key);self._check(Type('dynamic'),value)
         if kind=='jsobject': return self.js_object_set_receiver(raw,key,value,receiver)
+        if kind=='jsfunction':
+            boxed=DynamicValue(Type('text'),key)
+            if not self.js_function_own_has(receiver,boxed): fail('UNSUPPORTED_FEATURE','JavaScript Function.prototype assignment')
+            return self.js_function_own_set(receiver,boxed,value)
         if kind in ('jsnull','jsundefined'): raise VMThrow('javascript.TypeError')
         category={'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','jssymbol':'Symbol'}.get(kind)
         if category is None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype')
