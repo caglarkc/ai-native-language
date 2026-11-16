@@ -100,6 +100,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if isinstance(item,dict):
             if item.get('type')=='Identifier' and item.get('name') in ('Object','Symbol','Reflect') and item['name'] not in global_bindings:
                 fail('UNSUPPORTED_FEATURE','JavaScript mutable intrinsic binding requires realm lookup')
+            if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Object' and global_bindings.get('Object',{}).get('scriptIntrinsic'):
+                prop=item.get('property',{});name=prop.get('value') if item.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not item.get('computed') and prop.get('type')=='Identifier' else None
+                if name in {'assign','create','defineProperties','entries','freeze','fromEntries','getOwnPropertyDescriptor','getOwnPropertyDescriptors','getOwnPropertyNames','getOwnPropertySymbols','getPrototypeOf','groupBy','hasOwn','is','isExtensible','isFrozen','isSealed','keys','preventExtensions','seal','setPrototypeOf','values'}:
+                    fail('UNSUPPORTED_FEATURE','JavaScript Object static intrinsic not modeled')
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
