@@ -795,6 +795,12 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
                   ('    finally { '+('_heap.callbackGraph=previousGraph; ' if global_manifest is not None else '')+('_heap.effects=previousEffects; ' if effect_manifest is not None else '')+'}' if global_manifest is not None or effect_manifest is not None else ''),
                   '  }', '}'])
     for i,line in enumerate(lines):
+        if any(marker in line for marker in ('boolean jsObjectSetReceiver(JSObj o,String key', 'boolean jsObjectDelete(JSObj o,String key', 'void jsObjectDefineData(JSObj o,String key', 'void jsObjectDefineDataDescriptor(JSObj o,String key')):
+            line=line.replace('jsObjectCheck(o);', 'jsObjectCheck(o); jsGuardObjectStatic(o,key);',1)
+        if 'boolean jsObjectSetReceiver(JSObj o,String key' in line:
+            line=line.replace('JSObj target=(JSObj)receiver.value;', 'JSObj target=(JSObj)receiver.value; jsGuardObjectStatic(target,key);',1)
+        if 'void jsObjectApplyDescriptor(JSObj o,Dynamic key' in line:
+            line=line.replace('String keyKind=jsKind(key);', 'String keyKind=jsKind(key); if(keyKind.equals("text")) jsGuardObjectStatic(o,(String)key.value);',1)
         if 'Dynamic jsObjectGetReceiver(JSObj o,String key,Dynamic receiver)' in line or 'Dynamic jsObjectGet(JSObj o,String key,int depth)' in line or 'boolean jsObjectHas(JSObj o,String key,boolean own)' in line:
             guard='Dynamic _staticOwner=jsFunctionBackingValues.get(o); if(_staticOwner!=null && _staticOwner.value instanceof JSBuiltin _staticBuiltin && _staticBuiltin.name().equals("global.Object") && !o.properties.containsKey(key) && java.util.Set.of("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values").contains(key)) throw new IllegalStateException("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); '
             line=line.replace('jsObjectCheck(o);', 'jsObjectCheck(o); '+guard,1)
@@ -831,6 +837,10 @@ def emit_java(program, *, effect_manifest=None, global_manifest=None, _allow_ext
         if 'Dynamic jsCallBuiltin(' in line:
             line=line.replace('JSObj o=(JSObj)receiver.value; log("js_property_has",o.id,key);', 'JSObj o=(JSObj)receiver.value; if(o.intrinsic!=null) throw new IllegalStateException("UNSUPPORTED_FEATURE: JavaScript primitive prototype descriptor"); log("js_property_has",o.id,key);',1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'boolean jsObjectHas(JSObj o,String key,boolean own)' in line:
+            lines.insert(i,'    void jsGuardObjectStatic(JSObj o,String key) { Dynamic owner=jsFunctionBackingValues.get(o); if(owner!=null && owner.value instanceof JSBuiltin builtin && builtin.name().equals("global.Object") && !o.properties.containsKey(key) && java.util.Set.of("assign","create","defineProperties","entries","freeze","fromEntries","getOwnPropertyDescriptor","getOwnPropertyDescriptors","getOwnPropertyNames","getOwnPropertySymbols","getPrototypeOf","groupBy","hasOwn","is","isExtensible","isFrozen","isSealed","keys","preventExtensions","seal","setPrototypeOf","values").contains(key)) throw new IllegalStateException("UNSUPPORTED_FEATURE: JavaScript Object static intrinsic not modeled"); }')
+            break
     if global_manifest is not None:
         lines=[line.replace('java.util.List.copyOf(_heap.events)', 'java.util.List.copyOf(_heap.events.subList(eventStart,_heap.events.size()))') for line in lines]
     return '\n'.join(lines)+'\n'
