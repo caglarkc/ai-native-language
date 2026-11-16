@@ -4318,3 +4318,5 @@ Ruby shared Date constructors now expose `Date.UTC`; a generated shared project 
 Dart shared Date constructors now expose `Date.UTC`, with arbitrary-precision calendar normalization. A generated shared project ran an expected-result example; wider semantics remain unverified.
 
 Kotlin shared Date constructor source now includes `Date.UTC`; a shared source was generated. No Kotlin compilation or execution was performed, and the previously observed full-source parsing errors remain unresolved.
+
+C# shared Date constructor source now includes `Date.UTC`; a shared source was generated. Compilation, runtime behavior and coercion edge cases remain unverified because the C# compiler/runtime is unavailable.
