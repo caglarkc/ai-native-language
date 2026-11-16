@@ -3324,3 +3324,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin and C# now emit Array.prototype.keys and entries using the modeled iterator. Only source generation was checked; compilation, getter effects, mutation and broader behavior remain unverified.
 
 - PHP and Lua now emit Array.prototype.keys and entries using the modeled iterator. Only source generation was checked; execution, getter effects, mutation and broader behavior remain unverified.
+
+- R and Rust now emit Array.prototype.keys and entries using the modeled iterator. Only source generation was checked; R/Rust execution, Rust borrow behavior, getter effects, mutation and broader behavior remain unverified.
