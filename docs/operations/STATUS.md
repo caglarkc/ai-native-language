@@ -2661,3 +2661,5 @@ Swift now boxes Symbol primitives with a stable Symbol prototype and retains des
 C/C++ now box Symbol primitives with a stable Symbol prototype and copy descriptions for the modeled `valueOf`/`toString` methods. A C `Object(Symbol("x")).toString()` example returned true; C++ compiled and AMD64 assembly generated but was not run. Symbol intrinsic descriptors, try-region restrictions and broad validation remain open.
 
 Kotlin and C# now emit Symbol boxing with a stable Symbol prototype and descriptions for modeled `valueOf`/`toString` methods. Example source generated; compilers were unavailable, so parsing and execution remain unverified. Symbol intrinsic descriptors and broad validation remain open.
+
+PHP now emits Symbol boxing with a stable Symbol prototype and descriptions for modeled `valueOf`/`toString` methods. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Symbol intrinsic descriptors and broad validation remain open.
