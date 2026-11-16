@@ -711,6 +711,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             if 'function h:js_primitive_get(' in line: line=line.replace('kind=="bool" or kind=="i32" or kind=="f64"', 'kind=="bool" or kind=="i32" or kind=="f64" or kind=="bigint"',1)
             lines[i]=line
     for i,line in enumerate(lines):
+        if 'function h:js_to_object(value)' in line:
+            line=line.replace('value=#str},non_enumerable=true}', 'value=#str},non_enumerable=true,descriptor=true,writable=false,configurable=false}',1)
+            line=line.replace('value={str[i]}}} end;', 'value={str[i]}},descriptor=true,writable=false,configurable=false} end;',1)
         if any(marker in line for marker in ('function h:js_object_set_receiver(o,key,value,receiver)', 'function h:js_object_delete(o,key)', 'function h:js_object_define_data_descriptor(o,key,value')):
             line=line.replace('if not js_objects[o] then error("invalid object") end;', 'if not js_objects[o] then error("invalid object") end; self:js_guard_object_static(o,key);',1)
         if 'function h:js_object_define_data(o,key,value)' in line:
@@ -737,7 +740,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             line=line.replace(marker,setup+marker,1)
         if 'function h:js_call_builtin(fn,receiver,args)' in line:
             marker='if name=="global.Reflect.apply"'
-            setup='if name=="global.Object.defineProperty" then local result=self:js_call_builtin(self:js_intrinsic_callable("Reflect.defineProperty"),{tag='+text(repr(Type('jsundefined')))+'},args); if result.value~=true then _throw("javascript.TypeError") end; return args[1] end; if name=="global.Object.getOwnPropertyDescriptor" then local target=args[1] or {tag='+text(repr(Type('jsundefined')))+'}; local kind=self:js_kind(target); if kind=="jsnull" or kind=="jsundefined" then _throw("javascript.TypeError") end; if kind~="jsobject" and kind~="jsfunction" then error("UNSUPPORTED_FEATURE: Object.getOwnPropertyDescriptor primitive target") end; return self:js_call_builtin(self:js_intrinsic_callable("Reflect.getOwnPropertyDescriptor"),{tag='+text(repr(Type('jsundefined')))+'},args) end; '
+            setup='if name=="global.Object.defineProperty" then local result=self:js_call_builtin(self:js_intrinsic_callable("Reflect.defineProperty"),{tag='+text(repr(Type('jsundefined')))+'},args); if result.value~=true then _throw("javascript.TypeError") end; return args[1] end; if name=="global.Object.getOwnPropertyDescriptor" then local target=args[1] or {tag='+text(repr(Type('jsundefined')))+'}; local kind=self:js_kind(target); if kind=="jsnull" or kind=="jsundefined" then _throw("javascript.TypeError") end; local passed=args; if kind~="jsobject" and kind~="jsfunction" then passed={{tag='+text(repr(Type('jsobject')))+',value=self:js_to_object(target)}}; for i=2,#args do passed[#passed+1]=args[i] end end; return self:js_call_builtin(self:js_intrinsic_callable("Reflect.getOwnPropertyDescriptor"),{tag='+text(repr(Type('jsundefined')))+'},passed) end; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
     for i,line in enumerate(lines):

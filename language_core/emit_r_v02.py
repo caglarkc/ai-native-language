@@ -694,6 +694,9 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
         lines=[line.replace('result$events <- .heap$events; result', 'result$events <- if(.event_start < length(.heap$events)) .heap$events[seq.int(.event_start+1L,length(.heap$events))] else list(); result').replace('list(run=run)', 'list(run=run,newProject=.new_project'+',host=function(project,op,args=list()) run(.project=project,.host_op=op,.host_args=args)'+')') for line in lines]
     if _sealed_dynamic: lines=[line.replace('list(run=run,newProject=.new_project', 'list(run=run,claimSlice=.slice_claim,newProject=.new_project') for line in lines]
     for i,line in enumerate(lines):
+        if '.js_to_object <- function(value)' in line:
+            line=line.replace('assign(k,TRUE,envir=o$non_enumerable);', 'assign(k,TRUE,envir=o$non_enumerable); assign(k,c(FALSE,FALSE,FALSE),envir=o$data_descriptors);',1)
+            line=line.replace('value=as.integer(str[[i]])),envir=o$properties);', 'value=as.integer(str[[i]])),envir=o$properties); assign(k,c(FALSE,TRUE,FALSE),envir=o$data_descriptors);',1)
         if any(marker in line for marker in ('.js_object_set_receiver <- function(o,key,value,receiver)', '.js_object_delete <- function(o,key)', '.js_object_define_data_descriptor <- function(o,key,value')):
             line=line.replace('.js_check(o);', '.js_check(o); .js_guard_object_static(o,key);',1)
         if '.js_object_define_data <- function(o,key,value)' in line:
@@ -721,7 +724,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
             line=line.replace(marker,setup+marker,1)
         if '.js_call_builtin <- function(fn,receiver,args)' in line:
             marker='if(name=="global.Reflect.apply")'
-            setup='if(name=="global.Object.defineProperty") { result <- .js_call_builtin(.js_intrinsic_callable("Reflect.defineProperty"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args); if(!isTRUE(result$value)) .throw("javascript.TypeError"); return(args[[1L]]) }; if(name=="global.Object.getOwnPropertyDescriptor") { target <- if(length(args)) args[[1L]] else list(tag='+text(repr(Type('jsundefined')))+',value=NULL); kind <- .js_kind(target); if(kind %in% c("jsnull","jsundefined")) .throw("javascript.TypeError"); if(!kind %in% c("jsobject","jsfunction")) stop("UNSUPPORTED_FEATURE: Object.getOwnPropertyDescriptor primitive target"); return(.js_call_builtin(.js_intrinsic_callable("Reflect.getOwnPropertyDescriptor"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args)) }; '
+            setup='if(name=="global.Object.defineProperty") { result <- .js_call_builtin(.js_intrinsic_callable("Reflect.defineProperty"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args); if(!isTRUE(result$value)) .throw("javascript.TypeError"); return(args[[1L]]) }; if(name=="global.Object.getOwnPropertyDescriptor") { target <- if(length(args)) args[[1L]] else list(tag='+text(repr(Type('jsundefined')))+',value=NULL); kind <- .js_kind(target); if(kind %in% c("jsnull","jsundefined")) .throw("javascript.TypeError"); if(!kind %in% c("jsobject","jsfunction")) args[[1L]] <- list(tag='+text(repr(Type('jsobject')))+',value=.js_to_object(target)); return(.js_call_builtin(.js_intrinsic_callable("Reflect.getOwnPropertyDescriptor"),list(tag='+text(repr(Type('jsundefined')))+',value=NULL),args)) }; '
             line=line.replace(marker,setup+marker,1)
         lines[i]=line
     for i,line in enumerate(lines):
