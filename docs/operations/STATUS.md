@@ -4602,3 +4602,5 @@ C/C++ generated heaps now materialize Date builtin name/length descriptors inclu
 Rust generated top-level function-object paths now initialize the shared Date constructor backing lazily before accessing constructor metadata, releasing heap borrows before linkage. Only source generation was checked; rustc, borrow checking, reentrancy, execution and other internal function-backing paths remain unverified or may reject.
 
 An explicitly realm-bound JS source reading Date.prototype.toGMTString.name returned "toUTCString" in P and generated JavaScript shared-project execution. This is one source path; other targets and Date builtin metadata semantics are not established by this smoke.
+
+The Rust control-capable PError ABI now includes a non-catchable Fault variant; generated callback closures map an escaped Return or Jump to that fault while preserving ordinary returned values and typed exceptions. Only source generation of the ABI was checked; no generated callback was compiled or executed. Shared callback/structured-exception combinations remain guarded, and general runtime fault classification is still incomplete.

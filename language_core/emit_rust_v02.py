@@ -302,7 +302,10 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                     name='_function_capture_'+str(sequence)+'_'+str(i);out.append(indent+'let '+name+' = '+v(key)+'.clone();');names.append(name)
                 weak='_function_heap_'+str(sequence);out.append(indent+'let '+weak+' = Rc::downgrade(_heap);')
                 args=['&heap','receiver']+['_args['+str(i)+'].clone()' for i in range(op['arity'])]+[name+'.clone()' for name in names]
-                closure='move |receiver,_args:Vec<Rc<Dynamic>>| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+'_f'+op['callee']+'('+', '.join(args)+') }'
+                call='_f'+op['callee']+'('+', '.join(args)+')'
+                if has_control:
+                    call='match '+call+' { Err(PError::Return(_)) | Err(PError::Jump(_,_)) => Err(PError::Fault("INVALID_PROGRAM: callback control escaped".into())), other => other }'
+                closure='move |receiver,_args:Vec<Rc<Dynamic>>| { let heap='+weak+'.upgrade().ok_or("INVALID_INPUT")?; '+callback_check+call+' }'
                 data=op['name'].encode('utf-16-le','surrogatepass') if kind=='jsFunctionNewObject' else b'';units=[data[i]|data[i+1]<<8 for i in range(0,len(data),2)]
                 t=Type('dynamic');expression='_heap.borrow_mut().'+('js_function_new_object' if kind=='jsFunctionNewObject' else 'js_function_new_receiver' if kind=='jsFunctionNewReceiver' else 'js_function_new')+'('+str(op['arity'])+', Rc::new('+closure+'), '+str(len(names))+(', '+rust_string(op['thisMode']) if kind!='jsFunctionNew' else '')+(', Rc::new(vec!['+','.join(map(str,units))+']), '+str(op['constructible']).lower() if kind=='jsFunctionNewObject' else '')+')?'
             elif kind in ('jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete'):
@@ -804,7 +807,7 @@ def emit_rust(program, *, effect_manifest=None, global_manifest=None, _owned_agg
     if has_exception:
         at=next(i for i,x in enumerate(lines) if x.startswith('use std::rc::Rc;'))+2
         lines[at:at]=[
-          ('#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>), Return(Value), Jump(String,Vec<JumpArg>) }' if has_control else '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>) }'),
+          ('#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>), Fault(String), Return(Value), Jump(String,Vec<JumpArg>) }' if has_control else '#[derive(Debug,Clone)] pub enum PError { Type(String), Object(Rc<PException>) }'),
           'impl From<String> for PError { fn from(x:String)->Self { PError::Type(x) } } impl From<&str> for PError { fn from(x:&str)->Self { PError::Type(x.to_string()) } }',
           ('impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind, _=>"" } } }' if has_control else 'impl PError { fn kind(&self)->&str { match self { PError::Type(x)=>x, PError::Object(x)=>&x.kind } } }'),
           'fn _matches_exception(e:&Rc<PException>,caught:&str)->bool { e.kind==caught || e.ancestors.iter().any(|x| x==caught) }',
