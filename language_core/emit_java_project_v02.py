@@ -119,7 +119,7 @@ def emit_java_project(collection):
         call=names[step['module']+'::'+step['name']]
         startup.append('    { Result r='+call+'(p); if(!r.kind().equals("return")) { if(r.value() instanceof PException e) throw new PThrow(e); throw new PThrow((String)r.value()); } }')
     if startup: prefix=prefix.replace('public static Project newProject(', 'private static Project newProject(',1)
-    init='  public static Project newInitializedProject() { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    init='  public static Project newInitializedProject() { return newInitializedProject(null); }\n  public static Project newInitializedProject(java.util.function.Consumer<Project> realmSetup) { java.util.Map<String,Object> initial=new java.util.HashMap<>();\n'+'\n'.join(values)+'\n    Project p=newProject(initial); if(realmSetup!=null) realmSetup.accept(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
     if effect_manifest is not None: result['effectManifest']=effect_manifest
     return result

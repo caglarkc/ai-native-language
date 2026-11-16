@@ -106,5 +106,5 @@ def emit_go_project(collection):
     constructor='NewProject'
     if startup:
         prefix=prefix.replace('func NewProject(', 'func _newProject(',1);constructor='_newProject'
-    init='\nfunc NewInitializedProject() *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'});'+startup+' return p }\n'
+    init='\nfunc NewInitializedProject() *Project { return NewInitializedProjectWithRealm(nil) }\nfunc NewInitializedProjectWithRealm(setup func(*Project)) *Project { p:='+constructor+'(map[string]any{'+', '.join(values)+'}); if setup!=nil { setup(p) };'+startup+' return p }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

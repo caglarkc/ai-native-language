@@ -113,5 +113,5 @@ def emit_csharp_project(collection):
         call=names[step['module']+'::'+step['name']]
         startup.append('    { var r='+call+'(p); if(r.Kind!="return") { if(r.Value is PException e) throw new PThrow(e); throw new PThrow((string)r.Value); } }')
     if startup: prefix=prefix.replace('public static Project NewProject(', 'private static Project NewProject(',1)
-    init='  public static Project NewInitializedProject() { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
+    init='  public static Project NewInitializedProject(System.Action<Project> realmSetup=null) { var initial=new System.Collections.Generic.Dictionary<string,object>();\n'+'\n'.join(values)+'\n    var p=NewProject(initial); if(realmSetup!=null) realmSetup(p);\n'+'\n'.join(startup)+'\n    return p;\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}

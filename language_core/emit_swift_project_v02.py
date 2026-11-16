@@ -111,5 +111,5 @@ def emit_swift_project(collection):
         call=names[step['module']+'::'+step['name']]
         startup.append('  _ = try '+call+'(p).result.get()')
     if startup: prefix=prefix.replace('public init(_ initial:[String:Value])', 'fileprivate init(_ initial:[String:Value])',1)
-    init='\npublic func newInitializedProject() throws -> ProjectState {\n  let p=try ProjectState(['+(', '.join(values) if values else ':')+'])\n'+'\n'.join(startup)+'\n  return p\n}\n'
+    init='\npublic func newInitializedProject(realmSetup:((ProjectState) throws -> Void)?=nil) throws -> ProjectState {\n  let p=try ProjectState(['+(', '.join(values) if values else ':')+'])\n  try realmSetup?(p)\n'+'\n'.join(startup)+'\n  return p\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

@@ -106,5 +106,5 @@ def emit_dart_project(collection):
         startup.append('  { final result='+call+'(p); if(result["kind"]!="return") { final value=result["value"]; if(value is PException) throw VMThrow.object(value); throw VMThrow(value as String); } }')
     if startup: prefix=prefix.replace('ProjectState(Map<String,Object?> initial)', 'ProjectState._(Map<String,Object?> initial)',1)
     constructor='ProjectState._' if startup else 'ProjectState'
-    init='\nProjectState newInitializedProject() { final p='+constructor+'({'+', '.join(values)+'});\n'+'\n'.join(startup)+'\n  return p; }\n'
+    init='\nProjectState newInitializedProject([void Function(ProjectState)? realmSetup]) { final p='+constructor+'({'+', '.join(values)+'}); realmSetup?.call(p);\n'+'\n'.join(startup)+'\n  return p; }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

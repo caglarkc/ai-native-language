@@ -112,5 +112,5 @@ def emit_kotlin_project(collection):
         call=names[step['module']+'::'+step['name']]
         startup.append('    run { val r='+call+'(p); if(r.kind!="return") { val value=r.value; if(value is PException) throw VMThrow(value.type,value); throw VMThrow(value as String) } }')
     if startup: prefix=prefix.replace('  fun newProject(', '  private fun newProject(',1)
-    init='  fun newInitializedProject():Project {\n    val p=newProject(mapOf('+', '.join(values)+'))\n'+'\n'.join(startup)+'\n    return p\n  }\n'
+    init='  fun newInitializedProject(realmSetup:((Project)->Unit)?=null):Project {\n    val p=newProject(mapOf('+', '.join(values)+'))\n    realmSetup?.invoke(p)\n'+'\n'.join(startup)+'\n    return p\n  }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+'\n'+init+'}\n','public':names,'status':'unverified'}
