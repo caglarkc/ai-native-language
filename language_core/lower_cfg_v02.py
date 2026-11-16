@@ -70,21 +70,21 @@ def lower_cfg(node,initial_scope,*,ident,expression,leaf,descriptor=lambda kind:
                 compile_items(tail,join,joined,continuation,loop_stack,depth+1);return
             if kind=='try':
                 names=list(scope);join,joined=block_for(scope);slots=_slots;expr_fn=expression;leaf_fn=leaf;state=[]
-                owns_slots=item.get('stateful',False) and not _slots
                 changed=item.get('statefulNames',names)
-                if item.get('stateful',False) and _slots and any(name in scope and name not in _slots for name in changed): fail('UNSUPPORTED_FEATURE','nested CFG try local state')
+                slot_names=([name for name in names if name not in _slots and name in changed] if _slots else names) if item.get('stateful',False) else []
+                owns_slots=bool(slot_names)
                 if owns_slots:
-                    slots={name:ident() for name in names}
-                    state=[{'id':slots[name],'type':descriptor(scope[name][1]),'initial':scope[name][0]} for name in names]
+                    slots=dict(_slots);slots.update({name:ident() for name in slot_names})
+                    state=[{'id':slots[name],'type':descriptor(scope[name][1]),'initial':scope[name][0]} for name in slot_names]
                     def refresh(region,local):
-                        for name in names:
+                        for name in slot_names:
                             if name in local:
                                 value=ident();region.append({'op':'stateGet','id':value,'slot':slots[name]});local[name]=(value,scope[name][1])
                     def expr_fn(node,region,local):
                         refresh(region,local);return expression(node,region,local)
                     def leaf_fn(node,local,level):
                         region=[];refresh(region,local);prior=dict(local);region.extend(leaf(node,local,level))
-                        for name in names:
+                        for name in slot_names:
                             if name in local and local[name]!=prior[name]: region.append({'op':'stateSet','slot':slots[name],'value':local[name][0]})
                         return region
                 inner=lambda part,continuation: lower_cfg(part,scope,ident=ident,expression=expr_fn,leaf=leaf_fn,descriptor=descriptor,_continuation=continuation,_loops=loop_stack,_nesting=_nesting+1,_slots=slots)
