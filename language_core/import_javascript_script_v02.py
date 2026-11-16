@@ -33,7 +33,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','JavaScript script syntax')
     try: tree=json.loads(result.stdout)
     except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
-    functions=[];declarations=[];names=set();lexical={};strict=False;directive=True
+    functions=[];declarations=[];steps=[];names=set();lexical={};strict=False;directive=True
     for item in tree.get('body',[]):
         if directive and item.get('type')=='ExpressionStatement' and isinstance(item.get('directive'),str):
             strict |= item['directive']=='use strict';continue
@@ -41,6 +41,8 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         if item.get('type')=='FunctionDeclaration':
             if item.get('async') or item.get('generator') or not isinstance(item.get('id'),dict): fail('UNSUPPORTED_FEATURE','JavaScript script function')
             functions.append(item);continue
+        if item.get('type')=='ExpressionStatement' and item.get('expression',{}).get('type') in ('AssignmentExpression','CallExpression'):
+            steps.append(('statement',copy.deepcopy(item)));continue
         if item.get('type')!='VariableDeclaration' or item.get('kind') not in ('var','let','const'): fail('UNSUPPORTED_FEATURE','JavaScript script top-level statement')
         declaration_kind=item['kind']
         for decl in item.get('declarations',[]):
@@ -53,7 +55,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             else:
                 if name in names or name in lexical or declaration_kind=='const' and decl.get('init') is None: fail('CONFLICT','JavaScript script lexical declaration')
                 lexical[name]=declaration_kind
-            declarations.append((name,decl.get('init'),declaration_kind))
+            declarations.append((name,decl.get('init'),declaration_kind));steps.append(('declaration',(name,decl.get('init'),declaration_kind)))
     fn_names=[x['id']['name'] for x in functions]
     if not functions or len(fn_names)!=len(set(fn_names)) or (names|set(lexical)).intersection(fn_names) or set(signatures)!=set(fn_names) or not set(entries)<=set(fn_names): fail('INVALID_FORMAT','JavaScript script functions and signatures')
     # Dynamic observation of function declaration properties is outside this profile.
@@ -79,22 +81,51 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         program=import_javascript('',signature=signature,entry_name=name,_tree=copy.deepcopy(source_tree),global_bindings=bindings,_identity_seed=seed)
         exports.append({'name':name,'sourceManifestHash':source_hash,'program':program})
     initializers=[]
-    if names or lexical:
+    if names or lexical or steps:
         init_name='__p_script_var_initialize'
         if init_name in signatures: fail('CONFLICT','JavaScript initializer name')
         def ident_node(name): return {'type':'Identifier','name':name}
-        init_statements=[];initialized_lexical=set()
-        for name,node,declaration_kind in declarations:
-            if node is None:
-                if declaration_kind!='var': initialized_lexical.add(name)
-                continue
+        init_statements=[];initialized_lexical=set();uses_functions=False;temporary_count=0
+        function_nodes={fn['id']['name']:fn for fn in functions}
+        def check_static_call(name,initialized):
+            stack=[name];seen=set()
+            while stack:
+                current=stack.pop()
+                if current in seen: continue
+                seen.add(current);pending=[function_nodes[current]['body']]
+                while pending:
+                    item=pending.pop()
+                    if isinstance(item,dict):
+                        kind=item.get('type')
+                        if kind=='Identifier' and item.get('name') in lexical and item['name'] not in initialized: fail('UNSUPPORTED_FEATURE','JavaScript script initializer call temporal dead zone')
+                        if kind in ('NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'): fail('UNSUPPORTED_FEATURE','JavaScript script initializer callback graph')
+                        if kind=='CallExpression':
+                            callee=item.get('callee',{})
+                            if callee.get('type')=='Identifier' and callee.get('name') in function_nodes: stack.append(callee['name'])
+                            elif callee.get('type')!='Identifier' or callee.get('name') not in ('Symbol',): fail('UNSUPPORTED_FEATURE','JavaScript script initializer dynamic call')
+                        pending.extend(item.values())
+                    elif isinstance(item,list): pending.extend(item)
+        for step_kind,step in steps:
+            if step_kind=='declaration':
+                name,node,declaration_kind=step
+                if node is None:
+                    if declaration_kind!='var': initialized_lexical.add(name)
+                    continue
+            else:
+                statement=step;node=statement['expression'];name=None;declaration_kind=None
+                target=node.get('left',{})
+                if node.get('type')=='AssignmentExpression' and target.get('type')=='Identifier' and lexical.get(target.get('name'))=='const': fail('UNSUPPORTED_FEATURE','JavaScript script const assignment')
             pending=[node]
             while pending:
                 item=pending.pop()
                 if isinstance(item,dict):
                     if item.get('type')=='Identifier' and item.get('name') in lexical and item['name'] not in initialized_lexical: fail('UNSUPPORTED_FEATURE','JavaScript script lexical temporal dead zone')
-                    if item.get('type') in ('CallExpression','NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'):
-                        fail('UNSUPPORTED_FEATURE','JavaScript script initializer effects or callable')
+                    if item.get('type') in ('NewExpression','FunctionExpression','ArrowFunctionExpression','ClassExpression','AwaitExpression','YieldExpression'):
+                        fail('UNSUPPORTED_FEATURE','JavaScript script initializer callable')
+                    if item.get('type')=='CallExpression':
+                        callee=item.get('callee',{})
+                        if item.get('optional') or callee.get('type')!='Identifier' or callee.get('name') not in function_nodes: fail('UNSUPPORTED_FEATURE','JavaScript script initializer call')
+                        check_static_call(callee['name'],initialized_lexical);uses_functions=True
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
                         if not isinstance(key,str) or key not in names: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
@@ -102,12 +133,20 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                     if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')
                     pending.extend(item.values())
                 elif isinstance(item,list): pending.extend(item)
-            init_statements.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':ident_node(name),'right':copy.deepcopy(node)}})
-            if declaration_kind!='var': initialized_lexical.add(name)
+            if step_kind=='declaration':
+                init_statements.append({'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':ident_node(name),'right':copy.deepcopy(node)}})
+                if declaration_kind!='var': initialized_lexical.add(name)
+            elif node.get('type')=='CallExpression':
+                temporary_count+=1;temporary='__p_init_result_'+str(temporary_count)
+                if temporary in names or temporary in lexical or temporary in fn_names or temporary in source: fail('CONFLICT','JavaScript script initializer temporary')
+                init_statements.append({'type':'VariableDeclaration','kind':'const','declarations':[{'type':'VariableDeclarator','id':ident_node(temporary),'init':copy.deepcopy(node)}]})
+            else: init_statements.append(copy.deepcopy(statement))
         init_statements.append({'type':'ReturnStatement','argument':{'type':'Literal','value':True,'raw':'true'}})
-        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]}
+        init_tree={'type':'Program','sourceType':'module' if strict else 'script','body':[{'type':'FunctionDeclaration','id':ident_node(init_name),'params':[],'async':False,'generator':False,'body':{'type':'BlockStatement','body':init_statements}}]+(copy.deepcopy(functions) if uses_functions else [])}
         init_bindings={name:dict(binding,mutable=True) for name,binding in bindings.items()}
-        init=import_javascript('',signature={'params':[],'returns':'bool'},entry_name=init_name,_tree=init_tree,global_bindings=init_bindings)
+        init_signature={'params':[],'returns':'bool'}
+        if uses_functions: init_signature['helpers']=copy.deepcopy(signatures)
+        init=import_javascript('',signature=init_signature,entry_name=init_name,_tree=init_tree,global_bindings=init_bindings)
         used=set()
         def ident():
             while True:
