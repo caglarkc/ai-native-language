@@ -4840,3 +4840,5 @@ P/0.2 now has `jsFunctionNewVariadic`, whose callback receives a heap-owned dyna
 Go now supports `jsFunctionNewVariadic`: the active heap builds the actual-argument array at invocation and the existing callback graph check remains in place. Three narrow generated Go examples covered rest length, fixed plus rest and a captured rest array. Shared-project callback lifetime, external host arguments, resource boundaries and broad semantics remain unverified.
 
 Java now supports `jsFunctionNewVariadic`, retaining actual argument values in the active heap and using the existing callback graph check. Three generated Java examples ran for rest length, fixed plus rest and captured rest. Shared-project invocation, host lifetime, resource boundaries and other semantic cases remain unverified.
+
+Ruby now supports `jsFunctionNewVariadic` by allocating the actual-argument array in the active heap at invocation. Three narrow generated Ruby programs passed for rest length, fixed plus rest and captured rest. Shared callback lifetime, host integration, resource behavior and broad conformance remain unverified.
