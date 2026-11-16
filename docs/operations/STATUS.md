@@ -2321,3 +2321,5 @@ Java now emits the ordered own-symbol snapshot operation used by object copy, tr
 Go now emits the ordered own-symbol snapshot operation used by object copy, tracking Symbol.iterator alongside arbitrary symbols. A small compiled symbol spread example returned true; descriptor generality, shared Symbol ABI and other target lowerings remain open.
 
 Ruby now emits ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A small symbol spread example returned true; general descriptors, shared Symbol ABI and remaining target lowerings remain open.
+
+Dart now emits ordered own-symbol snapshots for object copying, including Symbol.iterator ordering. A small symbol spread example returned true; general descriptors, shared Symbol ABI and remaining target lowerings remain open.
