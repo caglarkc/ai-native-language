@@ -2969,3 +2969,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Shared P heap now tracks ordinary object extensibility and exposes Reflect.isExtensible/preventExtensions to its runtime, rejecting new string/Symbol properties and prototype changes as appropriate. One heap-level smoke passed. Source importer and non-P target runtimes are not yet connected; full semantic coverage remains unverified.
 
 - JS/TS script importer and JavaScript/TypeScript runtime source now connect Reflect.isExtensible/preventExtensions to object creation, descriptor updates, string/Symbol writes and prototype changes. P and Node passed one shared-project smoke; other target runtimes retain explicit unsupported behavior and broader correctness is unverified.
+
+- Java emitted runtime now tracks extensibility and applies it to property definition, receiver writes and prototype changes for the modeled object subset. One generated Java project smoke passed; comprehensive behavior remains unverified.
