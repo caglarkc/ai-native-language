@@ -1313,6 +1313,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     candidate=pending.pop()
                     if isinstance(candidate,dict):
                         if candidate.get('type')=='UpdateExpression' or candidate.get('type')=='VariableDeclaration' and id(candidate) not in iterator_declarations and id(candidate) not in lexical_ids: fail('UNSUPPORTED_FEATURE','JavaScript CFG try local mutation')
+                        if candidate.get('type')=='ForOfStatement' and candidate.get('left',{}).get('type')=='Identifier':
+                            target=candidate['left']['name']
+                            if target in locals_declared and target not in captured_mutables: stateful=True;stateful_names.add(target)
                         if candidate.get('type')=='AssignmentExpression':
                             target=candidate.get('left',{})
                             if target.get('type')=='Identifier':
@@ -1343,21 +1346,26 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='IfStatement':
                 return {'kind':'if','condition':item['test'],'then':cfg_record(item['consequent'],depth+1,handled),'else':cfg_record(item['alternate'],depth+1,handled) if item.get('alternate') is not None else {'kind':'sequence','items':[]}}
             if kind=='ForOfStatement':
-                declaration=item.get('left',{});decls=declaration.get('declarations',[])
-                if item.get('await') or declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
-                name=decls[0]['id']['name']
-                if name in scope or name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of shadowing')
-                pending=[fn['body']]
-                while pending:
-                    candidate=pending.pop()
-                    if isinstance(candidate,dict):
-                        if candidate is item: continue
-                        if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding escape or shadowing')
-                        pending.extend(candidate.values())
-                    elif isinstance(candidate,list): pending.extend(candidate)
+                declaration=item.get('left',{});decls=declaration.get('declarations',[]);existing=declaration.get('type')=='Identifier'
+                if item.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
+                if existing:
+                    name=declaration['name']
+                    if name not in scope or not mutable.get(name): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
+                else:
+                    if declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
+                    name=decls[0]['id']['name']
+                    if name in scope or name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of shadowing')
+                    pending=[fn['body']]
+                    while pending:
+                        candidate=pending.pop()
+                        if isinstance(candidate,dict):
+                            if candidate is item: continue
+                            if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding escape or shadowing')
+                            pending.extend(candidate.values())
+                        elif isinstance(candidate,list): pending.extend(candidate)
                 # Captured let bindings must be distinct for each iteration.
                 # Supported object methods/accessors already close over cells.
-                capture=declaration['kind']=='let' and captures_name(item['body'],name)
+                capture=not existing and declaration['kind']=='let' and captures_name(item['body'],name)
                 if capture: captured_mutables.add(name)
                 token=ident();source='__p_forof_source_'+token;counter='__p_forof_counter_'+token;cache='__p_forof_cache_'+token
                 names={p['name'] for p in fn['params']};pending=[fn['body']]
@@ -1368,8 +1376,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         pending.extend(candidate.values())
                     elif isinstance(candidate,list): pending.extend(candidate)
                 if any(x in names or x in global_bindings or x in signatures for x in (source,counter,cache)): fail('CONFLICT','JavaScript for-of temporary name')
-                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':declaration['kind']=='let','array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body']),'capture':capture}
-                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache,'capture':capture}
+                init={'kind':'local','synthetic':'forOfInit','source':item['right'],'binding':name,'mutable':existing or declaration['kind']=='let','existing':existing,'array':source,'counter':counter,'cache':cache,'userIteratorSafe':safe_user_iterator_body(item['body']),'userIteratorGuardable':guardable_user_iterator_body(item['body']),'capture':capture}
+                value={'kind':'local','synthetic':'forOfValue','binding':name,'array':source,'counter':counter,'cache':cache,'capture':capture,'existing':existing}
                 post={'kind':'local','synthetic':'forOfAdvance','counter':counter}
                 loop={'kind':'loop','condition':{'synthetic':'forOfCondition','array':source,'counter':counter,'cache':cache},'body':{'kind':'sequence','items':[value,cfg_record(item['body'],depth+1,handled)]},'post':post,'breakCleanup':{'kind':'local','synthetic':'forOfBreakCleanup','array':source},'throwGuardBinding':source if not safe_user_iterator_body(item['body']) and guardable_user_iterator_body(item['body']) else None,'completionGuardBinding':source if iterator_body_needs_completion_guard(item['body']) and guardable_user_iterator_body(item['body']) else None}
                 return {'kind':'sequence','items':[init,loop]}
@@ -1509,17 +1517,27 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if kind not in ('text','jsiterator','jsuseriterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
                     element='dynamic' if kind=='jsuseriterator' else 'text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})
-                    region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'jsUndefined','id':initial} if element=='dynamic' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32');local[item['binding']]=iteration_binding(initial,element);mutable[item['binding']]=item['mutable'];return region
+                    region.append({'op':'text','id':initial,'units':[]} if element=='text' else {'op':'jsUndefined','id':initial} if element=='dynamic' else {'op':'const','id':initial,'type':{'kind':element},'value':False if element=='bool' else '0'});local[item['array']]=(array,kind);local[item['counter']]=(zero,'i32')
+                    if not item['existing']: local[item['binding']]=iteration_binding(initial,element);mutable[item['binding']]=item['mutable']
+                    return region
                 if synthetic=='forOfValue':
+                    def assign_iteration(value,element):
+                        if not item['existing']: local[item['binding']]=iteration_binding(value,element);return
+                        old,old_kind=local[item['binding']];cell=old_kind.startswith('cell:');expected=old_kind[5:] if cell else old_kind
+                        if expected=='dynamic': value=dynamic_value(value,element,region);element='dynamic'
+                        if expected!=element: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding type change')
+                        if cell:
+                            zero=ident();boxed=array_box(value,element,region);region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayStore','array':old,'index':zero,'value':boxed}])
+                        else: local[item['binding']]=(value,element)
                     array,kind=local[item['array']];index,index_kind=local[item['counter']]
-                    if kind=='jsuseriterator': local[item['binding']]=iteration_binding(local[item['cache']][0],'dynamic');return region
+                    if kind=='jsuseriterator': assign_iteration(local[item['cache']][0],'dynamic');return region
                     if kind=='jsiterator':
-                        value=ident();region.append({'op':'dynamicUnbox','id':value,'value':local[item['cache']][0],'type':descriptor('text')});local[item['binding']]=iteration_binding(value,'text');return region
+                        value=ident();region.append({'op':'dynamicUnbox','id':value,'value':local[item['cache']][0],'type':descriptor('text')});assign_iteration(value,'text');return region
                     if kind!='text' and not kind.startswith('array:') or index_kind!='i32': fail('INVALID_PROGRAM','JavaScript for-of state')
                     element='text' if kind=='text' else kind.split(':')[1];value=ident()
                     if kind=='text': region.append({'op':'codePointAt','id':value,'text':array,'index':index})
                     else: region.append({'op':'arrayLoad','id':value,'array':array,'index':index});value=array_unbox(value,element,region)
-                    local[item['binding']]=iteration_binding(value,element);return region
+                    assign_iteration(value,element);return region
                 if synthetic=='forOfBreakCleanup':
                     iterator,kind=local[item['array']]
                     if kind=='jsuseriterator': region.append({'op':'jsIteratorClose','iterator':iterator})
