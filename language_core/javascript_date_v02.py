@@ -19,7 +19,7 @@ def locked_date_iso_millis(text):
 
 UTC_SETTERS = {'setTime':1,'setUTCFullYear':3,'setUTCMonth':2,'setUTCDate':1,'setUTCHours':4,'setUTCMinutes':3,'setUTCSeconds':2,'setUTCMilliseconds':1}
 
-def utc_set_timestamp(timestamp, method, arguments, fields):
+def utc_set_timestamp(timestamp, method, arguments, fields, *, clip=True):
     """Apply numeric UTC setters after their arguments have been converted."""
     import math
     if not isinstance(method,str) or method not in UTC_SETTERS or len(arguments)>UTC_SETTERS[method]: fail('INVALID_PROGRAM','Date UTC setter')
@@ -40,7 +40,7 @@ def utc_set_timestamp(timestamp, method, arguments, fields):
         y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
         days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
         value=((days*24+hour)*60+minute)*60000+second*1000+ms
-    return value if abs(value)<=8640000000000000 else None
+    return value if not clip or abs(value)<=8640000000000000 else None
 
 
 def utc_components_timestamp(arguments, *, clip=True):
