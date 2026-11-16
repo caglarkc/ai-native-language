@@ -95,6 +95,12 @@ def compile_amd64(source,*,compiler=None):
     gmp=''
     if '#include <gmp.h>' in source:
         source=source.replace('#include <gmp.h>','',1);gmp=_GMP_PRELUDE
+    if '#define _P_JS_STRTOD_LOCALE 1' in source:
+        for header in ('#include <locale.h>','#include <xlocale.h>','#include <fenv.h>'):
+            source=source.replace(header,'',1)
+        source=source.replace('#ifdef __APPLE__\n\n#endif','',1)
+        source=source.replace('#define _P_JS_STRTOD_LOCALE 1','',1)
+        gmp += '\ntypedef void *locale_t;\n#define LC_NUMERIC_MASK (1<<1)\n#define FE_TONEAREST 0\nextern int fegetround(void);\nextern locale_t newlocale(int,const char *,locale_t);\nextern void freelocale(locale_t);\nextern double strtod_l(const char *,char **,locale_t);\n'
     compiler=compiler or shutil.which('clang')
     if not compiler: fail('UNSUPPORTED_FEATURE','clang unavailable')
     try:
