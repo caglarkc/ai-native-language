@@ -21,7 +21,7 @@ def import_typescript_script_collection(source, *, entries, number_profile='i32'
     package=parser.parent/'node_modules'/'typescript'/'package.json'
     if not executable or not package.is_file(): fail('UNSUPPORTED_FEATURE','TypeScript compiler dependency unavailable')
     try:
-        result=subprocess.run([executable,str(parser)],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
+        result=subprocess.run([executable,str(parser),'--script'],input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
     except subprocess.TimeoutExpired: fail('RESOURCE_LIMIT','TypeScript parser deadline')
     except OSError: fail('UNSUPPORTED_FEATURE','TypeScript parser invocation failed')
     if result.returncode: fail('UNSUPPORTED_FEATURE','TypeScript compiler rejected script profile')

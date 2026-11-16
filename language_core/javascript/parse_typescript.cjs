@@ -16,7 +16,12 @@ process.stdin.on('end', () => {
       if (node.kind === ts.SyntaxKind.AnyKeyword) return 'dynamic';
       throw Error('annotation');
     }
+    const script = process.argv.slice(2).includes('--script');
     for (const fn of parsed.statements) {
+      // The JS script importer validates supported statement forms after erasure.
+      if (script && (ts.isVariableStatement(fn) || ts.isExpressionStatement(fn) ||
+          ts.isIfStatement(fn) || ts.isWhileStatement(fn) || ts.isForStatement(fn) ||
+          ts.isTryStatement(fn) || ts.isBlock(fn))) continue;
       if (!ts.isFunctionDeclaration(fn) || !fn.name || !fn.body || fn.asteriskToken || fn.modifiers?.length || fn.typeParameters?.length) throw Error('function');
       const name = fn.name.text;
       if (Object.hasOwn(signatures,name) || fn.parameters.length > 64) throw Error('signature');
