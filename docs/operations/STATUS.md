@@ -4790,3 +4790,5 @@ Swift `jsRelational` now emits BigInt/string parsing and exact BigInt/Number com
 Kotlin source now generates `jsRelational` for UTF-16 strings, callback-aware primitive conversion, bounded BigInt strings and exact mixed BigInt/binary64 comparisons. BigInt and object examples generated source only; Kotlin compiler availability, parsing, execution, callback side effects and edge cases remain unverified.
 
 C# source now generates `jsRelational` with UTF-16 ordering, callback-aware primitive conversion, bounded BigInt/string parsing and exact mixed BigInt/binary64 comparisons. BigInt and object examples generated source only; a C# compiler was unavailable, so parsing, execution, reentrancy and IEEE boundaries are unverified.
+
+PHP source now generates `jsRelational` with UTF-16 order, callback-aware primitive conversion and GMP-backed BigInt comparisons. BigInt and object examples generated source only; PHP/GMP were unavailable, so syntax, execution, numeric edge cases and callback behavior remain unverified.
