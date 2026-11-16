@@ -932,7 +932,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                             wildcard=True;patterns=[None]
                         else: patterns=['guardCapture' if capture is not None else 'guardOnly']
                         if capture in global_bindings: fail('UNSUPPORTED_FEATURE','Python match global capture')
-                        if capture is not None and len(item.cases)==1 and guard is None: single_capture=capture
+                        if capture is not None and index==0: single_capture=capture
                     else:
                         patterns=pattern.patterns if isinstance(pattern,ast.MatchOr) else [pattern]
                         if guard is not None and len(patterns)!=1: fail('UNSUPPORTED_FEATURE','Python guarded OR pattern')

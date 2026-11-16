@@ -3640,3 +3640,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Guarded Python match capture is now emitted as a CFG test prelude, so the binding is committed before a guard can throw; cleanup observes the new value. A bigint division-by-zero guard with finally-return passed in P/generated JavaScript. Other exceptional paths and target parity remain unverified.
 
 - Shared switch dispatch now supports a matched-case prelude before an optional guard. Python scalar `literal as name` patterns use it to bind an existing same-typed local only after matching and before guard evaluation. Basic P checks covered match/nonmatch and false guards; a throwing guard with finally-return passed in P/generated JavaScript. New captures, OR captures, dynamic types and other targets remain open.
+
+- A first Python wildcard name-capture case now introduces its local before an optional guard, so the binding remains available after a false guard and fallback. Basic P checks covered both guard outcomes and generated JavaScript covered the false path. Conditional captures after earlier cases, exception-scope visibility, type changes and other targets remain open.
