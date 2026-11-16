@@ -37,6 +37,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         tree=_tree
     if global_bindings is None: global_bindings={}
     if not isinstance(global_bindings,dict): fail('INVALID_FORMAT','JavaScript globals')
+    # Mutable realm names cannot be compiled as fixed intrinsic operations.
+    # Profiles with an explicit binding route use dynamic lookup; until a
+    # profile provides that route, conservatively reject even shadowed names.
+    pending=[tree]
+    while pending:
+        item=pending.pop()
+        if isinstance(item,dict):
+            if item.get('type')=='Identifier' and item.get('name') in ('Object','Symbol','Reflect') and item['name'] not in global_bindings:
+                fail('UNSUPPORTED_FEATURE','JavaScript mutable intrinsic binding requires realm lookup')
+            pending.extend(item.values())
+        elif isinstance(item,list): pending.extend(item)
     if not isinstance(signature,dict) or set(signature) not in ({'params','returns'},{'params','returns','helpers'}): fail('INVALID_FORMAT','JavaScript signature')
     def sig(value):
         if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool') for x in value['params']) or value['returns'] not in ('i32','bool'): fail('INVALID_FORMAT','JavaScript signature')
