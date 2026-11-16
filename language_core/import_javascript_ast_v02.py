@@ -1355,10 +1355,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if ot!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript Object.keys receiver')
                         array=ident();region.append({'op':'jsObjectKeys','id':array,'object':obj});kind='jsiterator';cached=ident();region.append({'op':'jsUndefined','id':cached});local[item['cache']]=(cached,'dynamic')
                     else: array,kind=object_global(*expression(source,region,local,depth),source,region,local)
-                    if kind=='jsobject':
+                    if kind in ('jsobject','text'):
                         if not item['userIteratorSafe'] and not item['userIteratorGuardable']: fail('UNSUPPORTED_FEATURE','JavaScript user iterator abrupt completion requires IteratorClose')
                         method=ident();receiver=dynamic_value(array,kind,region);result=ident();obj=ident();iterator=ident();cached=ident()
-                        region.extend([{'op':'jsObjectGetIteratorSymbol','id':method,'object':array},{'op':'jsCall','id':result,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':obj,'value':result},{'op':'jsIteratorFromObject','id':iterator,'object':obj},{'op':'jsUndefined','id':cached}]);array=iterator;kind='jsuseriterator';local[item['cache']]=(cached,'dynamic')
+                        if kind=='text':
+                            boxed_obj=ident();symbol=ident()
+                            region.extend([{'op':'jsToObject','id':boxed_obj,'value':receiver},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed_obj,'key':symbol,'receiver':receiver}])
+                        else: region.append({'op':'jsObjectGetIteratorSymbol','id':method,'object':array})
+                        region.extend([{'op':'jsCall','id':result,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':obj,'value':result},{'op':'jsIteratorFromObject','id':iterator,'object':obj},{'op':'jsUndefined','id':cached}]);array=iterator;kind='jsuseriterator';local[item['cache']]=(cached,'dynamic')
                     if kind not in ('text','jsiterator','jsuseriterator') and not kind.startswith('array:'): fail('UNSUPPORTED_FEATURE','JavaScript for-of operand')
                     element='dynamic' if kind=='jsuseriterator' else 'text' if kind in ('text','jsiterator') else kind.split(':')[1];zero=ident();initial=ident()
                     region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'})

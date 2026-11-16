@@ -3288,3 +3288,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - AMD64 single-program source generation now declares the C runtime qsort dependency needed for array lowering. A String spread example generated assembly successfully; execution, linking and multi-entry project emission remain unverified or unavailable.
 
 - Lua array-length string parsing now owns its whitespace predicate rather than referring to a later local declaration. Source generation was checked; no Lua runtime is available for execution.
+
+- JavaScript/TypeScript string `for...of` now obtains Symbol.iterator with the original primitive receiver and uses the existing iterator completion/close machinery rather than directly indexing code points. One A+emoji loop returned true in P and Node; custom iterator mutation, abrupt completion and other target runs remain unverified.
