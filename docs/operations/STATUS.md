@@ -3452,3 +3452,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Lua genel dynamic global host okuma/yazması ayrıldı; JS global yazması JS-kind denetimini korur. Yalnız kaynak üretildi, Lua çalıştırıcısı yok ve davranış doğrulanmadı.
 
 - C/C++ ortak proje dynamic array/dictionary için nesil-kimli host tokenlarıyla scalar ve nested-token kurucuları, nullable token ve eleman okuma eklendi; raw nested pointer kabul edilmez. C/C++ temel kontrolünde generic P echo, nested array/dict, yabancı ve kapatılmış proje token reddi geçti; AMD64 assembly üretildi. BigInt/diğer elementler, kaynak-limit hatasında tam atomiklik ve kapsamlı ömür/çalıştırma doğrulaması açık.
+
+- C/C++ JS-token kullanan proje girişleri, initializer düzeninden bağımsız olarak proje sicilini pointer dereference öncesinde denetler; geçersiz girdi sonrası değer üreticileri önceki hata durumunu ancak doğrulamadan sonra temizler. Temel C kontrolünde kapatılmış proje INVALID_GLOBAL verdi; initializer varyantı yalnız kaynak üretimi kontrol edildi. JS olmayan raw proje ABI ömrü ayrıca açık.
