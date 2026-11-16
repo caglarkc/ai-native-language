@@ -2389,3 +2389,5 @@ Go emission now implements text-key dynamic accessor receivers and explicit rece
 Ruby emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Small strict primitive getter and sloppy boxing examples returned true. Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
 
 Dart emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Small strict primitive and normal object getter examples returned true. Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
+
+Swift emission now implements text-key dynamic accessor receivers and explicit receiver get/set with strict/sloppy this handling. Compiled strict primitive and ordinary object getter examples returned true. Sloppy boxing was not separately run in Swift; Symbol keys, nullish sloppy global this, intrinsic prototype mutation, general descriptors and remaining target lowerings remain open.
