@@ -2755,3 +2755,5 @@ Java, Go, Kotlin, C#, Swift and Dart multi-entry constructors now accept an opti
 Ruby, PHP, Lua, R and Rust generated multi-entry constructors now accept host realm setup before stored initializers. Representative sources generated and Ruby syntax checking passed; other target callback execution and compilation remain unverified. C/C++/AMD64 still need a pre-initializer host setup API.
 
 C/C++ multi-entry output now provides a separate realm-setup constructor that invokes an optional host callback before stored initializers, reports callback failure and releases the uninitialized project; AMD64 uses the C path. Representative initializer source compiled as C and C++. Callback and AMD64 runtime behavior remain unverified.
+
+Java and Go now perform inherited Symbol.toStringTag lookup for Object.prototype.toString, preserving accessor calls and UTF-16 tag units; unmodeled function objects and intrinsic lookups still reject. Minimal direct heap examples produced [object Tag] in both compiled targets. Other targets still need implementation and full behavior remains unverified.
