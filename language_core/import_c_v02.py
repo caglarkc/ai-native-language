@@ -774,6 +774,27 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             if kind=='ReturnStmt': return {'kind':'return','source':n}
             if kind=='IfStmt' and len(children) in (2,3):
                 return {'kind':'if','condition':children[0],'then':cfg_record(children[1],depth+1),'else':cfg_record(children[2],depth+1) if len(children)==3 else {'kind':'sequence','items':[]}}
+            if kind=='SwitchStmt':
+                if len(children)!=2 or children[1].get('kind')!='CompoundStmt' or children[0].get('type',{}).get('qualType')!='int': fail('UNSUPPORTED_FEATURE','C switch form')
+                name='@switch_'+ident();cases=[];pending=[children[1]]
+                while pending:
+                    candidate=pending.pop()
+                    if candidate.get('kind') in ('DeclStmt','VarDecl','GotoStmt','IndirectGotoStmt'): fail('UNSUPPORTED_FEATURE','C switch declarations or goto')
+                    pending.extend(candidate.get('inner',[]))
+                def part(node):
+                    kind=node.get('kind');items=node.get('inner',[])
+                    if kind=='CaseStmt':
+                        if len(items)!=2: fail('UNSUPPORTED_FEATURE','C switch case range')
+                        case=items[0]
+                        while case.get('kind')=='ConstantExpr' and len(case.get('inner',[]))==1: case=case['inner'][0]
+                        cases.append({'condition':{'synthetic':'switchEq','name':name,'case':case},'body':{'kind':'sequence','items':[]}});part(items[1]);return
+                    if kind=='DefaultStmt':
+                        if len(items)!=1: fail('UNSUPPORTED_FEATURE','C switch default')
+                        cases.append({'condition':None,'body':{'kind':'sequence','items':[]}});part(items[0]);return
+                    if not cases: fail('UNSUPPORTED_FEATURE','C statement before switch case')
+                    cases[-1]['body']['items'].append(cfg_record(node,depth+1))
+                for child in children[1].get('inner',[]): part(child)
+                return {'kind':'sequence','items':[{'kind':'local','synthetic':'switchInit','name':name,'source':children[0]},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='WhileStmt' and len(children)==2: return {'kind':'loop','condition':children[0],'body':cfg_record(children[1],depth+1)}
             if kind=='DoStmt' and len(children)==2: return {'kind':'loop','condition':children[1],'body':cfg_record(children[0],depth+1),'postTest':True}
             if kind=='ForStmt' and len(children)==5 and not children[1]:
@@ -789,11 +810,19 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             fail('UNSUPPORTED_FEATURE','C CFG statement')
         def cfg_expression(n,region,local):
             current[0]=local
+            if isinstance(n,dict) and n.get('synthetic')=='switchEq':
+                left,t=local[n['name']];right,rt=expr(n['case'],region)
+                if t!='i32' or rt!=t: fail('UNSUPPORTED_FEATURE','C switch case conversion')
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
             if n is None:
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
             return expr(n,region,condition=True)
         def cfg_leaf(item,local,depth):
             current[0]=local;n=item['source'];kind=n.get('kind');children=n.get('inner',[]);region=[]
+            if item.get('synthetic')=='switchInit':
+                value,t=expr(n,region)
+                if t!='i32': fail('UNSUPPORTED_FEATURE','C switch selector type')
+                local[item['name']]=(value,t);return region
             if kind=='ReturnStmt':
                 if not children and returns=='unit': return [{'op':'returnUnit'}]
                 if len(children)!=1: fail('UNSUPPORTED_FEATURE','C return')
@@ -941,7 +970,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         pending=[body];has_loop=False
         while pending:
             item=pending.pop()
-            if item.get('kind') in ('WhileStmt','DoStmt','ForStmt'): has_loop=True;break
+            if item.get('kind') in ('WhileStmt','DoStmt','ForStmt','SwitchStmt'): has_loop=True;break
             pending.extend(item.get('inner',[]))
         lowered=lower_cfg(cfg_record(body),scope,ident=ident,expression=cfg_expression,leaf=cfg_leaf,descriptor=descriptor) if has_loop or len(body.get('inner',[]))!=1 or returns=='unit' else statement(body)
         if returns=='unit': lowered.append({'op':'returnUnit'})
