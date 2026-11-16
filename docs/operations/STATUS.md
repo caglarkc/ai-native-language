@@ -3574,3 +3574,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JavaScript switch cases may now contain confined `let`/`const` declarations when all name uses remain after the declaration in that same case. A basic case-local example passed in P/generated JavaScript, and cross-case use was rejected. General switch-wide lexical instantiation/TDZ, cross-case bindings and target parity remain open.
 
 - Java int switch case bodies may now contain javac-validated local declarations when the shared CFG can resolve their use within the selected case. A case-local assignment example passed in P with JDK 17. Cross-case state, richer scoping, cleanup and generated target behavior remain unverified or may be rejected.
+
+- C/C++ switch cases may now contain initialized primitive local declarations when their address is not taken; a block-local case example passed in P for both source languages. Address-taken locals, nontrivial lifetime, cross-case initialization and generated target behavior remain rejected or unverified.

@@ -779,7 +779,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 name='@switch_'+ident();cases=[];pending=[children[1]]
                 while pending:
                     candidate=pending.pop()
-                    if candidate.get('kind') in ('DeclStmt','VarDecl','GotoStmt','IndirectGotoStmt'): fail('UNSUPPORTED_FEATURE','C switch declarations or goto')
+                    if candidate.get('kind') in ('GotoStmt','IndirectGotoStmt'): fail('UNSUPPORTED_FEATURE','C switch goto')
+                    if candidate.get('kind')=='VarDecl' and (mapping.get(candidate.get('type',{}).get('qualType')) not in ('i32','i64','bool') or candidate.get('storageClass') is not None or candidate.get('id') in addressed or len(candidate.get('inner',[]))!=1): fail('UNSUPPORTED_FEATURE','C switch local declaration')
                     pending.extend(candidate.get('inner',[]))
                 def part(node):
                     kind=node.get('kind');items=node.get('inner',[])
