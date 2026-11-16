@@ -17,7 +17,7 @@ def emit_php_project(collection):
     shared_classes=shared_class_declarations(collection)
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
-    manifest,initial=decode_initial_state(collection['state']);prefix=None;parts=[];names={};function_ids=set()
+    manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();input_types={}
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -26,7 +26,7 @@ def emit_php_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -51,8 +51,32 @@ def emit_php_project(collection):
         elif kind=='f64': expression="new F64(hex2bin('"+format(value.bits,'016x')+"'))"
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression='new Dynamic("'+repr(Type(value.type.kind))+'",null)'
         elif kind in ('i32','i64','bigint'): expression="gmp_init('"+str(value)+"',10)"
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and isinstance(value,dict) and value.get('kind') in ('goUnsignedSliceNil','goUnsignedSliceLiteral'): expression='["kind"=>"'+value['kind']+'","values"=>['+', '.join('"'+x+'"' for x in value.get('values',[]))+']]'
         else: fail('UNSUPPORTED_FEATURE','PHP project global initializer')
         values.append(key+' => '+expression)
+    if unsigned_slice:
+        if len(names)!=1 or collection.get('initializers') or internal_entries or any(k not in ('bool','i32','i64','bigint') for types in input_types.values() for k in types): fail('UNSUPPORTED_FEATURE','PHP sealed slice project requires one entry, scalar inputs and no initializers')
+        stack=[collection['modules']]
+        while stack:
+            node=stack.pop()
+            if isinstance(node,dict):
+                op=node.get('op')
+                if isinstance(op,str) and (op.startswith('js') or op=='effectCall'): fail('UNSUPPORTED_FEATURE','PHP sealed slice project does not expose effects or JavaScript')
+                stack.extend(node.values())
+            elif isinstance(node,list): stack.extend(node)
+        key,public=next(iter(names.items()));count=len(input_types[key])
+        setup=['$__sealedStates=new WeakMap();', '$__sealedState=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); return $__sealedStates[$token]; };',
+          '$__sealedNew=static function() use ($__sealedStates) { $p=newProject(['+', '.join(values)+']); $token=new stdClass(); $__sealedStates[$token]=$p; return $token; };',
+          '$__sealedClose=static function($token) use ($__sealedStates) { if(!is_object($token) || !isset($__sealedStates[$token])) throw new InvalidArgumentException("invalid or closed project"); unset($__sealedStates[$token]); };',
+          '$__sealedAccess=static function($token,$name,$index) use ($__sealedState) { $p=$__sealedState($token); $o=$p->heap->globalRead($name); if(!($o instanceof Obj) || !is_int($index) || $index<0 || gmp_cmp($o->fields["length"],$index)<=0) throw new InvalidArgumentException("invalid slice access"); return [$p,$o,$index+gmp_intval($o->fields["offset"])]; };',
+          '$__sealedRead=static function($token,$name,$index) use ($__sealedAccess) { [$p,$o,$i]=$__sealedAccess($token,$name,$index); return gmp_strval($p->heap->arrayLoad($o->fields["data"],gmp_init($i))); };',
+          '$__sealedWrite=static function($token,$name,$index,$value) use ($__sealedAccess) { [$p,$o,$i]=$__sealedAccess($token,$name,$index); if(!is_string($value) || strlen($value)>20 || !preg_match("/^[0-9]+$/D",$value)) throw new InvalidArgumentException("invalid slice value"); $p->heap->arrayStore($o->fields["data"],gmp_init($i),gmp_init($value,10)); };',
+          '$__sealedReplace=static function($token,$name,$values,$nil=false) use ($__sealedState) { $p=$__sealedState($token); if(!is_array($values) || !array_is_list($values) || !is_bool($nil)) throw new InvalidArgumentException("invalid slice"); $p->heap->globalWrite($name,["kind"=>$nil ? "goUnsignedSliceNil" : "goUnsignedSliceLiteral","values"=>$values]); };',
+          '$__sealedPublic=static function($v) { if($v instanceof GMP) return gmp_strval($v); if($v===null || is_bool($v) || is_int($v) || is_string($v)) return $v; throw new RuntimeException("UNSUPPORTED_FEATURE: sealed return"); };']
+        converters=' '.join('if(!is_string($args['+str(i)+']) || strlen($args['+str(i)+'])>4097 || !preg_match("/^-?(0|[1-9][0-9]*)$/D",$args['+str(i)+'])) throw new InvalidArgumentException("invalid numeric input"); $args['+str(i)+']=gmp_init($args['+str(i)+'],10);' for i,k in enumerate(input_types[key]) if k in ('i32','i64','bigint'))
+        setup.append('$__sealedRun=static function(...$args) use ($__sealedState,$__sealedPublic) { if(count($args)!=='+str(count+1)+') throw new InvalidArgumentException("invalid input count"); $p=$__sealedState(array_pop($args)); '+converters+' $args[]=$p; try { $r='+public+'(...$args); } catch(Throwable $e) { throw new RuntimeException("PROJECT_EXECUTION_ERROR"); } return ["kind"=>$r["kind"],"value"=>$__sealedPublic($r["value"])]; };')
+        exports=['"newInitializedProject"=>$__sealedNew','"closeProject"=>$__sealedClose','"unsignedSliceRead"=>$__sealedRead','"unsignedSliceWrite"=>$__sealedWrite','"unsignedSliceReplace"=>$__sealedReplace','"'+public+'"=>$__sealedRun']
+        return {'source':prefix+'\n'.join(parts)+'\nreturn (static function() {\n'+'\n'.join(setup)+'\nreturn ['+', '.join(exports)+'];\n})();\n','public':names,'status':'unverified'}
     def php(value): return "hex2bin('"+value.encode('utf-8').hex()+"')"
     classes={};class_mro={}
     for module in collection['modules']:
