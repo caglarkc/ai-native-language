@@ -32,6 +32,7 @@ extern void *malloc(size_t);
 extern void *calloc(size_t,size_t);
 extern void *realloc(void *,size_t);
 extern void free(void *);
+extern void qsort(void *,size_t,size_t,int (*)(const void *,const void *));
 extern void *memcpy(void *,const void *,size_t);
 extern void *memset(void *,int,size_t);
 extern int strcmp(const char *,const char *);

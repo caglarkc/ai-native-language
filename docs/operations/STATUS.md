@@ -3284,3 +3284,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R and Rust now emit primitive numeric-string array length conversion; their radix parsers explicitly reject values outside their safe bounds. Only source generation was checked, with no local R or Rust compiler; object conversion in Rust, shared callback lifetime and runtime behavior remain unverified or unsupported.
 
 - Rust source lowering now performs array length object-to-number conversion outside mutable heap borrows, then applies the canonical length through assignment and data-descriptor paths. Only source generation was checked; rustc is unavailable, the shared callback error guard remains, and borrowing, reentrancy, exception and descriptor correctness have not been validated.
+
+- AMD64 single-program source generation now declares the C runtime qsort dependency needed for array lowering. A String spread example generated assembly successfully; execution, linking and multi-entry project emission remain unverified or unavailable.
