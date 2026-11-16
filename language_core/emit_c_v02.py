@@ -11,13 +11,24 @@ from .schema_v02 import materialize, reject_dict_abi
 from .values_v02 import Type
 
 
-def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False):
+def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _shared_js=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _primitive_project_dynamic=False, _allow_extra_effects=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None or type(_shared_js) is not bool: fail('INVALID_FORMAT','C emission options')
     if type(_primitive_project_dynamic) is not bool or _primitive_project_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None or _shared_js): fail('INVALID_FORMAT','C primitive dynamic project options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
-        validate_effect_manifest(program,effect_manifest)
+        if _allow_extra_effects:
+            if not isinstance(effect_manifest,dict) or not isinstance(effect_manifest.get('effects'),list): fail('INVALID_FORMAT','effect manifest')
+            used=set();pending=[program['instructions']]
+            while pending:
+                node=pending.pop()
+                if isinstance(node,dict):
+                    if node.get('op')=='effectCall': used.add(node['symbol'])
+                    pending.extend(node.values())
+                elif isinstance(node,list): pending.extend(node)
+            selected={'format':effect_manifest.get('format'),'effects':[item for item in effect_manifest['effects'] if isinstance(item,dict) and item.get('symbol') in used]}
+            validate_effect_manifest(program,selected)
+        else: validate_effect_manifest(program,effect_manifest)
         effect_manifest=parse(canonical(effect_manifest))
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
@@ -893,7 +904,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     if global_manifest is not None: lines.append('  ctxp->js_realm_used=true;')
     if effect_manifest is not None:
         lines.append('  if (!_validate_effects(effectBindings,effectCount)) { Result bad={"INVALID_EFFECT_BINDING", _zero(), NULL, 0, NULL}; return bad; }')
-        lines.append('  '+('ctxp->effects=effectBindings; ctxp->effect_count=effectCount;' if global_manifest is not None else 'ctx.effects=effectBindings; ctx.effect_count=effectCount;'))
+        if global_manifest is None: lines.append('  ctx.effects=effectBindings; ctx.effect_count=effectCount;')
     for op in inputs:
         if op['type'].kind=='bigint':
             arg=v(op['id']); context='ctxp' if global_manifest is not None else '&ctx'
@@ -918,8 +929,10 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
         roots=[v(op['id']) for op in inputs if op['type'].kind=='ref' and op['type'].nullable]
         lines.append('  { Obj *roots[]={'+(', '.join(roots) if roots else 'NULL')+'}; if(!_claim_owned(ctxp,roots,'+str(len(roots))+')) { Result bad={ctxp->error, _zero(), NULL, 0, NULL, false}; return bad; } }')
     if global_manifest is not None:
+        if effect_manifest is not None: lines.append('  const EffectBinding *previousEffects=ctxp->effects; size_t previousEffectCount=ctxp->effect_count; ctxp->effects=effectBindings; ctxp->effect_count=effectCount;')
         lines.append('  const char *previousGraph=ctxp->callback_graph; ctxp->callback_graph='+c_string(graph_id)+';')
-        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  ctxp->callback_graph=previousGraph; if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
+        restore=('ctxp->effects=previousEffects; ctxp->effect_count=previousEffectCount; ' if effect_manifest is not None else '')
+        lines.extend(['  Value value = _execute(ctxp'+(' , '+values if values else '')+');', '  ctxp->callback_graph=previousGraph; '+restore+'if(ctxp->exception) value=_value_e(ctxp->exception); Result result = {ctxp->error, value, NULL, ctxp->event_count-eventStart, ctxp->events ? ctxp->events+eventStart : NULL, true}; return result;', '}'])
     else:
         lines.append('  Value value = _execute(&ctx'+(' , '+values if values else '')+');')
         if standalone_dynamic:

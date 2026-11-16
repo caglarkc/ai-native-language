@@ -19,6 +19,11 @@ def emit_c_project(collection,*,cpp=False):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();entry_inputs={};shared_js=False;has_js_ops=False;has_dynamic_input=False
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','C sealed slice project effects')
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','C effect initializer requires private lifecycle entries')
     pending=[collection['modules']]
     while pending:
         node=pending.pop()
@@ -38,7 +43,7 @@ def emit_c_project(collection,*,cpp=False):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,input_ops=materialize(program);entry_inputs[module['name']+'::'+entry['name']]=[op['type'] for op in input_ops if op['op']=='input'];source=emit_c(program,cpp=cpp,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_shared_js=shared_js,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_primitive_project_dynamic=primitive_dynamic);match=re.search(r'\nstatic [^\n]* (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','C emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -84,7 +89,8 @@ def emit_c_project(collection,*,cpp=False):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('  { Result result='+call+'(p); if(result.error) { *failure=result; p->ctx.project=NULL; return p; } }')
+        bindings=',effectBindings,effectCount' if effect_manifest is not None else ''
+        startup.append('  { Result result='+call+'(p'+bindings+'); if(result.error) { *failure=result; p->ctx.project=NULL; return p; } }')
     if startup or unsigned_slice or any(d.get('constraint','').startswith('unsigned:') for d in manifest['globals']):
         prefix=prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1).replace('Project *newProject(', 'static Project *newProject(',1) if not cpp else prefix.replace('extern "C" Project *newProject(', 'static Project *newProject(',1)
     body=('  if(!failure) return NULL; memset(failure,0,sizeof *failure);\n' if startup else '')+('\n'.join(declarations)+'\n' if declarations else '')+('  Value values[]={'+', '.join(values)+'}; Project *p=newProject(values,'+str(len(values))+');' if values else '  Project *p=newProject(NULL,0);')+'\n'+'\n'.join(cleanup)+'\n'+('  if(!p) return NULL;\n' if startup else '')+'\n'.join(startup)+'\n  return p;'
@@ -321,4 +327,9 @@ static bool _sliceResolveValue(uint64_t project,uint64_t handle,Value *out) { if
     if guard_lifecycle: realm_body=realm_body.replace('  if(!p) return NULL;\n','  if(!p) return NULL; p->ctx.initialization_state=1;\n',1).replace('  return p;','  p->ctx.initialization_state=0; return p;',1)
     if unsigned_slice: realm_body=realm_body.replace('  if(!p) return NULL;', '  if(!p) return NULL; if(!_sliceRegister(p)) { project_release(p); return NULL; }',1)
     init='\n'+link+'Project *newInitializedProjectWithRealm(Result *failure,bool (*setup)(Project*,void*),void *user) {\n'+realm_body+'\n}\n'+link+'Project *newInitializedProject('+('Result *failure' if startup else 'void')+') { '+('return newInitializedProjectWithRealm(failure,NULL,NULL);' if startup else 'Result ignored={0}; return newInitializedProjectWithRealm(&ignored,NULL,NULL);')+' }\n' 
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None and startup:
+        realm_body=realm_body.replace('  if(!failure) return NULL; memset(failure,0,sizeof *failure);', '  if(!failure) return NULL; memset(failure,0,sizeof *failure); if(!_validate_effects(effectBindings,effectCount)) { failure->error="INVALID_EFFECT_BINDING"; return NULL; }',1)
+        init='\n'+link+'Project *newInitializedProjectWithRealmAndEffects(Result *failure,bool (*setup)(Project*,void*),void *user,const EffectBinding *effectBindings,size_t effectCount) {\n'+realm_body+'\n}\n'+link+'Project *newInitializedProjectWithEffects(Result *failure,const EffectBinding *effectBindings,size_t effectCount) { return newInitializedProjectWithRealmAndEffects(failure,NULL,NULL,effectBindings,effectCount); }\n'
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
