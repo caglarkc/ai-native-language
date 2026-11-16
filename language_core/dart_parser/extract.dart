@@ -141,7 +141,6 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
       if(pattern is! ConstantPattern) reject();
       return [(pattern as ConstantPattern).expression];
     }
-    var hasGuard=false;
     for(final member in stmt.members) {
       if(member.labels.isNotEmpty) reject();
       final tests=<Expression>[];Map<String,Object?>? guard;var wildcard=false;
@@ -154,7 +153,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
         } else { tests.addAll(literals(guarded.pattern)); }
         if(guarded.whenClause!=null) {
           guard=expression(guarded.whenClause!.expression,vars,functions,depth+1);
-          if(guard['type']!='bool') reject();hasGuard=true;
+          if(guard['type']!='bool') reject();
         }
       } else if(member is SwitchDefault) { hasDefault=true; } else { reject(); }
       final body=<Map<String,Object?>>[];for(final part in member.statements) { body.add(statement(part,vars,functions,depth+1)); }
@@ -176,7 +175,7 @@ Map<String,Object?> statement(Statement stmt,Map<Object,String> vars,Map<Object,
       }
     }
     final operation=<String,Object?>{'kind':'switch','cases':cases,'dropNames':[name]};
-    if(tagType=='bool' && !hasDefault && !hasGuard && boolPatterns.length==2) operation['exhaustiveLast']=cases.length-1;
+    if(tagType=='bool' && !hasDefault && boolPatterns.length==2 && cases.last['guard']==null) operation['exhaustiveLast']=cases.length-1;
     return {'kind':'sequence','items':[{'kind':'local','name':name,'type':tagType,'new':true,'value':tag},operation]};
   }
   if(stmt is WhileStatement) return {'kind':'loop','condition':expression(stmt.condition,vars,functions,depth+1),'body':statement(stmt.body,vars,functions,depth+1)};
