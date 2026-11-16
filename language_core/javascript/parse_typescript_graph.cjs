@@ -14,7 +14,7 @@ process.stdin.on('end',()=>{
       const candidates=base.endsWith('.ts')?[base]:[base+'.ts'];
       const found=candidates.filter(p=>files.has(p)); if(found.length!==1) throw Error('unresolved'); return found[0];
     }
-    function typ(node) { if(!node) throw Error('annotation'); if(node.kind===ts.SyntaxKind.NumberKeyword) return 'i32'; if(node.kind===ts.SyntaxKind.BooleanKeyword) return 'bool'; throw Error('annotation'); }
+    function typ(node) { if(!node) throw Error('annotation'); if(node.kind===ts.SyntaxKind.NumberKeyword) return 'i32'; if(node.kind===ts.SyntaxKind.BooleanKeyword) return 'bool'; if(node.kind===ts.SyntaxKind.StringKeyword) return 'text'; if(node.kind===ts.SyntaxKind.AnyKeyword) return 'dynamic'; throw Error('annotation'); }
     const opts={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Node10,strict:true,noEmit:true,noImplicitReturns:true,skipLibCheck:true,allowImportingTsExtensions:true};
     const host=ts.createCompilerHost(opts),get=host.getSourceFile.bind(host),exists=host.fileExists.bind(host),read=host.readFile.bind(host);
     host.fileExists=f=>files.has(f)||exists(f); host.readFile=f=>files.has(f)?files.get(f):read(f);

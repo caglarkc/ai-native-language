@@ -3344,3 +3344,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - R and Rust emit lazy function-object backing for modeled iterator builtins. Rust creates backing under a mutable heap borrow before receiver calls; R stores it on the heap-owned builtin. Only source generation was checked; runtime execution, borrow correctness, descriptors and shared lifetime remain unverified.
 
 - JavaScript AST import signatures now accept non-null UTF-16 text parameters/results and dynamic helper parameters/results; dynamic entry results are also admitted. Dynamic entry inputs explicitly reject pending a host-value ABI. P/Node text echo and dynamic scalar result smokes passed; TypeScript signature extraction, cross-target host ABI and wider behavior remain unverified.
+
+- TypeScript parsers now map explicit `string` to non-null UTF-16 text and `any` to the dynamic profile; dynamic entry inputs still reject. A single-file TypeScript string echo passed in P and Node. Multi-file signatures, other targets and the broader TypeScript language remain unverified or unsupported.

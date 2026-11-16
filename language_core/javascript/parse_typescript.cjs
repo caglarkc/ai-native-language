@@ -12,6 +12,8 @@ process.stdin.on('end', () => {
       if (!node) throw Error('annotation');
       if (node.kind === ts.SyntaxKind.NumberKeyword) return 'i32';
       if (node.kind === ts.SyntaxKind.BooleanKeyword) return 'bool';
+      if (node.kind === ts.SyntaxKind.StringKeyword) return 'text';
+      if (node.kind === ts.SyntaxKind.AnyKeyword) return 'dynamic';
       throw Error('annotation');
     }
     for (const fn of parsed.statements) {

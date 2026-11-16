@@ -1,7 +1,8 @@
-"""TypeScript compiler/Acorn-bound i32 and boolean source importer.
+"""TypeScript compiler/Acorn-bound typed source importer.
 
 The numeric profile is explicitly i32 Number inputs excluding -0; TypeScript's
-full Number range and all TypeScript syntax are not supported.
+full Number range and all TypeScript syntax are not supported. String signatures
+use non-null UTF-16 text; dynamic public inputs remain unsupported.
 """
 import json
 import shutil

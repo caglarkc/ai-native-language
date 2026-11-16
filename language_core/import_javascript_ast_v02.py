@@ -1,7 +1,7 @@
-"""Acorn-bound JavaScript subset importer for explicit i32/boolean profiles.
+"""Acorn-bound JavaScript subset importer for explicit typed profiles.
 
-Inputs are signed i32 Numbers excluding -0 or booleans. JS arithmetic is only
-accepted when ToInt32 is explicit; all unhandled syntax and bindings are rejected.
+Numeric inputs are signed i32 Numbers excluding -0. JS arithmetic is only
+accepted when ToInt32 is explicit; unhandled syntax and bindings are rejected.
 """
 import json
 import re
