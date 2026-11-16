@@ -25,7 +25,7 @@ def emit_rust_project(collection):
             if isinstance(node.get('op'),str): operations.add(node['op'])
             pending.extend(node.values())
         elif isinstance(node,list): pending.extend(node)
-    if operations.intersection({'jsFunctionNew','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsCall'}) and operations.intersection({'try','throw','throwValue','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump','exceptionNew','exceptionMessage','exceptionIs'}): fail('UNSUPPORTED_FEATURE','Rust shared callbacks require distinguishable runtime errors')
+    if operations.intersection({'jsFunctionNew','jsFunctionNewReceiver','jsFunctionNewObject','jsFunctionOwnUpdateAccessor','jsIteratorNewUser','jsIteratorFromObject','jsObjectDefineCallableAccessor','jsObjectDefineCallableIteratorAccessor','jsCall'}) and operations.intersection({'try','throw','throwValue','effectCall','jsIteratorGuard','jsIteratorGuardThrow','cfgJump','exceptionNew','exceptionMessage','exceptionIs'}): fail('UNSUPPORTED_FEATURE','Rust shared callbacks require distinguishable runtime errors')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
