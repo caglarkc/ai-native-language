@@ -8,6 +8,7 @@ from typing import Optional
 from .javascript_intrinsics_v02 import JS_WELL_KNOWN_SYMBOL_NAMES
 import secrets
 import struct
+from collections import deque
 import threading
 import math
 import re
@@ -336,7 +337,7 @@ class Heap:
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
         self._js_symbol_origins={};self._js_symbol_origin_values={}
-        self._js_bigint_limit=4096;self._js_regexp_prototype=None;self._js_math_object=None
+        self._js_bigint_limit=4096;self._js_regexp_prototype=None;self._js_math_object=None;self._js_promise_prototype=None;self._js_promise_jobs=deque();self._js_promise_reaction_count=0
         self._js_private_names=set();self._js_private_slots={};self._js_private_slot_count=0
         self._js_collection_prototypes={};self._js_collection_iterator_prototypes={};self._js_collection_entries=0
         self._js_template_sites={};self._js_template_units=0;self._js_template_segments=0
@@ -600,7 +601,7 @@ class Heap:
         return {'<':lambda:x<y,'<=':lambda:x<=y,'>':lambda:x>y,'>=':lambda:x>=y}[operator]()
 
     def js_intrinsic_callable(self,name):
-        if name not in ('Math.round','Math.sqrt','Math.pow','Math.fround','Math.hypot', 'Math.abs','Math.floor','Math.ceil','Math.trunc','Math.sign','Math.min','Math.max','Math.imul','Math.clz32', 'RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        if name not in ('Promise','Promise.resolve','Promise.reject', 'Math.round','Math.sqrt','Math.pow','Math.fround','Math.hypot', 'Math.abs','Math.floor','Math.ceil','Math.trunc','Math.sign','Math.min','Math.max','Math.imul','Math.clz32', 'RegExp', 'BigInt', 'BigInt.asIntN', 'BigInt.asUintN', 'parseInt', 'parseFloat', 'Number.parseInt', 'Number.parseFloat', 'Number', 'Boolean', 'Number.isFinite', 'Number.isNaN', 'Number.isInteger', 'Number.isSafeInteger', 'Map', 'Map.groupBy', 'Set', 'JSON.parse', 'JSON.stringify', 'String', 'String.fromCharCode', 'String.fromCodePoint', 'String.raw', 'Array', 'Array.isArray', 'Array.from', 'Array.of', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Object', 'Object.getOwnPropertyDescriptor', 'Object.hasOwn', 'Object.getPrototypeOf', 'Object.isExtensible', 'Object.preventExtensions', 'Object.is', 'Object.setPrototypeOf', 'Object.create', 'Object.defineProperties', 'Object.assign', 'Object.keys', 'Object.values', 'Object.entries', 'Object.getOwnPropertyNames', 'Object.getOwnPropertySymbols', 'Object.getOwnPropertyDescriptors', 'Object.freeze', 'Object.seal', 'Object.isFrozen', 'Object.isSealed', 'Object.fromEntries', 'Object.groupBy', 'Symbol', 'Symbol.for', 'Symbol.keyFor', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
         key='global.'+(name[7:] if name in ('Number.parseInt','Number.parseFloat') else name)
         value=self._js_builtin_functions.get(key)
         if value is None:
@@ -834,7 +835,7 @@ class Heap:
         function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
         info=self._js_user_functions[function.value.object_id]
         info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
-        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        info['constructible']=raw.name in ('global.Object','global.Date','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Promise','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
         backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
         self.js_object_set_prototype(backing,parent)
         self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
@@ -910,6 +911,8 @@ class Heap:
             metadata['global.BigInt.asIntN']=('asIntN',2);metadata['global.BigInt.asUintN']=('asUintN',2);metadata['BigInt#valueOf']=('valueOf',0);metadata['BigInt#toString']=('toString',1)
             metadata.update({'RegExp.prototype.symbol.'+name:('[Symbol.'+name+']',2 if name in ('replace','split') else 1) for name in ('match','search','replace','split')})
             metadata.update({'global.Math.'+method:(method,2 if method in ('atan2','hypot','imul','min','max','pow') else 0 if method=='random' else 1) for method in self._JS_MATH_METHODS})
+            metadata.update({'global.Promise.'+name:(name,0 if name=='withResolvers' else 1) for name in ('all','allSettled','any','race','withResolvers','try')})
+            metadata.update({'global.Promise.resolve':('resolve',1),'global.Promise.reject':('reject',1),'Promise.prototype.then':('then',2),'Promise.prototype.catch':('catch',1),'Promise.prototype.finally':('finally',1),'Promise.species':('get [Symbol.species]',0)})
             metadata['RegExp.species']=('get [Symbol.species]',0);metadata.update({'RegExp.prototype.'+method:(method,1 if method in ('exec','test') else 0) for method in ('exec','test','toString')});metadata.update({'RegExp.prototype.get.'+key:('get '+key,0) for key in ('source','flags','global','sticky','hasIndices','ignoreCase','multiline','dotAll','unicode','unicodeSets')})
             for category in ('String','Number','Boolean'):
                 metadata[category+'#valueOf']=('valueOf',0);metadata[category+'#toString']=('toString',1 if category=='Number' else 0)
@@ -934,7 +937,9 @@ class Heap:
             metadata['global.Object.assign']=('assign',2)
             metadata['global.Object.groupBy']=('groupBy',2)
             metadata.update({'global.Object.'+method:(method,1) for method in ('keys','values','entries','getOwnPropertyNames','getOwnPropertySymbols','getOwnPropertyDescriptors','freeze','seal','isFrozen','isSealed','fromEntries')})
-            if raw.name=='global.RegExp':
+            if raw.name=='global.Promise':
+                self.js_promise_constructor();backing=self._js_function_backings.get(raw)
+            elif raw.name=='global.RegExp':
                 self.js_regexp_constructor();backing=self._js_function_backings.get(raw)
             elif raw.name=='global.BigInt':
                 self.js_bigint_constructor();backing=self._js_function_backings.get(raw)
@@ -1133,6 +1138,10 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='global.Promise': raise VMThrow('javascript.TypeError')
+        if name=='Promise.species': return receiver
+        if name in ('global.Promise.resolve','global.Promise.reject'): return self.js_promise_static(name.rsplit('.',1)[1],receiver,args)
+        if name.startswith('Promise.prototype.'): return self.js_promise_method(name.rsplit('.',1)[1],receiver,args)
         if name.startswith('global.Math.'): return self.js_math_call(name[12:],args)
         if name=='global.RegExp': return self.js_regexp_construct(args,function)
         if name=='RegExp.species': return receiver
@@ -2472,7 +2481,7 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
-            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
+            if target.name in ('global.Date','global.Object','global.Array','global.String','global.Number','global.Boolean','global.RegExp','global.Promise','global.Map','global.Set','global.Error','global.TypeError','global.RangeError','global.ReferenceError','global.SyntaxError','global.URIError','global.EvalError','global.AggregateError'): return
             raise VMThrow('javascript.TypeError')
         if not self._js_user_functions[target.object_id].get('constructible',False): raise VMThrow('javascript.TypeError')
     def _js_constructor_prototype(self,new_target,default):
@@ -2487,6 +2496,7 @@ class Heap:
         self._js_require_constructor(new_target)
         kind,target=self._js_value(function)
         if isinstance(target,JSBuiltinPlaceholder):
+            if target.name=='global.Promise': return self.js_promise_construct(args,new_target)
             if target.name=='global.RegExp': return self.js_regexp_construct(args,new_target)
             if target.name in ('global.Number','global.Boolean'): return self.js_scalar_construct(target.name[7:],args,new_target)
             if target.name in ('global.Map','global.Set'): return self.js_collection_construct(target.name[7:],args,new_target)
@@ -3415,6 +3425,129 @@ class Heap:
         self.js_object_define_data(root,Text(()),value)
         if not write(root,DynamicValue(Type('text'),Text(())),0): return undefined
         return DynamicValue(Type('text'),Text(tuple(result)))
+
+    def js_promise_prototype(self):
+        if self._js_promise_prototype is not None: return self._js_promise_prototype
+        ref=self.js_object_new();self._js_promise_prototype=ref
+        self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        for name in ('then','catch','finally'):
+            builtin=JSBuiltinPlaceholder('Promise.prototype.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_define_data_descriptor(ref,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        self.js_object_define_data_descriptor(ref,Text.from_string('constructor'),self.js_intrinsic_callable('Promise'),True,False,True)
+        self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toStringTag'),DynamicValue(Type('text'),Text.from_string('Promise')),True,False,False,True)
+        return ref
+
+    def js_promise_constructor(self):
+        function=self.js_intrinsic_callable('Promise');raw=function.value
+        if raw in self._js_function_backings: return function
+        prototype=self.js_promise_prototype();backing=self.js_object_new()
+        self._js_function_backings[raw]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,self.js_function_default_prototype())
+        for key,value,writable,configurable in (('length',DynamicValue(Type('i32'),1),False,True),('name',DynamicValue(Type('text'),Text.from_string('Promise')),False,True),('prototype',DynamicValue(Type('jsobject'),prototype),False,False)):
+            self.js_object_define_data_descriptor(backing,Text.from_string(key),value,writable,False,configurable)
+        for name in ('all','allSettled','any','race','resolve','reject','withResolvers','try'):
+            builtin=JSBuiltinPlaceholder('global.Promise.'+name,self._heap_id);self._js_builtin_functions[builtin.name]=builtin
+            self.js_object_define_data_descriptor(backing,Text.from_string(name),DynamicValue(Type('jsfunction'),builtin),True,False,True)
+        getter=JSBuiltinPlaceholder('Promise.species',self._heap_id);self._js_builtin_functions[getter.name]=getter
+        self.js_object_update_accessor_value_descriptor(backing,self.js_symbol_well_known('species'),getter=DynamicValue(Type('jsfunction'),getter),setter=DynamicValue(Type('jsundefined'),None),enumerable=False,configurable=True)
+        return function
+
+    def js_promise_new(self):
+        ref=self.js_object_new();self.js_object_set_prototype(ref,DynamicValue(Type('jsobject'),self.js_promise_prototype()))
+        obj=self._js_object(ref);obj['promise_state']='pending';obj['promise_value']=None;obj['promise_reactions']=[]
+        return DynamicValue(Type('jsobject'),ref)
+
+    def js_promise_settle(self,promise,state,value):
+        obj=self._js_object(promise.value)
+        if obj['promise_state']!='pending': return
+        if state=='fulfilled':
+            kind,raw=self._js_value(value)
+            if kind=='jsobject' and raw==promise.value:
+                state='rejected';value=self.js_error_from_throw('javascript.TypeError')
+            elif kind in ('jsobject','jsfunction'): fail('UNSUPPORTED_FEATURE','JavaScript Promise thenable resolution')
+        obj['promise_state']=state;obj['promise_value']=value
+        for reaction in obj['promise_reactions']: self._js_promise_jobs.append((state,value,reaction))
+        obj['promise_reactions']=[]
+
+    def js_promise_throw_value(self,error):
+        value=error.exception_value or error.type_name
+        if isinstance(value,DynamicValue): return value
+        name=value.type_name if isinstance(value,ExceptionValue) else value
+        if isinstance(name,str) and name.startswith('javascript.'): return self.js_error_from_throw(value)
+        raise error
+
+    def js_promise_construct(self,args,new_target):
+        if not self._js_same_value(new_target,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise subclass')
+        executor=args[0] if args else DynamicValue(Type('jsundefined'),None)
+        if self._js_value(executor)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
+        promise=self.js_promise_new();once=[False];undefined=DynamicValue(Type('jsundefined'),None)
+        def make(state):
+            def callback(this,value):
+                if not once[0]: once[0]=True;self.js_promise_settle(promise,state,value)
+                return undefined
+            return self.js_function_new_object(1,callback,(),'strict','',False)
+        resolve=make('fulfilled');reject=make('rejected')
+        try: self.js_call(executor,undefined,[resolve,reject])
+        except VMThrow as error:
+            thrown=error.exception_value or error.type_name
+            name=thrown.type_name if isinstance(thrown,ExceptionValue) else thrown
+            if not isinstance(thrown,DynamicValue) and not (isinstance(name,str) and name.startswith('javascript.')): raise
+            if not once[0]: once[0]=True;self.js_promise_settle(promise,'rejected',self.js_promise_throw_value(error))
+        return promise
+
+    def js_promise_static(self,method,receiver,args):
+        if not self._js_same_value(receiver,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise custom constructor')
+        value=args[0] if args else DynamicValue(Type('jsundefined'),None);kind,raw=self._js_value(value)
+        if method=='resolve' and kind=='jsobject' and 'promise_state' in self._js_object(raw):
+            ctor=self.js_object_get_property_receiver(raw,DynamicValue(Type('text'),Text.from_string('constructor')),value)
+            if self._js_same_value(ctor,receiver): return value
+            fail('UNSUPPORTED_FEATURE','JavaScript Promise cross constructor')
+        result=self.js_promise_new();self.js_promise_settle(result,'fulfilled' if method=='resolve' else 'rejected',value);return result
+
+    def js_promise_method(self,method,receiver,args):
+        kind,ref=self._js_value(receiver);undefined=DynamicValue(Type('jsundefined'),None)
+        if method=='catch':
+            if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            then=self.js_object_get_property_receiver(self.js_property_base(receiver),DynamicValue(Type('text'),Text.from_string('then')),receiver)
+            return self.js_call(then,receiver,[undefined,args[0] if args else undefined])
+        if kind!='jsobject' or 'promise_state' not in self._js_object(ref):
+            if method=='finally': fail('UNSUPPORTED_FEATURE','JavaScript Promise generic finally')
+            raise VMThrow('javascript.TypeError')
+        if method=='finally' and args and self._js_value(args[0])[0]=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript Promise finally scheduling')
+        constructor=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('constructor')),receiver);ck,_=self._js_value(constructor)
+        if ck!='jsundefined':
+            if ck not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+            species=self.js_object_get_property_receiver(self.js_property_base(constructor),self.js_symbol_well_known('species'),constructor)
+            if self._js_value(species)[0] not in ('jsnull','jsundefined') and not self._js_same_value(species,self.js_intrinsic_callable('Promise')): fail('UNSUPPORTED_FEATURE','JavaScript Promise species')
+        if method=='finally':
+            then=self.js_object_get_property_receiver(ref,DynamicValue(Type('text'),Text.from_string('then')),receiver)
+            expected=DynamicValue(Type('jsfunction'),self._js_builtin_functions['Promise.prototype.then'])
+            if not self._js_same_value(then,expected): fail('UNSUPPORTED_FEATURE','JavaScript Promise finally overridden then')
+        target=self.js_promise_new()
+        if self._js_promise_reaction_count>=1000000: fail('RESOURCE_LIMIT','JavaScript Promise reactions')
+        self._js_promise_reaction_count+=1
+        if method=='finally': reaction=('finally',args[0] if args else undefined,undefined,target)
+        else: reaction=('then',args[0] if args else undefined,args[1] if len(args)>1 else undefined,target)
+        obj=self._js_object(ref)
+        if obj['promise_state']=='pending': obj['promise_reactions'].append(reaction)
+        else: self._js_promise_jobs.append((obj['promise_state'],obj['promise_value'],reaction))
+        return target
+
+    def js_promise_drain(self,limit):
+        if type(limit) is not int or not 0<=limit<=1000000: fail('INVALID_PROGRAM','JavaScript Promise drain limit')
+        count=0;undefined=DynamicValue(Type('jsundefined'),None)
+        while count<limit and self._js_promise_jobs:
+            state,value,reaction=self._js_promise_jobs.popleft();count+=1;self._js_promise_reaction_count-=1
+            mode,fulfilled,rejected,target=reaction;handler=fulfilled if state=='fulfilled' or mode=='finally' else rejected
+            if self._js_value(handler)[0]!='jsfunction': self.js_promise_settle(target,state,value);continue
+            try:
+                result=self.js_call(handler,undefined,[] if mode=='finally' else [value])
+                if mode=='finally':
+                    if self._js_value(result)[0] in ('jsobject','jsfunction'): fail('UNSUPPORTED_FEATURE','JavaScript Promise finally thenable')
+                    self.js_promise_settle(target,state,value)
+                else: self.js_promise_settle(target,'fulfilled',result)
+            except VMThrow as error: self.js_promise_settle(target,'rejected',self.js_promise_throw_value(error))
+        return count
 
     _JS_MATH_METHODS=('abs','acos','acosh','asin','asinh','atan','atanh','atan2','ceil','cbrt','expm1','clz32','cos','cosh','exp','floor','fround','hypot','imul','log','log1p','log2','log10','max','min','pow','random','round','sign','sin','sinh','sqrt','tan','tanh','trunc','f16round')
     _JS_MATH_CONSTANTS=(('E',2.718281828459045),('LN10',2.302585092994046),('LN2',0.6931471805599453),('LOG10E',0.4342944819032518),('LOG2E',1.4426950408889634),('PI',3.141592653589793),('SQRT1_2',0.7071067811865476),('SQRT2',1.4142135623730951))
