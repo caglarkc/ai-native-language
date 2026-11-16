@@ -366,6 +366,8 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
     if effect_manifest is not None: lines.append('  const _effects = _bindEffects('+q(effect_manifest['effects'])+', _effectBindings);')
     for index,item in enumerate(inputs):
         name='_in'+str(index);kind=item['type'].kind
+        if kind=='dynamic':
+            lines.append('  '+name+' = _dynamicInput('+name+', '+('_state && _state._storage' if global_manifest is not None else 'null')+');');continue
         if kind=='address':
             condition='!_state || !_state._storage || '+(name+' !== null && ' if item['type'].nullable else '')+'!_state._storage.heap.addressIs('+name+', '+q(item['type'].element.kind)+')'
             lines.append('  if ('+condition+') throw new TypeError("invalid address handle");');continue
@@ -546,4 +548,7 @@ def emit_javascript(program, *, effect_manifest=None, global_manifest=None):
             if line.startswith('  try { return {result:_execute('): lines[i]=line.replace('),events}; }', '),events:events.slice(eventStart)}; }')
             elif line.startswith('  catch (error) {'): lines[i]=line.replace('},events}; }','},events:events.slice(eventStart)}; }') + ' finally { heap.jsSetSharedDispatch(previousSharedDispatch); }'
         lines[-1]='module.exports = {run, VMThrow, createProjectState};'
+    if any(item['type'].kind=='dynamic' for item in inputs):
+        tags={repr(Type(kind)):kind for kind in ('bool','i32','i64','bigint','f64','text','unicode','bytes','jsnull','jsundefined','jsobject','jsfunction','jssymbol')}
+        lines.insert(1,'function _dynamicInput(value,storage) { const tags='+q(tags)+'; if(!value || typeof value!=="object" || !Object.hasOwn(tags,value.tag)) throw new TypeError("invalid dynamic input"); const kind=tags[value.tag]; let raw=value.value; if(kind==="jsnull" || kind==="jsundefined") { if(raw!==null) throw new TypeError("invalid dynamic input"); } else if(kind==="jsobject" || kind==="jsfunction" || kind==="jssymbol") { if(!storage || !storage.heap) throw new TypeError("JavaScript heap unavailable"); storage.heap.jsValue(value); } else if(kind==="bool") { if(typeof raw!=="boolean") throw new TypeError("invalid dynamic input"); } else if(kind==="i32" || kind==="i64") { const bits=kind==="i32"?32n:64n; if(typeof raw!=="bigint" || raw<-(1n<<(bits-1n)) || raw>=(1n<<(bits-1n))) throw new TypeError("invalid dynamic input"); } else if(kind==="bigint") raw=_big(raw); else if(kind==="f64") raw=_f64Value(raw); else { const max=kind==="bytes"?255:kind==="text"?65535:1114111; if(!Array.isArray(raw) || raw.length>1000000 || Array.from(raw).some(x=>!Number.isInteger(x)||x<0||x>max)) throw new TypeError("invalid dynamic input"); raw=Object.freeze([...raw]); } return _dynamic(value.tag,raw); }')
     return '\n'.join(lines)+'\n'

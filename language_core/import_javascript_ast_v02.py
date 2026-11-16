@@ -53,7 +53,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if not isinstance(value,dict) or set(value)!={'params','returns'} or not isinstance(value['params'],list) or len(value['params'])>64 or any(x not in ('i32','bool','text','dynamic') for x in value['params']) or value['returns'] not in ('i32','bool','text','dynamic'): fail('INVALID_FORMAT','JavaScript signature')
         return value['params'],value['returns']
     entry_sig=sig({'params':signature['params'],'returns':signature['returns']})
-    if 'dynamic' in entry_sig[0]: fail('UNSUPPORTED_FEATURE','JavaScript dynamic entry input requires a host value ABI')
     helpers=signature.get('helpers',{})
     if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','JavaScript helper signatures')
     nodes=tree.get('body')
@@ -1398,4 +1397,5 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         symbol_metadata.update({name:info[0] for name,info in signatures.items()})
     entry_id,entry_kinds,entry_return=signatures[entry_name]
     input_nodes=[{'op':'input','id':ident(),'type':descriptor(t)} for t in entry_kinds];out=ident()
-    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})
+    input_checks=[{'op':'jsTruthy','id':ident(),'value':item['id']} for item in input_nodes if item['type']['kind']=='dynamic']
+    return validate({'programId':program_id,'revision':revision,'entryName':entry_name,'classes':[{'id':cid,'fields':[{'name':name,'type':descriptor(t)} for name,t in sorted(fields.items())]} for cid,fields in sorted(object_fields.items())],'instructions':definitions+input_nodes+input_checks+[{'op':'call','id':out,'callee':entry_id,'args':[x['id'] for x in input_nodes]},{'op':'return','value':out}]})

@@ -3350,3 +3350,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - A two-module TypeScript string-signature example imported and returned its UTF-16 text in P. Multi-entry host ABI, other targets and broader TypeScript project behavior remain unverified.
 
 - Dynamic helper arguments are boxed at JavaScript calls, and script function adapters preserve dynamic results and non-null text types. A TypeScript any-helper example passed in P/Node; script-collection dynamic-helper and text-echo examples passed on the P shared project. Other target project adapters and broader dynamic ABI remain unverified.
+
+- P now validates dynamic entry inputs against the active heap; JavaScript/TypeScript import inserts a JS-value check, and Python/JavaScript target input adapters accept the supported dynamic ABI. Other target generators explicitly reject dynamic inputs until their host adapters are implemented. P/Node/Python scalar echo and P shared-project object identity smokes passed; P rejected a foreign object and Node rejected sparse text. This is not full cross-target dynamic ABI support.

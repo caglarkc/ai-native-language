@@ -67,7 +67,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
             if kind=='input':
                 if depth!=0: fail('INVALID_PROGRAM','nested input')
                 record(op,('op','id','type'));t=op['type']
-                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','dict','ref','array','address'): fail('UNSUPPORTED_FEATURE','input type')
+                if not isinstance(t,Type) or t.kind not in ('bool','i32','i64','text','unicode','bytes','bigint','f64','dict','ref','array','address','dynamic'): fail('UNSUPPORTED_FEATURE','input type')
                 new_id(op['id']);scope[op['id']]=t;input_types.append(t)
             elif kind=='function':
                 if depth!=0 or op['id'] not in functions: fail('INVALID_PROGRAM','nested function')
@@ -656,8 +656,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
     if validate_only: return None
     if arguments is None: arguments=[]
     if not isinstance(arguments,list) or len(arguments)!=len(input_types): fail('INVALID_PROGRAM','input arity')
+    if _shared_state is None:
+        heap=Heap(max_objects=max_objects)
+        for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
+    else: heap=_shared_state.heap
     for t,value in zip(input_types,arguments):
-        if t.kind in ('dict','ref','array','address'):
+        if t.kind=='dynamic':
+            if _shared_state is not None: _shared_state._check_value(t,value)
+            else:
+                heap._check(t,value)
+                if isinstance(value,DynamicValue) and value.type.kind=='bigint': bounded_bigint(value.value,max_bigint_digits)
+            valid=True
+        elif t.kind in ('dict','ref','array','address'):
             if _shared_state is None: fail('UNSUPPORTED_FEATURE','reference input requires shared project')
             _shared_state._check_value(t,value);valid=True
         elif t.kind=='bool': valid=type(value) is bool
@@ -671,10 +681,6 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         else:
             bits=int(t.kind[1:]);valid=type(value) is int and -(1<<(bits-1))<=value<(1<<(bits-1))
         if not valid: fail('INVALID_PROGRAM','input type')
-    if _shared_state is None:
-        heap=Heap(max_objects=max_objects)
-        for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
-    else: heap=_shared_state.heap
     remaining=max_steps; input_index=0
     callback_depth=[0]
     def shared_callback(fid):

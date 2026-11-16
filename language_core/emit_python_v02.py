@@ -374,6 +374,8 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
         name='_in'+str(index);kind=item['type'].kind
         if kind in ('dict','ref','array','address'):
             lines.append('    _state._check_value('+repr(item['type'])+', '+name+')');continue
+        if kind=='dynamic':
+            lines.append('    '+('_state._check_value' if global_manifest is not None else '_heap._check')+'('+repr(item['type'])+', '+name+')');continue
         if kind=='f64':
             lines.append('    if type('+name+') is not Float64: raise ValueError("invalid input")');continue
         if kind=='bigint':

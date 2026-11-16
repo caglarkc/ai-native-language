@@ -160,6 +160,11 @@ def run(program, *, max_steps=100000,max_objects=10000,return_heap=False,argumen
     return evaluate(classes,instructions,max_steps=max_steps,max_objects=max_objects,return_heap=return_heap,arguments=arguments,max_bigint_digits=max_bigint_digits)
 
 
+def reject_dynamic_inputs(instructions):
+    if any(op.get('op')=='input' and op['type'].kind=='dynamic' for op in instructions):
+        fail('UNSUPPORTED_FEATURE','dynamic input ABI is not implemented for this target')
+
+
 def reject_byte_strings(program):
     """Fail closed until a target has implemented byte string semantics."""
     stack=[program]

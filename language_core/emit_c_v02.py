@@ -2,6 +2,8 @@
 
 Requires two's-complement exact-width integer types. Exception completion uses explicit control state; the generated ABI is experimental.
 """
+from .schema_v02 import reject_dynamic_inputs
+
 from .cfg_terminal_v02 import cfg_terminates
 from .codec import fail
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_NAMES
@@ -35,6 +37,7 @@ def emit_c(program, *, cpp=False, effect_manifest=None, global_manifest=None, _o
     has_bigint='"bigint"' in json.dumps(program,sort_keys=True) or global_manifest is not None and any(x['type']['kind']=='bigint' for x in global_manifest['globals'])
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','C JavaScript bigint shared-project or effect ABI')
     classes,instructions=materialize(program)
+    reject_dynamic_inputs(instructions)
     encoded_program=json.dumps(program,sort_keys=True)
     if any('\"'+op+'\"' in encoded_program for op in ('jsPrimitiveGet','jsToObject','jsSymbolNew','jsSymbolIterator','jsToPropertyKeyValue','jsObjectGetSymbol','jsObjectHasSymbol','jsObjectHasOwnSymbol','jsObjectDeleteSymbol','jsObjectSetSymbol','jsObjectDefineSymbolData','jsObjectDefineCallableSymbolAccessor','jsObjectGetProperty','jsObjectHasProperty','jsObjectHasOwnProperty','jsObjectDeleteProperty','jsObjectSetProperty','jsObjectDefinePropertyData','jsObjectDefineCallablePropertyAccessor','jsObjectSymbolKeys','jsObjectDefineReceiverAccessor','jsObjectGetReceiver','jsObjectSetReceiver','jsPrimitiveGetReceiver','jsPrimitiveSetReceiver','jsObjectGetPropertyReceiver','jsObjectSetPropertyReceiver','jsObjectDefineReceiverPropertyAccessor','jsObjectDefineDataDescriptor','jsObjectUpdateDataDescriptor','jsObjectUpdateGenericDescriptor','jsObjectUpdateAccessorDescriptor','jsObjectUpdateAccessorValueDescriptor','jsObjectDefineFromDescriptor','jsFunctionNewReceiver','jsSymbolWellKnown','jsPrimitivePrototype','jsGlobalObject','jsIntrinsicCallable','jsFunctionNewObject','jsFunctionOwnGet','jsFunctionOwnHas','jsFunctionOwnDelete','jsFunctionOwnSet','jsFunctionOwnDefineData','jsFunctionOwnUpdateAccessor','jsObjectPropertyIsEnumerable','jsObjectUpdatePropertyDataDescriptor')) and '"try"' in encoded_program: fail('UNSUPPORTED_FEATURE','primitive property runtime errors inside try')
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)

@@ -2,7 +2,7 @@
 
 The numeric profile is explicitly i32 Number inputs excluding -0; TypeScript's
 full Number range and all TypeScript syntax are not supported. String signatures
-use non-null UTF-16 text; dynamic public inputs remain unsupported.
+use non-null UTF-16 text; dynamic public inputs have target-specific ABI limits.
 """
 import json
 import shutil

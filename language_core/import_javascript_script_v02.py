@@ -257,7 +257,9 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             instructions=program['instructions'];inputs=[x for x in instructions if x['op']=='input'];obj=ident();key=ident();callee=ident();receiver=ident();result=ident();unboxed=ident()
             dispatch=[{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':units(name)},{'op':'jsObjectGet','id':callee,'object':obj,'key':key},{'op':'jsUndefined','id':receiver}];args=[]
             for parameter in inputs:
-                value=ident();dispatch.append({'op':'dynamicBox','id':value,'value':parameter['id']});args.append(value)
+                if parameter['type']['kind']=='dynamic': args.append(parameter['id'])
+                else:
+                    value=ident();dispatch.append({'op':'dynamicBox','id':value,'value':parameter['id']});args.append(value)
             dispatch.append({'op':'jsCall','id':result,'function':callee,'receiver':receiver,'args':args})
             if signature['returns']=='dynamic': dispatch.append({'op':'return','value':result})
             else: dispatch.extend([{'op':'dynamicUnbox','id':unboxed,'value':result,'type':{'kind':'text','nullable':False} if signature['returns']=='text' else {'kind':signature['returns']}},{'op':'return','value':unboxed}])
