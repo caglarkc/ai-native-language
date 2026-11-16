@@ -8,8 +8,9 @@ from .region_inventory_v02 import inventory
 from .values_v02 import Type
 
 
-def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False):
+def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggregate=False, _callback_graph=None, _project_dynamic=False, _unsigned_slice_project=False, _sealed_dynamic=False):
     if type(_owned_aggregate) is not bool or _owned_aggregate and global_manifest is None: fail('INVALID_FORMAT','owned aggregate emission')
+    if type(_sealed_dynamic) is not bool or _sealed_dynamic and (not _unsigned_slice_project or not _project_dynamic or global_manifest is None or effect_manifest is not None): fail('INVALID_FORMAT','Lua sealed dynamic options')
     if effect_manifest is not None:
         from .effects_v02 import validate_effect_manifest
         from .codec import canonical, parse
@@ -18,7 +19,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True,allow_unsigned_slice=_unsigned_slice_project,allow_guarded_dynamic=_sealed_dynamic)
         global_manifest=parse(canonical(global_manifest))
         if any((x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') and not (_unsigned_slice_project and x.get('constraint','').startswith('unsigned-slice:'))) or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
@@ -31,6 +32,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
             pending.extend(item.values())
         elif isinstance(item,list): pending.extend(item)
     if has_js and has_bigint and (global_manifest is not None or effect_manifest is not None): fail('UNSUPPORTED_FEATURE','Lua JavaScript bigint shared-project or effect ABI')
+    if _sealed_dynamic and has_js: fail('UNSUPPORTED_FEATURE','Lua sealed dynamic profile excludes JavaScript operations')
     classes,instructions=materialize(program)
     if not _project_dynamic and global_manifest is not None: reject_dynamic_inputs(instructions)
     reject_dict_abi(instructions,allow_object_handles=global_manifest is not None,allow_scalar_handles=global_manifest is not None,allow_dynamic_handles=global_manifest is not None,allow_dynamic_ref=True,allow_ref_handles=global_manifest is not None,allow_address=True)
@@ -473,7 +475,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
            '  function h:allocate(kind,fields) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local o={id=self.sequence,kind=kind,fields=fields}; self.objects[o]=true; self:log({"allocate",o.id,kind}); return o end',
            '  function h:load(o,f) if not o then _throw("java.lang.NullPointerException") end; self:check_owned_alive(o); self:log({"load",o.id,f}); return o.fields[f] end',
            '  function h:store(o,f,v) if not o then _throw("java.lang.NullPointerException") end; self:check_owned_alive(o); if unsigned_headers[o] then error("protected slice header") end; if owned_edges[o] and owned_edges[o][f] and o.fields[f]~=v then error("owned subobject cannot be rebound") end; self:log({"store",o.id,f}); o.fields[f]=v end',
-           '  function h:collection_spec(tag) local specs={'+', '.join('['+text(repr(Type(container,nullable=nullable,element=Type(kind))))+']={'+text(container)+','+text(kind)+','+str(nullable).lower()+'}' for container,kinds in (('array',('bool','i32','i64','f64','dynamic')),('dict',('bool','i32','i64','f64','unicode','dynamic'))) for kind in kinds for nullable in (False,True))+'}; return specs[tag] end',
+           '  function h:collection_spec(tag) local specs={'+', '.join('['+text(repr(Type(container,nullable=nullable,element=Type(kind))))+']={'+text(container)+','+text(kind)+','+str(nullable).lower()+'}' for container,kinds in (('array',('bool','i32','i64','f64','dynamic')+(('bigint',) if _sealed_dynamic else ())),('dict',('bool','i32','i64','f64','unicode','dynamic')+(('bigint',) if _sealed_dynamic else ()))) for kind in kinds for nullable in (False,True))+'}; return specs[tag] end',
            '  function h:check_dynamic_collection(d) if type(d)~="table" then error("invalid dynamic collection") end; local spec=self:collection_spec(d.tag); if not spec then error("invalid dynamic collection tag") end; local v=d.value; if v==nil then if not spec[3] then error("invalid dynamic collection") end; return {tag=d.tag} end; if type(v)~="table" or (spec[1]=="array" and (not self.arrays[v] or v.kind~=spec[2])) or (spec[1]=="dict" and (not self.dictionaries[v] or v.kind~=spec[2])) then error("foreign dynamic collection") end; return {tag=d.tag,value=v} end',
            '  function h:dict_new(kind) if self.sequence>=10000 then error("RESOURCE_LIMIT") end; self.sequence=self.sequence+1; local d={id=self.sequence,kind=kind,values={},present={},keys={},order={},n=0}; self.dictionaries[d]=true; self:log({"dict_new",d.id}); return d end',
            '  function h:dict_length(d) if not d then _throw("java.lang.NullPointerException") end; self:log({"dict_length",d.id}); return d.n end',
@@ -571,7 +573,11 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
         if t.kind=='dynamic' and global_manifest is None:
             lines.append('  '+arg+'=_js_input(_heap,'+arg+')');continue
         if t.kind=='dynamic' and _project_dynamic:
-            lines.append('  if _heap:collection_spec('+arg+'.tag) then '+arg+'=_heap:check_dynamic_collection('+arg+') else _heap:js_kind('+arg+') end');continue
+            if _sealed_dynamic:
+                tests=' or '.join('('+arg+'.tag=='+text(repr(Type('ref',cid)))+' and _heap.objects['+arg+'.value] and '+arg+'.value.kind=='+text(cid)+')' for cid in classes) or 'false'
+                lines.append('  if type('+arg+')~="table" then error("invalid dynamic") elseif _heap:collection_spec('+arg+'.tag) then '+arg+'=_heap:check_dynamic_collection('+arg+') elseif '+tests+' then else _heap:js_kind('+arg+') end')
+            else: lines.append('  if _heap:collection_spec('+arg+'.tag) then '+arg+'=_heap:check_dynamic_collection('+arg+') else _heap:js_kind('+arg+') end')
+            continue
         if t.kind=='ref':
             allowed=[cid for cid in classes if t.nominal in classes.mro[cid]];tests=' and '.join(arg+'.value.kind~='+text(cid) for cid in allowed)
             lines.append(('  if '+arg+'~=nil then ' if t.nullable else '  ')+ 'if type('+arg+')~="table" or '+arg+'.owner~=_heap or not _heap.objects['+arg+'.value] or ('+tests+') then error("invalid object handle") end; '+arg+'='+arg+'.value'+(' end' if t.nullable else ''));continue

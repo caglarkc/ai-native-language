@@ -405,7 +405,7 @@ class SharedProject:
     def globals(self): return copy.deepcopy(self._values)
 
 
-def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False,allow_unsigned_slice=False,allow_primitive_dynamic=False):
+def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_unsigned=False,allow_unsigned_slice=False,allow_primitive_dynamic=False,allow_guarded_dynamic=False):
     """Check every P global operation against an explicit type contract."""
     if not isinstance(manifest,dict) or set(manifest)!={'format','globals'} or manifest['format']!='0.1' or not isinstance(manifest['globals'],list): fail('INVALID_FORMAT','global manifest')
     declared={}
@@ -416,7 +416,7 @@ def validate_global_manifest(program,manifest,*,allow_constraints=False,allow_un
             if not allow_constraints or item['constraint'].startswith('unsigned:') and not allow_unsigned or item['constraint'].startswith('unsigned-slice:') and not allow_unsigned_slice: fail('UNSUPPORTED_FEATURE','target global constraint')
         declared[item['name']]=_type(item['type'])
     _,instructions=materialize(program)
-    if any('constraint' in item for item in manifest['globals']) and any(op.get('op')=='input' and (op['type'].kind in ('jsobject','jsiterator') or op['type'].kind=='dynamic' and not allow_primitive_dynamic) for op in instructions): fail('UNSUPPORTED_FEATURE','constrained project raw dynamic input ABI')
+    if any('constraint' in item for item in manifest['globals']) and any(op.get('op')=='input' and (op['type'].kind in ('jsobject','jsiterator') or op['type'].kind=='dynamic' and not (allow_primitive_dynamic or allow_guarded_dynamic)) for op in instructions): fail('UNSUPPORTED_FEATURE','constrained project raw dynamic input ABI')
     stack=[instructions]
     while stack:
         node=stack.pop()
