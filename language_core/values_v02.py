@@ -982,7 +982,7 @@ class Heap:
         if fresh: self._dict_key_units+=len(k)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
     def js_object_update_data_descriptor(self,ref,key,value,has_value,writable,enumerable,configurable):
-        if not isinstance(key,Text) or type(has_value) is not bool or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
+        if not isinstance(key,Text) or type(has_value) is not bool or not has_value and writable is None or any(x is not None and type(x) is not bool for x in (writable,enumerable,configurable)): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._check(Type('dynamic'),value)
         old=obj['properties'].get(key.units);fresh=old is None
         if isinstance(old,(JSBuiltinPlaceholder,JSProtoAccessor)): fail('UNSUPPORTED_FEATURE','intrinsic descriptor update')

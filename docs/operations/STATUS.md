@@ -2511,3 +2511,5 @@ C/C++ now lower partial text data descriptors and preserve omitted attributes on
 Kotlin, C#, PHP, Lua and R now emit partial text data descriptor updates, preserving omitted attributes. Source generation succeeded for an existing-writable-property example; local compilers/runtimes were unavailable, so parsing and execution remain unverified. Rust partial lowering, Symbol/accessor descriptors and broader tests remain open.
 
 Rust now emits partial text data descriptor updates, preserving omitted attributes. Source generation succeeded for an existing-writable-property example; rustc was unavailable, so compilation, borrow checking and execution remain unverified. Try regions containing this operation explicitly reject. Symbol/accessor descriptors and broader tests remain open.
+
+Partial data descriptor validation now also rejects externally supplied operations with neither value nor writable, preventing a generic descriptor from being interpreted as a data descriptor when updating an accessor. Generic descriptor semantics remain unsupported.

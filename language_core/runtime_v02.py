@@ -356,7 +356,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsObjectGet' else 'bool')
             elif kind=='jsObjectUpdateDataDescriptor':
                 record(op,('op','object','key','value','hasValue','writable','enumerable','configurable'))
-                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic') or type(op['hasValue']) is not bool or any(op[x] is not None and type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
+                if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic') or type(op['hasValue']) is not bool or not op['hasValue'] and op['writable'] is None or any(op[x] is not None and type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript partial data descriptor')
             elif kind=='jsObjectDefineDataDescriptor':
                 record(op,('op','object','key','value','writable','enumerable','configurable'))
                 if resolve(scope,op['object'])!=Type('jsobject') or resolve(scope,op['key'])!=Type('text') or resolve(scope,op['value'])!=Type('dynamic') or any(type(op[x]) is not bool for x in ('writable','enumerable','configurable')): fail('INVALID_PROGRAM','JavaScript data descriptor')
