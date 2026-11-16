@@ -732,6 +732,22 @@ class Heap:
         obj=self._js_object(ref);obj['array_exotic']=False
         try: self.js_object_define_data_descriptor(ref,key,value,writable,enumerable,configurable)
         finally: obj['array_exotic']=True
+    def _js_array_length_number(self,value):
+        kind,raw=self._js_value(value)
+        if kind=='i32': return raw
+        if kind=='f64': return raw.to_float()
+        if kind=='bool': return int(raw)
+        if kind=='jsnull': return 0
+        if kind=='jsundefined': return float('nan')
+        if kind in ('bigint','jssymbol'): raise VMThrow('javascript.TypeError')
+        if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript array length object conversion')
+        text=''.join(chr(x) for x in raw.units).strip('\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+        if not text: return 0
+        if re.fullmatch(r'0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+',text):
+            if len(text[2:].lstrip('0'))>20: return float('inf')
+            return int(text,0)
+        if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
+        return float('nan')
     def js_array_define_data_descriptor(self,ref,key,value,writable,enumerable,configurable):
         """Apply the bounded data-descriptor part of ArrayDefineOwnProperty."""
         obj=self._js_object(ref)
@@ -741,10 +757,7 @@ class Heap:
         old_length=length_value.value if length_value.type.kind=='i32' else int(length_value.value.to_float())
         attrs=obj['data_descriptors'][length_key.units]; index=array_index(key.units)
         if key.units==length_key.units:
-            kind,raw=self._js_value(value)
-            if kind=='i32': number=raw
-            elif kind=='f64': number=raw.to_float()
-            else: fail('UNSUPPORTED_FEATURE','JavaScript array length conversion')
+            number=self._js_array_length_number(value)
             if not math.isfinite(number) or number<0 or number>0xffffffff or int(number)!=number: raise VMThrow('javascript.RangeError')
             new_length=int(number)
             # Normal descriptor validation occurs before any truncation.
