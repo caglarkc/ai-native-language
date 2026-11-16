@@ -4048,3 +4048,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP, Lua and R now generate default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. PHP and Lua output passed syntax parsing; R source generated. None of these runtimes was available, so callback execution, Number formatting and runtime equivalence remain unverified.
 
 - C/C++/AMD64 now generate default-hint `jsToPrimitive` and bounded primitive string conversion for experimental JavaScript addition. Generated C and C++ executed an object-to-text plus integer example; AMD64 assembly generated. One such source now generates for all 17 targets. This does not establish 17-target execution equivalence: non-JavaScript Number formatting remains bounded, Date/exotic conversion and callback order are unverified, and several runtime toolchains are unavailable.
+
+- A focused P smoke for `Symbol.toPrimitive` verified that default-hint conversion passes `"default"` and the original receiver. Inherited accessor ordering, callback lifetimes and target implementations were not checked by this smoke.
