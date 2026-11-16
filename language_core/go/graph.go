@@ -9,6 +9,7 @@ import (
     "go/token"
     "go/types"
     "io"
+    "math"
     "os"
     "strconv"
     "strings"
@@ -60,9 +61,9 @@ func extractGraph() {
                 state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial});continue
             }
             var initial any
-            if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else { initial="0" } } else {
+            if len(spec.Values)==0 { if k=="bool" { initial=false } else if k=="bytes" { initial=[]int{} } else if k=="f64" { initial="0000000000000000" } else { initial="0" } } else {
                 v:=info.Types[spec.Values[0]].Value;if v==nil { reject() }
-                if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else if strings.HasPrefix(k,"u") { n,ok:=constant.Uint64Val(v);if !ok { reject() };initial=fmt.Sprint(n) } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
+                if k=="f64" { n,_:=constant.Float64Val(v);if math.IsInf(n,0) || math.IsNaN(n) { reject() };initial=fmt.Sprintf("%016x",math.Float64bits(n)) } else if k=="bool" { initial=constant.BoolVal(v) } else if k=="bytes" { bs:=[]int{};for _,b:=range []byte(constant.StringVal(v)) { bs=append(bs,int(b)) };initial=bs } else if strings.HasPrefix(k,"u") { n,ok:=constant.Uint64Val(v);if !ok { reject() };initial=fmt.Sprint(n) } else { n,ok:=constant.Int64Val(v);if !ok { reject() };initial=fmt.Sprint(n) }
             }
             if strings.HasPrefix(k,"u") { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":"bigint"},"constraint":"unsigned:"+k,"initial":initial}) } else { state=append(state,map[string]any{"name":name,"type":map[string]any{"kind":k},"initial":initial}) }
         }
