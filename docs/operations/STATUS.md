@@ -4586,3 +4586,5 @@ Dart generated heaps now materialize Date builtin function name and length descr
 Swift source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Generated Swift passed syntax parsing only; type checking, execution and other target metadata remain unverified or incomplete.
 
 Kotlin source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; compilation, execution and other target metadata remain unverified or incomplete.
+
+C# source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; compilation, execution and other target metadata remain unverified or incomplete.
