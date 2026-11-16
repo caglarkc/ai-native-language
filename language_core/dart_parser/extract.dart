@@ -31,18 +31,20 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
       return [value];
     }
     for(var index=0;index<expr.cases.length;index++) {
-      final arm=expr.cases[index],guard=arm.guardedPattern;if(guard.whenClause!=null) reject();
+      final arm=expr.cases[index],guarded=arm.guardedPattern;
       final value=expression(arm.expression,vars,functions,depth+1);if(value['type']!=type) reject();
-      final pattern=guard.pattern,tests=<Map<String,Object?>>[];
+      final pattern=guarded.pattern,tests=<Map<String,Object?>>[];Map<String,Object?>? guard;
+      if(guarded.whenClause!=null) { guard=expression(guarded.whenClause!.expression,vars,functions,depth+1);if(guard['type']!='bool') reject(); }
       if(pattern is WildcardPattern) {
-        if(pattern.type!=null || pattern.keyword!=null || hasDefault || index+1!=expr.cases.length) reject();hasDefault=true;
+        if(pattern.type!=null || pattern.keyword!=null || guard!=null || hasDefault || index+1!=expr.cases.length) reject();hasDefault=true;
       } else {
-        for(final literal in literals(pattern)) {
-          if(literal is BooleanLiteral) boolPatterns.add(literal.value);
+        final values=literals(pattern);if(guard!=null && values.length!=1) reject();
+        for(final literal in values) {
+          if(guard==null && literal is BooleanLiteral) boolPatterns.add(literal.value);
           final test=expression(literal,vars,functions,depth+1);if(test['type']!=selectorType) reject();tests.add(test);
         }
       }
-      cases.add({'tests':tests,'value':value});
+      cases.add({'tests':tests,'value':value,if(guard!=null) 'guard':guard});
     }
     if(!hasDefault && !(selectorType=='bool' && boolPatterns.length==2)) reject();
     return {'kind':'matchExpr','type':type,'selector':selector,'cases':cases,'exhaustiveBool':!hasDefault};
