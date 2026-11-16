@@ -1932,23 +1932,33 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if arm['type']!='match_arm' or any(part.get('field') not in ('pattern','value') for part in arm['children']): fail('UNSUPPORTED_FEATURE','Rust match arm')
                     pattern=field(arm,'pattern');value=field(arm,'value')
                     if pattern['type']!='match_pattern' or value['type']!='block': fail('UNSUPPORTED_FEATURE','Rust match form')
-                    if any(part.get('field')=='condition' for part in pattern['children']): fail('UNSUPPORTED_FEATURE','Rust match guard')
-                    entries=children(pattern)
-                    if not entries and text(pattern)=='_':
-                        if default_seen or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match wildcard order')
-                        default_seen=True;labels=[None]
+                    guards=[part['node'] for part in pattern['children'] if part.get('field')=='condition']
+                    if len(guards)>1: fail('UNSUPPORTED_FEATURE','Rust match guard')
+                    guard=guards[0] if guards else None
+                    entries=[part['node'] for part in pattern['children'] if part.get('field')!='condition']
+                    pattern_head=text(pattern) if guard is None else raw[pattern['start']:guard['start']].decode('utf-8')
+                    if guard is not None:
+                        match=re.fullmatch(r'(.*?)\s+if\s*',pattern_head,re.S)
+                        if match is None: fail('UNSUPPORTED_FEATURE','Rust match guard form')
+                        pattern_head=match.group(1);only_bool=False
+                    if not entries and pattern_head.strip()=='_':
+                        if guard is None:
+                            if default_seen or arm_index+1!=len(arms): fail('UNSUPPORTED_FEATURE','Rust match wildcard order')
+                            default_seen=True;labels=[None]
+                        else: labels=['guardOnly']
                     else:
-                        if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match guard')
+                        if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
-                        if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
+                        if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels) or guard is not None and len(labels)!=1: fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
-                        if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
+                        if not re.fullmatch(pattern_text,pattern_head): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
                         for label in labels:
-                            if label['type']=='boolean_literal' and text(label) in ('true','false'): bool_patterns.add(text(label))
+                            if guard is None and label['type']=='boolean_literal' and text(label) in ('true','false'): bool_patterns.add(text(label))
                             else: only_bool=False
                     wrapped={'kind':'sequence','items':[convert(value,depth+1,True),{'kind':'switchExit'}]}
                     for index,label in enumerate(labels):
-                        cases.append({'condition':None if label is None else {'synthetic':'rustMatchEq','name':name,'case':label},'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}})
+                        condition=None if label is None else {'synthetic':'rustGuardOnly','guard':guard} if label=='guardOnly' else {'synthetic':'rustMatchEq','name':name,'case':label,'guard':guard}
+                        cases.append({'condition':condition,'body':wrapped if index+1==len(labels) else {'kind':'sequence','items':[]}})
                 exhaustive=not default_seen and only_bool and bool_patterns=={'true','false'}
                 if not default_seen and not exhaustive: fail('UNSUPPORTED_FEATURE','Rust match exhaustiveness')
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
@@ -2094,10 +2104,19 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             refresh_mutable(local);wrapper={'type':'block','children':[{'field':None,'node':item['source']}]}
             return rust_block(wrapper,local,mutable,returns,depth)
         def condition(node,region,local):
+            if node.get('synthetic')=='rustGuardOnly':
+                refresh_mutable(local);value,t=expression(node['guard'],region,local)
+                if t!='bool': fail('UNSUPPORTED_FEATURE','Rust match guard type')
+                return value,'bool'
             if node.get('synthetic')=='rustMatchEq':
                 refresh_mutable(local);left,t=local[node['name']];right,rt=expression(node['case'],region,local)
                 if t!=rt: fail('UNSUPPORTED_FEATURE','Rust match case type')
-                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right});return value,'bool'
+                value=ident();region.append({'op':'eq','id':value,'left':left,'right':right})
+                if node.get('guard') is not None:
+                    guarded=[];guard,gt=expression(node['guard'],guarded,local)
+                    if gt!='bool': fail('UNSUPPORTED_FEATURE','Rust match guard type')
+                    entry=ident();yes=ident();no=ident();false=ident();result=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':value,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':guarded,'term':{'kind':'yield','value':guard}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});value=result
+                return value,'bool'
             if node.get('synthetic')=='rustTrue':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':True});return value,'bool'
             if node.get('synthetic')=='rustArrayForCondition':
