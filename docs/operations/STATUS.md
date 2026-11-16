@@ -3348,3 +3348,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - TypeScript parsers now map explicit `string` to non-null UTF-16 text and `any` to the dynamic profile; dynamic entry inputs still reject. A single-file TypeScript string echo passed in P and Node. Multi-file signatures, other targets and the broader TypeScript language remain unverified or unsupported.
 
 - A two-module TypeScript string-signature example imported and returned its UTF-16 text in P. Multi-entry host ABI, other targets and broader TypeScript project behavior remain unverified.
+
+- Dynamic helper arguments are boxed at JavaScript calls, and script function adapters preserve dynamic results and non-null text types. A TypeScript any-helper example passed in P/Node; script-collection dynamic-helper and text-echo examples passed on the P shared project. Other target project adapters and broader dynamic ABI remain unverified.

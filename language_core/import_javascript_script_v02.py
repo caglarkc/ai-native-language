@@ -230,8 +230,13 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             signature=signatures[name];wrapper=ident();receiver_param=ident();params=[{'id':receiver_param,'type':{'kind':'dynamic'}}];operations=[];args=[]
             for kind in signature['params']:
                 param=ident();value=ident();params.append({'id':param,'type':{'kind':'dynamic'}})
-                operations.append({'op':'dynamicUnbox','id':value,'value':param,'type':{'kind':kind}});args.append(value)
-            result=ident();boxed=ident();operations.extend([{'op':'call','id':result,'callee':function_symbols[name],'args':args},{'op':'dynamicBox','id':boxed,'value':result},{'op':'return','value':boxed}])
+                if kind=='dynamic': args.append(param)
+                else:
+                    operations.append({'op':'dynamicUnbox','id':value,'value':param,'type':{'kind':'text','nullable':False} if kind=='text' else {'kind':kind}});args.append(value)
+            result=ident();operations.append({'op':'call','id':result,'callee':function_symbols[name],'args':args})
+            if signature['returns']=='dynamic': operations.append({'op':'return','value':result})
+            else:
+                boxed=ident();operations.extend([{'op':'dynamicBox','id':boxed,'value':result},{'op':'return','value':boxed}])
             wrappers.append({'op':'function','id':wrapper,'params':params,'returns':{'kind':'dynamic'},'body':operations})
             key=ident();value=ident();source_fn=function_nodes[name];source_body=source_fn['body']['body'];fn_strict=strict or bool(source_body and source_body[0].get('directive')=='use strict')
             create={'op':'jsFunctionNewObject' if function_properties else 'jsFunctionNewReceiver','id':value,'callee':wrapper,'arity':len(signature['params']),'captures':[],'thisMode':'strict' if fn_strict else 'sloppy'}
@@ -253,7 +258,10 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             dispatch=[{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':units(name)},{'op':'jsObjectGet','id':callee,'object':obj,'key':key},{'op':'jsUndefined','id':receiver}];args=[]
             for parameter in inputs:
                 value=ident();dispatch.append({'op':'dynamicBox','id':value,'value':parameter['id']});args.append(value)
-            dispatch.extend([{'op':'jsCall','id':result,'function':callee,'receiver':receiver,'args':args},{'op':'dynamicUnbox','id':unboxed,'value':result,'type':{'kind':signature['returns']}},{'op':'return','value':unboxed}]);program['instructions']=instructions[:-2]+dispatch;validate(program)
+            dispatch.append({'op':'jsCall','id':result,'function':callee,'receiver':receiver,'args':args})
+            if signature['returns']=='dynamic': dispatch.append({'op':'return','value':result})
+            else: dispatch.extend([{'op':'dynamicUnbox','id':unboxed,'value':result,'type':{'kind':'text','nullable':False} if signature['returns']=='text' else {'kind':signature['returns']}},{'op':'return','value':unboxed}])
+            program['instructions']=instructions[:-2]+dispatch;validate(program)
         exports.append({'name':name,'sourceManifestHash':source_hash,'program':program})
     collection={'format':'0.1','revision':secrets.token_hex(16),'modules':[{'name':'script','exports':sorted(exports,key=lambda x:x['name']),'dependencies':[],'effects':[]}],'state':{'format':'0.1','globals':sorted([item for name in lexical for item in ({'name':'script::lexical::'+name,'type':{'kind':'dynamic'},'initial':{'kind':'jsundefined'}},{'name':'script::lexical-init::'+name,'type':{'kind':'bool'},'initial':False})],key=lambda x:x['name'])}}
     if initializers: collection['initializers']=initializers

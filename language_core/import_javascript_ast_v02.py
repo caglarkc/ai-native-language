@@ -932,12 +932,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 function,_=expression(node['callee'],region,scope,depth+1)
                 receiver=ident();region.append({'op':'jsUndefined','id':receiver})
                 args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
-                if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','JavaScript call signature')
+                if len(args)!=len(expected) or any(want!='dynamic' and t!=want for (_,t),want in zip(args,expected)): fail('INVALID_PROGRAM','JavaScript call signature')
                 args=[dynamic_value(value,t,region) for value,t in args]
-                result=ident();out=ident();region.extend([{'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args},{'op':'dynamicUnbox','id':out,'value':result,'type':descriptor(callee_returns)}]);return out,callee_returns
+                result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args})
+                if callee_returns=='dynamic': return result,'dynamic'
+                out=ident();region.append({'op':'dynamicUnbox','id':out,'value':result,'type':descriptor(callee_returns)});return out,callee_returns
             args=[expression(arg,region,scope,depth+1) for arg in node['arguments']]
-            if [t for _,t in args]!=expected: fail('INVALID_PROGRAM','JavaScript call signature')
-            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,callee_returns
+            if len(args)!=len(expected) or any(want!='dynamic' and t!=want for (_,t),want in zip(args,expected)): fail('INVALID_PROGRAM','JavaScript call signature')
+            values=[dynamic_value(value,t,region) if want=='dynamic' else value for (value,t),want in zip(args,expected)]
+            out=ident();region.append({'op':'call','id':out,'callee':fid,'args':values});return out,callee_returns
         fail('UNSUPPORTED_FEATURE','JavaScript expression')
     definitions=[]
     for fn in nodes:
