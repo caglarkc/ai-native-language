@@ -4232,3 +4232,5 @@ C# now generates the experimental dynamic Date setter bootstrap and dispatch. Ge
 Swift now generates the experimental dynamic Date setter bootstrap and call dispatch. Generated source passed Swift syntax parsing; the absent BigInt module prevents full typechecking or execution, so callback and shared-context behavior remain unverified.
 
 PHP now generates the experimental dynamic Date setter bootstrap and dispatch. Generated source passed tree-sitter syntax parsing; PHP/GMP runtime, callback and shared-context behavior could not be verified locally.
+
+Lua now generates the experimental dynamic Date setter bootstrap and call dispatch, requiring the existing bint runtime for component setters. Generated source passed tree-sitter syntax parsing; Lua runtime, callback execution, bint behavior and the local-variable limit remain unverified.
