@@ -4396,3 +4396,5 @@ C/C++ shared projects now expose a permitted, SHA-256-checked, revocable local-t
 Kotlin shared project source now generates a permission- and SHA-256-checked revocable local-time adapter for multi-argument Date construction. Shared source generation succeeded; compilation, DST behavior and execution remain unverified, and the earlier parser limitations still apply.
 
 C# shared project source now generates a revocable, permission- and SHA-256-checked local-time adapter for multi-argument Date construction. Source generation succeeded; compilation, execution and DST behavior remain unverified because the C# environment is unavailable.
+
+Swift dynamic-realm source now generates a revocable permission- and SHA-256-checked local-time adapter for multi-argument Date construction. Generated source passed syntax parsing; BigInt module absence prevents full type checking or execution, and host DST behavior is unverified.
