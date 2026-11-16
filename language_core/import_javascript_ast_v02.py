@@ -83,6 +83,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     while pending_symbols:
         candidate=pending_symbols.pop()
         if isinstance(candidate,dict):
+            if candidate.get('type')=='Identifier' and candidate.get('name')=='globalThis': has_reflect_receiver=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='Identifier' and candidate['callee'].get('name')=='Symbol': has_arbitrary_symbols=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Reflect' and candidate['callee'].get('property',{}).get('name') in ('get','set'): has_reflect_receiver=True
             if candidate.get('type')=='CallExpression' and candidate.get('callee',{}).get('type')=='MemberExpression' and candidate['callee'].get('object',{}).get('name')=='Object' and candidate['callee'].get('property',{}).get('name')=='defineProperty': has_reflect_receiver=True;has_define_property=True

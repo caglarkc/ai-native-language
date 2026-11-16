@@ -108,7 +108,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
         if isinstance(x,dict):
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='globalThis':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                if not isinstance(name,str) or name not in names: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
+                if not isinstance(name,str) or name not in names | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script global observation')
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='Identifier' and x.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script global object escape')
             pending.extend(x.values())
@@ -170,7 +170,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                         check_static_call(callee['name']);uses_functions=True
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='globalThis':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                        if not isinstance(key,str) or key not in names: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
+                        if not isinstance(key,str) or key not in names | {'undefined','NaN','Infinity'}: fail('UNSUPPORTED_FEATURE','JavaScript script initializer global observation')
                         pending.extend(value for key,value in item.items() if key!='object');continue
                     if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')
                     pending.extend(item.values())
