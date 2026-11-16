@@ -584,13 +584,21 @@ class Heap:
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
             values=[get_argument_property(str(i)) for i in range(count)]
             return self.js_call(target,receiver,values)
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.getOwnPropertyDescriptor','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.getOwnPropertyDescriptor','global.Reflect.isExtensible','global.Reflect.preventExtensions','global.Reflect.ownKeys'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             function_target=target_kind=='jsfunction'
             if function_target:
                 target_ref=self._js_function_own_backing(target)
             elif target_kind!='jsobject': raise VMThrow('javascript.TypeError')
+            if name=='global.Reflect.ownKeys':
+                result=self.js_array_new();position=0
+                for iterator in (self.js_keys_iterator(target_ref,all_keys=True),self.js_symbol_keys_iterator(target_ref)):
+                    while True:
+                        item=self.js_iterator_next(iterator)
+                        if self.js_iterator_done(iterator): break
+                        self.js_object_define_data(result,Text.from_string(str(position)),item);position+=1
+                return DynamicValue(Type('jsobject'),result)
             if name=='global.Reflect.isExtensible': return DynamicValue(Type('bool'),self._js_object(target_ref)['extensible'])
             if name=='global.Reflect.preventExtensions':
                 self._js_object(target_ref)['extensible']=False
