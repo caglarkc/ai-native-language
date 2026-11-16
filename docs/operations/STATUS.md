@@ -3264,3 +3264,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Modeled String prototype iterator lookup now also permits boxed-string receivers across P and generated targets. A direct P boxed-string iterator smoke and the P/Node primitive spread smoke passed; target-specific boxed-string paths, getter mutation and behavior on unmodeled iterator prototypes remain unverified.
 
 - Ruby array length lowering now performs object-to-number conversion twice and re-reads length afterward; one source example using valueOf returned true. Reentrant mutation, exception combinations and the full descriptor behavior remain unverified.
+
+- Dart array length lowering now performs object-to-number conversion twice and re-reads length afterward; one source example using valueOf returned true. Reentrant mutation, exception combinations and full descriptor behavior remain unverified.
