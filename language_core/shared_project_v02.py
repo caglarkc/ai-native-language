@@ -8,7 +8,7 @@ from .codec import fail
 from .multi_project_v02 import validate_collection
 from .schema_v02 import materialize, _type
 from .runtime_v02 import evaluate
-from .values_v02 import Heap
+from .values_v02 import Heap, Type
 
 def decode_initial_state(state):
     from .values_v02 import UnicodeText, ByteString, Float64
@@ -108,6 +108,41 @@ class SharedProject:
         self.heap._check(t,value)
         if t.kind=='bigint': bounded_bigint(value,self._max_bigint_digits)
         elif t.kind=='dynamic' and isinstance(value,DynamicValue): self._check_value(value.type,value.value)
+    def new_javascript_symbol(self,description=None):
+        """Create an opaque Symbol in this project's heap."""
+        from .values_v02 import DynamicValue, Text
+        if description is None:
+            value=DynamicValue(Type('jsundefined'),None)
+        elif type(description) is str:
+            value=DynamicValue(Type('text'),Text.from_string(description))
+        else: fail('INVALID_INPUT','JavaScript symbol description')
+        return self.heap.js_symbol_new(value)
+    def javascript_iterator_symbol(self):
+        """Return this project's well-known iterator Symbol."""
+        return self.heap.js_symbol_iterator()
+    def _javascript_property_args(self,obj,key):
+        from .values_v02 import DynamicValue, Text
+        if not isinstance(obj,DynamicValue) or obj.type.kind!='jsobject': fail('INVALID_INPUT','JavaScript object handle')
+        self._check_value(Type('dynamic'),obj)
+        if type(key) is str: key=DynamicValue(Type('text'),Text.from_string(key))
+        elif not isinstance(key,DynamicValue) or key.type.kind!='jssymbol': fail('INVALID_INPUT','JavaScript property key')
+        self._check_value(Type('dynamic'),key)
+        return obj.value,key
+    def javascript_get_property(self,obj,key):
+        ref,key=self._javascript_property_args(obj,key)
+        return self.heap.js_object_get_property(ref,key)
+    def javascript_has_property(self,obj,key,*,own=False):
+        if type(own) is not bool: fail('INVALID_INPUT','JavaScript own property flag')
+        ref,key=self._javascript_property_args(obj,key)
+        return self.heap.js_object_has_property(ref,key,own=own)
+    def javascript_set_property(self,obj,key,value,*,define=False):
+        if type(define) is not bool: fail('INVALID_INPUT','JavaScript define property flag')
+        ref,key=self._javascript_property_args(obj,key)
+        self._check_value(Type('dynamic'),value)
+        self.heap.js_object_set_property(ref,key,value,define=define)
+    def javascript_delete_property(self,obj,key):
+        ref,key=self._javascript_property_args(obj,key)
+        return self.heap.js_object_delete_property(ref,key)
     def new_dictionary(self,element,items):
         """Create a typed Unicode-keyed dictionary owned by this project heap."""
         from .values_v02 import UnicodeText
