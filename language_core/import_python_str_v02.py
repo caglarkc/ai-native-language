@@ -916,11 +916,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         def cfg_record(item,depth=0):
             if depth>64: fail('RESOURCE_LIMIT','Python CFG depth')
             if isinstance(item,ast.Try):
-                if item.orelse: fail('UNSUPPORTED_FEATURE','Python CFG try else')
                 def local_writes(items):
                     return {n.id for stmt in items for n in ast.walk(stmt) if isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) and n.id not in global_bindings}
                 body_writes=local_writes(item.body);handler_writes=set().union(*(local_writes(h.body) for h in item.handlers))
-                changed=body_writes|handler_writes|local_writes(item.finalbody);stateful=bool(changed)
+                changed=body_writes|handler_writes|local_writes(item.orelse)|local_writes(item.finalbody);stateful=bool(changed)
                 handlers={};seen=set()
                 for handler in item.handlers:
                     if handler.name is not None or not isinstance(handler.type,ast.Name) or handler.type.id not in exception_names or handler.type.id in seen: fail('UNSUPPORTED_FEATURE','Python CFG exception handler')
@@ -928,7 +927,19 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                     for thrown in sorted(exception_names):
                         key='python.'+thrown
                         if catches(thrown,handler.type.id) and key not in handlers: handlers[key]={'kind':'sequence','items':[cfg_record(x,depth+1) for x in handler.body]}
-                return {'kind':'try','stateful':stateful,'statefulNames':sorted(changed),'body':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'handlers':handlers,'finally':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.finalbody]}}
+                body={'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]}
+                cleanup={'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.finalbody]}
+                prefix=[]
+                if item.orelse:
+                    flag='__p_try_else_'+ident()
+                    if any(isinstance(n,ast.Name) and n.id==flag or isinstance(n,ast.arg) and n.arg==flag for n in ast.walk(fn)) or flag in global_bindings: fail('CONFLICT','Python try else temporary')
+                    def flag_store(value):
+                        return {'kind':'local','source':ast.Assign(targets=[ast.Name(id=flag,ctx=ast.Store())],value=ast.Constant(value=value))}
+                    prefix.append(flag_store(False));body['items'].append(flag_store(True));changed.add(flag);stateful=True
+                    conditional={'kind':'if','condition':ast.Name(id=flag,ctx=ast.Load()),'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]},'else':{'kind':'sequence','items':[]}}
+                    cleanup={'kind':'try','stateful':False,'body':conditional,'handlers':{},'finally':cleanup}
+                operation={'kind':'try','stateful':stateful,'statefulNames':sorted(changed),'body':body,'handlers':handlers,'finally':cleanup}
+                return {'kind':'sequence','items':prefix+[operation]} if prefix else operation
             if isinstance(item,ast.If):
                 return {'kind':'if','condition':item.test,'then':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.body]},'else':{'kind':'sequence','items':[cfg_record(x,depth+1) for x in item.orelse]}}
             if isinstance(item,ast.While):
@@ -994,7 +1005,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         map_names={item.target.id for item in ast.walk(fn) if isinstance(item,ast.AnnAssign) and isinstance(item.target,ast.Name) and isinstance(item.annotation,ast.Subscript) and isinstance(item.annotation.value,ast.Name) and item.annotation.value.id=='dict'}
         map_names.update(arg.arg for arg in fn.args.args if isinstance(arg.annotation,ast.Subscript) and isinstance(arg.annotation.value,ast.Name) and arg.annotation.value.id=='dict')
         supported_ranges=all((isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='range') or isinstance(item.iter,ast.List) or isinstance(item.iter,ast.Constant) and isinstance(item.iter.value,str) or isinstance(item.iter,ast.Name) and item.iter.id in list_names|string_names|map_names or isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Name) and item.iter.func.id=='enumerate' or isinstance(item.iter,ast.Call) and isinstance(item.iter.func,ast.Attribute) and item.iter.func.attr in ('keys','values','items') and isinstance(item.iter.func.value,ast.Name) and item.iter.func.value.id in map_names or item.orelse or any(isinstance(n,(ast.Break,ast.Continue)) for statement in item.body for n in ast.walk(statement)) for item in range_loops)
-        try_needs_cfg=any(isinstance(item,ast.Try) and (any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)) or any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt))) for item in ast.walk(fn))
+        try_needs_cfg=any(isinstance(item,ast.Try) and (bool(item.orelse) or any(isinstance(n,ast.Name) and isinstance(n.ctx,(ast.Store,ast.Del)) for n in ast.walk(item)) or any(isinstance(n,ast.Return) for stmt in item.finalbody for n in ast.walk(stmt))) for item in ast.walk(fn))
         use_cfg=(any(isinstance(item,ast.While) for item in ast.walk(fn)) or bool(range_loops) or try_needs_cfg) and supported_ranges
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
