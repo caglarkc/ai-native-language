@@ -1864,10 +1864,12 @@ class Heap:
         self._address_dead.update(self._owned_graphs.get(base.object_id,{base.object_id}))
     def array_append(self,ref,value):
         element,values=self._array(ref);self._check(element,value)
+        if ref.object_id in self._unsigned_array_ranges: fail('INVALID_INPUT','unsigned slice backing cannot resize')
         if len(values)>=1000000 or self._array_elements>=1000000: fail('RESOURCE_LIMIT','array limit')
         self._log(('array_append',ref.object_id,len(values)));values.append(value);self._array_elements+=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def array_pop(self,ref):
         _,values=self._array(ref)
+        if ref.object_id in self._unsigned_array_ranges: fail('INVALID_INPUT','unsigned slice backing cannot resize')
         if not values: raise VMThrow('java.lang.ArrayIndexOutOfBoundsException')
         self._log(('array_pop',ref.object_id,len(values)-1));values.pop();self._array_elements-=1;self._address_epoch[ref.object_id]=self._address_epoch.get(ref.object_id,0)+1
     def allocate_dict(self,element):
