@@ -12,6 +12,7 @@ from .emit_c_v02 import emit_c
 _PRELUDE = '''
 typedef _Bool bool;
 typedef signed int int32_t;
+typedef unsigned short uint16_t;
 typedef unsigned int uint32_t;
 typedef signed long int64_t;
 typedef unsigned long uint64_t;
@@ -23,6 +24,7 @@ typedef long double max_align_t;
 #define INT32_MIN (-2147483647-1)
 #define INT32_MAX 2147483647
 #define INT64_MIN (-9223372036854775807L-1)
+#define INT64_C(x) x##L
 #define UINT64_C(x) x##UL
 #define UINT64_MAX 18446744073709551615UL
 #define FLT_RADIX __FLT_RADIX__
@@ -64,6 +66,8 @@ extern int __gmpz_tstbit(const __mpz_struct *,unsigned long);
 extern long __gmpz_get_si(const __mpz_struct *);
 extern int __gmpz_cmp(const __mpz_struct *,const __mpz_struct *);
 extern int __gmpz_cmp_si(const __mpz_struct *,long);
+extern int __gmpz_cmp_d(const __mpz_struct *,double);
+extern void __gmpz_neg(__mpz_struct *,const __mpz_struct *);
 extern void __gmpz_add(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
 extern void __gmpz_sub(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
 extern void __gmpz_mul(__mpz_struct *,const __mpz_struct *,const __mpz_struct *);
@@ -86,6 +90,8 @@ extern char *__gmpz_get_str(char *,int,const __mpz_struct *);
 #define mpz_get_si __gmpz_get_si
 #define mpz_cmp __gmpz_cmp
 #define mpz_cmp_si __gmpz_cmp_si
+#define mpz_cmp_d __gmpz_cmp_d
+#define mpz_neg __gmpz_neg
 #define mpz_add __gmpz_add
 #define mpz_sub __gmpz_sub
 #define mpz_mul __gmpz_mul

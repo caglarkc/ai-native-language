@@ -4770,3 +4770,5 @@ R and C/C++/AMD64 generators now include `jsAbstractEqual`, including default To
 A narrow P, generated JavaScript and generated C `jsAbstractEqual` smoke checked 2^53 against adjacent BigInt values: 9007199254740993n differed from 9007199254740992, while the equal 9007199254740992n case matched. Other targets and exceptional IEEE/side-effect paths were not covered.
 
 A focused P and generated-JavaScript timezone-name adapter smoke preserved both a surrogate pair and an unpaired UTF-16 surrogate through Date.toTimeString. Other targets, malformed labels, permissions and callback reentrancy were not covered.
+
+AMD64 freestanding lowering now declares the 16-bit integer, integer-constant and GMP compare/negation symbols needed by recent Date and coercive equality source. A BigInt/Number equality produced AMD64 assembly after these declarations; generated C++ equality source passed syntax checking. Assembly linking/execution and its GMP ABI were not validated.
