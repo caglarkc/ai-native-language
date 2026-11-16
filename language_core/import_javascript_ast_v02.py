@@ -1350,7 +1350,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if item.get('await'): fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
                 if existing:
                     name=declaration['name']
-                    if name not in scope or not mutable.get(name): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
+                    if name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                 else:
                     if declaration.get('type')!='VariableDeclaration' or declaration.get('kind') not in ('let','const') or len(decls)!=1 or decls[0].get('id',{}).get('type')!='Identifier' or decls[0].get('init') is not None: fail('UNSUPPORTED_FEATURE','JavaScript for-of binding')
                     name=decls[0]['id']['name']
@@ -1497,6 +1497,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':value,'array':cell,'index':zero},{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'arrayNew','id':clone,'element':{'kind':storage},'length':length},{'op':'arrayStore','array':clone,'index':zero,'value':value}]);local[name]=(clone,kind)
                     return region
                 if synthetic=='forOfInit':
+                    if item['existing'] and (item['binding'] not in local or not mutable.get(item['binding'])): fail('UNSUPPORTED_FEATURE','JavaScript for-of existing binding')
                     source=item['source'];callee=source.get('callee',{}) if isinstance(source,dict) else {};target=callee.get('object',{});prop=callee.get('property',{})
                     keys_call=source.get('type')=='CallExpression' and not source.get('optional') and callee.get('type')=='MemberExpression' and not callee.get('computed') and not callee.get('optional') and target.get('type')=='Identifier' and target.get('name')=='Object' and prop.get('type')=='Identifier' and prop.get('name')=='keys' and unshadowed_builtin('Object',local)
                     if keys_call:
