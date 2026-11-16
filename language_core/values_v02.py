@@ -304,10 +304,11 @@ class SymbolAgent:
     only through the checked bridge, which resolves the same agent entry into
     the destination heap's local representation.
     """
-    def __init__(self, *, max_registry_units=1000000, max_registry_entries=10000):
-        if type(max_registry_units) is not int or max_registry_units<0 or type(max_registry_entries) is not int or max_registry_entries<0:
+    def __init__(self, *, max_registry_units=1000000, max_registry_entries=10000, max_unique_symbols=10000):
+        if type(max_registry_units) is not int or max_registry_units<0 or type(max_registry_entries) is not int or max_registry_entries<0 or type(max_unique_symbols) is not int or max_unique_symbols<0:
             fail('INVALID_INPUT','symbol agent resource policy')
         self._max_units=max_registry_units;self._max_entries=max_registry_entries
+        self._max_unique=max_unique_symbols;self._unique_count=0
         self._units=0;self._entries={};self._lock=threading.Lock()
     def _intern(self,key,create):
         with self._lock:
@@ -328,6 +329,7 @@ class Heap:
         self._symbol_agent=symbol_agent if symbol_agent is not None else SymbolAgent()
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_registry={}; self._js_symbol_registry_reverse={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
+        self._js_symbol_origins={};self._js_symbol_origin_values={}
         self._js_clock_adapter=None;self._js_timezone_adapter=None;self._js_timezone_to_local_adapter=None;self._js_timezone_name_adapter=None
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
@@ -782,6 +784,35 @@ class Heap:
         key=source._js_symbol_registry_reverse.get(raw)
         if key is None: fail('UNSUPPORTED_FEATURE','unregistered cross-realm symbol')
         return self.js_registered_symbol(key)
+    def js_import_shared_symbol(self,source,symbol):
+        """Resolve a same-agent symbol into a destination-owned handle."""
+        if not isinstance(source,Heap) or source._symbol_agent is not self._symbol_agent:
+            fail('INVALID_INPUT','symbol agent mismatch')
+        kind,raw=source._js_value(symbol)
+        if kind!='jssymbol': fail('INVALID_INPUT','symbol')
+        if source is self: return symbol
+        key=source._js_symbol_registry_reverse.get(raw)
+        if key is not None: return self.js_registered_symbol(key)
+        if source._js_symbol_iterator==raw: return self.js_symbol_iterator()
+        for name,value in source._js_well_known_symbols.items():
+            if value.value==raw: return self.js_symbol_well_known(name)
+        agent=self._symbol_agent
+        with agent._lock:
+            origin=source._js_symbol_origins.get(raw)
+            fresh=origin is None
+            if fresh:
+                if agent._unique_count>=agent._max_unique: fail('RESOURCE_LIMIT','symbol agent unique symbols')
+                origin=object()
+            existing=self._js_symbol_origin_values.get(origin)
+            if existing is not None: return existing
+            description=source._js_symbols[raw.symbol_id]
+            arg=DynamicValue(Type('jsundefined'),None) if description is None else DynamicValue(Type('text'),description)
+            local=self.js_symbol_new(arg)
+            if fresh:
+                agent._unique_count+=1
+                source._js_symbol_origins[raw]=origin;source._js_symbol_origin_values[origin]=symbol
+            self._js_symbol_origins[local.value]=origin;self._js_symbol_origin_values[origin]=local
+            return local
     def js_symbol_new(self,description):
         kind,_=self._js_value(description)
         if kind=='jssymbol': raise VMThrow('javascript.TypeError')

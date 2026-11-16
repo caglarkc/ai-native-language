@@ -244,6 +244,10 @@ class SharedProject:
         """Bridge a registered symbol from another project using the same agent."""
         if not isinstance(source,SharedProject): fail('INVALID_INPUT','source project')
         return self.heap.js_import_registered_symbol(source.heap,symbol)
+    def import_javascript_symbol(self,source,symbol):
+        """Bridge a same-agent registered, well-known, or unique symbol."""
+        if not isinstance(source,SharedProject): fail('INVALID_INPUT','source project')
+        return self.heap.js_import_shared_symbol(source.heap,symbol)
     def javascript_iterator_symbol(self):
         """Return this project's well-known iterator Symbol."""
         return self.heap.js_symbol_iterator()
