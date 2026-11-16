@@ -3246,3 +3246,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Ruby target now lowers the modeled primitive String iterator used by array spread, including paired UTF-16 surrogates and primitive receiver preservation. An A+emoji source example returned true; mutation, iterator prototype completeness and wider behavior remain unverified.
 
 - Dart target now lowers the modeled primitive String iterator used by array spread, including paired UTF-16 surrogates and primitive receiver preservation. An A+emoji source example returned true; mutation, iterator prototype completeness and wider behavior remain unverified.
+
+- Swift target now lowers the modeled primitive String iterator used by array spread, including paired UTF-16 surrogates and primitive receiver preservation. An A+emoji source example compiled and returned true; mutation, iterator prototype completeness and wider behavior remain unverified.
