@@ -17,7 +17,7 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','R shared global type')
     classes,instructions=materialize(program)
@@ -399,7 +399,10 @@ def emit_r(program, *, effect_manifest=None, global_manifest=None, _owned_aggreg
                 lines.append('      if(tag=='+text(repr(Type('bool')))+' && is.logical(value$value) && length(value$value)==1L && !is.na(value$value)) return(list(tag=tag,value=value$value)); if(tag %in% c('+text(repr(Type('i32')))+','+text(repr(Type('i64')))+') && inherits(value$value,"bigz") && length(value$value)==1L) { bits <- if(tag=='+text(repr(Type('i32')))+') 32L else 64L; if(value$value < -(gmp::as.bigz(2)^ (bits-1L)) || value$value >= gmp::as.bigz(2)^ (bits-1L)) stop("invalid global"); return(list(tag=tag,value=value$value)) }; stop("unsupported dynamic global")')
                 lines.append('    }');continue
             elif kind=='f64': condition='!is.raw(value) || length(value)!=8L'
-            elif kind=='bigint': condition='!inherits(value,"bigz") || length(value)!=1L || nchar(as.character(abs(value)),type="bytes")>4096L'
+            elif kind=='bigint':
+                condition='!inherits(value,"bigz") || length(value)!=1L || nchar(as.character(abs(value)),type="bytes")>4096L'
+                unsigned=declaration.get('constraint','')
+                if unsigned.startswith('unsigned:'): condition+=' || value < 0 || value >= gmp::as.bigz('+text(str(1 << int(unsigned[10:])))+')'
             elif kind=='bool': condition='!is.logical(value) || length(value)!=1L || is.na(value)'
             elif kind in ('i32','i64'):
                 bits=32 if kind=='i32' else 64;condition='!inherits(value,"bigz") || length(value)!=1L || value < -(gmp::as.bigz(2)^'+str(bits-1)+'L) || value >= gmp::as.bigz(2)^'+str(bits-1)+'L'

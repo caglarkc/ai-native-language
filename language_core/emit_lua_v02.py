@@ -18,7 +18,7 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') or x['type'].get('nullable',False) for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','Lua shared global type')
     import json
@@ -533,7 +533,9 @@ def emit_lua(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 helper.append('    if tag=='+text(repr(Type('text')))+' then local v=value.value; if type(v)~="table" or #v>1000000 then error("invalid dynamic text") end; local out={}; local count=0; for k,x in pairs(v) do if math.type(k)~="integer" or k<1 or k>#v or math.type(x)~="integer" or x<0 or x>65535 then error("invalid dynamic text") end; out[k]=x; count=count+1 end; if count~=#v then error("invalid dynamic text") end; return {tag=tag,value=out} end')
                 helper.append('    if tag=='+text(repr(Type('bool')))+' and type(value.value)=="boolean" or tag=='+text(repr(Type('i32')))+' and math.type(value.value)=="integer" and value.value>=-2147483648 and value.value<=2147483647 or tag=='+text(repr(Type('i64')))+' and math.type(value.value)=="integer" or tag=='+text(repr(Type('f64')))+' and type(value.value)=="string" and #value.value==8 then return {tag=tag,value=value.value} end; error("unsupported dynamic global")')
             elif kind=='f64': helper.append('    if type(value)~="string" or #value~=8 then error("invalid global") end; return value')
-            elif kind=='bigint': helper.append('    return _big_parse(value)')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');check=' if v<_bint(0) or v>=_bint('+text(str(1 << int(unsigned[10:])))+') then error("unsigned global constraint") end;' if unsigned.startswith('unsigned:') else ''
+                helper.append('    local v=_big_parse(value);'+check+' return v')
             elif kind=='bool': helper.append('    if type(value)~="boolean" then error("invalid global") end; return value')
             elif kind in ('i32','i64'): helper.append('    if math.type(value)~="integer"'+(' or value < -2147483648 or value > 2147483647' if kind=='i32' else '')+' then error("invalid global") end; return value')
             else:

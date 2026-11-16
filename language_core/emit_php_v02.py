@@ -17,7 +17,7 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
     if global_manifest is not None:
         from .shared_project_v02 import validate_global_manifest
         from .codec import canonical, parse
-        validate_global_manifest(program,global_manifest,allow_constraints=True)
+        validate_global_manifest(program,global_manifest,allow_constraints=True,allow_unsigned=True)
         global_manifest=parse(canonical(global_manifest))
         if any(x['type']['kind'] not in ('bool','i32','i64','bigint','f64','bytes','text','unicode','dynamic') for x in global_manifest['globals']): fail('UNSUPPORTED_FEATURE','PHP shared global type')
     classes,instructions=materialize(program)
@@ -500,7 +500,9 @@ def emit_php(program, *, effect_manifest=None, global_manifest=None, _owned_aggr
                 lines.append('    if($tag==='+text(repr(Type('text')))+' && is_array($v) && array_is_list($v) && count($v)<=1000000) { foreach($v as $unit) if(!is_int($unit) || $unit<0 || $unit>65535) throw new InvalidArgumentException("invalid dynamic text"); return new Dynamic($tag,$v); }')
                 lines.append('    throw new InvalidArgumentException("unsupported dynamic global");')
             elif kind=='f64': lines.append('    if(!($value instanceof F64)) throw new InvalidArgumentException("invalid global"); return $value;')
-            elif kind=='bigint': lines.append('    return _big($value);')
+            elif kind=='bigint':
+                unsigned=declaration.get('constraint','');unsigned_check_source=' if(gmp_cmp($v,0)<0 || gmp_cmp($v,gmp_pow(2,'+unsigned[10:]+'))>=0) throw new InvalidArgumentException("unsigned global constraint");' if unsigned.startswith('unsigned:') else ''
+                lines.append('    $v=gmp_init(gmp_strval(_big($value)));'+unsigned_check_source+' return $v;')
             elif kind=='bool': lines.append('    if(!is_bool($value)) throw new InvalidArgumentException("invalid global"); return $value;')
             elif kind in ('i32','i64'):
                 bits=32 if kind=='i32' else 64;lines.append('    if(!($value instanceof GMP) || gmp_cmp($value,gmp_neg(gmp_pow(2,'+str(bits-1)+')))<0 || gmp_cmp($value,gmp_pow(2,'+str(bits-1)+'))>=0) throw new InvalidArgumentException("invalid global"); return $value;')
