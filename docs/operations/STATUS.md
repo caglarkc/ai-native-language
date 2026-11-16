@@ -3632,3 +3632,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart scalar switch expressions now support a Boolean guard on a single literal pattern; the guard is evaluated only after that pattern matches. Basic P checks covered matched true/false guards and an unmatched pattern. Guarded OR/wildcard patterns, general bindings, native target behavior and target parity remain open.
 
 - Restricted Rust statement matches now accept Boolean guards on a single literal or wildcard pattern, evaluating a literal guard only after the pattern matches. Basic P checks covered matching/nonmatching guards and guarded wildcard fallback. OR-pattern guards, value-producing match guards, bindings, ownership and target parity remain open.
+
+- Python scalar match now supports guards on a single literal/singleton or wildcard pattern, with Python truthiness and lazy guard evaluation after a literal match. Basic P checks covered matching/nonmatching and guarded wildcard fallback; generated JavaScript checked one path. Guarded captures/OR patterns, dynamic side effects and other target behavior remain unsupported or unverified.

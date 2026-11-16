@@ -918,25 +918,34 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
             if isinstance(item,ast.Match):
                 name='@python_match_'+ident();cases=[];wildcard=False;bool_patterns=set();only_bool=True;single_capture=None
                 for index,case in enumerate(item.cases):
-                    if case.guard is not None: fail('UNSUPPORTED_FEATURE','Python match guard')
+                    guard=case.guard
+                    if guard is not None: only_bool=False
                     pattern=case.pattern
                     capture=None
                     if isinstance(pattern,ast.MatchAs) and pattern.pattern is None:
-                        if wildcard or index+1!=len(item.cases): fail('UNSUPPORTED_FEATURE','Python match wildcard order')
-                        wildcard=True;patterns=[None];capture=pattern.name
+                        capture=pattern.name
+                        if guard is not None and capture is not None: fail('UNSUPPORTED_FEATURE','Python guarded capture')
+                        if guard is None:
+                            if wildcard or index+1!=len(item.cases): fail('UNSUPPORTED_FEATURE','Python match wildcard order')
+                            wildcard=True;patterns=[None]
+                        else: patterns=['guardOnly']
                         if capture in global_bindings: fail('UNSUPPORTED_FEATURE','Python match global capture')
-                        if capture is not None and len(item.cases)==1: single_capture=capture
-                    else: patterns=pattern.patterns if isinstance(pattern,ast.MatchOr) else [pattern]
+                        if capture is not None and len(item.cases)==1 and guard is None: single_capture=capture
+                    else:
+                        patterns=pattern.patterns if isinstance(pattern,ast.MatchOr) else [pattern]
+                        if guard is not None and len(patterns)!=1: fail('UNSUPPORTED_FEATURE','Python guarded OR pattern')
                     prefix=[] if capture is None else [{'kind':'local','synthetic':'pythonMatchCapture','name':capture,'subject':name}]
                     body={'kind':'sequence','items':prefix+[{'kind':'sequence','items':[cfg_record(x,depth+1) for x in case.body]},{'kind':'switchExit'}]}
                     for position,part in enumerate(patterns):
                         if part is None: condition=None
+                        elif part=='guardOnly': condition={'synthetic':'pythonMatchGuardOnly','guard':guard}
                         elif isinstance(part,ast.MatchSingleton) and type(part.value) is bool:
-                            bool_patterns.add(part.value);condition={'synthetic':'pythonMatchBool','name':name,'value':part.value}
+                            if guard is None: bool_patterns.add(part.value)
+                            condition={'synthetic':'pythonMatchBool','name':name,'value':part.value,'guard':guard}
                         elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int):
-                            only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value}
+                            only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value,'guard':guard}
                         elif isinstance(part,ast.MatchValue) and isinstance(part.value,ast.Constant) and isinstance(part.value.value,str):
-                            only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value}
+                            only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value,'guard':guard}
                         else: fail('UNSUPPORTED_FEATURE','Python match pattern')
                         cases.append({'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}})
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
@@ -1037,6 +1046,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             def cfg_expression(node,region,local):
+                if isinstance(node,dict) and node.get('synthetic')=='pythonMatchGuardOnly':
+                    value,t=expr(node['guard'],region,local);return truthy(value,t,region),'bool'
                 if isinstance(node,dict) and node.get('synthetic') in ('pythonMatchBool','pythonMatchInt','pythonMatchText'):
                     left,t=local[node['name']]
                     if node['synthetic']=='pythonMatchBool':
@@ -1048,7 +1059,11 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         if node['synthetic']=='pythonMatchInt' and t=='bool': left=bool_as_integer(left,rt,region);t=rt
                         if t!=rt:
                             result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':False});return result,'bool'
-                    result=ident();region.append({'op':'unicodeEquals' if node['synthetic']=='pythonMatchText' else 'eq','id':result,'left':left,'right':right});return result,'bool'
+                    result=ident();region.append({'op':'unicodeEquals' if node['synthetic']=='pythonMatchText' else 'eq','id':result,'left':left,'right':right})
+                    if node.get('guard') is not None:
+                        guarded=[];guard,gt=expr(node['guard'],guarded,local);guard=truthy(guard,gt,guarded)
+                        entry=ident();yes=ident();no=ident();false=ident();merged=ident();blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':result,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':guarded,'term':{'kind':'yield','value':guard}},{'id':no,'params':[],'body':[{'op':'const','id':false,'type':{'kind':'bool'},'value':False}],'term':{'kind':'yield','value':false}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':merged,'type':{'kind':'bool'},'entry':entry,'args':[],'blocks':blocks});result=merged
+                    return result,'bool'
                 if isinstance(node,dict) and node.get('synthetic')=='listCondition':
                     obj,kind=local[node['list']];index,index_kind=local[node['counter']]
                     if not (kind.startswith(('list:','map:')) or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
