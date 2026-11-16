@@ -96,5 +96,5 @@ def emit_ruby_project(collection):
         startup.append('    result='+klass+'.new.run(project_state:state); raise VMThrow.new(result[:value]) unless result[:kind]=="return"')
     private='\n'.join(name+'.send(:private,:create_project_state)' for name in names.values()) if startup else ''
     create=first+'.new.send(:create_project_state, {'+', '.join(values)+'})' if startup else first+'.new.create_project_state({'+', '.join(values)+'})'
-    factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project\n    state='+create+'\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
+    factory='\n'+private+'\nmodule ProjectFactory\n'+'\n'.join(api)+'\n  def self.new_initialized_project(&realm_setup)\n    state='+create+'\n    realm_setup.call(state) if realm_setup\n'+'\n'.join(startup)+'\n    state\n  end\nend\n'
     return {'source':shared_header+'\n'.join(parts)+factory,'public':names,'status':'unverified'}

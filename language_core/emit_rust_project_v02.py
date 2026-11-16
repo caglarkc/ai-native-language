@@ -142,5 +142,5 @@ def emit_rust_project(collection):
         startup.append('  '+call+'(&p).result?;')
     if startup: prefix=prefix.replace('pub fn new_project(', 'fn new_project(',1)
     error_type='PError' if startup and 'pub enum PError' in prefix else 'String'
-    init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?;\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
+    init='\npub fn new_initialized_project()->Result<Project,'+error_type+'> { new_initialized_project_with_realm(None) }\npub fn new_initialized_project_with_realm(setup:Option<&dyn Fn(&Project)->Result<(),String>>)->Result<Project,'+error_type+'> { let mut initial=std::collections::HashMap::new();\n'+'\n'.join(values)+'\n  let p=new_project(initial)?; if let Some(f)=setup { f(&p)?; }\n'+'\n'.join(startup)+'\n  Ok(p)\n}\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}

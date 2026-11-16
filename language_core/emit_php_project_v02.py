@@ -106,5 +106,5 @@ def emit_php_project(collection):
         startup.append('  $r='+call+'($p); if($r["kind"]!=="return") throw new VMThrow($r["value"]);')
     if startup: prefix=prefix.replace('function newProject(', 'function _newProject(',1)
     constructor='_newProject' if startup else 'newProject'
-    init='\nfunction newInitializedProject() { $p='+constructor+'(['+', '.join(values)+']);\n'+'\n'.join(startup)+'\n  return $p; }\n'
+    init='\nfunction newInitializedProject($realmSetup=null) { $p='+constructor+'(['+', '.join(values)+']); if($realmSetup!==null) { if(!is_callable($realmSetup)) throw new InvalidArgumentException("invalid realm setup"); $realmSetup($p); }\n'+'\n'.join(startup)+'\n  return $p; }\n'
     return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':names,'status':'unverified'}
