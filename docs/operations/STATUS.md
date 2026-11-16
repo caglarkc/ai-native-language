@@ -4416,3 +4416,5 @@ Ruby Date.prototype now links its constructor and permits modeled string propert
 Dart Date.prototype now links its constructor and permits modeled string property updates and descriptor/deletion paths, tracking modeled keys after deletion. A generated example replaced and read getTime. Symbol properties, enumeration, prototype replacement and broader descriptor transitions remain restricted or unverified.
 
 C/C++ Date.prototype now links its constructor and permits modeled string property updates and selected descriptor/deletion paths, retaining modeled-key identity after deletion. Generated shared examples replaced and read getTime in C and C++; AMD64 assembly was generated only. Symbol paths, enumeration, prototype replacement, arbitrary descriptor transitions and AMD64 execution remain restricted or unverified.
+
+Swift source now generates modeled Date.prototype string property mutation and constructor linkage, including modeled-key tracking. A shared source passed syntax parsing only; BigInt module absence prevents type checking and execution. Symbol, enumeration and prototype replacement remain restricted or unverified.
