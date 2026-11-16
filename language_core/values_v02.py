@@ -1021,7 +1021,7 @@ class Heap:
         self._js_iterators[identifier]={'receiver':ref,'next_value':next_value,'done':False};return Ref(self._heap_id,identifier)
     def js_object_set_literal_prototype(self,ref,value):
         self._js_object(ref);kind,_=self._js_value(value)
-        if kind in ('jsobject','jsnull'): self.js_object_set_prototype(ref,value)
+        if kind in ('jsobject','jsfunction','jsnull'): self.js_object_set_prototype(ref,value)
     def js_object_get(self,ref,key,*,own=False,_depth=0):
         if _depth>128: fail('RESOURCE_LIMIT','JavaScript accessor depth')
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
@@ -1063,7 +1063,7 @@ class Heap:
             descriptor=candidate['properties'].get(key.units)
             if isinstance(descriptor,JSProtoAccessor):
                 self._log(('js_property_set',ref.object_id,key.units))
-                if value.type.kind in ('jsobject','jsnull'): self.js_object_set_prototype(ref,value)
+                if value.type.kind in ('jsobject','jsfunction','jsnull'): self.js_object_set_prototype(ref,value)
                 return
             if isinstance(descriptor,JSForwardAccessor):
                 self._log(('js_property_set',ref.object_id,key.units))
