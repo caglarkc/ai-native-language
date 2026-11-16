@@ -4644,3 +4644,5 @@ R source now generates generic Date.prototype.toJSON conversion and dynamic meth
 C/C++ generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. Generated C and C++ heaps compiled and passed valid/invalid Date and overridden-method smokes; AMD64 assembly was generated but not executed. Getter/side-effect cases and source integration remain unverified.
 
 Focused P and generated JS heap smokes checked Date.toJSON getter order: an overridden toISOString getter was invoked once for a valid Date, while a non-finite Date returned null without invoking the getter. Other targets, arbitrary coercion side effects and source getter paths were not covered.
+
+Explicitly realm-bound JS source calling Date.prototype.toJSON.call(...) succeeded through P and generated JavaScript shared projects for both a Date instance and an ordinary object with custom valueOf/toISOString methods. This is a narrow generic-receiver smoke; other target execution and coercion cases remain unverified.
