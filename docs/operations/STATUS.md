@@ -4492,3 +4492,5 @@ C# source now generates Date prototype own-string order and modeled deletion/rei
 Kotlin source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; compiler/runtime verification remains outstanding and unmodeled descriptor access stays guarded.
 
 Rust source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; rustc, borrow-checking, runtime verification and callback/exception composition remain outstanding. Unmodeled descriptor access remains guarded.
+
+PHP source now generates Date prototype own-string order and modeled deletion/reinsertion ordering. Only source generation was checked; PHP parsing/runtime verification remains outstanding and unmodeled descriptor access stays guarded.
