@@ -407,6 +407,13 @@ class Heap:
         if a in ('jsundefined','jsnull'): return True
         if a=='jsfunction': return x is y if isinstance(x,JSBuiltinPlaceholder) else x==y
         return x==y
+    def js_intrinsic_callable(self,name):
+        if name not in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+        key='global.'+name
+        value=self._js_builtin_functions.get(key)
+        if value is None:
+            value=JSBuiltinPlaceholder(key,self._heap_id);self._js_builtin_functions[key]=value
+        return DynamicValue(Type('jsfunction'),value)
     def js_function_new(self,arity,callback,captures,this_mode=None):
         if type(arity) is not int or not 0<=arity<=64 or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript function')
         if this_mode not in (None,'strict','sloppy'): fail('INVALID_PROGRAM','JavaScript function this mode')
@@ -457,6 +464,16 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
+        if name=='global.Symbol':
+            return self.js_symbol_new(args[0] if args else DynamicValue(Type('jsundefined'),None))
+        if name=='global.Object':
+            value=args[0] if args else DynamicValue(Type('jsundefined'),None)
+            value_kind,_=self._js_value(value)
+            if value_kind in ('jsnull','jsundefined'):
+                result=self.js_object_new();prototype=self.js_object_default_prototype()
+                self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),prototype))
+            else: result=self.js_to_object(value)
+            return DynamicValue(Type('jsobject'),result)
         if '#' in name:
             category,method=name.split('#',1)
             expected={'String':('text',),'Boolean':('bool',),'Number':('i32','f64'),'BigInt':('bigint',),'Symbol':('jssymbol',)}
