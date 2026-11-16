@@ -1117,15 +1117,35 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if node.get('generator') or len(parameters)>64 or 'arguments' in binding_names: fail('UNSUPPORTED_FEATURE','JavaScript function parameters')
             if is_async:
                 if rest_name is not None: fail('UNSUPPORTED_FEATURE','JavaScript async rest parameter profile')
-                async_body=node.get('body',{});simple_await=async_body if async_body.get('type')=='AwaitExpression' else async_body.get('body',[{}])[0].get('argument',{}) if async_body.get('type')=='BlockStatement' and len(async_body.get('body',[]))==1 and async_body['body'][0].get('type')=='ReturnStatement' else None
-                if not isinstance(simple_await,dict) or simple_await.get('type')!='AwaitExpression': simple_await=None
+                async_body=node.get('body',{});async_items=async_body.get('body') if async_body.get('type')=='BlockStatement' else None
+                if async_body.get('type')=='AwaitExpression': async_items=[{'type':'ReturnStatement','argument':async_body}]
+                accepted_awaits=set()
+                if isinstance(async_items,list):
+                    for statement in async_items:
+                        candidate=None;kind=statement.get('type')
+                        if kind=='ReturnStatement': candidate=statement.get('argument')
+                        elif kind=='ExpressionStatement':
+                            candidate=statement.get('expression',{})
+                            if candidate.get('type')=='AssignmentExpression' and candidate.get('operator')=='=' and candidate.get('left',{}).get('type')=='Identifier': candidate=candidate.get('right')
+                        elif kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1:
+                            declaration=statement['declarations'][0]
+                            if declaration.get('id',{}).get('type')=='Identifier': candidate=declaration.get('init')
+                        if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression': accepted_awaits.add(id(candidate))
                 pending_async=[node.get('body')]
                 while pending_async:
                     part=pending_async.pop()
                     if isinstance(part,list): pending_async.extend(part);continue
                     if not isinstance(part,dict): continue
-                    if part.get('type')=='AwaitExpression' and part is not simple_await: fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
+                    if part.get('type')=='AwaitExpression' and id(part) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
                     pending_async.extend(part.values())
+                await_assigned_names=set()
+                if accepted_awaits:
+                    for statement in async_items:
+                        expr=statement.get('expression',{}) if statement.get('type')=='ExpressionStatement' else {}
+                        if expr.get('type')=='AssignmentExpression' and expr.get('operator')=='=' and expr.get('left',{}).get('type')=='Identifier' and id(expr.get('right')) in accepted_awaits: await_assigned_names.add(expr['left']['name'])
+                    if len(accepted_awaits)>64: fail('RESOURCE_LIMIT','JavaScript async continuation count')
+                    if any(stmt.get('type') not in ('VariableDeclaration','ExpressionStatement','ReturnStatement') for stmt in async_items): fail('UNSUPPORTED_FEATURE','JavaScript await structured control flow')
+                    if any(stmt.get('type')=='ReturnStatement' for stmt in async_items[:-1]): fail('UNSUPPORTED_FEATURE','JavaScript await early return')
             parameter_length=next((i for i,value in enumerate(defaults) if value is not None),len(parameters))
             default_live_param_names=set()
             for i,default in enumerate(defaults):
@@ -1448,11 +1468,50 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if node.get('_classConstructor'):
                     class_field_frames[receiver]=(node.get('_classFields',[]),dict(local))
                     if not node.get('_classDerived'): emit_instance_fields(node.get('_classFields',[]),prologue,dict(local),depth+1)
-                if is_async and simple_await is not None:
-                    body=[];value,kind=expression(simple_await['argument'],body,local,depth+1);value=dynamic_value(value,kind,body)
-                    continuation,awaited,rejected=(ident() for _ in range(3))
-                    definitions.append({'op':'function','id':continuation,'params':[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}],'returns':{'kind':'dynamic'},'body':[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':awaited}],'else':[]},{'op':'return','value':awaited}]})
-                    body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':[]})
+                if is_async and accepted_awaits:
+                    allowed_decls={id(item) for item in async_items if item.get('type')=='VariableDeclaration'}
+                    def lower_async_sequence(sequence,active_scope,active_mutable):
+                        body=[]
+                        for index,statement in enumerate(sequence):
+                            kind=statement.get('type');await_node=None;target=None;declaration=None
+                            if kind=='ReturnStatement' and isinstance(statement.get('argument'),dict) and statement['argument'].get('type')=='AwaitExpression': await_node=statement['argument'];target='return'
+                            elif kind=='ExpressionStatement':
+                                expr=statement.get('expression',{})
+                                if expr.get('type')=='AwaitExpression': await_node=expr;target='discard'
+                                elif expr.get('type')=='AssignmentExpression' and isinstance(expr.get('right'),dict) and expr['right'].get('type')=='AwaitExpression': await_node=expr['right'];target=expr['left']
+                            elif kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1:
+                                init=statement['declarations'][0].get('init')
+                                if isinstance(init,dict) and init.get('type')=='AwaitExpression': await_node=init;declaration=statement
+                            if await_node is None:
+                                if kind=='VariableDeclaration' and len(statement.get('declarations',[]))==1 and statement['declarations'][0].get('id',{}).get('name') in await_assigned_names:
+                                    source=copy.deepcopy(statement);init=source['declarations'][0].get('init')
+                                    if init is None: initial=ident();body.append({'op':'jsUndefined','id':initial})
+                                    else: initial,initial_kind=expression(init,body,active_scope,depth+1);initial=dynamic_value(initial,initial_kind,body)
+                                    temp='@await-initial:'+ident();active_scope[temp]=(initial,'dynamic');active_mutable[temp]=False;source['declarations'][0]['init']={'type':'Identifier','name':temp};allowed_decls.add(id(source));body.extend(statements([source],active_scope,active_mutable,depth+1));active_scope.pop(temp,None);active_mutable.pop(temp,None)
+                                else: body.extend(statements([statement],active_scope,active_mutable,depth+1))
+                                if kind=='ReturnStatement': return body
+                                continue
+                            value,value_kind=expression(await_node['argument'],body,active_scope,depth+1);value=dynamic_value(value,value_kind,body)
+                            entries=sorted(active_scope.items())
+                            if len(entries)>64 or any(not isinstance(binding[0],str) or binding[1].startswith(('class:','param:')) for _,binding in entries): fail('UNSUPPORTED_FEATURE','JavaScript await live scope')
+                            continuation,awaited,rejected=(ident() for _ in range(3));params=[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}];captures=[];next_scope={}
+                            for name,(old,scope_kind) in entries:
+                                param=ident();params.append({'id':param,'type':descriptor(scope_kind)});captures.append(old);next_scope[name]=(param,scope_kind)
+                            next_mutable=dict(active_mutable);continued=[{'op':'if','condition':rejected,'then':[{'op':'jsThrow','value':awaited}],'else':[]}]
+                            if target=='return': continued.append({'op':'return','value':awaited})
+                            else:
+                                if declaration is not None:
+                                    source=copy.deepcopy(declaration);source['declarations'][0]['init']={'type':'Identifier','name':'@await-value'};allowed_decls.add(id(source));next_scope['@await-value']=(awaited,'dynamic');next_mutable['@await-value']=False
+                                    continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop('@await-value',None);next_mutable.pop('@await-value',None)
+                                elif isinstance(target,dict):
+                                    next_scope['@await-value']=(awaited,'dynamic');next_mutable['@await-value']=False
+                                    source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':'@await-value'}}};continued.extend(statements([source],next_scope,next_mutable,depth+1));next_scope.pop('@await-value',None);next_mutable.pop('@await-value',None)
+                                continued.extend(lower_async_sequence(sequence[index+1:],next_scope,next_mutable))
+                            definitions.append({'op':'function','id':continuation,'params':params,'returns':{'kind':'dynamic'},'body':continued});body.append({'op':'jsAsyncAwait','value':value,'callee':continuation,'captures':captures});return body
+                        if not body or body[-1].get('op') not in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait'):
+                            undefined=ident();body.extend([{'op':'jsUndefined','id':undefined},{'op':'return','value':undefined}])
+                        return body
+                    body=lower_async_sequence(async_items,local,arrow_mutable)
                 elif items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:

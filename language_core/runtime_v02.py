@@ -770,6 +770,24 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if not isinstance(param['type'],Type) or param['type'].kind=='unit': fail('INVALID_PROGRAM','parameter type')
                 check_nominal(param['type'])
             functions[op['id']]=op
+    # Await-bearing bodies may only be entered through an async function or
+    # an await continuation.  Legacy accessor/iterator callbacks execute
+    # directly, so admitting those aliases would suspend an unrelated frame.
+    await_functions={fid for fid,fn in functions.items() if any(isinstance(op,dict) and op.get('op')=='jsAsyncAwait' for op in fn['body'])}
+    if await_functions:
+        allowed=set();pending=list(instructions)
+        while pending:
+            item=pending.pop()
+            if isinstance(item,dict):
+                for key,value in item.items():
+                    if isinstance(value,str) and value in await_functions:
+                        if key=='id' and item.get('op')=='function': continue
+                        if key=='callee' and item.get('op') in ('jsAsyncFunctionNew','jsAsyncAwait'):
+                            allowed.add(value);continue
+                        fail('UNSUPPORTED_FEATURE','JavaScript await function alias')
+                    pending.append(value)
+            elif isinstance(item,list): pending.extend(item)
+            elif isinstance(item,str) and item in await_functions: fail('UNSUPPORTED_FEATURE','JavaScript await function alias')
     def terminates(region):
         for op in region:
             if op.get('op') in ('return','returnUnit','throw','throwValue','jsThrow','jsAsyncAwait','cfgJump'): return True
