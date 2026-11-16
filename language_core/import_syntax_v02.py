@@ -636,26 +636,44 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 return [value]
             for index,arm in enumerate(parts[1:]):
                 members=children(arm)
-                if arm['type']!='switch_expression_arm' or len(members)!=2: fail('UNSUPPORTED_FEATURE','C# switch value guard')
-                pattern,target=members;arm_region=[];arm_value,t=expression(target,arm_region,dict(scope),depth+1)
+                if arm['type']!='switch_expression_arm' or len(members) not in (2,3): fail('UNSUPPORTED_FEATURE','C# switch value guard')
+                pattern=members[0];target=members[-1];guard=None
+                if len(members)==3:
+                    guard_nodes=children(members[1])
+                    if members[1]['type']!='when_clause' or len(guard_nodes)!=1: fail('UNSUPPORTED_FEATURE','C# switch value guard')
+                    guard=guard_nodes[0];only_bool=False
+                arm_region=[];arm_value,t=expression(target,arm_region,dict(scope),depth+1)
                 if t not in ('bool','i32','i64','text') or result_type is not None and t!=result_type: fail('UNSUPPORTED_FEATURE','C# switch value result type')
                 result_type=t;arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
                 if pattern['type']=='discard':
-                    if default is not None or index+2!=len(parts): fail('UNSUPPORTED_FEATURE','C# switch value default')
-                    default=arm_id;continue
+                    if guard is None:
+                        if default is not None or index+2!=len(parts): fail('UNSUPPORTED_FEATURE','C# switch value default')
+                        default=arm_id
+                    else: tests.append((None,arm_id,guard,index))
+                    continue
                 for label in literals(pattern):
-                    if label['type']=='boolean_literal': bool_patterns.add(text(label))
+                    if guard is None and label['type']=='boolean_literal': bool_patterns.add(text(label))
                     else: only_bool=False
-                    tests.append((label,arm_id))
+                    tests.append((label,arm_id,guard,index))
             if default is None and selector_type=='bool' and only_bool and bool_patterns=={'true','false'} and tests:
                 default=tests[-1][1];tests=tests[:-1]
             if default is None: fail('UNSUPPORTED_FEATURE','C# switch value exhaustiveness')
             test_ids=[ident() for _ in tests]
-            for index,(label,arm_id) in enumerate(tests):
-                test_region=[];right,t=expression(label,test_region,scope,depth+1)
+            for index,(label,arm_id,guard,arm_index) in enumerate(tests):
+                test_region=[];other=test_ids[index+1] if index+1<len(tests) else default
+                if label is None:
+                    condition,ct=expression(guard,test_region,scope,depth+1)
+                    if ct!='bool': fail('UNSUPPORTED_FEATURE','C# switch value guard type')
+                    blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':condition,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}});continue
+                right,t=expression(label,test_region,scope,depth+1)
                 if t!=selector_type: fail('UNSUPPORTED_FEATURE','C# switch value pattern type')
-                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
-                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});matched=arm_id
+                if guard is not None:
+                    guard_region=[];guard_value,gt=expression(guard,guard_region,scope,depth+1)
+                    if gt!='bool': fail('UNSUPPORTED_FEATURE','C# switch value guard type')
+                    matched=ident();guard_other=next((test_ids[j] for j in range(index+1,len(tests)) if tests[j][3]>arm_index),default)
+                    blocks.append({'id':matched,'params':[],'body':guard_region,'term':{'kind':'branch','condition':guard_value,'trueTarget':arm_id,'trueArgs':[],'falseTarget':guard_other,'falseArgs':[]}})
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':matched,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
             result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(result_type),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
         if language=='kotlin' and kind=='when_expression':
             parts=children(node);subjects=[part for part in parts if part['type']=='when_subject'];entries=[part for part in parts if part['type']=='when_entry']

@@ -3648,3 +3648,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Restricted Rust scalar match expressions now accept Boolean guards on literal/OR and wildcard patterns, evaluating a guard after a matching pattern and skipping remaining alternatives of that arm on guard failure. Basic P checks covered matching/nonmatching and guarded wildcard; generated JavaScript checked one path. Bindings, multi-statement arms, ownership and other target parity remain open.
 
 - Dart scalar switch-expression guards now support literal OR patterns. A failed guard skips the rest of that arm's alternatives, preserving one guard evaluation per matched arm. Basic P checks covered either alternative and a false guard; guarded wildcard, bindings, native Dart and target parity remain open.
+
+- Closed C# scalar switch expressions now support Boolean guards on literal/OR and discard patterns, with guard evaluation after pattern match and no repeated guard on remaining OR alternatives. Basic P checks covered two alternatives and false fallback. Bindings, complex patterns, native C# and target parity remain open.
