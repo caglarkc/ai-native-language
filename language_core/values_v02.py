@@ -604,13 +604,26 @@ class Heap:
         proto=self._js_primitive_prototypes.get(category)
         if proto is None:
             root=self.js_object_default_prototype()
-            if self._dict_key_units+15>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
+            if self._dict_key_units+15+(11 if category=='Symbol' else 0)>1000000 or category=='Symbol' and self._js_accessor_units+1>1000000: fail('RESOURCE_LIMIT','JavaScript prototype properties')
             proto=self.js_object_new();p=self._js_object(proto);p['prototype']=root;p['intrinsic']=category
             for name in ('toString','valueOf'):
                 key=tuple(map(ord,name));builtin=JSBuiltinPlaceholder(category+'#'+name,self._heap_id)
                 self._js_builtin_functions[builtin.name]=builtin;p['properties'][key]=builtin;p['non_enumerable'].add(key)
-            self._dict_key_units+=15;self._js_primitive_prototypes[category]=proto
+            self._dict_key_units+=15
+            if category=='Symbol':
+                key=tuple(map(ord,'description'));target=JSReceiverCallableAccessor(lambda receiver:self.js_symbol_description(receiver),(),'strict')
+                p['properties'][key]=JSForwardAccessor(target,None);p['non_enumerable'].add(key);self._dict_key_units+=len(key);self._js_accessor_units+=1
+            self._js_primitive_prototypes[category]=proto
         return proto
+    def js_symbol_description(self,receiver):
+        kind,raw=self._js_value(receiver)
+        if kind=='jsobject':
+            obj=self._js_object(raw);boxed=obj.get('boxed')
+            if boxed is None: raise VMThrow('javascript.TypeError')
+            kind,raw=self._js_value(boxed)
+        if kind!='jssymbol': raise VMThrow('javascript.TypeError')
+        desc=self._js_symbols[raw.symbol_id]
+        return DynamicValue(Type('jsundefined'),None) if desc is None else DynamicValue(Type('text'),desc)
     def js_to_object(self,value):
         kind,raw=self._js_value(value)
         if kind=='jsobject': return raw
