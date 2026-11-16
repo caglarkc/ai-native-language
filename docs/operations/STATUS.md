@@ -3596,3 +3596,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Closed Kotlin source lowering now accepts subjectless statement-position `when` with supported Boolean conditions, preserving ordered tests and optional else. A two-branch P example passed. General value-producing when, complex patterns and native target parity remain open.
 
 - Supported Kotlin when branches may now use direct assignment, return, break or continue statements as well as blocks. One direct assignment case passed in P; expression-valued branches and target parity remain open.
+
+- Restricted C#, PHP, Kotlin and Rust scalar switch/match patterns now include negative integer literals; C# duplicate numeric labels are compared by value. One negative-literal P example passed for each profile. General constant expressions, native source validation and target parity remain open.

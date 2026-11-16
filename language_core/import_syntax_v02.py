@@ -820,7 +820,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source parentheses')
             return expression(parts[0],region,scope,depth+1)
-        if kind in ('unary_expression','prefix_unary_expression','unary_op_expression'):
+        if kind in ('unary_expression','prefix_unary_expression','unary_op_expression','negative_literal'):
             parts=children(node)
             if len(parts)!=1: fail('UNSUPPORTED_FEATURE','source unary expression')
             prefix=raw[node['start']:parts[0]['start']].decode('utf-8').strip()
@@ -1508,7 +1508,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if test is None:
                         if default_seen: fail('UNSUPPORTED_FEATURE','PHP duplicate switch default')
                         default_seen=True
-                    if test is not None and (test['type']!='integer' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(test))): fail('UNSUPPORTED_FEATURE','PHP switch case conversion')
+                    if test is not None and (test['type'] not in ('integer','unary_op_expression') or not re.fullmatch(r'-?(?:0|[1-9][0-9]*)',text(test))): fail('UNSUPPORTED_FEATURE','PHP switch case conversion')
                     statements=[part for part in children(case) if part is not test];pending=list(statements)
                     while pending:
                         candidate=pending.pop()
@@ -1713,10 +1713,12 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     if re.search(r'\bdefault\s*:',text(section)): fail('UNSUPPORTED_FEATURE','C# CFG mixed default')
                     for index,pattern in enumerate(patterns):
                         labels=children(pattern)
-                        if len(labels)!=1 or labels[0]['type']!='integer_literal' or not re.fullmatch(r'(?:0|[1-9][0-9]*)',text(labels[0])): fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
+                        if len(labels)!=1 or labels[0]['type'] not in ('integer_literal','prefix_unary_expression') or not re.fullmatch(r'-?(?:0|[1-9][0-9]*)',text(labels[0])): fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
                         raw_label=text(labels[0])
-                        if raw_label in seen: fail('UNSUPPORTED_FEATURE','C# CFG duplicate case')
-                        seen.add(raw_label);cases.append({'condition':{'synthetic':'switchEq','name':name,'case':labels[0],'kind':'i32'},'body':wrapped if index+1==len(patterns) else {'kind':'sequence','items':[]}})
+                        if len(raw_label)>11: fail('UNSUPPORTED_FEATURE','C# CFG switch pattern')
+                        value=int(raw_label)
+                        if value in seen: fail('UNSUPPORTED_FEATURE','C# CFG duplicate case')
+                        seen.add(value);cases.append({'condition':{'synthetic':'switchEq','name':name,'case':labels[0],'kind':'i32'},'body':wrapped if index+1==len(patterns) else {'kind':'sequence','items':[]}})
                 return {'kind':'sequence','items':[{'kind':'local','source':{'synthetic':'switchInit','name':name,'value':field(item,'value'),'kind':'i32'}},{'kind':'switch','cases':cases,'dropNames':[name]}]}
             if kind=='try_statement':
                 clauses=[x for x in parts if x['type']=='finally_clause']
@@ -1817,7 +1819,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                     else:
                         if len(entries)!=1: fail('UNSUPPORTED_FEATURE','Rust match guard')
                         labels=children(entries[0]) if entries[0]['type']=='or_pattern' else entries
-                        if not labels or any(label['type'] not in ('integer_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
+                        if not labels or any(label['type'] not in ('integer_literal','negative_literal','boolean_literal') for label in labels): fail('UNSUPPORTED_FEATURE','Rust match pattern')
                         pattern_text=r'\s*'+r'\s*\|\s*'.join(re.escape(text(label)) for label in labels)+r'\s*'
                         if not re.fullmatch(pattern_text,text(pattern)): fail('UNSUPPORTED_FEATURE','Rust match compound pattern')
                         for label in labels:
@@ -2008,7 +2010,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                         if default_seen or not text(entry).lstrip().startswith('else'): fail('UNSUPPORTED_FEATURE','Kotlin when default')
                         default_seen=True;cases.append({'condition':None,'body':body});continue
                     for index,label in enumerate(labels):
-                        if subject is not None and (label['type'] not in ('number_literal','boolean_literal','identifier') or label['type']=='identifier' and text(label) not in ('true','false')): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
+                        if subject is not None and (label['type'] not in ('number_literal','boolean_literal','identifier','unary_expression') or label['type']=='identifier' and text(label) not in ('true','false') or label['type']=='unary_expression' and not re.fullmatch(r'-(?:0|[1-9][0-9]*)',text(label))): fail('UNSUPPORTED_FEATURE','Kotlin when pattern')
                         if text(label) in ('true','false'): bool_patterns.add(text(label))
                         else: only_bool=False
                         condition=label if subject is None else {'synthetic':'kotlinWhenEq','name':name,'case':label}
@@ -2080,7 +2082,7 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 if item['type'] in ('while_statement','do_while_statement','try_expression','when_expression'): has_loop=True;break
                 pending.extend(children(item))
             lowered=kotlin_cfg(parts[0],scope,{name:False for name in scope},returns) if has_loop else kotlin_block(parts[0],scope,{name:False for name in scope},returns)
-        elif language=='csharp' and body['type']=='block' and (len(parts)>1 or record['constructor']):
+        elif language=='csharp' and body['type']=='block' and (len(parts)>1 or record['constructor'] or any(item['type']=='switch_statement' for item in parts)):
             pending=[body];has_loop=False
             while pending:
                 item=pending.pop()
