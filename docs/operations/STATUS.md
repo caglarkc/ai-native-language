@@ -3091,3 +3091,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C# runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; compiler execution, intrinsic methods/mutations and broader verification remain open.
 
 - PHP runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; execution, intrinsic methods/mutations and broader verification remain open.
+
+- Lua runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; execution, intrinsic methods/mutations and broader verification remain open.
