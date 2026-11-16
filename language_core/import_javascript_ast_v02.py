@@ -1345,15 +1345,15 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if init is not None:
                         if init.get('type')=='VariableDeclaration':
                             declarations=init.get('declarations',[])
-                            if init.get('kind') not in ('let','const') or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript for local declaration')
-                            name=declarations[0]['id']['name']
-                            if name in scope or name in global_bindings or name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript for local shadowing')
+                            if init.get('kind') not in ('let','const') or not declarations or any(decl.get('id',{}).get('type')!='Identifier' for decl in declarations): fail('UNSUPPORTED_FEATURE','JavaScript for local declaration')
+                            local_names=[decl['id']['name'] for decl in declarations]
+                            if len(set(local_names))!=len(local_names) or any(name in scope or name in global_bindings or name in signatures for name in local_names): fail('UNSUPPORTED_FEATURE','JavaScript for local shadowing')
                             pending=[fn['body']]
                             while pending:
                                 candidate=pending.pop()
                                 if candidate is item: continue
                                 if isinstance(candidate,dict):
-                                    if candidate.get('type')=='Identifier' and candidate.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript for local escape or shadowing')
+                                    if candidate.get('type')=='Identifier' and candidate.get('name') in local_names: fail('UNSUPPORTED_FEATURE','JavaScript for local escape or shadowing')
                                     pending.extend(candidate.values())
                                 elif isinstance(candidate,list): pending.extend(candidate)
                             allowed_decls.add(id(init));prefix.append({'kind':'local','source':init})
