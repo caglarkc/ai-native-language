@@ -556,7 +556,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='CallExpression' and node.get('callee',{}).get('type')=='ChainExpression':
             return expression(dict(node['callee'],_continuationCall=node),region,scope,depth+1)
         if k=='CallExpression' and any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
-            return expression({'type':'ChainExpression','expression':node},region,scope,depth+1)
+            callee=node.get('callee',{});special=callee.get('type')=='Super' or callee.get('type')=='MemberExpression' and (callee.get('object',{}).get('type')=='Super' or callee.get('property',{}).get('type')=='PrivateIdentifier')
+            if not special: return expression({'type':'ChainExpression','expression':node},region,scope,depth+1)
         if k=='ChainExpression':
             # Build each optional segment inside the preceding segment's live
             # branch. A member keeps its original receiver for a later call.
@@ -1420,6 +1421,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             member=node['callee'];private_key='@private:'+member['property']['name']
             if private_key not in scope or node.get('optional') or member.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private call context')
             receiver,receiver_kind=expression(member['object'],region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region);function=ident();region.append({'op':'jsPrivateGet','id':function,'object':receiver,'name':scope[private_key][0]});args=[]
+            if any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
+                array_node={'type':'ArrayExpression','elements':node['arguments']};dynamic_literal_ids.add(id(array_node));array,kind=expression(array_node,region,scope,depth+1);array=dynamic_value(array,kind,region);intrinsic,undefined,out=(ident() for _ in range(3));region.extend([{'op':'jsIntrinsicCallable','id':intrinsic,'name':'Reflect.apply'},{'op':'jsUndefined','id':undefined},{'op':'jsCallBuiltin','id':out,'function':intrinsic,'receiver':undefined,'args':[function,receiver,array]}]);return out,'dynamic'
             for arg in node.get('arguments',[]):
                 if arg.get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript private call spread')
                 value,kind=expression(arg,region,scope,depth+1);args.append(dynamic_value(value,kind,region))
@@ -1441,6 +1444,8 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression' and node['callee'].get('object',{}).get('type')=='Super':
             if node.get('optional') or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript super method call')
             function,kind=expression(node['callee'],region,scope,depth+1);receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+            if any(arg.get('type')=='SpreadElement' for arg in node.get('arguments',[])):
+                array_node={'type':'ArrayExpression','elements':node['arguments']};dynamic_literal_ids.add(id(array_node));array,kind=expression(array_node,region,scope,depth+1);array=dynamic_value(array,kind,region);intrinsic,undefined,out=(ident() for _ in range(3));region.extend([{'op':'jsIntrinsicCallable','id':intrinsic,'name':'Reflect.apply'},{'op':'jsUndefined','id':undefined},{'op':'jsCallBuiltin','id':out,'function':intrinsic,'receiver':undefined,'args':[function,receiver,array]}]);return out,'dynamic'
             args=[]
             for arg in node.get('arguments',[]):
                 if arg.get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript super method spread')

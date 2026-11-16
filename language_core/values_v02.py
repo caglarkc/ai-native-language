@@ -3442,12 +3442,36 @@ class Heap:
             elif ch==41:
                 if not stack: unsupported()
                 stack.pop();parts.append(')');can_quantify=False
-            elif ch in (42,43,63):
+            elif ch in (42,43,63,123):
                 if not can_quantify: unsupported()
                 quantifiers+=1
                 if quantifiers>1: unsupported()
-                parts.append(chr(ch));can_quantify=False
-            elif ch==46: parts.append('[^\\n\\r\\u2028\\u2029]');can_quantify=True
+                if ch==123:
+                    begin=i
+                    while i<len(units) and 48<=units[i]<=57: i+=1
+                    if begin==i: unsupported()
+                    lower=int(''.join(map(chr,units[begin:i])))
+                    upper=lower
+                    if i<len(units) and units[i]==44:
+                        i+=1;begin=i
+                        while i<len(units) and 48<=units[i]<=57: i+=1
+                        upper=None if begin==i else int(''.join(map(chr,units[begin:i])))
+                    if i>=len(units) or units[i]!=125: unsupported()
+                    i+=1
+                    if lower>1000 or upper is not None and upper>1000: fail('RESOURCE_LIMIT','JavaScript RegExp quantifier limit')
+                    if upper is not None and upper<lower: unsupported()
+                    quantifier='{'+str(lower)+('' if upper==lower else ','+('' if upper is None else str(upper)))+'}'
+                else: quantifier=chr(ch)
+                if i<len(units) and units[i]==63: quantifier+='?';i+=1
+                parts.append(quantifier);can_quantify=False
+            elif ch==124: parts.append('|');can_quantify=False
+            elif ch==92:
+                if i>=len(units): unsupported()
+                escape=units[i];i+=1
+                classes={100:r'[0-9]',68:r'[^0-9]',119:r'[A-Za-z0-9_]',87:r'[^A-Za-z0-9_]',115:r'[\x09-\x0d\x20\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]',83:r'[^\x09-\x0d\x20\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'}
+                if escape not in classes: unsupported()
+                parts.append(classes[escape]);can_quantify=True
+            elif ch==46: parts.append('[^\n\r\u2028\u2029]');can_quantify=True
             elif ch in (94,36): parts.append('\\A' if ch==94 else '\\Z');can_quantify=False
             elif ch==91:
                 neg=i<len(units) and units[i]==94
@@ -3463,7 +3487,7 @@ class Heap:
                     else: chars.append('\\x%02x' % first)
                 if i>=len(units) or not chars: unsupported()
                 i+=1;parts.append('['+('^' if neg else '')+''.join(chars)+']');can_quantify=True
-            elif ch in (92,93,123,124,125): unsupported()
+            elif ch in (93,125): unsupported()
             else: parts.append(re.escape(chr(ch)));can_quantify=True
         if stack: unsupported()
         return re.compile(''.join(parts))
