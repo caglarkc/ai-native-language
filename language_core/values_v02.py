@@ -417,6 +417,7 @@ class Heap:
                 cursor=self._js_object(cursor)['prototype']
             return DynamicValue(Type('bool'),False)
         if name=='toString':
+            if receiver_kind=='jssymbol': fail('UNSUPPORTED_FEATURE','JavaScript symbol builtin receiver')
             label={'jsnull':'Null','jsundefined':'Undefined','jsobject':'Object','jsfunction':'Function','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt','text':'String'}[receiver_kind]
             if receiver_kind=='jsobject':
                 obj=self._js_object(receiver_value);boxed=obj.get('boxed');label=obj.get('intrinsic') or ({'text':'String','bool':'Boolean','i32':'Number','f64':'Number','bigint':'BigInt'}.get(boxed.type.kind) if boxed is not None else None) or label
