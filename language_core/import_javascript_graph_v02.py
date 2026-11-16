@@ -269,17 +269,33 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
     global_bindings={};combined=[]
     for key,fn in sorted(functions.items()):
-        path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path]);locals_={p.get('name') for p in fn.get('params',[]) if isinstance(p,dict)};stack=[(fn['body'],None)]
+        path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path]);locals_=set();stack=[(fn['body'],None)]
+        def collect_binding(pattern):
+            if pattern is None: return
+            if not isinstance(pattern,dict): fail('INVALID_FORMAT','JavaScript binding pattern')
+            kind=pattern.get('type')
+            if kind=='Identifier': locals_.add(pattern['name']);return
+            if kind=='AssignmentPattern': collect_binding(pattern.get('left'));return
+            if kind=='RestElement': collect_binding(pattern.get('argument'));return
+            if kind=='ArrayPattern':
+                for element in pattern.get('elements',[]): collect_binding(element)
+                return
+            if kind=='ObjectPattern':
+                for prop in pattern.get('properties',[]): collect_binding(prop.get('argument') if prop.get('type')=='RestElement' else prop.get('value'))
+                return
+            fail('UNSUPPORTED_FEATURE','JavaScript binding pattern')
+        for param in fn.get('params',[]): collect_binding(param)
         while stack:
             obj,parent=stack.pop()
             if isinstance(obj,dict):
                 kind=obj.get('type')
-                if kind in ('FunctionDeclaration','ArrowFunctionExpression','ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
-                if kind=='FunctionExpression':
-                    if not isinstance(parent,dict) or parent.get('type')!='Property' or parent.get('value') is not obj or not (parent.get('method') or parent.get('kind') in ('get','set')): fail('UNSUPPORTED_FEATURE','nested JavaScript scope')
-                    if obj.get('async') or obj.get('generator') or obj.get('id') is not None or any(p.get('type')!='Identifier' for p in obj.get('params',[])): fail('UNSUPPORTED_FEATURE','JavaScript method binding')
-                    locals_.update(p['name'] for p in obj['params'])
-                if kind=='VariableDeclarator' and obj.get('id',{}).get('type')=='Identifier': locals_.add(obj['id']['name'])
+                if kind in ('ClassDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','nested JavaScript class scope')
+                if kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'):
+                    if obj.get('async') or obj.get('generator'): fail('UNSUPPORTED_FEATURE','async JavaScript nested function')
+                    if obj.get('id') is not None: collect_binding(obj['id'])
+                    for param in obj.get('params',[]): collect_binding(param)
+                if kind=='VariableDeclarator': collect_binding(obj.get('id'))
+                if kind=='CatchClause': collect_binding(obj.get('param'))
                 stack.extend((value,obj) for value in obj.values())
             elif isinstance(obj,list): stack.extend((value,parent) for value in obj)
         if locals_ & reserved: fail('UNSUPPORTED_FEATURE','JavaScript binding shadow')
