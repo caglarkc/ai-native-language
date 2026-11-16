@@ -4,6 +4,7 @@ Numeric inputs use explicit i32 or binary64 profiles; unsupported JavaScript
 coercions, syntax and bindings are rejected.
 """
 import json
+import copy
 import math
 import struct
 import re
@@ -112,6 +113,24 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
     entry_sig=sig({'params':signature['params'],'returns':signature['returns']})
     helpers=signature.get('helpers',{})
     if not isinstance(helpers,dict) or len(helpers)>1000: fail('INVALID_FORMAT','JavaScript helper signatures')
+    def normalize_classes(value):
+        if isinstance(value,list):
+            for item in value: normalize_classes(item)
+        elif isinstance(value,dict):
+            if value.get('type')=='ClassDeclaration':
+                name=value.get('id',{}).get('name')
+                if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','anonymous JavaScript class declaration')
+                pending=[value.get('body'),value.get('superClass')]
+                while pending:
+                    item=pending.pop()
+                    if isinstance(item,dict):
+                        if item.get('type')=='Identifier' and item.get('name')==name: fail('UNSUPPORTED_FEATURE','JavaScript class self binding')
+                        pending.extend(item.values())
+                    elif isinstance(item,list): pending.extend(item)
+                initializer=dict(value,type='ClassExpression',id=None,_classDeclaration=True,_inferredName=name)
+                value.clear();value.update({'type':'VariableDeclaration','kind':'let','declarations':[{'type':'VariableDeclarator','id':{'type':'Identifier','name':name},'init':initializer}]})
+            for child in list(value.values()): normalize_classes(child)
+    normalize_classes(tree.get('body',[]))
     nodes=tree.get('body')
     if not isinstance(nodes,list) or not nodes or len(nodes)>1000 or any(n.get('type')!='FunctionDeclaration' or n.get('async') or n.get('generator') for n in nodes): fail('UNSUPPORTED_FEATURE','JavaScript top-level functions')
     fn_names=[n['id']['name'] for n in nodes]
@@ -261,7 +280,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 name=decl.get('id',{}).get('name')
                 if not isinstance(name,str): continue
                 earlier=items[:index]+([decl.get('init')] if decl.get('init') is not None else [])+[x for x in items if x.get('type')=='FunctionDeclaration']
-                if any(captures_name(node,name) for node in earlier if node is not None): declarations.append((name,item['kind']))
+                if (decl.get('init') or {}).get('_classDeclaration') or any(captures_name(node,name) for node in earlier if node is not None): declarations.append((name,item['kind']))
         if len({name for name,_ in declarations})!=len(declarations): fail('UNSUPPORTED_FEATURE','duplicate forward lexical binding')
         for name,kind in declarations:
             if name in scope or name in signatures: fail('UNSUPPORTED_FEATURE','forward lexical shadowing')
@@ -438,6 +457,17 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if defer: return value,True
             key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':value});return key
         fail('UNSUPPORTED_FEATURE','JavaScript arguments object property')
+    class_field_frames={}
+    def emit_instance_fields(fields,region,field_scope,depth):
+        for name,initializer,private_key in fields:
+            receiver=ident();region.append({'op':'jsClassThis','id':receiver})
+            if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
+            else: value,kind=expression(initializer,region,field_scope,depth+1);value=dynamic_value(value,kind,region)
+            if private_key is not None:
+                if private_key not in field_scope: fail('UNRESOLVED_BINDING','JavaScript private field')
+                region.append({'op':'jsPrivateDefine','object':receiver,'name':field_scope[private_key][0],'value':value,'kind':'field'})
+            else:
+                obj,key,key_box=(ident() for _ in range(3));raw=name.encode('utf-16-le','surrogatepass');region.extend([{'op':'jsPropertyBase','id':obj,'value':receiver},{'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_box,'value':key},{'op':'jsObjectDefinePropertyData','object':obj,'key':key_box,'value':value}])
     def expression(node,region,scope,depth=0):
         nonlocal returns, allowed_decls, fn_strict, mutable, captured_mutables, lexical_names
         if depth>64: fail('RESOURCE_LIMIT','JavaScript expression depth')
@@ -511,6 +541,96 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='ClassExpression':
+            if node.get('id') is not None: fail('UNSUPPORTED_FEATURE','named JavaScript class expression binding')
+            elements=node.get('body',{}).get('body',[])
+            if not isinstance(elements,list) or len(elements)>256: fail('RESOURCE_LIMIT','JavaScript class size')
+            constructors=[];methods=[];instance_fields=[];static_fields=[];private_names=set()
+            for element in elements:
+                key=element.get('key',{});name=key.get('name') if key.get('type')=='Identifier' and not element.get('computed') else key.get('value') if key.get('type')=='Literal' and isinstance(key.get('value'),str) and not element.get('computed') else None
+                private_key=('@private:'+key['name']) if key.get('type')=='PrivateIdentifier' and isinstance(key.get('name'),str) else None
+                if element.get('type')=='PropertyDefinition' and private_key is not None:
+                    if element.get('static') or element.get('computed') or private_key in private_names: fail('UNSUPPORTED_FEATURE','JavaScript private class field form')
+                    initializer=element.get('value');pending=[initializer]
+                    while pending:
+                        part=pending.pop()
+                        if isinstance(part,dict):
+                            if part.get('type') in ('Super','MetaProperty','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript class field initializer scope')
+                            pending.extend(part.values())
+                        elif isinstance(part,list): pending.extend(part)
+                    private_names.add(private_key);instance_fields.append((key['name'],initializer,private_key));continue
+                if element.get('type')=='PropertyDefinition' and isinstance(name,str):
+                    initializer=element.get('value');pending=[initializer]
+                    while pending:
+                        part=pending.pop()
+                        if isinstance(part,dict):
+                            if part.get('type') in ('Super','MetaProperty','ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression'): fail('UNSUPPORTED_FEATURE','JavaScript class field initializer scope')
+                            pending.extend(part.values())
+                        elif isinstance(part,list): pending.extend(part)
+                    if element.get('static'): static_fields.append((name,initializer))
+                    else: instance_fields.append((name,initializer,None))
+                    continue
+                if element.get('type')!='MethodDefinition' or not isinstance(name,str) or element.get('kind') not in ('constructor','method','get','set') or element.get('value',{}).get('async') or element.get('value',{}).get('generator'): fail('UNSUPPORTED_FEATURE','JavaScript class element')
+                if element['kind']=='constructor': constructors.append((name,element['value']))
+                else: methods.append((name,element['value'],bool(element.get('static')),element['kind']))
+            if len(constructors)>1: fail('INVALID_PROGRAM','JavaScript class constructor')
+            derived=node.get('superClass') is not None
+            if derived:
+                base,base_kind=expression(node['superClass'],region,scope,depth+1);base=dynamic_value(base,base_kind,region)
+            else: base=ident();region.append({'op':'jsUndefined','id':base})
+            if constructors: ctor=copy.deepcopy(constructors[0][1])
+            elif derived: ctor={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':[{'type':'ExpressionStatement','expression':{'type':'CallExpression','callee':{'type':'Super'},'arguments':[],'_forwardSuper':True}}]},'async':False,'generator':False}
+            else: ctor={'type':'FunctionExpression','id':None,'params':[],'body':{'type':'BlockStatement','body':[]},'async':False,'generator':False}
+            pending=[(ctor.get('body'),False)]
+            while pending:
+                part,nested=pending.pop()
+                if isinstance(part,dict):
+                    nested=nested or part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration')
+                    if nested and part.get('type') in ('ThisExpression','Super'): fail('UNSUPPORTED_FEATURE','nested lexical class receiver')
+                    pending.extend((value,nested) for value in part.values())
+                elif isinstance(part,list): pending.extend((value,nested) for value in part)
+            if instance_fields and any(p.get('type')!='Identifier' for p in ctor.get('params',[])): fail('UNSUPPORTED_FEATURE','JavaScript class field parameter pattern scope')
+            parameter_names={p['name'] for p in ctor.get('params',[]) if p.get('type')=='Identifier'}
+            for _,initializer,_ in instance_fields:
+                pending=[initializer]
+                while pending:
+                    part=pending.pop()
+                    if isinstance(part,dict):
+                        if part.get('type')=='Identifier' and part.get('name') in parameter_names: fail('UNSUPPORTED_FEATURE','JavaScript class field constructor parameter scope')
+                        pending.extend(part.values())
+                    elif isinstance(part,list): pending.extend(part)
+            class_scope=dict(scope);old_private={}
+            for private_key in sorted(private_names):
+                token=ident();region.append({'op':'jsPrivateName','id':token});class_scope[private_key]=(token,'jsprivate');old_private[private_key]=mutable.get(private_key);mutable[private_key]=False
+            ctor['_classConstructor']=True;ctor['_classDerived']=derived;ctor['_classFields']=instance_fields;ctor['_inferredName']=node.get('_inferredName','')
+            constructor,constructor_kind=expression(ctor,region,class_scope,depth+1)
+            if constructor_kind!='dynamic': fail('INVALID_PROGRAM','JavaScript class constructor')
+            result=ident();region.append({'op':'jsClassNew','id':result,'constructor':constructor,'base':base})
+            if methods:
+                prototype_key,key_box,prototype_value,prototype,static_home=(ident() for _ in range(5));region.extend([{'op':'text','id':prototype_key,'units':list(map(ord,'prototype'))},{'op':'dynamicBox','id':key_box,'value':prototype_key},{'op':'jsFunctionOwnGet','id':prototype_value,'function':result,'key':key_box},{'op':'dynamicUnbox','id':prototype,'value':prototype_value,'type':{'kind':'jsobject'}},{'op':'jsPropertyBase','id':static_home,'value':result}])
+                for name,method,is_static,method_kind in methods:
+                    method=copy.deepcopy(method);method['_classMethod']=True;method['_inferredName']=('get ' if method_kind=='get' else 'set ' if method_kind=='set' else '')+name
+                    home=static_home if is_static else prototype;method_scope=dict(class_scope);method_scope['@home']=(home,'jsobject');old_home=mutable.get('@home');mutable['@home']=False
+                    try: fn,fn_kind=expression(method,region,method_scope,depth+1)
+                    finally:
+                        if old_home is None: mutable.pop('@home',None)
+                        else: mutable['@home']=old_home
+                    if fn_kind!='dynamic': fail('INVALID_PROGRAM','JavaScript class method')
+                    raw=name.encode('utf-16-le','surrogatepass');key=ident();region.append({'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]})
+                    if method_kind in ('get','set'):
+                        dynamic_key=ident();region.extend([{'op':'dynamicBox','id':dynamic_key,'value':key},{'op':'jsObjectUpdateAccessorValueDescriptor','object':home,'key':dynamic_key,'getter':fn if method_kind=='get' else None,'setter':fn if method_kind=='set' else None,'enumerable':False,'configurable':True}])
+                    else: region.append({'op':'jsObjectDefineDataDescriptor','object':home,'key':key,'value':fn,'writable':True,'enumerable':False,'configurable':True})
+            if static_fields:
+                static_home=ident();region.append({'op':'jsPropertyBase','id':static_home,'value':result});static_scope=dict(scope);static_scope['@this']=(result,'dynamic')
+                for name,initializer in static_fields:
+                    raw=name.encode('utf-16-le','surrogatepass');key,key_box=(ident() for _ in range(2));region.extend([{'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_box,'value':key}])
+                    if initializer is None: value=ident();region.append({'op':'jsUndefined','id':value})
+                    else: value,kind=expression(initializer,region,static_scope,depth+1);value=dynamic_value(value,kind,region)
+                    region.append({'op':'jsObjectDefinePropertyData','object':static_home,'key':key_box,'value':value})
+            for private_key,previous in old_private.items():
+                if previous is None: mutable.pop(private_key,None)
+                else: mutable[private_key]=previous
+            return result,'dynamic'
         if k in ('ArrowFunctionExpression','FunctionExpression'):
             is_arrow=k=='ArrowFunctionExpression'
             function_name=node.get('id',{}).get('name') if not is_arrow and node.get('id') is not None else None
@@ -648,7 +768,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     pending_default.extend(part.values())
             body_node=node.get('body',{});items=body_node.get('body',[]) if body_node.get('type')=='BlockStatement' else None
             if not is_arrow and items is None: fail('INVALID_FORMAT','JavaScript function body')
-            function_strict=fn_strict or bool(items and items[0].get('directive')=='use strict')
+            function_strict=bool(node.get('_classMethod') or node.get('_classConstructor')) or fn_strict or bool(items and items[0].get('directive')=='use strict')
             target_search=[body_node]+[value for value in defaults if value is not None]+raw_parameters
             needs_new_target=False
             while target_search:
@@ -698,7 +818,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if actual_array is None: arguments.append({'id':pid,'type':descriptor('dynamic')})
                 else: actual_parameters.append(pid)
                 if not is_arrow and not uses_own_arguments and (function_strict or parameter_length!=len(parameters) or rest_name is not None): local['@arguments:'+str(index)]=(pid,'dynamic')
-            if not is_arrow: local['@this']=(receiver,'dynamic')
+            if not is_arrow: local['@this']=(receiver,'class:derived' if node.get('_classDerived') else 'class:base' if node.get('_classConstructor') else 'dynamic')
             new_target_id=ident() if not is_arrow and needs_new_target else None
             if new_target_id is not None: local['@newtarget']=(new_target_id,'dynamic')
             captured=[(name,value,kind) for name,(value,kind) in scope.items() if name not in shadowed and name!=function_name and (name not in ('@this','@newtarget') or is_arrow) and (is_arrow or not (name.startswith('@arguments') or name.startswith('@argmap:') or name.startswith('@arglive:'))) and (mutable.get(name) is False or kind.startswith('cell:') or name in ('@this','@newtarget'))]
@@ -921,6 +1041,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if local[name][1].startswith('cell:'): continue
                     value,kind=local[name];length=ident();index=ident();cell=ident();prologue.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':index,'value':value}]);local[name]=(cell,'cell:dynamic')
                 lexical_names=lexical_names|local_lexicals
+                if node.get('_classConstructor'):
+                    class_field_frames[receiver]=(node.get('_classFields',[]),dict(local))
+                    if not node.get('_classDerived'): emit_instance_fields(node.get('_classFields',[]),prologue,dict(local),depth+1)
                 if items is None:
                     body=[];value,kind=expression(body_node,body,local,depth+1);value=dynamic_value(value,kind,body);body.append({'op':'return','value':value})
                 else:
@@ -948,14 +1071,48 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             body=prologue+body
             definitions.append({'op':'function','id':fid,'params':arguments,'returns':descriptor('dynamic'),'body':body})
             function=ident();captures=[value for _,value,_ in captured]+([self_cell] if self_cell is not None else [])
-            region.append({'op':'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow})
+            region.append({'op':'jsFunctionNewVariadic' if variadic else 'jsFunctionNewObject','id':function,'callee':fid,'arity':parameter_length if variadic else len(parameters),'captures':captures,'thisMode':'strict' if is_arrow or function_strict or not uses_this else 'sloppy','name':function_name if function_name is not None else node.get('_inferredName',''),'constructible':not is_arrow and not node.get('_classMethod',False)})
             if not variadic and parameter_length!=len(parameters):
                 key,key_box,value,boxed=(ident() for _ in range(4));region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':key_box,'value':key},{'op':'const','id':value,'type':{'kind':'i32'},'value':str(parameter_length)},{'op':'dynamicBox','id':boxed,'value':value},{'op':'jsFunctionOwnDefineData','function':function,'key':key_box,'value':boxed,'writable':False,'enumerable':False,'configurable':True}])
             if self_cell is not None: region.append({'op':'arrayStore','array':self_cell,'index':self_index,'value':function})
             return function,'dynamic'
         if k=='ThisExpression':
             if '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript this binding')
+            if scope['@this'][1].startswith('class:'):
+                value=ident();region.append({'op':'jsClassThis','id':value});return value,'dynamic'
             return scope['@this']
+        if k=='MemberExpression' and node.get('property',{}).get('type')=='PrivateIdentifier':
+            private_key='@private:'+node['property']['name']
+            if private_key not in scope or node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private property context')
+            obj,kind=expression(node['object'],region,scope,depth+1);obj=dynamic_value(obj,kind,region);result=ident();region.append({'op':'jsPrivateGet','id':result,'object':obj,'name':scope[private_key][0]});return result,'dynamic'
+        if k=='BinaryExpression' and node.get('operator')=='in' and node.get('left',{}).get('type')=='PrivateIdentifier':
+            private_key='@private:'+node['left']['name']
+            if private_key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript private brand context')
+            obj,kind=expression(node['right'],region,scope,depth+1);obj=dynamic_value(obj,kind,region);result=ident();region.append({'op':'jsPrivateHas','id':result,'object':obj,'name':scope[private_key][0]});return result,'bool'
+        if k=='MemberExpression' and node.get('object',{}).get('type')=='Super':
+            if '@home' not in scope or '@this' not in scope or node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript super property context')
+            key,kind=object_property_key(node,region,scope,depth)
+            if kind not in ('property','symbol'): key=dynamic_value(key,kind,region)
+            receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+            result=ident();region.append({'op':'jsSuperGet','id':result,'home':scope['@home'][0],'receiver':receiver,'key':key});return result,'dynamic'
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='MemberExpression' and node['callee'].get('object',{}).get('type')=='Super':
+            if node.get('optional') or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript super method call')
+            function,kind=expression(node['callee'],region,scope,depth+1);receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+            args=[]
+            for arg in node.get('arguments',[]):
+                if arg.get('type')=='SpreadElement': fail('UNSUPPORTED_FEATURE','JavaScript super method spread')
+                value,value_kind=expression(arg,region,scope,depth+1);args.append(dynamic_value(value,value_kind,region))
+            result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':args});return result,'dynamic'
+        if k=='CallExpression' and node.get('callee',{}).get('type')=='Super':
+            if scope.get('@this',(None,None))[1]!='class:derived' or node.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript super call context')
+            if node.get('_forwardSuper'):
+                out=ident();region.append({'op':'jsSuperForward','id':out});fields,field_scope=class_field_frames.get(scope['@this'][0],([],{}));emit_instance_fields(fields,region,field_scope,depth+1);return out,'dynamic'
+            args=node.get('arguments',[])
+            if len(args)>64 or any(arg.get('type')=='SpreadElement' for arg in args): fail('UNSUPPORTED_FEATURE','JavaScript super spread arguments')
+            values=[]
+            for arg in args:
+                value,kind=expression(arg,region,scope,depth+1);values.append(dynamic_value(value,kind,region))
+            out=ident();region.append({'op':'jsSuperConstruct','id':out,'args':values});fields,field_scope=class_field_frames.get(scope['@this'][0],([],{}));emit_instance_fields(fields,region,field_scope,depth+1);return out,'dynamic'
         if k=='MetaProperty' and node.get('meta',{}).get('name')=='new' and node.get('property',{}).get('name')=='target':
             if '@newtarget' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript new.target binding')
             return scope['@newtarget']
@@ -1830,7 +1987,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if len(arguments)>64 or any(arg.get('type')=='SpreadElement' for arg in arguments): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic call arguments')
                 values=[expression(arg,region,scope,depth+1) for arg in arguments];values=[dynamic_value(value,t,region) for value,t in values]
                 result=ident();region.append({'op':'jsCall','id':result,'function':function,'receiver':receiver,'args':values});return result,'dynamic'
-            if name in scope:
+            if name in scope or name not in signatures and global_bindings.get(name,{}).get('kind')=='dynamic':
                 function,kind=expression(node['callee'],region,scope,depth+1)
                 if kind!='dynamic': fail('UNSUPPORTED_FEATURE','JavaScript local call target')
                 arguments=node.get('arguments',[])
@@ -2028,7 +2185,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         if declaration.get('init') is None:
                             value=ident();region.append({'op':'jsUndefined','id':value});t='dynamic'
                         else:
-                            if declaration['init'].get('type') in ('ArrowFunctionExpression','FunctionExpression'): declaration['init']['_inferredName']=var
+                            if declaration['init'].get('type') in ('ArrowFunctionExpression','FunctionExpression','ClassExpression'): declaration['init']['_inferredName']=var
                             value,t=expression(declaration['init'],region,scope)
                         mutable[var]=item['kind']=='let'
                         if forward:
@@ -2052,6 +2209,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if assignment['operator']!='=': fail('UNSUPPORTED_FEATURE','JavaScript assignment')
                     if target.get('type')=='MemberExpression':
                         base_node=target.get('object',{})
+                        if target.get('property',{}).get('type')=='PrivateIdentifier':
+                            private_key='@private:'+target['property']['name']
+                            if private_key not in scope or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript private property assignment')
+                            obj,obj_kind=expression(base_node,region,scope,depth+1);obj=dynamic_value(obj,obj_kind,region);value,value_kind=expression(assignment['right'],region,scope,depth+1);value=dynamic_value(value,value_kind,region);region.append({'op':'jsPrivateSet','object':obj,'name':scope[private_key][0],'value':value});continue
+                        if base_node.get('type')=='Super':
+                            if '@home' not in scope or '@this' not in scope or target.get('optional'): fail('UNSUPPORTED_FEATURE','JavaScript super property assignment')
+                            key,kind=object_property_key(target,region,scope,depth)
+                            if kind not in ('property','symbol'): key=dynamic_value(key,kind,region)
+                            receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region)
+                            value,value_kind=expression(assignment['right'],region,scope,depth+1);value=dynamic_value(value,value_kind,region);applied,failed=(ident() for _ in range(2));region.extend([{'op':'jsSuperSet','id':applied,'home':scope['@home'][0],'receiver':receiver,'key':key,'value':value},{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}]);continue
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                             key,deferred=arguments_property_key(target,region,scope,depth,defer=True);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region)
                             if deferred: raw_key=key;key=ident();region.append({'op':'jsToPropertyKeyValue','id':key,'value':raw_key})
@@ -2272,21 +2439,113 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if kind=='TryStatement':
                 handler=item.get('handler');finalizer=item.get('finalizer')
                 if handler is None and finalizer is None: fail('UNSUPPORTED_FEATURE','JavaScript CFG try form')
-                catch_name=None
+                catch_name=None;catch_cells=[];catch_properties=[];catch_locals=[];catch_object=False;catch_array=None;catch_rest=None
                 if handler is not None:
-                    param=handler.get('param')
-                    if param is not None and param.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch binding pattern')
-                    catch_name=param['name'] if param is not None else '@catch:'+ident()
-                    if catch_name in scope or catch_name in global_bindings or catch_name in signatures: fail('UNSUPPORTED_FEATURE','JavaScript catch binding shadow')
-                    # Captures require a separately owned lexical catch cell.
-                    pending=[handler['body']]
-                    while pending:
-                        candidate=pending.pop()
-                        if isinstance(candidate,dict):
-                            if candidate.get('type') in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript catch closure')
-                            pending.extend(candidate.values())
-                        elif isinstance(candidate,list): pending.extend(candidate)
-                    mutable[catch_name]=True
+                    param=handler.get('param');catch_name='__p_catch_'+ident()
+                    if catch_name in scope or catch_name in global_bindings or catch_name in signatures: fail('CONFLICT','JavaScript catch identity')
+                    bindings=[]
+                    if param is None: pass
+                    elif param.get('type')=='Identifier': bindings.append((param['name'],catch_name,None))
+                    elif param.get('type')=='ObjectPattern':
+                        catch_object=True
+                        properties=param.get('properties',[])
+                        for property_index,prop in enumerate(properties):
+                            if prop.get('type')=='RestElement':
+                                value=prop.get('argument',{})
+                                if property_index!=len(properties)-1 or value.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch object rest')
+                                local='__p_catch_'+ident();bindings.append((value['name'],local,None));catch_rest=local;continue
+                            key=prop.get('key',{});value=prop.get('value',{});default=None
+                            if value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                            raw=key.get('name') if not prop.get('computed') and key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                            if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method') or value.get('type')!='Identifier' or not isinstance(raw,(str,int)) or isinstance(raw,bool): fail('UNSUPPORTED_FEATURE','JavaScript catch object binding pattern')
+                            local='__p_catch_'+ident();bindings.append((value['name'],local,str(raw)));catch_properties.append((local,str(raw),default))
+                        if len({original for original,_,_ in bindings})!=len(bindings): fail('INVALID_PROGRAM','duplicate JavaScript catch binding')
+                    elif param.get('type')=='ArrayPattern':
+                        catch_array=[]
+                        elements=param.get('elements',[])
+                        for element_index,value in enumerate(elements):
+                            if value is None: catch_array.append(None);continue
+                            rest=value.get('type')=='RestElement';default=None
+                            if rest:
+                                if element_index!=len(elements)-1: fail('UNSUPPORTED_FEATURE','JavaScript catch array rest')
+                                value=value.get('argument',{})
+                            elif value.get('type')=='AssignmentPattern': default=value.get('right');value=value.get('left',{})
+                            if value.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript catch array binding pattern')
+                            local='__p_catch_'+ident();bindings.append((value['name'],local,None));catch_array.append({'name':local,'default':default,'rest':rest})
+                        if len({original for original,_,_ in bindings})!=len(bindings): fail('INVALID_PROGRAM','duplicate JavaScript catch binding')
+                    else: fail('UNSUPPORTED_FEATURE','JavaScript catch binding pattern')
+                    def mentions_name(value,name):
+                        todo=[value]
+                        while todo:
+                            part=todo.pop()
+                            if isinstance(part,dict):
+                                if part.get('type')=='Identifier' and part.get('name')==name: return True
+                                todo.extend(part.values())
+                            elif isinstance(part,list): todo.extend(part)
+                        return False
+                    def binds_name(pattern,name):
+                        if not isinstance(pattern,dict): return False
+                        kind=pattern.get('type')
+                        if kind=='Identifier': return pattern.get('name')==name
+                        if kind=='AssignmentPattern': return binds_name(pattern.get('left'),name)
+                        if kind=='RestElement': return binds_name(pattern.get('argument'),name)
+                        if kind=='ArrayPattern': return any(binds_name(value,name) for value in pattern.get('elements',[]))
+                        if kind=='ObjectPattern': return any(binds_name(prop.get('argument') if prop.get('type')=='RestElement' else prop.get('value'),name) for prop in pattern.get('properties',[]))
+                        return False
+                    def lower_default_scope(local,default):
+                        if default is None: return
+                        position=next(index for index,(_,name,_) in enumerate(bindings) if name==local)
+                        if any(mentions_name(default,original) for original,_,_ in bindings[position:]): fail('UNSUPPORTED_FEATURE','JavaScript catch default TDZ')
+                        replacements={original:name for original,name,_ in bindings[:position]}
+                        def rename_default(node):
+                            if isinstance(node,list):
+                                for value in node: rename_default(value)
+                            elif isinstance(node,dict):
+                                nested_kind=node.get('type')
+                                if nested_kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'): fail('UNSUPPORTED_FEATURE','JavaScript catch default closure')
+                                if nested_kind=='Identifier' and node.get('name') in replacements: node['name']=replacements[node['name']]
+                                elif nested_kind=='MemberExpression' and not node.get('computed'): rename_default(node.get('object'))
+                                elif nested_kind=='Property' and not node.get('computed'):
+                                    if node.get('shorthand') and node.get('value',{}).get('name') in replacements: node['shorthand']=False
+                                    rename_default(node.get('value'))
+                                else:
+                                    for value in node.values(): rename_default(value)
+                        rename_default(default)
+                    for local,_,default in catch_properties: lower_default_scope(local,default)
+                    for element in catch_array or []:
+                        if element is not None: lower_default_scope(element['name'],element['default'])
+                    for original,local,_ in bindings:
+                        pending=[handler['body']];closure=False;assigned=False
+                        while pending:
+                            candidate=pending.pop()
+                            if isinstance(candidate,dict):
+                                nested_kind=candidate.get('type')
+                                if nested_kind in ('FunctionDeclaration','FunctionExpression','ArrowFunctionExpression'):
+                                    closure=True
+                                    if binds_name(candidate.get('id'),original) or any(binds_name(p,original) for p in candidate.get('params',[])): fail('UNSUPPORTED_FEATURE','JavaScript nested catch shadow')
+                                if nested_kind=='CatchClause' and binds_name(candidate.get('param'),original): continue
+                                if nested_kind=='VariableDeclarator' and binds_name(candidate.get('id'),original): fail('UNSUPPORTED_FEATURE','JavaScript nested catch shadow')
+                                if nested_kind in ('AssignmentExpression','UpdateExpression') and candidate.get('left',candidate.get('argument',{})).get('type')=='Identifier' and candidate.get('left',candidate.get('argument',{})).get('name')==original: assigned=True
+                                pending.extend(candidate.values())
+                            elif isinstance(candidate,list): pending.extend(candidate)
+                        if closure and assigned: catch_cells.append(local)
+                        def rename_catch(node):
+                            if isinstance(node,list):
+                                for value in node: rename_catch(value)
+                            elif isinstance(node,dict):
+                                nested_kind=node.get('type')
+                                if nested_kind=='Identifier' and node.get('name')==original: node['name']=local
+                                elif nested_kind=='CatchClause' and binds_name(node.get('param'),original): return
+                                elif nested_kind=='MemberExpression' and not node.get('computed'): rename_catch(node.get('object'))
+                                elif nested_kind=='Property' and not node.get('computed'):
+                                    if node.get('shorthand') and node.get('value',{}).get('name')==original: node['shorthand']=False
+                                    rename_catch(node.get('value'))
+                                elif nested_kind in ('BreakStatement','ContinueStatement'): return
+                                elif nested_kind=='LabeledStatement': rename_catch(node.get('body'))
+                                else:
+                                    for value in node.values(): rename_catch(value)
+                        rename_catch(handler['body']);mutable[local]=assigned;catch_locals.append(local)
+                    if not bindings: mutable[catch_name]=False
                 locals_declared={param['name'] for param in fn['params']};pending=[fn['body']]
                 while pending:
                     candidate=pending.pop()
@@ -2297,6 +2556,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if catch_name is not None:
                     if catch_name in locals_declared: fail('UNSUPPORTED_FEATURE','JavaScript catch binding shadow')
                     locals_declared.add(catch_name)
+                    locals_declared.update(catch_locals)
                 roots=[item['block']]+([finalizer] if finalizer is not None else [])+([handler['body']] if handler is not None else []);pending=list(roots);iterator_declarations=set();stateful=False;stateful_names=set()
                 while pending:
                     candidate=pending.pop()
@@ -2322,7 +2582,21 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif isinstance(candidate,list): pending.extend(candidate)
                 cleanup=cfg_record(finalizer,depth+1,handled) if finalizer is not None else {'kind':'sequence','items':[]}
                 if handler is not None:
-                    return {'kind':'jsTry','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,True),'catchName':catch_name,'catch':cfg_record(handler['body'],depth+1,handled),'finally':cleanup}
+                    handler_body=cfg_record(handler['body'],depth+1,handled)
+                    prefix=[]
+                    if catch_object: prefix.append({'kind':'local','synthetic':'catchObjectRequire','name':catch_name})
+                    if catch_array is not None:
+                        prefix.append({'kind':'local','synthetic':'catchArrayBind','source':catch_name,'names':catch_array})
+                        prefix.extend({'kind':'local','synthetic':'catchCellInit','name':element['name']} for element in catch_array if element is not None and element['name'] in catch_cells)
+                    for local,key,default in catch_properties:
+                        prefix.append({'kind':'local','synthetic':'catchPropertyBind','name':local,'source':catch_name,'key':key,'default':default})
+                        if local in catch_cells: prefix.append({'kind':'local','synthetic':'catchCellInit','name':local})
+                    if catch_rest is not None:
+                        prefix.append({'kind':'local','synthetic':'catchRestBind','name':catch_rest,'source':catch_name,'keys':[key for _,key,_ in catch_properties]})
+                        if catch_rest in catch_cells: prefix.append({'kind':'local','synthetic':'catchCellInit','name':catch_rest})
+                    if catch_name in catch_cells: prefix.append({'kind':'local','synthetic':'catchCellInit','name':catch_name})
+                    if prefix: handler_body={'kind':'sequence','items':prefix+[handler_body]}
+                    return {'kind':'jsTry','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,True),'catchName':catch_name,'catch':handler_body,'finally':cleanup}
                 return {'kind':'try','stateful':stateful,'statefulNames':sorted(stateful_names),'body':cfg_record(item['block'],depth+1,handled),'handlers':[],'finally':cleanup}
             if kind=='SwitchStatement':
                 token=ident();name='__p_switch_'+token
@@ -2491,6 +2765,35 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 value,t=expression(node,region,local);return truthy(value,t,region),'bool'
             def cfg_leaf(item,local,depth):
                 synthetic=item.get('synthetic');region=[]
+                if synthetic=='catchArrayBind':
+                    original=local[item['source']][0];boxed,symbol,method,called,obj,iterator=(ident() for _ in range(6))
+                    region.extend([{'op':'jsToObject','id':boxed,'value':original},{'op':'jsSymbolIterator','id':symbol},{'op':'jsObjectGetPropertyReceiver','id':method,'object':boxed,'key':symbol,'receiver':original},{'op':'jsCall','id':called,'function':method,'receiver':original,'args':[]},{'op':'jsRequireObject','id':obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':obj}])
+                    for element in item['names']:
+                        if element is not None and element['rest']:
+                            array,zero,one,index,last,value,done,proceed,keybox,key,next_index,wrapped=(ident() for _ in range(12))
+                            region.extend([{'op':'jsArrayNew','id':array},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'loop','state':[{'id':index,'initial':zero,'result':last}],'condition':[{'op':'jsIteratorNext','id':value,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':proceed,'value':done}],'test':proceed,'body':[{'op':'dynamicBox','id':keybox,'value':index},{'op':'jsToPropertyKeyValue','id':key,'value':keybox},{'op':'jsObjectDefinePropertyData','object':array,'key':key,'value':value},{'op':'add','id':next_index,'left':index,'right':one}],'next':[next_index]},{'op':'dynamicBox','id':wrapped,'value':array}]);local[element['name']]=(wrapped,'dynamic');continue
+                        value=ident();region.append({'op':'jsIteratorNext','id':value,'iterator':iterator})
+                        if element is None: continue
+                        if element['default'] is not None:
+                            length,zero,scratch,missing=(ident() for _ in range(4));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':scratch,'element':{'kind':'dynamic'},'length':length},{'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}}]);fallback_body=[];fallback,kind=expression(element['default'],fallback_body,local,depth+1);fallback=dynamic_value(fallback,kind,fallback_body);entry,yes,no,result,saved=(ident() for _ in range(5));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':fallback_body,'term':{'kind':'yield','value':fallback}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.extend([{'op':'jsIteratorGuardThrow','iterator':iterator,'body':[{'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks},{'op':'arrayStore','array':scratch,'index':zero,'value':result}]},{'op':'arrayLoad','id':saved,'array':scratch,'index':zero}]);value=saved
+                        local[element['name']]=(value,'dynamic')
+                    done,unfinished=(ident() for _ in range(2));region.extend([{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':unfinished,'value':done},{'op':'if','condition':unfinished,'then':[{'op':'jsIteratorClose','iterator':iterator}],'else':[]}]);return region
+                if synthetic=='catchRestBind':
+                    original=local[item['source']][0];source,obj,parent,parent_box,result=(ident() for _ in range(5));region.extend([{'op':'jsToObject','id':source,'value':original},{'op':'jsObjectNew','id':obj},{'op':'jsObjectDefaultPrototype','id':parent},{'op':'dynamicBox','id':parent_box,'value':parent},{'op':'jsObjectSetPrototype','object':obj,'prototype':parent_box}]);excluded=[]
+                    for text_key in item['keys']:
+                        raw=text_key.encode('utf-16-le','surrogatepass');key,boxed=(ident() for _ in range(2));region.extend([{'op':'text','id':key,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':boxed,'value':key}]);excluded.append(boxed)
+                    copy_object_excluding(obj,source,excluded,region);region.append({'op':'dynamicBox','id':result,'value':obj});local[item['name']]=(result,'dynamic');return region
+                if synthetic=='catchObjectRequire':
+                    obj=ident();region.append({'op':'jsToObject','id':obj,'value':local[item['name']][0]});return region
+                if synthetic=='catchPropertyBind':
+                    data=item['key'].encode('utf-16-le','surrogatepass');key,value=(ident() for _ in range(2));region.extend([{'op':'text','id':key,'units':[data[i]|data[i+1]<<8 for i in range(0,len(data),2)]},{'op':'jsPrimitiveGetReceiver' if has_reflect_receiver else 'jsPrimitiveGet','id':value,'value':local[item['source']][0],'key':key}])
+                    if item.get('default') is not None:
+                        missing=ident();region.append({'op':'dynamicIs','id':missing,'value':value,'type':{'kind':'jsundefined'}});default_body=[];fallback,kind=expression(item['default'],default_body,local,depth+1);fallback=dynamic_value(fallback,kind,default_body);entry,yes,no,result=(ident() for _ in range(4));blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':missing,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':default_body,'term':{'kind':'yield','value':fallback}},{'id':no,'params':[],'body':[],'term':{'kind':'yield','value':value}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});value=result
+                    local[item['name']]=(value,'dynamic');return region
+                if synthetic=='catchCellInit':
+                    value,kind=local[item['name']]
+                    if kind!='dynamic': fail('INVALID_PROGRAM','JavaScript catch cell type')
+                    length,zero,cell=(ident() for _ in range(3));region.extend([{'op':'const','id':length,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayNew','id':cell,'element':{'kind':'dynamic'},'length':length},{'op':'arrayStore','array':cell,'index':zero,'value':value}]);local[item['name']]=(cell,'cell:dynamic');return region
                 def iteration_binding(value,kind):
                     if not item.get('capture'): return value,kind
                     if kind not in ('bool','i32','bigint','text','dynamic'): fail('UNSUPPORTED_FEATURE','JavaScript for-of captured binding type')

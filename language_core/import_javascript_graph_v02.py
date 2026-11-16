@@ -358,6 +358,25 @@ def import_javascript_graph(manifest,sources,*,program_id=None,node=None,_collec
         if not isinstance(table,dict) or set(table)!=expected: fail('INVALID_FORMAT','JavaScript function signatures')
         for name,sig in table.items(): all_signatures[encoded[(path,name)]]=sig
     global_bindings={};combined=[]
+    error_names={'Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'};used_errors=set();pending=list(trees.values())
+    while pending:
+        node=pending.pop()
+        if isinstance(node,dict):
+            if node.get('type')=='Identifier' and node.get('name') in error_names: used_errors.add(node['name'])
+            if node.get('type') in ('VariableDeclarator','FunctionDeclaration','FunctionExpression','ArrowFunctionExpression','CatchClause'):
+                patterns=([node.get('id')] if node.get('type') in ('VariableDeclarator','FunctionDeclaration','FunctionExpression') else [node.get('param')] if node.get('type')=='CatchClause' else [])+node.get('params',[])
+                for pattern in patterns:
+                    stack=[pattern]
+                    while stack:
+                        part=stack.pop()
+                        if isinstance(part,dict):
+                            if part.get('type')=='Identifier' and part.get('name') in error_names: fail('UNSUPPORTED_FEATURE','JavaScript Error binding shadow')
+                            stack.extend(part.values())
+                        elif isinstance(part,list): stack.extend(part)
+            pending.extend(node.values())
+        elif isinstance(node,list): pending.extend(node)
+    if used_errors and not _collection: fail('UNSUPPORTED_FEATURE','JavaScript Error globals require shared realm')
+    for name in used_errors: global_bindings[name]={'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptIntrinsic':True}
     for key,fn in sorted(functions.items()):
         path,name=key;fn=copy.deepcopy(fn);reserved={n for mod,n in functions if mod==path}|set(aliases[path])|set(module_globals[path])|set(namespaces[path]);locals_=set();stack=[(fn['body'],None)]
         def collect_binding(pattern):

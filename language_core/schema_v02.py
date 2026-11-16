@@ -20,7 +20,7 @@ def _type(value,depth=0):
     if depth>32: fail('RESOURCE_LIMIT','array type depth')
     if not isinstance(value,dict) or not isinstance(value.get('kind'),str): fail('INVALID_PROGRAM','0.2 type')
     kind=value['kind']
-    if kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull') and set(value)=={'kind'}: return Type(kind)
+    if kind in ('bool','i32','i64','bytes','bigint','f64','dynamic','exception','unit','jsobject','jsiterator','jsundefined','jsnull','jsprivate') and set(value)=={'kind'}: return Type(kind)
     if kind in ('text','unicode') and set(value)=={'kind','nullable'}: return Type(kind,nullable=value['nullable'])
     if kind=='ref' and set(value)=={'kind','nominal','nullable'}: return Type(kind,_id(value['nominal']),value['nullable'])
     if kind in ('array','dict','address') and set(value)=={'kind','element','nullable'}: return Type(kind,nullable=value['nullable'],element=_type(value['element'],depth+1))

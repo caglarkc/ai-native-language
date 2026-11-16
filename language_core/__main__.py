@@ -57,6 +57,8 @@ def main(argv=None):
     p2=sub.add_parser('import-python-v02'); p2.add_argument('source'); p2.add_argument('--output',required=True)
     j2=sub.add_parser('import-java-v02'); j2.add_argument('source'); j2.add_argument('--java'); j2.add_argument('--entry'); j2.add_argument('--output',required=True)
     jgraph=sub.add_parser('import-java-graph-v02'); jgraph.add_argument('manifest'); jgraph.add_argument('entries'); jgraph.add_argument('--root',required=True); jgraph.add_argument('--jar',action='append',default=[]); jgraph.add_argument('--java'); jgraph.add_argument('--output',required=True)
+    js_single=sub.add_parser('import-javascript-v02'); js_single.add_argument('source'); js_single.add_argument('signature'); js_single.add_argument('--entry'); js_single.add_argument('--output',required=True)
+    js_graph=sub.add_parser('import-javascript-graph-v02'); js_graph.add_argument('manifest'); js_graph.add_argument('--root',required=True); js_graph.add_argument('--output',required=True)
     script=sub.add_parser('import-javascript-script-v02'); script.add_argument('source'); script.add_argument('signatures'); script.add_argument('entries'); script.add_argument('--output',required=True)
     ts_script=sub.add_parser('import-typescript-script-v02'); ts_script.add_argument('source'); ts_script.add_argument('entries'); ts_script.add_argument('--number-profile',choices=('i32','f64'),default='i32'); ts_script.add_argument('--output',required=True)
     project_emit=sub.add_parser('emit-javascript-project-v02'); project_emit.add_argument('collection'); project_emit.add_argument('--output',required=True)
@@ -91,6 +93,28 @@ def main(argv=None):
                 try: source=read_bounded(args.source).decode('utf-8')
                 except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
                 result=canonical(import_python(source) if args.command=='import-python' else import_python_v02(source) if args.command=='import-python-v02' else import_python_str_v02(source,entry_name=args.entry) if args.command=='import-python-str-v02' else import_java(source,Path(args.source).name,java=args.java) if args.command=='import-java' else import_java_v02(source,Path(args.source).name,java=args.java,entry_signature=args.entry) if args.command=='import-java-v02' else import_c(source,clang=args.clang,language='cpp' if args.command=='import-cpp' else 'c'))
+            elif args.command=='import-javascript-v02':
+                from .import_javascript_ast_v02 import import_javascript
+                try: source=read_bounded(args.source).decode('utf-8')
+                except UnicodeError: raise CoreError('INVALID_FORMAT','source is not UTF-8')
+                result=canonical(import_javascript(source,signature=parse(read_bounded(args.signature)),entry_name=args.entry))
+            elif args.command=='import-javascript-graph-v02':
+                from .import_javascript_graph_v02 import import_javascript_graph
+                manifest=parse(read_bounded(args.manifest))
+                if not isinstance(manifest,dict) or not isinstance(manifest.get('sources'),list) or not 1<=len(manifest['sources'])<=100: raise CoreError('INVALID_FORMAT','JavaScript graph manifest')
+                root=Path(args.root).resolve(strict=True)
+                if not root.is_dir(): raise CoreError('INVALID_FORMAT','JavaScript graph source root')
+                sources={};total=0
+                for record in manifest['sources']:
+                    if not isinstance(record,dict) or not isinstance(record.get('path'),str): raise CoreError('INVALID_FORMAT','JavaScript source record')
+                    name=record['path']
+                    if not name or PurePosixPath(name).is_absolute() or '\\' in name or any(part in ('','.','..') for part in name.split('/')) or name in sources: raise CoreError('INVALID_FORMAT','JavaScript graph relative path')
+                    path=(root/name).resolve(strict=True)
+                    if not path.is_relative_to(root): raise CoreError('INVALID_FORMAT','JavaScript graph path escapes root')
+                    raw=read_bounded(path);total+=len(raw)
+                    if len(raw)>1024*1024 or total>32*1024*1024: raise CoreError('RESOURCE_LIMIT','JavaScript graph size')
+                    sources[name]=raw
+                result=canonical(import_javascript_graph(manifest,sources)['program'])
             elif args.command=='import-javascript-script-v02':
                 from .import_javascript_script_v02 import import_javascript_script_collection
                 try: source=read_bounded(args.source).decode('utf-8')

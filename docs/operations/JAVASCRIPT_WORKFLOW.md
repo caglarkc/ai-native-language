@@ -6,6 +6,29 @@ Türkçe isteğin kendisi tek başına değişiklik üretmez. Bir model veya ba�
 
 Komutları depo kökünden çalıştırın. Tüm `--output` yolları yeni olmalıdır; var olan dosya değiştirilmez. Çalışma dosyaları ürün verisiyse onları ve geçmişini kendiniz koruyun.
 
+## Tek JavaScript fonksiyonunu içe alma
+
+Desteklenen bir JavaScript fonksiyonunu doğrudan ortak programa almak için kaynakla birlikte parametre ve dönüş türlerini belirten bir JSON dosyası verin. Örneğin `function twice(x) { return x * 2; }` içeren `input.js` için `signature.json` içeriği `{"params":["f64"],"returns":"f64"}` olabilir:
+
+```sh
+python3 -m language_core import-javascript-v02 input.js signature.json \
+  --entry twice --output program.json
+python3 -m language_core emit-javascript-v02 program.json --output output.js
+```
+
+İçe alma için Node ve depoda kurulu Acorn ayrıştırıcısı gerekir. İmza kaynak davranışına uygun seçilmelidir; desteklenmeyen yapılar hata verir. Bu yol tek girişli bir ortak program üretir ve aşağıdaki öneri akışında kullanılabilir. Çok girişli projeler için ayrı proje koleksiyonu arayüzü gerekir.
+
+Üretilen dosya orijinal fonksiyon imzasını doğrudan dışa açmaz; `run` adlı çalışma zamanı arayüzünü sunar. Örnekte `f64` girişi ve çıktısı IEEE 754 bitlerini taşıyan `{bits: BigInt}` nesneleridir; sonuç `run(...).result.value` içindedir. Bu arayüz genel amaçlı JavaScript modülleriyle doğrudan uyumluluk garantisi değildir.
+
+Tek giriş seçilen modüllü kaynaklar da bir manifest ile içe alınabilir:
+
+```sh
+python3 -m language_core import-javascript-graph-v02 manifest.json \
+  --root KAYNAK_DIZINI --output program.json
+```
+
+Manifest `format`, `entryModule`, `entry`, `sources` ve `signatures` alanlarını içerir. `sources`, yol ve içerik SHA-256 değerini taşıyan `{ "path": "main.js", "sha256": "..." }` kayıtlarının sıralı listesidir; `signatures` her modüldeki fonksiyon adlarını parametre ve dönüş türlerine eşler. İçeriği değişmiş veya kaynak dizini dışına çıkan dosyalar reddedilir. Bu komut seçilen girişin programını üretir; çok girişli proje koleksiyonunu üretmez.
+
 ## Model kullanmadan uçtan uca deneme
 
 Aşağıdaki örnek yalnızca boş bir programın önüne kullanılmayan `7` sabitini ekler. Gerçek bir isteğin yerine geçmez.
@@ -68,7 +91,7 @@ python3 -m language_core javascript-proposal-request-v02 PROGRAM.json \
   --request 'İSTEĞİNİZ' --output provider-request.json
 ```
 
-Sağlayıcıdan tam olarak `baseRevision`, `baseHash` ve `program` alanlarını içeren bir JSON nesnesi beklenir. Yeni program, eski `programId` ve `revision` değerlerini korumalı ve geçerli P/0.2 olmalıdır. Desteklenmeyen istek için `program` yerine boş olmayan `unsupported` alanı döndürülebilir; bu durumda işlem açıkça reddedilir. Üretilen yanıtı `review-javascript-proposal-v02` ile inceleyin ve yalnız incelendikten sonra `accept-javascript-review-v02` çağırın. Sağlayıcının gerçek modeli ve P/0.2 yeteneği ayrıca doğrulanmalıdır.
+Sağlayıcıdan `baseRevision`, `baseHash` ve bunlara ek olarak tam bir `program`, sıralı bir `edits` listesi veya boş olmayan bir `unsupported` açıklaması içeren JSON nesnesi beklenir. Tam program, eski `programId` ve `revision` değerlerini korumalı ve geçerli P/0.2 olmalıdır. Birden fazla düzenlemede her `expectedHash`, ilgili düzenlemeden hemen önceki hedefi doğrular; sonraki düzenlemeler öncekilerin sonucunu görür. `unsupported` yanıtı işlem yapılmadan açıkça reddedilir. Üretilen yanıtı `review-javascript-proposal-v02` ile inceleyin ve yalnız incelendikten sonra `accept-javascript-review-v02` çağırın. Sağlayıcının gerçek modeli ve P/0.2 yeteneği ayrıca doğrulanmalıdır.
 
 Python kullanan entegrasyonlar `request_javascript_proposal(program, request, provider, transaction_id)` çağırabilir. `provider`, bir istek nesnesi alıp yanıt nesnesi döndüren çağrılabilir bir nesnedir. Sağlayıcı bir kez çağrılır; otomatik yeniden deneme veya kabul yoktur. Tam programın sağlayıcıya verildiğini dikkate alın.
 

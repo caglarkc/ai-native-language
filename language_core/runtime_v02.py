@@ -281,10 +281,36 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 if resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript throw value')
             elif kind=='dynamicBox':
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
-                if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
+                if t.kind in ('dynamic','unit','jsprivate'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsDateConstructor':
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsPrivateName':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsprivate')
+            elif kind=='jsPrivateAccessorDefine':
+                record(op,('op','object','name','getter','setter'))
+                if resolve(scope,op['object'])!=Type('dynamic') or resolve(scope,op['name'])!=Type('jsprivate') or any(resolve(scope,op[key])!=Type('dynamic') for key in ('getter','setter')): fail('INVALID_PROGRAM','JavaScript private accessor operands')
+            elif kind in ('jsPrivateDefine','jsPrivateGet','jsPrivateSet','jsPrivateHas'):
+                keys=('op','object','name','value','kind') if kind=='jsPrivateDefine' else ('op','object','name','value') if kind=='jsPrivateSet' else ('op','id','object','name')
+                record(op,keys)
+                if resolve(scope,op['object'])!=Type('dynamic') or resolve(scope,op['name'])!=Type('jsprivate') or kind in ('jsPrivateDefine','jsPrivateSet') and resolve(scope,op['value'])!=Type('dynamic') or kind=='jsPrivateDefine' and op['kind'] not in ('field','method'): fail('INVALID_PROGRAM','JavaScript private operands')
+                if kind in ('jsPrivateGet','jsPrivateHas'): new_id(op['id']);scope[op['id']]=Type('dynamic' if kind=='jsPrivateGet' else 'bool')
+            elif kind=='jsClassNew':
+                record(op,('op','id','constructor','base'))
+                if resolve(scope,op['constructor'])!=Type('dynamic') or resolve(scope,op['base'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript class operands')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsClassThis':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind=='jsSuperForward':
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('dynamic')
+            elif kind in ('jsSuperGet','jsSuperSet'):
+                record(op,('op','id','home','receiver','key','value') if kind=='jsSuperSet' else ('op','id','home','receiver','key'))
+                if resolve(scope,op['home'])!=Type('jsobject') or resolve(scope,op['receiver'])!=Type('dynamic') or resolve(scope,op['key'])!=Type('dynamic') or kind=='jsSuperSet' and resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript super property operands')
+                new_id(op['id']);scope[op['id']]=Type('bool' if kind=='jsSuperSet' else 'dynamic')
+            elif kind=='jsSuperConstruct':
+                record(op,('op','id','args'))
+                if not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript super arguments')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsConstruct':
                 record(op,('op','id','function','args'))
                 if resolve(scope,op['function'])!=Type('dynamic') or not isinstance(op['args'],list) or len(op['args'])>64 or any(resolve(scope,arg)!=Type('dynamic') for arg in op['args']): fail('INVALID_PROGRAM','JavaScript constructor')
@@ -369,7 +395,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsIntrinsicCallable':
                 record(op,('op','id','name'))
-                if op['name'] not in ('Object', 'Symbol', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+                if op['name'] not in ('Object', 'Symbol', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
@@ -953,6 +979,18 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsArgumentsIterator': scope[op['id']]=heap.js_arguments_iterator()
                 elif kind=='jsArgumentsThrower': scope[op['id']]=heap.js_arguments_thrower()
                 elif kind=='jsDateConstructor': scope[op['id']]=heap.js_date_constructor()
+                elif kind=='jsPrivateName': scope[op['id']]=heap.js_private_name()
+                elif kind=='jsPrivateAccessorDefine': heap.js_private_accessor_define(scope[op['object']],scope[op['name']],scope[op['getter']],scope[op['setter']])
+                elif kind=='jsPrivateDefine': heap.js_private_define(scope[op['object']],scope[op['name']],scope[op['value']],op['kind'])
+                elif kind=='jsPrivateGet': scope[op['id']]=heap.js_private_get(scope[op['object']],scope[op['name']])
+                elif kind=='jsPrivateSet': heap.js_private_set(scope[op['object']],scope[op['name']],scope[op['value']])
+                elif kind=='jsPrivateHas': scope[op['id']]=heap.js_private_has(scope[op['object']],scope[op['name']])
+                elif kind=='jsClassNew': scope[op['id']]=heap.js_class_new(scope[op['constructor']],scope[op['base']])
+                elif kind=='jsClassThis': scope[op['id']]=heap.js_class_this()
+                elif kind=='jsSuperForward': scope[op['id']]=heap.js_super_forward()
+                elif kind=='jsSuperGet': scope[op['id']]=heap.js_super_get(scope[op['home']],scope[op['receiver']],scope[op['key']])
+                elif kind=='jsSuperSet': scope[op['id']]=heap.js_super_set(scope[op['home']],scope[op['receiver']],scope[op['key']],scope[op['value']])
+                elif kind=='jsSuperConstruct': scope[op['id']]=heap.js_super_construct([scope[x] for x in op['args']])
                 elif kind=='jsConstruct': scope[op['id']]=heap.js_construct(scope[op['function']],[scope[x] for x in op['args']])
                 elif kind=='jsDateEnableSetters': scope[op['id']]=heap.js_date_enable_setters()
                 elif kind=='jsDateParseExtended': scope[op['id']]=heap.js_date_parse_extended(scope[op['value']])
@@ -1134,7 +1172,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     pending=execute(op['body'],dict(scope),depth+1)
                     thrown_type=pending.value.type_name if isinstance(pending.value,ExceptionValue) else pending.value
                     missing_js_error=pending.kind=='throw' and isinstance(thrown_type,str) and thrown_type.startswith('javascript.')
-                    if missing_js_error: fail('UNSUPPORTED_FEATURE','JavaScript error object unavailable for catch')
+                    if missing_js_error: pending=Completion.throwing(heap.js_error_from_throw(pending.value))
                     if pending.kind=='throw' and isinstance(pending.value,DynamicValue):
                         local=dict(scope);local[op['catchId']]=pending.value
                         pending=execute(op['catch'],local,depth+1)
