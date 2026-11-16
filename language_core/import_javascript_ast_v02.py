@@ -1160,6 +1160,16 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if part.get('type')=='AwaitExpression' and id(part) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript await continuation unavailable')
                     pending_async.extend(part.values())
                 if accepted_awaits:
+                    def contains_async_await(value):
+                        pending=[value]
+                        while pending:
+                            part=pending.pop()
+                            if isinstance(part,list): pending.extend(part);continue
+                            if not isinstance(part,dict): continue
+                            if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
+                            if part.get('type')=='AwaitExpression': return True
+                            pending.extend(part.values())
+                        return False
                     if len(accepted_awaits)>64: fail('RESOURCE_LIMIT','JavaScript async continuation count')
                     async_loop_update_names=set()
                     def validate_async_control(statements,in_branch=False,in_loop=False):
@@ -1178,22 +1188,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             elif kind=='TryStatement':
                                 body_items=stmt.get('block',{}).get('body',[]);handler=stmt.get('handler');finalizer=stmt.get('finalizer')
                                 if handler is not None and handler.get('param') is not None and handler['param'].get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript async catch binding')
-                                extended=len(body_items)!=1 or any(id(node) in accepted_awaits for block in ([handler.get('body')] if handler else [])+([finalizer] if finalizer else []) for item in block.get('body',[]) for node in ([item.get('expression')] if item.get('type')=='ExpressionStatement' else [item.get('argument')]))
+                                extended=len(body_items)!=1 or contains_async_await(handler['body'] if handler else None) or contains_async_await(finalizer) or any(item.get('type')=='IfStatement' for block in ([handler['body']] if handler else [])+([finalizer] if finalizer else []) for item in block.get('body',[]))
                                 if not extended and body_items:
                                     candidate=body_items[0].get('argument') if body_items[0].get('type')=='ReturnStatement' else body_items[0].get('expression',{})
                                     operand=candidate.get('argument',{}) if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression' else {}
                                     extended=operand.get('type') not in ('Identifier','Literal')
                                 if extended:
-                                    for block in [stmt['block']]+([handler['body']] if handler else [])+([finalizer] if finalizer else []):
-                                        items=block.get('body',[])
+                                    def validate_cleanup(items,in_branch=False):
                                         for pos,item in enumerate(items):
-                                            kind=item.get('type');expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument') if kind in ('ReturnStatement','ThrowStatement') else None
+                                            kind=item.get('type')
+                                            if kind=='IfStatement':
+                                                for arm in (item.get('consequent'),item.get('alternate')):
+                                                    if arm is not None: validate_cleanup(arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm],True)
+                                                continue
+                                            if kind=='VariableDeclaration':
+                                                declarations=item.get('declarations',[])
+                                                if not in_branch or item.get('kind')!='const' or len(declarations)!=1 or declarations[0].get('id',{}).get('type')!='Identifier' or declarations[0].get('init') is None: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical declaration')
+                                                continue
+                                            expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument') if kind in ('ReturnStatement','ThrowStatement') else None
                                             if kind not in ('ExpressionStatement','ReturnStatement','ThrowStatement') or kind in ('ReturnStatement','ThrowStatement') and pos!=len(items)-1: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup CPS profile')
                                             if not isinstance(expr,dict): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup value')
-                                            if expr.get('type')=='AwaitExpression':
-                                                if id(expr) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup await')
-                                            elif expr.get('type')=='AssignmentExpression' and kind=='ExpressionStatement' and expr.get('operator')=='=' and expr.get('left',{}).get('type')=='Identifier' and isinstance(expr.get('right'),dict): pass
-                                            elif kind=='ThrowStatement' and expr.get('type')=='AwaitExpression': fail('UNSUPPORTED_FEATURE','JavaScript async throw await')
+                                            if expr.get('type')=='AwaitExpression' and id(expr) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup await')
+                                    for block in [stmt['block']]+([handler['body']] if handler else [])+([finalizer] if finalizer else []): validate_cleanup(block.get('body',[]))
                                 else:
                                     inner=body_items[0];expr=inner.get('argument') if inner.get('type')=='ReturnStatement' else inner.get('expression') if inner.get('type')=='ExpressionStatement' else None
                                     if not isinstance(expr,dict) or expr.get('type')!='AwaitExpression' or id(expr) not in accepted_awaits: fail('UNSUPPORTED_FEATURE','JavaScript async try requires one await')
@@ -1543,9 +1559,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                             kind=statement.get('type');await_node=None;target=None;declaration=None
                             if kind=='TryStatement':
                                 handler=statement.get('handler');finalizer=statement.get('finalizer');try_items=statement['block']['body'];catch_items=handler['body']['body'] if handler else [];final_items=finalizer['body'] if finalizer else []
-                                def has_await(items):
-                                    return any(isinstance((item.get('expression') if item.get('type')=='ExpressionStatement' else item.get('argument')),dict) and (item.get('expression') if item.get('type')=='ExpressionStatement' else item.get('argument')).get('type')=='AwaitExpression' for item in items)
-                                extended=len(try_items)!=1 or has_await(catch_items) or has_await(final_items)
+                                extended=len(try_items)!=1 or contains_async_await(catch_items) or contains_async_await(final_items) or any(item.get('type')=='IfStatement' for item in catch_items+final_items)
                                 if not extended and try_items:
                                     candidate=try_items[0].get('argument') if try_items[0].get('type')=='ReturnStatement' else try_items[0].get('expression',{})
                                     operand=candidate.get('argument',{}) if isinstance(candidate,dict) and candidate.get('type')=='AwaitExpression' else {}
@@ -1573,7 +1587,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                                 if binding is not None and (not binding[1].startswith('cell:') or binding[1].startswith('cell:tdz-')): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup expression state')
                                             pending.extend(part.values())
                                         value,value_kind=expression(expr,region,dict(sc),depth+1);return dynamic_value(value,value_kind,region)
-                                    def scope_args(sc): return [sc[name][0] for name in names]
+                                    catch_id=ident() if handler else None;catch_name=handler.get('param',{}).get('name') if handler and handler.get('param') else None
+                                    catch_outer='@async-catch-outer:'+ident()
+                                    def scope_args(sc): return [sc[catch_outer][0] if name==catch_name and catch_outer in sc else sc[name][0] for name in names]
                                     finish_id,tail_id=(ident() for _ in range(2));tail_params,tail_scope=scope_params();tail_body=lower_async_sequence(sequence[index+1:],tail_scope,dict(active_mutable));definitions.append({'op':'function','id':tail_id,'params':tail_params,'returns':{'kind':'dynamic'},'body':tail_body})
                                     def send_finish(sc,status,value,region):
                                         code=ident();region.append({'op':'const','id':code,'type':{'kind':'i32'},'value':str(status)})
@@ -1593,10 +1609,48 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if binding is None or not binding[1].startswith('cell:') or binding[1].startswith('cell:tdz-') or not active_mutable.get(name,False): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup assignment target')
                                         value=pure_value(expr['right'],sc,region) if phase=='finally' else guarded_value(expr['right'],sc,region,phase);temp='@cleanup-value:'+ident();local_scope=dict(sc);local_mutable=dict(active_mutable);local_scope[temp]=(value,'dynamic');local_mutable[temp]=False
                                         source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':expr['left'],'right':{'type':'Identifier','name':temp}}};region.extend(statements([source],local_scope,local_mutable,depth+1))
+                                    def cleanup_arm_items(arm,tail,sc):
+                                        items=[] if arm is None else arm.get('body',[]) if arm.get('type')=='BlockStatement' else [arm]
+                                        declarations=[item['declarations'][0]['id']['name'] for item in items if item.get('type')=='VariableDeclaration']
+                                        if len(declarations)!=len(set(declarations)) or any(name in sc for name in declarations): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical shadow')
+                                        if declarations and contains_async_await(items): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical lifetime across await')
+                                        seen=set()
+                                        for item in items:
+                                            if item.get('type')=='VariableDeclaration':
+                                                name=item['declarations'][0]['id']['name'];init=item['declarations'][0]['init'];pending=[init]
+                                                while pending:
+                                                    part=pending.pop()
+                                                    if isinstance(part,list): pending.extend(part);continue
+                                                    if not isinstance(part,dict): continue
+                                                    if part.get('type')=='Identifier' and part.get('name') in set(declarations)-seen: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical TDZ')
+                                                    if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical capture')
+                                                    pending.extend(part.values())
+                                                seen.add(name)
+                                            elif declarations:
+                                                pending=[item]
+                                                while pending:
+                                                    part=pending.pop()
+                                                    if isinstance(part,list): pending.extend(part);continue
+                                                    if not isinstance(part,dict): continue
+                                                    if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical capture')
+                                                    if part.get('type')=='Identifier' and part.get('name') in set(declarations)-seen: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical TDZ')
+                                                    pending.extend(part.values())
+                                        return items+([{'type':'@asyncCleanupScopeEnd','names':declarations}] if declarations else [])+tail
                                     def final_steps(items,sc,code,saved):
                                         region=[]
                                         if not items: return dispatch_completion(sc,code,saved,region)
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
+                                        if kind=='@asyncCleanupScopeEnd':
+                                            inner=dict(sc)
+                                            for name in item['names']: inner.pop(name,None)
+                                            region.extend(final_steps(items[1:],inner,code,saved));return region
+                                        if kind=='VariableDeclaration':
+                                            declaration=item['declarations'][0];name=declaration['id']['name']
+                                            if name in sc: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical shadow')
+                                            value=pure_value(declaration['init'],sc,region);inner=dict(sc);inner[name]=(value,'dynamic');region.extend(final_steps(items[1:],inner,code,saved));return region
+                                        if kind=='IfStatement':
+                                            value=pure_value(item['test'],sc,region);condition=truthy(value,'dynamic',region);tail=items[1:];yes=cleanup_arm_items(item['consequent'],tail,sc);no=cleanup_arm_items(item.get('alternate'),tail,sc)
+                                            region.append({'op':'if','condition':condition,'then':final_steps(yes,dict(sc),code,saved),'else':final_steps(no,dict(sc),code,saved)});return region
                                         if expr.get('type')=='AssignmentExpression' and expr.get('left',{}).get('type')=='Identifier': cleanup_assignment(expr,sc,region,'finally');region.extend(final_steps(items[1:],sc,code,saved));return region
                                         if expr.get('type')=='AwaitExpression':
                                             value=pure_value(expr['argument'],sc,region);cont,awaited,rejected=(ident() for _ in range(3));ps,inner=scope_params();status_param,saved_param=(ident() for _ in range(2));params=[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+ps+[{'id':status_param,'type':{'kind':'i32'}},{'id':saved_param,'type':{'kind':'dynamic'}}]
@@ -1607,17 +1661,28 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         if kind=='ThrowStatement': region.append({'op':'jsThrow','value':value});return region
                                         region.extend(final_steps(items[1:],sc,code,saved));return region
                                     finish_params,finish_scope=scope_params();finish_code,finish_value=(ident() for _ in range(2));finish_params.extend([{'id':finish_code,'type':{'kind':'i32'}},{'id':finish_value,'type':{'kind':'dynamic'}}]);definitions.append({'op':'function','id':finish_id,'params':finish_params,'returns':{'kind':'dynamic'},'body':final_steps(final_items,finish_scope,finish_code,finish_value)})
-                                    catch_id=ident() if handler else None;catch_name=handler.get('param',{}).get('name') if handler and handler.get('param') else None
-                                    if catch_name is not None and catch_name in names: fail('UNSUPPORTED_FEATURE','JavaScript async catch shadowing')
                                     def phase_steps(items,sc,phase):
                                         region=[]
                                         if not items: return send_finish(sc,0,None,region)
                                         item=items[0];kind=item['type'];expr=item.get('expression') if kind=='ExpressionStatement' else item.get('argument')
+                                        if kind=='@asyncCleanupScopeEnd':
+                                            inner=dict(sc)
+                                            for name in item['names']: inner.pop(name,None)
+                                            region.extend(phase_steps(items[1:],inner,phase));return region
+                                        if kind=='VariableDeclaration':
+                                            declaration=item['declarations'][0];name=declaration['id']['name']
+                                            if name in sc: fail('UNSUPPORTED_FEATURE','JavaScript async cleanup lexical shadow')
+                                            value=guarded_value(declaration['init'],sc,region,phase);inner=dict(sc);inner[name]=(value,'dynamic');region.extend(phase_steps(items[1:],inner,phase));return region
+                                        if kind=='IfStatement':
+                                            value=guarded_value(item['test'],sc,region,phase);condition=truthy(value,'dynamic',region);tail=items[1:];yes=cleanup_arm_items(item['consequent'],tail,sc);no=cleanup_arm_items(item.get('alternate'),tail,sc)
+                                            region.append({'op':'if','condition':condition,'then':phase_steps(yes,dict(sc),phase),'else':phase_steps(no,dict(sc),phase)});return region
                                         if expr.get('type')=='AssignmentExpression' and expr.get('left',{}).get('type')=='Identifier': cleanup_assignment(expr,sc,region,phase);region.extend(phase_steps(items[1:],sc,phase));return region
                                         if expr.get('type')=='AwaitExpression':
                                             value=guarded_value(expr['argument'],sc,region,phase);cont,awaited,rejected=(ident() for _ in range(3));ps,inner=scope_params();params=[{'id':awaited,'type':{'kind':'dynamic'}},{'id':rejected,'type':{'kind':'bool'}}]+ps
                                             if phase=='catch' and catch_name is not None:
-                                                err=ident();params.append({'id':err,'type':{'kind':'dynamic'}});inner[catch_name]=(err,'dynamic')
+                                                err=ident();params.append({'id':err,'type':{'kind':'dynamic'}})
+                                                if catch_name in inner: inner[catch_outer]=inner[catch_name]
+                                                inner[catch_name]=(err,'dynamic')
                                             if phase=='try' and catch_id is not None: failure=[{'op':'jsAsyncContinue','callee':catch_id,'args':scope_args(inner)+[awaited]}]
                                             else: failure=send_finish(inner,2,awaited,[])
                                             if kind=='ReturnStatement': success=send_finish(inner,1,awaited,[])
@@ -1632,7 +1697,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                         region.extend(phase_steps(items[1:],sc,phase));return region
                                     if handler:
                                         catch_params,catch_scope=scope_params();err=ident();catch_params.append({'id':err,'type':{'kind':'dynamic'}})
-                                        if catch_name is not None: catch_scope[catch_name]=(err,'dynamic')
+                                        if catch_name is not None:
+                                            if catch_name in catch_scope: catch_scope[catch_outer]=catch_scope[catch_name]
+                                            catch_scope[catch_name]=(err,'dynamic')
                                         definitions.append({'op':'function','id':catch_id,'params':catch_params,'returns':{'kind':'dynamic'},'body':phase_steps(catch_items,catch_scope,'catch')})
                                     body.extend(phase_steps(try_items,dict(active_scope),'try'));return body
                                 inner=try_items[0];await_node=inner.get('argument') if inner['type']=='ReturnStatement' else inner['expression'];operand=await_node.get('argument',{})
