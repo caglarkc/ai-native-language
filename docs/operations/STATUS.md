@@ -3508,3 +3508,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Captured JavaScript classic `for (let ...)` bindings are also cloned between initializer and first condition; capture discovery covers supported functions in initializer, test, body and update. One initializer-created getter retained its original binding after body mutation in P and generated JavaScript. General TDZ, untested capture forms, lifetime/resource parity and other targets remain open.
 
 - JavaScript CFG `for` initializer/update positions accept ordered comma-separated assignment sequences; captured iteration bindings are cloned before the update sequence. One two-variable loop passed in P and generated JavaScript. General sequence expressions, increment/decrement, source evaluation corner cases and other targets remain open.
+
+- JavaScript loop closure discovery now shares a bounded traversal for classic and for-of bindings. The conservative scan may allocate cells for shadowed names and imposes a two-million-node analysis limit; a classic-for capture smoke still passed in P. General lexical resolution and target parity remain open.

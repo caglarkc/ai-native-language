@@ -128,6 +128,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
         boxed=dynamic_value(value,kind,region);out=ident();region.append({'op':'jsToPropertyKey','id':out,'value':boxed});return out
     def iterator_symbol(node,scope):
         return node.get('type')=='MemberExpression' and not node.get('computed') and not node.get('optional') and node.get('object',{}).get('type')=='Identifier' and node['object'].get('name')=='Symbol' and node.get('property',{}).get('name')=='iterator' and unshadowed_builtin('Symbol',scope)
+    capture_work=[0]
+    def captures_name(node,name):
+        pending=[(node,False)]
+        while pending:
+            candidate,inside=pending.pop();capture_work[0]+=1
+            if capture_work[0]>2000000: fail('RESOURCE_LIMIT','JavaScript closure analysis')
+            if isinstance(candidate,dict):
+                kind=candidate.get('type');inside=inside or kind in ('FunctionExpression','FunctionDeclaration','ArrowFunctionExpression')
+                if inside and kind=='Identifier' and candidate.get('name')==name: return True
+                pending.extend((value,inside) for value in candidate.values())
+            elif isinstance(candidate,list): pending.extend((value,inside) for value in candidate)
+        return False
     def safe_user_iterator_body(node):
         def expression_safe(x):
             if not isinstance(x,dict): return False
@@ -1306,21 +1318,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     elif isinstance(candidate,list): pending.extend(candidate)
                 # Captured let bindings must be distinct for each iteration.
                 # Supported object methods/accessors already close over cells.
-                capture=False;pending=[item['body']]
-                while pending:
-                    candidate=pending.pop()
-                    if isinstance(candidate,dict):
-                        if candidate.get('type')=='FunctionExpression':
-                            search=[candidate.get('body',{})]
-                            while search:
-                                part=search.pop()
-                                if isinstance(part,dict):
-                                    if part.get('type')=='Identifier' and part.get('name')==name: capture=True
-                                    search.extend(part.values())
-                                elif isinstance(part,list): search.extend(part)
-                        pending.extend(candidate.values())
-                    elif isinstance(candidate,list): pending.extend(candidate)
-                capture=capture and declaration['kind']=='let'
+                capture=declaration['kind']=='let' and captures_name(item['body'],name)
                 if capture: captured_mutables.add(name)
                 token=ident();source='__p_forof_source_'+token;counter='__p_forof_counter_'+token;cache='__p_forof_cache_'+token
                 names={p['name'] for p in fn['params']};pending=[fn['body']]
@@ -1358,20 +1356,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                                 elif isinstance(candidate,list): pending.extend(candidate)
                             if init['kind']=='let':
                                 for name in local_names:
-                                    pending=[item];captured=False
-                                    while pending:
-                                        candidate=pending.pop()
-                                        if isinstance(candidate,dict):
-                                            if candidate.get('type')=='FunctionExpression':
-                                                search=[candidate.get('body',{})]
-                                                while search:
-                                                    part=search.pop()
-                                                    if isinstance(part,dict):
-                                                        if part.get('type')=='Identifier' and part.get('name')==name: captured=True
-                                                        search.extend(part.values())
-                                                    elif isinstance(part,list): search.extend(part)
-                                            pending.extend(candidate.values())
-                                        elif isinstance(candidate,list): pending.extend(candidate)
+                                    captured=captures_name(item,name)
                                     if captured: captured_for.append(name);captured_mutables.add(name)
                             allowed_decls.add(id(init));prefix.append({'kind':'local','source':init})
                         elif init.get('type') in ('AssignmentExpression','SequenceExpression'):
