@@ -3438,3 +3438,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Kotlin ortak proje dynamic array/dictionary handle, element/nullable etiketleri ve heap kayıt doğrulaması kaynak üretimine eklendi; saklama/giriş/global sınırlarında kontrol uygulanır. Yalnız kaynak üretimi kontrol edildi; Kotlin derleyicisi yok, derleme/çalıştırma, döngüsel grafik ve genel ömür doğrulaması açık.
 
 - C# ortak proje dynamic array/dictionary handle, element/nullable etiketleri ve heap kayıt doğrulaması kaynak üretimine eklendi; giriş/global/saklama sınırlarında kontrol uygulanır. Yalnız kaynak üretimi kontrol edildi; C# derleyicisi yok, derleme/çalıştırma, döngüsel grafik ve genel ömür doğrulaması açık.
+
+- PHP ortak proje dynamic array/dictionary handle, element/nullable tag ve heap kayıt kontrolleri kaynak üretimine eklendi. Yalnız kaynak üretildi; PHP çalıştırıcısı yok, derleme/çalışma ve döngüsel grafikler doğrulanmadı. PHP heap ve koleksiyon iç alanları hâlen erişilebilir olduğundan bu denetimler karşıt host tarafından değiştirilemeyen opaque sahiplik garantisi değildir.
