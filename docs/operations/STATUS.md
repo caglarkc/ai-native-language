@@ -3221,3 +3221,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C/C++ array length accepts whitespace-trimmed integer strings in decimal, hexadecimal, binary and octal, with range checks; other numeric-string forms and object conversion still explicitly reject. Generated C compiled, but conversion paths and C++ execution remain unverified.
 
 - PHP array length source conversion also handles primitive numeric strings including radix prefixes and whitespace; object coercion remains explicitly unsupported. PHP is unavailable locally, so generated conversion code has not been compiled or executed.
+
+- Kotlin and C# array length source conversion also handles primitive numeric strings including radix prefixes and whitespace; object coercion remains explicitly unsupported. Only source generation was checked; compilation and execution remain unverified.
