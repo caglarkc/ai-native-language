@@ -14,27 +14,12 @@ from pathlib import Path
 from .codec import CoreError, fail
 from .numeric_lower_v02 import trunc_bigint_divmod, bigint_power
 from .float_lower_v02 import i64_to_f64
+from .javascript_date_v02 import locked_date_iso_millis
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
 from .collection_lower_v02 import normalize_bound, ordered_end, copy_range, replace_range
 
-
-def _locked_date_iso_millis(node):
-    """Accept the unambiguous, fully specified UTC ISO literal subset."""
-    if node.get('type')!='Literal' or not isinstance(node.get('value'),str):
-        fail('UNSUPPORTED_FEATURE','Date ISO parsing requires a literal')
-    text=node['value']
-    match=re.fullmatch(r'(?P<year>[0-9]{4}|[+-][0-9]{6})-(?P<month>[0-9]{2})-(?P<day>[0-9]{2})T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2}):(?P<second>[0-9]{2})\.(?P<ms>[0-9]{3})Z',text)
-    if match is None or match['year']=='-000000': fail('UNSUPPORTED_FEATURE','Date ISO literal form')
-    year,month,day,hour,minute,second,ms=(int(match[name]) for name in ('year','month','day','hour','minute','second','ms'))
-    leap=year%4==0 and (year%100!=0 or year%400==0)
-    if not 1<=month<=12 or not 1<=day<=(31,29 if leap else 28,31,30,31,30,31,31,30,31,30,31)[month-1] or hour>23 or minute>59 or second>59: fail('UNSUPPORTED_FEATURE','Date ISO literal range')
-    y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
-    days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
-    value=((days*24+hour)*60+minute)*60000+second*1000+ms
-    if abs(value)>8640000000000000: fail('UNSUPPORTED_FEATURE','Date ISO literal outside TimeClip')
-    return value
 
 
 def import_javascript(source,*,signature,entry_name=None,program_id=None,node=None,_tree=None,symbol_metadata=None,global_bindings=None,_identity_seed=None,numeric_coercion="closed",date_profile="closed"):
@@ -836,7 +821,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if date_profile in ('locked-utc','locked-utc-clock') and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='parse' and unshadowed_builtin('Date',scope):
                 arguments=node.get('arguments',[])
                 if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','JavaScript Date.parse arguments')
-                millis=_locked_date_iso_millis(arguments[0]);out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',float(millis)).hex()});return out,'f64'
+                if arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
+                    millis=locked_date_iso_millis(arguments[0]['value']);out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',float(millis)).hex()});return out,'f64'
+                value,kind=expression(arguments[0],region,scope,depth+1)
+                if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript Date.parse text type')
+                out=ident();region.append({'op':'jsDateParseIso','id':out,'value':value});return out,'f64'
             if date_profile=='locked-utc-clock' and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='now' and unshadowed_builtin('Date',scope):
                 if node.get('arguments'): fail('UNSUPPORTED_FEATURE','JavaScript Date.now arguments')
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
@@ -1060,11 +1049,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
                 value,kind=i64_to_f64(region,ident,clock),'f64'
             elif len(arguments)==1 and arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
-                millis=_locked_date_iso_millis(arguments[0]);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
+                millis=locked_date_iso_millis(arguments[0]['value']);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
             elif len(arguments)==1 and arguments[0].get('type')!='SpreadElement': value,kind=expression(arguments[0],region,scope,depth+1)
             else: fail('UNSUPPORTED_FEATURE','JavaScript Date requires one numeric timestamp or authorized clock')
             if kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
-            elif kind!='f64': fail('UNSUPPORTED_FEATURE','JavaScript Date timestamp must be numeric')
+            elif kind=='text': converted=ident();region.append({'op':'jsDateParseIso','id':converted,'value':value});value=converted
+            elif kind!='f64': fail('UNSUPPORTED_FEATURE','JavaScript Date timestamp must be numeric or text')
             result=ident();region.append({'op':'jsDateNew','id':result,'value':value});return result,'jsobject'
         if k in ('CallExpression','NewExpression') and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):
             arguments=node.get('arguments',[])
