@@ -18,6 +18,11 @@ def emit_php_project(collection):
     internal_entries={m['name']+'::'+e['name'] for m in collection['modules'] for e in m['exports'] if e.get('sourceManifest',{}).get('profile')=='javascript-script-var-initializer'}
     guard_lifecycle=all(step['module']+'::'+step['name'] in internal_entries for step in collection.get('initializers',[]))
     manifest,initial=decode_initial_state(collection['state']);unsigned_slice=any(d.get('constraint','').startswith('unsigned-slice:') for d in manifest['globals']);prefix=None;parts=[];names={};function_ids=set();input_types={};input_specs={}
+    from .effects_v02 import project_effect_manifests
+    _,effect_union=project_effect_manifests(collection)
+    effect_manifest=effect_union if effect_union['effects'] else None
+    if effect_manifest is not None and unsigned_slice: fail('UNSUPPORTED_FEATURE','PHP sealed slice project effects')
+    if effect_manifest is not None and collection.get('initializers') and not guard_lifecycle: fail('UNSUPPORTED_FEATURE','PHP effect initializer requires private lifecycle entries')
     for module in collection['modules']:
         for entry in module['exports']:
             key=module['name']+'\0'+entry['name'];suffix=hashlib.sha256(key.encode('utf-8')).hexdigest()[:24];public='run_'+suffix
@@ -26,7 +31,7 @@ def emit_php_project(collection):
             source_manifest=entry.get('sourceManifest',{})
             owned=source_manifest.get('language') in ('c','cpp') and source_manifest.get('cProjectAggregateOwnership') is True
             original=entry['program']; graph=hashlib.sha256(canonical({'classes':original['classes'],'functions':sorted((x for x in original['instructions'] if x.get('op')=='function'),key=lambda x:x['id'])})).hexdigest()
-            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_php(program,global_manifest=manifest,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
+            _,ops=materialize(program);input_types[module['name']+'::'+entry['name']]=[op['type'].kind for op in ops if op['op']=='input'];input_specs[module['name']+'::'+entry['name']]=[op['type'] for op in ops if op['op']=='input'];source=emit_php(program,global_manifest=manifest,effect_manifest=effect_manifest,_allow_extra_effects=effect_manifest is not None,_owned_aggregate=owned,_callback_graph=graph,_project_dynamic=True,_unsigned_slice_project=unsigned_slice,_sealed_dynamic=unsigned_slice);match=re.search(r'\nfunction (?:_f[0-9a-f]{32}|_execute)\(',source)
             if not match: fail('INVALID_PROGRAM','PHP emitter layout')
             head=source[:match.start()+1];tail=source[match.start()+1:]
             if prefix is None: prefix=head
@@ -182,9 +187,14 @@ def emit_php_project(collection):
     startup=[]
     for step in collection.get('initializers',[]):
         call=names[step['module']+'::'+step['name']]
-        startup.append('  $r='+call+'($p); if($r["kind"]!=="return") throw new VMThrow($r["value"]);')
+        bindings=',$effectArtifacts,$effectAdapters,$effectPermissions' if effect_manifest is not None else ''
+        startup.append('  $r='+call+'($p'+bindings+'); if($r["kind"]!=="return") throw new VMThrow($r["value"]);')
     if startup: prefix=prefix.replace('function newProject(', 'function _newProject(',1)
     constructor='_newProject' if startup else 'newProject'
     init='\nfunction newInitializedProject($realmSetup=null) { $p='+constructor+'(['+', '.join(values)+']); if($realmSetup!==null) { if(!is_callable($realmSetup)) throw new InvalidArgumentException("invalid realm setup"); $realmSetup($p); }\n'+'\n'.join(startup)+'\n  return $p; }\n'
+    if effect_manifest is not None and startup:
+        init='\nfunction newInitializedProjectWithEffects($effectArtifacts,$effectAdapters,$effectPermissions,$realmSetup=null) { _bind_effects($effectArtifacts,$effectAdapters,$effectPermissions); $p='+constructor+'(['+', '.join(values)+']); if($realmSetup!==null) { if(!is_callable($realmSetup)) throw new InvalidArgumentException("invalid realm setup"); $realmSetup($p); }\n'+'\n'.join(startup)+'\n  return $p; }\n'
     if guard_lifecycle: init=init.replace(' if($realmSetup!==null) {',' $p->initializationState=1; try { if($realmSetup!==null) {',1).replace('  return $p; }','  $p->initializationState=0; return $p; } catch(Throwable $failure) { $p->initializationState=2; throw $failure; } }',1)
-    return {'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    result={'source':prefix+'\n'.join(parts)+'\n'.join(api)+init,'public':{k:v for k,v in names.items() if k not in internal_entries},'status':'unverified'}
+    if effect_manifest is not None: result['effectManifest']=effect_manifest
+    return result
