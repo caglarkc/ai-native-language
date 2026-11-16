@@ -2683,3 +2683,5 @@ Kotlin and C# now emit the non-enumerable Symbol prototype `description` getter 
 PHP now emits the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers. Example source generated; PHP was unavailable, so parsing and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
 
 Lua and R now emit the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers; R uses the active heap dispatcher for the built-in getter. Example source generated; runtimes were unavailable, so parsing, shared dispatch and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics and broad validation remain open.
+
+Rust now emits the non-enumerable Symbol prototype `description` getter for symbol primitives and wrappers, with a dedicated built-in getter variant. Example source generated; rustc was unavailable, so compilation, borrow checking and execution remain unverified. Configurable descriptor mutation, symbol-keyed intrinsics, try-region restrictions and broad validation remain open.
