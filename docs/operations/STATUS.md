@@ -2965,3 +2965,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C runtime Reflect.defineProperty now separates descriptor conversion and application; function descriptor objects remain unsupported. Generated C and C++ project sources compiled for one example; execution, AMD64 and comprehensive tests are deferred.
 
 - Rust Reflect.defineProperty lowering separates descriptor conversion and application in emitted runtime. The shared callback/throw project example remains explicitly rejected; Rust compilation and comprehensive tests are deferred.
+
+- Shared P heap now tracks ordinary object extensibility and exposes Reflect.isExtensible/preventExtensions to its runtime, rejecting new string/Symbol properties and prototype changes as appropriate. One heap-level smoke passed. Source importer and non-P target runtimes are not yet connected; full semantic coverage remains unverified.

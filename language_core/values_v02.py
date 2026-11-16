@@ -498,7 +498,7 @@ class Heap:
         if not isinstance(target,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','JavaScript builtin call target')
         receiver_kind,receiver_value=self._js_value(receiver)
         name=target.name
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             function_target=target_kind=='jsfunction'
@@ -506,6 +506,10 @@ class Heap:
                 if name in ('global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript function object target')
                 target_ref=self._js_function_own_backing(target)
             elif target_kind!='jsobject': raise VMThrow('javascript.TypeError')
+            if name=='global.Reflect.isExtensible': return DynamicValue(Type('bool'),self._js_object(target_ref)['extensible'])
+            if name=='global.Reflect.preventExtensions':
+                self._js_object(target_ref)['extensible']=False
+                return DynamicValue(Type('bool'),True)
             if name=='global.Reflect.getPrototypeOf': return self.js_object_get_prototype(target_ref)
             if name=='global.Reflect.setPrototypeOf':
                 prototype=args[1] if len(args)>1 else undefined;kind,_=self._js_value(prototype)
@@ -613,7 +617,7 @@ class Heap:
         if self._js_global_this is None: fail('UNSUPPORTED_FEATURE','sloppy global this requires an explicit realm')
         return self._js_global_this
     def js_object_new(self):
-        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None};return Ref(self._heap_id,identifier)
+        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'data_descriptors':{},'symbol_descriptors':{},'iterator_symbol':None,'extensible':True};return Ref(self._heap_id,identifier)
     def _js_symbol_key(self,key):
         kind,symbol=self._js_value(key)
         if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript symbol property key')
@@ -673,6 +677,9 @@ class Heap:
                     break
                 cursor=candidate['prototype']
         old=obj['symbol_properties'].get(symbol);fresh=old is None
+        if fresh and not obj['extensible']:
+            if define: raise VMThrow('javascript.TypeError')
+            return
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_symbol_define' if define else 'js_symbol_set',ref.object_id,symbol.symbol_id));obj['symbol_properties'][symbol]=value
         if define: obj['symbol_descriptors'].pop(symbol,None)
@@ -695,6 +702,7 @@ class Heap:
         obj=self._js_object(ref);self._js_check_symbol_mutation(obj,symbol);self._js_require_symbol_reconfigurable(obj,symbol)
         if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
         old=obj['symbol_properties'].get(symbol);fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
@@ -796,7 +804,7 @@ class Heap:
         if value.type.kind=='jsnull': parent=None
         elif value.type.kind=='jsobject': parent=value.value;self._js_object(parent)
         else: raise VMThrow('javascript.TypeError')
-        if ref==self._js_default_prototype and parent!=obj['prototype']: raise VMThrow('javascript.TypeError')
+        if (ref==self._js_default_prototype or not obj['extensible']) and parent!=obj['prototype']: raise VMThrow('javascript.TypeError')
         cursor=parent
         while cursor is not None:
             if cursor==ref: raise VMThrow('javascript.TypeError')
@@ -849,12 +857,14 @@ class Heap:
                 if attrs is not None and not attrs[0]: return
                 break
             cursor=candidate['prototype']
+        if obj['iterator_symbol'] is None and not obj['extensible']: return
         if obj['iterator_symbol'] is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_set',ref.object_id))
         if obj['iterator_symbol'] is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
         obj['iterator_symbol']=value
     def js_object_define_iterator_symbol(self,ref,value):
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,self._js_symbol_iterator);self._check(Type('dynamic'),value);old=obj['iterator_symbol']
+        if old is None and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if old is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_define',ref.object_id))
         if old is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
@@ -863,6 +873,7 @@ class Heap:
     def js_object_define_callable_iterator_accessor(self,ref,mode,callback,captures):
         if mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript symbol accessor')
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._js_require_symbol_reconfigurable(obj,self._js_symbol_iterator);old=obj['iterator_symbol'];fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
@@ -998,12 +1009,14 @@ class Heap:
                 break
             cursor=candidate['prototype']
         fresh=key.units not in obj['properties']
+        if fresh and not obj['extensible']: return
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_set',ref.object_id,key.units));obj['properties'][key.units]=value
         if fresh: self._dict_key_units+=len(key.units)
     def js_object_define_forward_accessor(self,ref,key,mode,field):
         if not isinstance(key,Text) or not isinstance(field,Text) or mode not in ('get','set'): fail('INVALID_PROGRAM','JavaScript accessor descriptor')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter)
@@ -1015,6 +1028,7 @@ class Heap:
     def js_object_define_callable_accessor(self,ref,key,mode,callback,captures):
         if not isinstance(key,Text) or mode not in ('get','set') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript callable accessor')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSCallableAccessor(callback,captures)
@@ -1026,6 +1040,7 @@ class Heap:
     def js_object_define_receiver_accessor(self,ref,key,mode,callback,captures,this_mode):
         if not isinstance(key,Text) or mode not in ('get','set') or this_mode not in ('strict','sloppy') or not callable(callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript receiver accessor')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         getter=old.getter if isinstance(old,JSForwardAccessor) else None;setter=old.setter if isinstance(old,JSForwardAccessor) else None
         previous=_js_accessor_size(getter)+_js_accessor_size(setter);target=JSReceiverCallableAccessor(callback,captures,this_mode)
@@ -1081,6 +1096,7 @@ class Heap:
         if receiver.type.kind!='jsobject': return False
         target=self._js_object(receiver.value);existing=target['properties'].get(key.units)
         if isinstance(existing,(JSForwardAccessor,JSProtoAccessor)): return False
+        if existing is None and not target['extensible']: return False
         if isinstance(existing,JSBuiltinPlaceholder): fail('UNSUPPORTED_FEATURE','builtin descriptor explicit receiver')
         attrs=target['data_descriptors'].get(key.units)
         if attrs is not None:
@@ -1163,6 +1179,7 @@ class Heap:
         size=_js_accessor_size(next_get)+_js_accessor_size(next_set)
         if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
         units=len(raw.units) if kind=='text' else 1
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+units>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         descriptor=JSForwardAccessor(next_get,next_set)
         if kind=='text':
@@ -1212,6 +1229,7 @@ class Heap:
         if not fresh and not attrs[2]:
             if c or e!=attrs[1] or isinstance(old,JSForwardAccessor): raise VMThrow('javascript.TypeError')
             if not attrs[0] and (w or not self._js_same_value(old,value if has_value else current)): raise VMThrow('javascript.TypeError')
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_symbol_define',ref.object_id,raw.symbol_id));new=value if has_value else current
         if iterator: obj['iterator_symbol']=new
@@ -1274,6 +1292,7 @@ class Heap:
         target=self._js_object(receiver.value)
         existing=target['iterator_symbol'] if raw==self._js_symbol_iterator else target['symbol_properties'].get(raw)
         if isinstance(existing,JSForwardAccessor): return False
+        if existing is None and not target['extensible']: return False
         attrs=target['symbol_descriptors'].get(raw)
         if attrs is not None:
             if not attrs[0]: return False
@@ -1299,6 +1318,7 @@ class Heap:
         if not fresh and not attrs[2]:
             if configurable or enumerable!=attrs[1] or isinstance(old,JSForwardAccessor): raise VMThrow('javascript.TypeError')
             if not attrs[0] and (writable or not self._js_same_value(old,value)): raise VMThrow('javascript.TypeError')
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(k)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_define',ref.object_id,k));obj['properties'][k]=value;obj['data_descriptors'][k]=(writable,enumerable,configurable)
         if enumerable: obj['non_enumerable'].discard(k)
@@ -1319,6 +1339,7 @@ class Heap:
     def js_object_define_data(self,ref,key,value):
         if not isinstance(key,Text): fail('INVALID_PROGRAM','JavaScript property key')
         obj=self._js_object(ref);self._js_check_wrapper_key_mutation(obj,key);self._js_require_reconfigurable(obj,key);self._check(Type('dynamic'),value);old=obj['properties'].get(key.units);fresh=old is None
+        if fresh and not obj['extensible']: raise VMThrow('javascript.TypeError')
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+len(key.units)>1000000): fail('RESOURCE_LIMIT','JavaScript property limit')
         self._log(('js_property_define',ref.object_id,key.units));obj['data_descriptors'].pop(key.units,None);obj['properties'][key.units]=value;obj['non_enumerable'].discard(key.units)
         if fresh: self._dict_key_units+=len(key.units)
