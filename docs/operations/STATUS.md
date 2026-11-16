@@ -2463,3 +2463,5 @@ P, Python and JavaScript/TypeScript now represent receiver-aware Symbol-keyed ac
 Java now emits receiver-aware Symbol-keyed accessor definitions, including ordinary object receiver dispatch and explicit receiver access. A compiled strict setter example observed its primitive receiver and returned true. Symbol primitive prototype traversal and non-default descriptor attributes remain unsupported or unverified.
 
 Go now emits receiver-aware Symbol-keyed accessor definitions, including ordinary object receiver dispatch and explicit receiver access. A compiled strict setter example observed its primitive receiver and returned true. Symbol primitive prototype traversal and non-default descriptor attributes remain unsupported or unverified.
+
+Ruby, Dart and Swift now emit receiver-aware Symbol-keyed accessor definitions with ordinary and explicit receiver dispatch. Small strict setter examples observed a primitive receiver; ordinary Symbol getter examples observed their object receiver and returned true in all three targets. Symbol primitive prototype traversal and non-default descriptor attributes remain unsupported or unverified.
