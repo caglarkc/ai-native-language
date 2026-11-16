@@ -2859,3 +2859,5 @@ The P intrinsic callable operation now also represents realm-local Reflect.get a
 Java and Go emit Reflect.get/set callable behavior including optional receivers and key conversion. Minimal Reflect.get sources compiled with existing toolchains; execution and accessor interactions were not checked. Reflect remains absent from bootstrap and source lowering.
 
 Ruby, Dart and Swift now emit Reflect.get/set callable paths with key and receiver handling. Ruby syntax and Swift compilation passed; Dart analysis reported warnings and no errors. Execution and full accessor behavior remain unverified; Reflect bootstrap remains absent.
+
+Kotlin, C#, PHP, Lua and R now generate Reflect.get/set callable paths with property-key and receiver handling. Basic sources generated; local compilers/runtimes were unavailable, so syntax, execution, host dispatcher and accessor interactions remain unverified. Reflect bootstrap remains absent.
