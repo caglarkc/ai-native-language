@@ -852,12 +852,14 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if has_date_setter and not callee.get('computed') and prop.get('name') in UTC_SETTERS:
                 receiver,rt=expression(callee['object'],region,scope,depth+1)
                 if rt!='jsobject': fail('INVALID_PROGRAM','Date setter receiver')
+                # JavaScript evaluates every argument before ToNumber runs.
+                evaluated=[expression(arg,region,scope,depth+1) for arg in node.get('arguments',[])]
                 values=[]
-                for arg in node.get('arguments',[]):
-                    value,kind=expression(arg,region,scope,depth+1)
+                for value,kind in evaluated:
                     if kind=='i32':
                         converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
-                    elif kind!='f64': fail('UNSUPPORTED_FEATURE','Date setter numeric argument type')
+                    elif kind!='f64':
+                        value=dynamic_value(value,kind,region);converted=ident();region.append({'op':'jsToNumber','id':converted,'value':value});value=converted
                     values.append(value)
                 out=ident();region.append({'op':'jsDateSetUTC','id':out,'object':receiver,'method':prop['name'],'args':values});return out,'f64'
             if date_profile in ('locked-utc','locked-utc-clock') and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='parse' and unshadowed_builtin('Date',scope):
