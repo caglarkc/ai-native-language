@@ -42,6 +42,7 @@ def emit_javascript_project(collection,*,typescript=False):
         elif kind=='unicode': expression=json.dumps(list(value.points))
         elif kind=='bytes': expression=json.dumps(list(value.units))
         elif kind=='dynamic' and value.type.kind in ('jsnull','jsundefined'): expression=json.dumps({'tag':repr(value.type),'value':None},separators=(',',':'))
+        elif kind=='ref' and declaration.get('constraint','').startswith('unsigned-slice:') and value=={'kind':'goUnsignedSliceNil'}: expression=json.dumps(value,separators=(',',':'))
         else: fail('UNSUPPORTED_FEATURE','JavaScript project global initializer')
         values.append('['+json.dumps(name,ensure_ascii=True)+','+expression+']')
     restricted_globals=[d['name'] for d in manifest['globals'] if internal_entries and d['name'].startswith(('script::lexical::','script::lexical-init::'))]
