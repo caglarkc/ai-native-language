@@ -16,3 +16,28 @@ def locked_date_iso_millis(text):
     if abs(value)>8640000000000000: fail('UNSUPPORTED_FEATURE','Date ISO literal outside TimeClip')
     return value
 
+
+UTC_SETTERS = {'setTime':1,'setUTCFullYear':3,'setUTCMonth':2,'setUTCDate':1,'setUTCHours':4,'setUTCMinutes':3,'setUTCSeconds':2,'setUTCMilliseconds':1}
+
+def utc_set_timestamp(timestamp, method, arguments, fields):
+    """Apply numeric UTC setters after their arguments have been converted."""
+    import math
+    if method not in UTC_SETTERS or len(arguments)>UTC_SETTERS[method]: fail('INVALID_PROGRAM','Date UTC setter')
+    if not arguments or any(not math.isfinite(x) for x in arguments): return None
+    values=[math.trunc(x) for x in arguments]
+    if method=='setTime':
+        value=values[0]
+    else:
+        if timestamp is None:
+            if method!='setUTCFullYear': return None
+            timestamp=0
+        year,month,day,_,hour,minute,second,ms=fields(timestamp)
+        parts=[year,month-1,day,hour,minute,second,ms]
+        start={'setUTCFullYear':0,'setUTCMonth':1,'setUTCDate':2,'setUTCHours':3,'setUTCMinutes':4,'setUTCSeconds':5,'setUTCMilliseconds':6}[method]
+        parts[start:start+len(values)]=values
+        year,month,day,hour,minute,second,ms=parts
+        year+=month//12;month=month%12+1
+        y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
+        days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
+        value=((days*24+hour)*60+minute)*60000+second*1000+ms
+    return value if abs(value)<=8640000000000000 else None

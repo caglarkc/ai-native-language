@@ -279,6 +279,12 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('text'): fail('INVALID_PROGRAM','JavaScript Date ISO text')
                 new_id(op['id']);scope[op['id']]=Type('f64')
+            elif kind=='jsDateSetUTC':
+                from .javascript_date_v02 import UTC_SETTERS
+                record(op,('op','id','object','method','args'))
+                method=op['method'];args=op['args']
+                if method not in UTC_SETTERS or not isinstance(args,list) or len(args)>UTC_SETTERS[method] or resolve(scope,op['object'])!=Type('jsobject') or any(resolve(scope,arg)!=Type('f64') for arg in args): fail('INVALID_PROGRAM','JavaScript Date UTC setter')
+                new_id(op['id']);scope[op['id']]=Type('f64')
             elif kind=='jsDateNew':
                 record(op,('op','id','value'))
                 if resolve(scope,op['value'])!=Type('f64'): fail('INVALID_PROGRAM','JavaScript Date timestamp')
@@ -896,6 +902,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
                 elif kind=='jsDateParseIso': scope[op['id']]=heap.js_date_parse_iso(scope[op['value']])
+                elif kind=='jsDateSetUTC': scope[op['id']]=heap.js_date_set_utc(scope[op['object']],op['method'],[scope[x] for x in op['args']])
                 elif kind=='jsDateNew': scope[op['id']]=heap.js_date_new(scope[op['value']])
                 elif kind=='jsArrayNew': scope[op['id']]=heap.js_array_new()
                 elif kind=='jsObjectDefaultPrototype': scope[op['id']]=heap.js_object_default_prototype()

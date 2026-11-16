@@ -9,7 +9,7 @@ import secrets
 import math
 import re
 from .codec import fail
-from .javascript_date_v02 import locked_date_iso_millis
+from .javascript_date_v02 import locked_date_iso_millis, utc_set_timestamp
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
 
@@ -836,6 +836,13 @@ class Heap:
     def js_date_parse_iso(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
         return Float64.from_float(float(locked_date_iso_millis(''.join(map(chr,value.units)))))
+    def js_date_set_utc(self, ref, method, args):
+        obj=self._js_object(ref)
+        if 'date_time' not in obj: raise VMThrow('javascript.TypeError')
+        if any(not isinstance(value,Float64) for value in args): fail('INVALID_PROGRAM','Date setter arguments')
+        timestamp=utc_set_timestamp(obj['date_time'],method,[value.to_float() for value in args],self._js_date_utc_fields)
+        obj['date_time']=timestamp
+        return Float64(0x7ff8000000000000) if timestamp is None else Float64.from_float(float(timestamp))
     def js_date_new(self, value):
         if not isinstance(value,Float64): fail('INVALID_PROGRAM','JavaScript Date timestamp')
         number=value.to_float();timestamp=math.trunc(number) if math.isfinite(number) and abs(number)<=8640000000000000 else None
