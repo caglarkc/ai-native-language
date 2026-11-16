@@ -424,23 +424,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 pending.extend(item.values())
             elif isinstance(item,list): pending.extend(item)
         if removals!=1: fail('UNSUPPORTED_FEATURE','JavaScript array length proof')
-    def arguments_mapped_index(node,scope):
-        if not any(name.startswith('@argmap:') for name in scope): return None
-        prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
-        if node.get('computed') and raw is None: return -1
-        if type(raw) is int and raw>=0: index=raw
-        elif isinstance(raw,str) and raw.isascii() and raw.isdecimal() and (raw=='0' or not raw.startswith('0')) and len(raw)<10: index=int(raw)
-        else: return None
-        return index if '@argmap:'+str(index) in scope else None
-    def arguments_mapped_candidates(region,scope,mapped,key):
-        if mapped is None: return []
-        if mapped!=-1: return [(mapped,None)]
-        result=[]
-        for name in sorted((name for name in scope if name.startswith('@argmap:')),key=lambda name:int(name.split(':')[1])):
-            index=int(name.split(':')[1]);literal=ident();matches=ident();region.extend([{'op':'text','id':literal,'units':list(map(ord,str(index)))},{'op':'eq','id':matches,'left':key,'right':literal}]);result.append((index,matches))
-        return result
-    def arguments_live(region,scope,index):
-        zero=ident();live=ident();region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':scope['@arglive:'+str(index)][0],'index':zero}]);return zero,live
     def arguments_property_key(node,region,scope,depth):
         if node.get('optional'): fail('UNSUPPORTED_FEATURE','optional JavaScript arguments property')
         prop=node.get('property',{});raw=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else prop.get('name') if not node.get('computed') and prop.get('type')=='Identifier' else None
@@ -675,6 +658,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                     if mapped_arguments:
                         for slot in sorted((name for name in local if name.startswith('@argmap:')),key=lambda name:int(name.split(':')[1])):
                             index=int(slot.split(':')[1]);zero,live,index_key=(ident() for _ in range(3));prologue.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'arrayLoad','id':live,'array':local['@arglive:'+str(index)][0],'index':zero},{'op':'text','id':index_key,'units':list(map(ord,str(index)))},{'op':'if','condition':live,'then':[{'op':'jsArgumentsMap','object':obj,'key':index_key,'cell':local[slot][0]}],'else':[]}])
+                            del local[slot];del local['@arglive:'+str(index)];arrow_mutable.pop(slot,None);arrow_mutable.pop('@arglive:'+str(index),None)
                 for position,(param,default,fields) in enumerate(zip(parameters,defaults,destructures)):
                     original,_=local[param['name']]
                     if default is not None:
@@ -1175,17 +1159,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             base=node.get('object',{});prop=node.get('property',{})
             if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope:
                 if '@argumentsObject' in scope:
-                    key_id=arguments_property_key(node,region,scope,depth);mapped=arguments_mapped_index(node,scope);candidates=arguments_mapped_candidates(region,scope,mapped,key_id)
-                    if not candidates:
-                        result=ident();region.append({'op':'jsPrimitiveGetReceiver','id':result,'value':scope['@argumentsObject'][0],'key':key_id});return result,'dynamic'
-                    entry=ident();fallback=ident();blocks=[];cursor=entry
-                    for position,(index,matches) in enumerate(candidates):
-                        check=ident();load=ident();next_block=fallback if position==len(candidates)-1 else ident();zero,live=(ident() for _ in range(2));region.append({'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'});test_body=[{'op':'arrayLoad','id':live,'array':scope['@arglive:'+str(index)][0],'index':zero}]
-                        if matches is None: blocks.append({'id':cursor,'params':[],'body':test_body,'term':{'kind':'branch','condition':live,'trueTarget':load,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}})
-                        else:
-                            blocks.append({'id':cursor,'params':[],'body':[],'term':{'kind':'branch','condition':matches,'trueTarget':check,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}});blocks.append({'id':check,'params':[],'body':test_body,'term':{'kind':'branch','condition':live,'trueTarget':load,'trueArgs':[],'falseTarget':next_block,'falseArgs':[]}})
-                        mapped_value=ident();blocks.append({'id':load,'params':[],'body':[{'op':'arrayLoad','id':mapped_value,'array':scope['@argmap:'+str(index)][0],'index':zero}],'term':{'kind':'yield','value':mapped_value}});cursor=next_block
-                    object_value=ident();blocks.append({'id':fallback,'params':[],'body':[{'op':'jsPrimitiveGetReceiver','id':object_value,'value':scope['@argumentsObject'][0],'key':key_id}],'term':{'kind':'yield','value':object_value}});blocks.sort(key=lambda block:block['id']);result=ident();region.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result,'dynamic'
+                    key_id=arguments_property_key(node,region,scope,depth);result=ident();region.append({'op':'jsPrimitiveGetReceiver','id':result,'value':scope['@argumentsObject'][0],'key':key_id});return result,'dynamic'
                 index=prop.get('value') if node.get('computed') and prop.get('type')=='Literal' else None
                 key='@arguments:'+str(index)
                 if node.get('optional') or type(index) is not int or index<0 or key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript arguments object profile')
@@ -1270,11 +1244,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 target=node['argument'];base=target.get('object',{})
                 if base.get('type')=='Identifier' and base.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                     key=arguments_property_key(target,region,scope,depth);obj=ident();out=ident();region.extend([{'op':'dynamicUnbox','id':obj,'value':scope['@argumentsObject'][0],'type':{'kind':'jsobject'}},{'op':'jsObjectDelete','id':out,'object':obj,'key':key}])
-                    mapped=arguments_mapped_index(target,scope)
-                    for index,matches in arguments_mapped_candidates(region,scope,mapped,key):
-                        zero=ident();false=ident();action=[{'op':'arrayStore','array':scope['@arglive:'+str(index)][0],'index':zero,'value':false}]
-                        if matches is not None: action=[{'op':'if','condition':matches,'then':action,'else':[]}]
-                        region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':false,'type':{'kind':'bool'},'value':False},{'op':'if','condition':out,'then':action,'else':[]}])
                     if fn_strict:
                         failed=ident();region.extend([{'op':'not','id':failed,'value':out},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                     return out,'bool'
@@ -1915,11 +1884,6 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         base_node=target.get('object',{})
                         if base_node.get('type')=='Identifier' and base_node.get('name')=='arguments' and 'arguments' not in scope and '@argumentsObject' in scope:
                             key=arguments_property_key(target,region,scope,depth);value,t=expression(assignment['right'],region,scope);value=dynamic_value(value,t,region);applied=ident();region.append({'op':'jsPrimitiveSetReceiver','id':applied,'receiver':scope['@argumentsObject'][0],'key':key,'value':value})
-                            mapped=arguments_mapped_index(target,scope)
-                            for index,matches in arguments_mapped_candidates(region,scope,mapped,key):
-                                zero,live=arguments_live(region,scope,index);action=[{'op':'if','condition':live,'then':[{'op':'arrayStore','array':scope['@argmap:'+str(index)][0],'index':zero,'value':value}],'else':[]}]
-                                if matches is not None: action=[{'op':'if','condition':matches,'then':action,'else':[]}]
-                                region.append({'op':'if','condition':applied,'then':action,'else':[]})
                             if fn_strict:
                                 failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
                             continue
