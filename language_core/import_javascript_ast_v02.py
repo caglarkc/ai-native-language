@@ -457,9 +457,9 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 for prop in pattern.get('properties',[]):
                     key=prop.get('key',{});target=prop.get('value',{});field_default=None
                     if target.get('type')=='AssignmentPattern': field_default=target.get('right');target=target.get('left',{})
-                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('computed') or prop.get('method') or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object parameter pattern')
-                    name=key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
-                    if not isinstance(name,str): fail('UNSUPPORTED_FEATURE','JavaScript object parameter key')
+                    if prop.get('type')!='Property' or prop.get('kind')!='init' or prop.get('method') or target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript object parameter pattern')
+                    name=key if prop.get('computed') else key.get('name') if key.get('type')=='Identifier' else key.get('value') if key.get('type')=='Literal' else None
+                    if not isinstance(name,(str,dict)): fail('UNSUPPORTED_FEATURE','JavaScript object parameter key')
                     if field_default is not None:
                         pending_field=[field_default]
                         while pending_field:
@@ -488,7 +488,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             local_function_nodes=[item for item in (items or []) if item.get('type')=='FunctionDeclaration']
             local_function_names={item.get('id',{}).get('name') for item in local_function_nodes}
             allowed_functions={id(item) for item in local_function_nodes}
-            pending=[body_node]+[value for value in defaults if value is not None]+[default for fields in destructures if fields is not None for _,_,default in fields if default is not None];uses_this=False;used_names=set()
+            pending=[body_node]+[value for value in defaults if value is not None]+[default for fields in destructures if fields is not None for _,_,default in fields if default is not None]+[key for fields in destructures if fields is not None for key,_,_ in fields if isinstance(key,dict)];uses_this=False;used_names=set()
             while pending:
                 candidate=pending.pop()
                 if isinstance(candidate,list): pending.extend(candidate);continue
@@ -575,10 +575,18 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_missing,'trueTarget':missing,'trueArgs':[],'falseTarget':present,'falseArgs':[]}},{'id':missing,'params':[],'body':default_body,'term':{'kind':'yield','value':value}},{'id':present,'params':[],'body':[],'term':{'kind':'yield','value':original}}]
                         blocks.sort(key=lambda block:block['id']);prologue.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});local[param['name']]=(result,'dynamic');original=result
                     if fields is not None:
-                        if not fields:
-                            checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original})
+                        checked=ident();prologue.append({'op':'jsToObject','id':checked,'value':original})
                         for field_position,(key,name,field_default) in enumerate(fields):
-                            raw=key.encode('utf-16-le','surrogatepass');key_id=ident();value=ident();prologue.extend([{'op':'text','id':key_id,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsPrimitiveGetReceiver','id':value,'value':original,'key':key_id}])
+                            if isinstance(key,dict):
+                                key_scope=dict(local)
+                                for _,later,_ in fields[field_position:]: key_scope[later]=(None,'param:tdz')
+                                for group in param_bindings[position+1:]:
+                                    for later in group: key_scope[later]=(None,'param:tdz')
+                                if rest_name is not None: key_scope[rest_name]=(None,'param:tdz')
+                                key_value,key_kind=expression(key,prologue,key_scope,depth+1);key_value=dynamic_value(key_value,key_kind,prologue);key_id=ident();prologue.append({'op':'jsToPropertyKeyValue','id':key_id,'value':key_value})
+                            else:
+                                raw=key.encode('utf-16-le','surrogatepass');key_text,key_id=(ident() for _ in range(2));prologue.extend([{'op':'text','id':key_text,'units':[raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'dynamicBox','id':key_id,'value':key_text}])
+                            value=ident();prologue.append({'op':'jsObjectGetPropertyReceiver','id':value,'object':checked,'key':key_id,'receiver':original})
                             if field_default is not None:
                                 is_missing=ident();prologue.append({'op':'dynamicIs','id':is_missing,'value':value,'type':{'kind':'jsundefined'}})
                                 entry,missing,present,result=(ident() for _ in range(4));default_body=[];default_scope=dict(local)
