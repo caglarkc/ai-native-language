@@ -3616,3 +3616,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Swift compiler-resolved scalar switch expressions now lower single-value arms with bool/integer literal patterns and a final default or proven exhaustive bool cases. Both Boolean inputs passed in P and one generated JavaScript check passed. Guards, custom patterns, multi-statement arms, richer types and native target parity remain unsupported or unverified.
 
 - Javac-resolved Java scalar switch expressions now support literal int/String labels, expression rules and a final default, with selector evaluated once and null String selector throwing before dispatch. Basic P checks covered grouped int labels, String match and null. Block/yield rules, computed constants, other selector types and target parity remain open.
+
+- The closed C# source profile now supports scalar switch expressions with integer/Boolean constant and `or` patterns plus a discard arm, or proven exhaustive Boolean patterns. Basic P checks covered grouped integers/default and both Boolean values. Guards, other patterns, richer result typing, native C# and target parity remain open.
