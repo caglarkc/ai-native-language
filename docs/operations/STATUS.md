@@ -3109,3 +3109,4 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; generated PHP execution remains unverified.
 - Lua source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; generated Lua execution remains unverified.
 - R source generation now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; generated R execution remains unverified.
+- C source generation (also used for C++ and AMD64 paths) now includes modeled Function.prototype call/apply and inherited function lookup. Only generator syntax compilation was checked; generated native code and execution remain unverified.
