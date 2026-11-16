@@ -150,14 +150,12 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             elif isinstance(part,list): pending.extend((value,in_try) for value in part)
         return False
     def copy_object_data(target,source,region,*,define=False):
-        if has_arbitrary_symbols: fail('UNSUPPORTED_FEATURE','JavaScript symbol-aware object copy')
+        symbol_iterator=ident();region.append({'op':'jsObjectSymbolKeys','id':symbol_iterator,'object':source})
         iterator=ident();item=ident();done=ident();test=ident();key=ident();field=ident();present=ident()
-        symbol_snapshot=ident();region.append({'op':'jsObjectHasOwnIteratorSymbol','id':symbol_snapshot,'object':source}) if has_iterator_symbol else None
         region.append({'op':'jsObjectKeys','id':iterator,'object':source})
         region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicUnbox','id':key,'value':item,'type':descriptor('text')},{'op':'jsObjectHasOwn','id':present,'object':source,'key':key},{'op':'if','condition':present,'then':[{'op':'jsObjectGet','id':field,'object':source,'key':key},{'op':'jsObjectDefineData' if define else 'jsObjectSet','object':target,'key':key,'value':field}],'else':[]}],'next':[]})
-        if has_iterator_symbol:
-            present_symbol=ident();symbol_value=ident()
-            region.append({'op':'if','condition':symbol_snapshot,'then':[{'op':'jsObjectHasOwnIteratorSymbol','id':present_symbol,'object':source},{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetIteratorSymbol','id':symbol_value,'object':source},{'op':'jsObjectDefineIteratorSymbol' if define and has_symbol_accessor else 'jsObjectSetIteratorSymbol','object':target,'value':symbol_value}],'else':[]}],'else':[]})
+        item_symbol=ident();done_symbol=ident();test_symbol=ident();present_symbol=ident();symbol_value=ident()
+        region.append({'op':'loop','state':[],'condition':[{'op':'jsIteratorNext','id':item_symbol,'iterator':symbol_iterator},{'op':'jsIteratorDone','id':done_symbol,'iterator':symbol_iterator},{'op':'not','id':test_symbol,'value':done_symbol}],'test':test_symbol,'body':[{'op':'jsObjectHasOwnSymbol','id':present_symbol,'object':source,'key':item_symbol},{'op':'if','condition':present_symbol,'then':[{'op':'jsObjectGetSymbol','id':symbol_value,'object':source,'key':item_symbol},{'op':'jsObjectDefineSymbolData' if define else 'jsObjectSetSymbol','object':target,'key':item_symbol,'value':symbol_value}],'else':[]}],'next':[]})
     def copy_text_data(target,source,region,*,define=False):
         zero=ident();one=ident();length=ident();index=ident();last=ident();test=ident();item=ident();item_box=ident();key_box=ident();key=ident();next_index=ident()
         region.extend([{'op':'const','id':zero,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'length','id':length,'text':source},

@@ -454,7 +454,7 @@ class Heap:
             self._log(('js_property_has',receiver_value.object_id,key.units,True));return DynamicValue(Type('bool'),result)
         fail('UNSUPPORTED_FEATURE','JavaScript builtin function call')
     def js_object_new(self):
-        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'prototype':None,'non_enumerable':set(),'iterator_symbol':None};return Ref(self._heap_id,identifier)
+        identifier=self._js_allocate_id();self._log(('js_object_new',identifier));self._js_objects[identifier]={'properties':{},'symbol_properties':{},'symbol_order':[],'prototype':None,'non_enumerable':set(),'iterator_symbol':None};return Ref(self._heap_id,identifier)
     def _js_symbol_key(self,key):
         kind,symbol=self._js_value(key)
         if kind!='jssymbol': fail('INVALID_PROGRAM','JavaScript symbol property key')
@@ -510,7 +510,7 @@ class Heap:
         old=obj['symbol_properties'].get(symbol);fresh=old is None
         if fresh and (len(obj['properties'])+len(obj['symbol_properties'])+(obj['iterator_symbol'] is not None)>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_symbol_define' if define else 'js_symbol_set',ref.object_id,symbol.symbol_id));obj['symbol_properties'][symbol]=value
-        if fresh: self._dict_key_units+=1
+        if fresh: self._dict_key_units+=1;obj['symbol_order'].append(symbol)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
     def js_object_delete_symbol(self,ref,key):
         symbol=self._js_symbol_key(key)
@@ -518,7 +518,7 @@ class Heap:
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_symbol_delete',ref.object_id,symbol.symbol_id))
         old=obj['symbol_properties'].pop(symbol,None)
         if old is not None:
-            self._dict_key_units-=1
+            obj['symbol_order'].remove(symbol);self._dict_key_units-=1
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
     def js_object_define_callable_symbol_accessor(self,ref,key,mode,callback,captures):
@@ -534,7 +534,7 @@ class Heap:
         size=_js_accessor_size(descriptor.getter)+_js_accessor_size(descriptor.setter)
         if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
         self._log(('js_symbol_accessor',ref.object_id,symbol.symbol_id,mode));obj['symbol_properties'][symbol]=descriptor;self._js_accessor_units+=size-previous
-        if fresh: self._dict_key_units+=1
+        if fresh: self._dict_key_units+=1;obj['symbol_order'].append(symbol)
     def js_object_default_prototype(self):
         if self._js_default_prototype is None:
             names=('constructor','__defineGetter__','__defineSetter__','hasOwnProperty','__lookupGetter__','__lookupSetter__','isPrototypeOf','propertyIsEnumerable','toString','valueOf','__proto__','toLocaleString')
@@ -649,13 +649,13 @@ class Heap:
             cursor=candidate['prototype']
         if obj['iterator_symbol'] is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_set',ref.object_id))
-        if obj['iterator_symbol'] is None: self._dict_key_units+=1
+        if obj['iterator_symbol'] is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
         obj['iterator_symbol']=value
     def js_object_define_iterator_symbol(self,ref,value):
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._check(Type('dynamic'),value);old=obj['iterator_symbol']
         if old is None and (len(obj['properties'])+len(obj['symbol_properties'])>=1000000 or self._dict_key_units+1>1000000): fail('RESOURCE_LIMIT','JavaScript symbol property limit')
         self._log(('js_iterator_symbol_define',ref.object_id))
-        if old is None: self._dict_key_units+=1
+        if old is None: self._dict_key_units+=1;obj['symbol_order'].append(None)
         elif isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         obj['iterator_symbol']=value
     def js_object_define_callable_iterator_accessor(self,ref,mode,callback,captures):
@@ -668,12 +668,12 @@ class Heap:
         size=_js_accessor_size(descriptor.getter)+_js_accessor_size(descriptor.setter)
         if self._js_accessor_units-previous+size>1000000: fail('RESOURCE_LIMIT','JavaScript accessor limit')
         self._log(('js_iterator_symbol_accessor',ref.object_id,mode));obj['iterator_symbol']=descriptor;self._js_accessor_units+=size-previous
-        if fresh: self._dict_key_units+=1
+        if fresh: self._dict_key_units+=1;obj['symbol_order'].append(None)
     def js_object_delete_iterator_symbol(self,ref):
         obj=self._js_object(ref);self._js_reject_wrapper_mutation(obj);self._log(('js_iterator_symbol_delete',ref.object_id))
         old=obj['iterator_symbol']
         if old is not None:
-            obj['iterator_symbol']=None;self._dict_key_units-=1
+            obj['iterator_symbol']=None;obj['symbol_order'].remove(None);self._dict_key_units-=1
             if isinstance(old,JSForwardAccessor): self._js_accessor_units-=_js_accessor_size(old.getter)+_js_accessor_size(old.setter)
         return True
     def js_primitive_get(self,value,key):
@@ -812,6 +812,12 @@ class Heap:
         size=sum(len(k)+1 for k in ordered)
         if self._js_iterator_key_units+size>1000000: fail('RESOURCE_LIMIT','JavaScript iterator key limit')
         identifier=self._js_allocate_id();self._log(('js_keys_iterator',ref.object_id));self._js_iterator_key_units+=size;self._js_iterators[identifier]={'keys':ordered,'index':0,'done':False};return Ref(self._heap_id,identifier)
+    def js_symbol_keys_iterator(self,ref):
+        obj=self._js_object(ref)
+        if obj.get('intrinsic') is not None: fail('UNSUPPORTED_FEATURE','JavaScript primitive prototype enumeration')
+        keys=[self.js_symbol_iterator() if symbol is None else DynamicValue(Type('jssymbol'),symbol) for symbol in obj['symbol_order']]
+        if self._js_iterator_key_units+len(keys)>1000000: fail('RESOURCE_LIMIT','JavaScript iterator key limit')
+        identifier=self._js_allocate_id();self._log(('js_symbol_keys_iterator',ref.object_id));self._js_iterator_key_units+=len(keys);self._js_iterators[identifier]={'keys':keys,'index':0,'done':False,'symbol_keys':True};return Ref(self._heap_id,identifier)
     def js_user_iterator_new(self,receiver,next_callback,close_callback,captures):
         self._js_object(receiver)
         if not callable(next_callback) or close_callback is not None and not callable(close_callback) or not isinstance(captures,tuple) or len(captures)>64: fail('INVALID_PROGRAM','JavaScript user iterator')
@@ -832,7 +838,7 @@ class Heap:
             if self.js_truthy(done): it['done']=True;return DynamicValue(Type('jsundefined'),None)
             return self.js_object_get(obj,Text.from_string('value'))
         if it['done'] or it['index']>=len(it['keys']): it['done']=True;return DynamicValue(Type('jsundefined'),None)
-        key=it['keys'][it['index']];it['index']+=1;return DynamicValue(Type('text',nullable=False),Text(key))
+        key=it['keys'][it['index']];it['index']+=1;return key if it.get('symbol_keys') else DynamicValue(Type('text',nullable=False),Text(key))
     def js_iterator_done(self,ref):
         self._check(Type('jsiterator'),ref);return self._js_iterators[ref.object_id]['done']
     def js_iterator_close(self,ref):

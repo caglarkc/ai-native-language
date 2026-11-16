@@ -171,7 +171,7 @@ def emit_python(program, *, effect_manifest=None, global_manifest=None, _owned_a
                 next_fn=callback(op['nextFunction'])
                 close_fn='None' if op['closeFunction'] is None else callback(op['closeFunction'])
                 lines.append(prefix+v(op['id'])+' = _heap.js_user_iterator_new('+v(op['receiver'])+', '+next_fn+', '+close_fn+', '+captures+')')
-            elif kind=='jsObjectKeys': scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.js_keys_iterator('+v(op['object'])+')')
+            elif kind in ('jsObjectKeys','jsObjectSymbolKeys'): scope[op['id']]=Type('jsiterator');lines.append(prefix+v(op['id'])+' = _heap.'+('js_keys_iterator' if kind=='jsObjectKeys' else 'js_symbol_keys_iterator')+'('+v(op['object'])+')')
             elif kind in ('jsIteratorNext','jsIteratorDone'):
                 scope[op['id']]=Type('dynamic' if kind=='jsIteratorNext' else 'bool');lines.append(prefix+v(op['id'])+' = _heap.'+('js_iterator_next' if kind=='jsIteratorNext' else 'js_iterator_done')+'('+v(op['iterator'])+')')
             elif kind=='jsIteratorClose': lines.append(prefix+'_heap.js_iterator_close('+v(op['iterator'])+')')
