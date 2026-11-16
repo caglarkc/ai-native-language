@@ -12,7 +12,8 @@ import math
 import shutil
 import subprocess
 from .codec import fail
-from .float_lower_v02 import i64_to_f64, f64_to_i32_checked, f64_to_i64_checked
+from .float_lower_v02 import i64_to_f64, f64_to_i32_checked, f64_to_i64_checked, bigint_to_f64
+from .numeric_lower_v02 import signed_i64_to_bigint
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -58,7 +59,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         value=hashlib.sha256(('C-P02\0'+nominal_namespace+'\0'+category+'\0'+name).encode('utf-8')).hexdigest()[:32]
         if value=='0'*32 or value in issued: fail('CONFLICT','C nominal identity')
         issued.add(value);return value
-    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','double':'f64','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
+    revision=ident();mapping={'_Bool':'bool','bool':'bool','int':'i32','long':'i64','double':'f64','float':'f32','void':'unit'};definitions=[];signatures={};decls=[];by_name={};structs={};copy_assignments=set();cell_classes={}
     parameter_types={node['id']:[item.get('type',{}).get('qualType') for item in node.get('inner',[]) if item.get('kind')=='ParmVarDecl'] for node in tree.get('inner',[]) if node.get('kind')=='FunctionDecl' and 'id' in node}
     pending=[tree];addressed_fields=set()
     while pending:
@@ -135,6 +136,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 if member.get('kind')=='CXXMethodDecl' and member.get('isImplicit') and member.get('name')=='operator=' and member.get('type',{}).get('qualType') in (name+' &(const '+name+' &) noexcept',name+' &(const '+name+' &)'):
                     copy_assignments.add(member.get('id'))
     def descriptor(kind):
+        if kind=='f32': return {'kind':'f64'}
         if kind.startswith('array:'): return {'kind':'array','element':{'kind':kind.split(':')[1]},'nullable':False}
         if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
         if array_pointer_mode and kind.startswith('scalarptr:'):
@@ -289,6 +291,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 frame_classes.append({'id':frame_class,'fields':sorted(fields,key=lambda f:f['name'])});prelude.append({'op':'alloc','id':frame_id,'class':frame_class,'fields':values})
         for param,t in zip(parameters,kinds):
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
+            if t=='f32': rounded=ident();prelude.append({'op':'f64RoundF32','id':rounded,'value':pid});scope[param['id']]=(rounded,t)
             if param['id'] in addressed:
                 cell=ident();prelude.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':pid}});scope[param['id']]=(cell,'cell:'+t)
                 if param['id'] in frame_fields: prelude.append({'op':'store','object':frame_id,'field':frame_fields[param['id']][0],'value':cell})
@@ -529,11 +532,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return expr(children[0],region,depth+1,condition=True)
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='IntegralToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('int','long'):
                 return expr(children[0],region,depth+1,condition=True)
-            if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='FloatingToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType')=='double':
+            if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1 and n.get('castKind')=='FloatingToBoolean' and typename in ('_Bool','bool') and children[0].get('type',{}).get('qualType') in ('float','double'):
                 return expr(children[0],region,depth+1,condition=True)
-            if condition and typename=='double':
+            if condition and typename in ('float','double'):
                 operand,t=expr(n,region,depth+1)
-                if t!='f64': fail('UNSUPPORTED_FEATURE','C floating condition')
+                if t not in ('f32','f64'): fail('UNSUPPORTED_FEATURE','C floating condition')
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'f64','id':zero,'bits':'0000000000000000'},{'op':'f64Eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if condition and typename in ('int','long') and not (kind=='BinaryOperator' and n.get('opcode') in ('<','>','<=','>=','==','!=','&&','||') or kind=='UnaryOperator' and n.get('opcode')=='!'):
                 operand,t=expr(n,region,depth+1)
@@ -541,11 +544,23 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
                 child_type=children[0].get('type',{}).get('qualType')
-                if n.get('castKind')=='FloatingToIntegral' and typename in ('int','long') and child_type=='double':
+                if n.get('castKind')=='FloatingToIntegral' and typename in ('int','long') and child_type in ('float','double'):
                     operand,t=expr(children[0],region,depth+1)
-                    if t!='f64': fail('UNSUPPORTED_FEATURE','C binary64 to integer conversion')
+                    if t not in ('f32','f64'): fail('UNSUPPORTED_FEATURE','C binary64 to integer conversion')
                     lower=f64_to_i32_checked if typename=='int' else f64_to_i64_checked
                     return lower(region,ident,operand,invalid_body=[{'op':'throw','type':'c.UndefinedBehavior'}]),mapping[typename]
+                if n.get('castKind')=='FloatingCast' and typename in ('float','double') and child_type in ('float','double'):
+                    operand,t=expr(children[0],region,depth+1);target=mapping[typename]
+                    if t==target: return operand,target
+                    if t=='f32' and target=='f64': return operand,target
+                    if t=='f64' and target=='f32': result=ident();region.append({'op':'f64RoundF32','id':result,'value':operand});return result,target
+                    fail('UNSUPPORTED_FEATURE','C floating conversion')
+                if n.get('castKind')=='IntegralToFloating' and typename=='float' and child_type in ('int','long'):
+                    operand,t=expr(children[0],region,depth+1)
+                    if t=='i64': value=bigint_to_f64(region,ident,signed_i64_to_bigint(region,ident,operand),precision=24)
+                    elif t=='i32': value=ident();region.append({'op':'i32ToF64','id':value,'value':operand})
+                    else: fail('UNSUPPORTED_FEATURE','C integer to binary32 conversion')
+                    rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':value});return rounded,'f32'
                 if n.get('castKind')=='IntegralToFloating' and typename=='double' and child_type in ('int','long'):
                     operand,t=expr(children[0],region,depth+1)
                     if t=='i64': return i64_to_f64(region,ident,operand),'f64'
@@ -720,7 +735,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
                 else: left,right=pair;lt=rt='i32'
                 operator=n['opcode'];equality=operator in ('==','!=')
-                if lt==rt=='f64':
+                if lt==rt and lt in ('f32','f64'):
                     code={'==':'f64Eq','!=':'f64Eq','<':'f64Lt','<=':'f64Le','>':'f64Gt','>=':'f64Ge'}[operator]
                     value=ident();region.append({'op':code,'id':value,'left':left,'right':right})
                     if operator=='!=' :
@@ -752,8 +767,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,right=pair;wide_left=ident();wide_right=ident();out=ident()
                     region.extend([{'op':'i32ToI64','id':wide_left,'value':left},{'op':'i32ToI64','id':wide_right,'value':right},{'op':'sub','id':out,'left':wide_left,'right':wide_right}]);return out,'i64'
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
-                if lt==rt=='f64' and mapping.get(typename)=='f64':
-                    value=ident();region.append({'op':'f64Add' if n['opcode']=='+' else 'f64Sub','id':value,'left':left,'right':right});return value,'f64'
+                if lt==rt and lt in ('f32','f64') and mapping.get(typename)==lt:
+                    value=ident();region.append({'op':'f64Add' if n['opcode']=='+' else 'f64Sub','id':value,'left':left,'right':right})
+                    if lt=='f32': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':value});value=rounded
+                    return value,lt
                 if array_pointer_mode and n['opcode']=='-' and lt==rt and lt.startswith('scalarptr:'):
                     if mapping.get(typename)!='i64': fail('UNSUPPORTED_FEATURE','C pointer difference type')
                     result=ident();region.append({'op':'addressDiff','id':result,'left':left,'right':right});return result,'i64'
@@ -761,8 +778,10 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return checked_signed(left,right,lt,n['opcode'],region)
             if kind=='BinaryOperator' and n.get('opcode') in ('*','/','%') and len(children)==2:
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
-                if lt==rt=='f64' and mapping.get(typename)=='f64' and n['opcode'] in ('*','/'):
-                    value=ident();region.append({'op':'f64Mul' if n['opcode']=='*' else 'f64DivIEEE','id':value,'left':left,'right':right});return value,'f64'
+                if lt==rt and lt in ('f32','f64') and mapping.get(typename)==lt and n['opcode'] in ('*','/'):
+                    value=ident();region.append({'op':'f64Mul' if n['opcode']=='*' else 'f64DivIEEE','id':value,'left':left,'right':right})
+                    if lt=='f32': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':value});value=rounded
+                    return value,lt
                 if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C arithmetic conversion')
                 return checked_product_or_division(left,right,lt,n['opcode'],region)
             if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
@@ -799,19 +818,21 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
             elif kind=='UnaryOperator' and n.get('opcode') in ('+','-') and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
-                if t=='f64' and mapping.get(typename)=='f64':
+                if t in ('f32','f64') and mapping.get(typename)==t:
                     if n['opcode']=='+': return value,t
-                    result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
+                    result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,t
                 if t not in ('i32','i64') or mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C unary arithmetic')
                 if n['opcode']=='+': return value,t
                 zero=ident();region.append({'op':'const','id':zero,'type':{'kind':t},'value':'0'});return checked_signed(zero,value,t,'-',region)
             if kind=='CXXBoolLiteralExpr' and typename=='bool':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':n['value']});return value,'bool'
-            if kind=='FloatingLiteral' and typename=='double':
+            if kind=='FloatingLiteral' and typename in ('float','double'):
                 try: number=float(n['value'])
                 except (KeyError,ValueError,OverflowError): fail('UNSUPPORTED_FEATURE','C floating literal')
                 if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','C nonfinite floating literal')
-                value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',number).hex()});return value,'f64'
+                value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',number).hex()})
+                if typename=='float': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':value});return rounded,'f32'
+                return value,'f64'
             if kind=='IntegerLiteral' and typename in ('int','long'):
                 t=mapping[typename];value=n['value'];bits=32 if t=='i32' else 64
                 if not -(1<<(bits-1))<=int(value)<(1<<(bits-1)): fail('INVALID_PROGRAM','C literal range')
@@ -961,21 +982,22 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                         cell=ident();region.append({'op':'arrayLoad','id':cell,'array':array,'index':index});sink=(cell,'value')
                     else: sink=(array,index,'array')
                 else: fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
-                if t not in ('i32','i64','f64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
+                if t not in ('i32','i64','f32','f64'): fail('UNSUPPORTED_FEATURE','C arithmetic assignment target')
                 if sink is not None:
                     left=ident();region.append({'op':'arrayLoad','id':left,'array':sink[0],'index':sink[1]} if len(sink)==3 and sink[2]=='array' else {'op':'addressLoad','id':left,'address':sink[0]} if len(sink)==3 and sink[2]=='address' else {'op':'load','id':left,'object':sink[0],'field':sink[1]})
                 else: left=original
                 operator='+' if n['opcode']=='++' else '-' if n['opcode']=='--' else n['opcode'][0]
                 if n['opcode'] in ('++','--'):
                     if len(children)!=1: fail('UNSUPPORTED_FEATURE','C increment')
-                    right=ident();region.append({'op':'f64','id':right,'bits':'3ff0000000000000'} if t=='f64' else {'op':'const','id':right,'type':{'kind':t},'value':'1'})
+                    right=ident();region.append({'op':'f64','id':right,'bits':'3ff0000000000000'} if t in ('f32','f64') else {'op':'const','id':right,'type':{'kind':t},'value':'1'})
                 else:
                     if len(children)!=2: fail('UNSUPPORTED_FEATURE','C compound assignment')
                     right,rt=expr(children[1],region)
                     if rt!=t or n.get('computeResultType',{}).get('qualType')!=target.get('type',{}).get('qualType'): fail('UNSUPPORTED_FEATURE','C compound assignment conversion')
-                if t=='f64':
+                if t in ('f32','f64'):
                     if operator not in ('+','-','*','/'): fail('UNSUPPORTED_FEATURE','C floating compound operator')
                     value=ident();region.append({'op':{'+':'f64Add','-':'f64Sub','*':'f64Mul','/':'f64DivIEEE'}[operator],'id':value,'left':left,'right':right})
+                    if t=='f32': rounded=ident();region.append({'op':'f64RoundF32','id':rounded,'value':value});value=rounded
                 else: value,_=(checked_signed if operator in ('+','-') else checked_product_or_division)(left,right,t,operator,region)
                 if sink is not None: region.append({'op':'arrayStore','array':sink[0],'index':sink[1],'value':value} if len(sink)==3 and sink[2]=='array' else {'op':'addressStore','address':sink[0],'value':value} if len(sink)==3 and sink[2]=='address' else {'op':'store','object':sink[0],'field':sink[1],'value':value})
                 else: local[ref]=(value,t)
