@@ -267,8 +267,8 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 record(op,('op','id','value'));t=resolve(scope,op['value'])
                 if t.kind in ('dynamic','unit'): fail('INVALID_PROGRAM','dynamic box type')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
-            elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype'):
-                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype') else 'dynamic')
+            elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype','jsArrayNew'):
+                record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype','jsArrayNew') else 'dynamic')
             elif kind in ('jsTruthy','jsTypeof','jsStrictEqual','jsToPropertyKey'):
                 record(op,('op','id','left','right') if kind=='jsStrictEqual' else ('op','id','value'))
                 if kind=='jsStrictEqual':
@@ -851,6 +851,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsIteratorFromObject':
                     scope[op['id']]=heap.js_iterator_from_object(scope[op['object']])
                 elif kind=='jsObjectNew': scope[op['id']]=heap.js_object_new()
+                elif kind=='jsArrayNew': scope[op['id']]=heap.js_array_new()
                 elif kind=='jsObjectDefaultPrototype': scope[op['id']]=heap.js_object_default_prototype()
                 elif kind=='jsObjectGet': scope[op['id']]=heap.js_object_get(scope[op['object']],scope[op['key']])
                 elif kind in ('jsObjectHas','jsObjectHasOwn'): scope[op['id']]=heap.js_object_has(scope[op['object']],scope[op['key']],own=kind=='jsObjectHasOwn')
