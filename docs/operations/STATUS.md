@@ -3428,3 +3428,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - JS/TS ortak proje dizi girişleri ve sözlük anahtarları seyrek host dizilerindeki boşlukları doğrulamada atlamaz; Node temel kontrolünde her iki bozuk giriş reddedildi. Kapsamlı doğrulama ertelendi.
 
 - P ve Python ortak proje invocation işareti tüm giriş denetimleri sonrasına taşındı; geçersiz dynamic giriş realm yapılandırmasını tek başına kilitlemez. Hem P hem üretilmiş Python için temel invalid-input kontrolü geçti; initializer/effect ve eşzamanlı durumların kapsamlı doğrulaması ertelendi.
+
+- Ruby ortak projede dynamic array/dictionary için element/nullable tag, heap sahibi ve host sarma/açma eklendi; sözlükler element türünü heap üzerinde korur. Temel Ruby kontrolünde generic P echo, nested array/dictionary ve foreign heap reddi geçti. Döngüsel grafikler, tüm element türleri ve kapsamlı ömür/kaynak sınırı doğrulaması açık.
