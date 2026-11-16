@@ -12,7 +12,7 @@ import math
 import shutil
 import subprocess
 from .codec import fail
-from .float_lower_v02 import i64_to_f64, f64_to_i32_checked
+from .float_lower_v02 import i64_to_f64, f64_to_i32_checked, f64_to_i64_checked
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -541,10 +541,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 zero=ident();equal=ident();value=ident();region.extend([{'op':'const','id':zero,'type':{'kind':t},'value':'0'},{'op':'eq','id':equal,'left':operand,'right':zero},{'op':'not','id':value,'value':equal}]);return value,'bool'
             if kind in ('ImplicitCastExpr','CStyleCastExpr','CXXStaticCastExpr') and len(children)==1:
                 child_type=children[0].get('type',{}).get('qualType')
-                if n.get('castKind')=='FloatingToIntegral' and typename=='int' and child_type=='double':
+                if n.get('castKind')=='FloatingToIntegral' and typename in ('int','long') and child_type=='double':
                     operand,t=expr(children[0],region,depth+1)
                     if t!='f64': fail('UNSUPPORTED_FEATURE','C binary64 to integer conversion')
-                    return f64_to_i32_checked(region,ident,operand,invalid_body=[{'op':'throw','type':'c.UndefinedBehavior'}]),'i32'
+                    lower=f64_to_i32_checked if typename=='int' else f64_to_i64_checked
+                    return lower(region,ident,operand,invalid_body=[{'op':'throw','type':'c.UndefinedBehavior'}]),mapping[typename]
                 if n.get('castKind')=='IntegralToFloating' and typename=='double' and child_type in ('int','long'):
                     operand,t=expr(children[0],region,depth+1)
                     if t=='i64': return i64_to_f64(region,ident,operand),'f64'

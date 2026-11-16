@@ -212,3 +212,35 @@ def compare_bigint_f64(region, ident, integer, floating, operator):
     non_pos=[];non_pos_value=_choose(non_pos,ident,is_neg_inf,neg_inf_result,result,'bool',no_body=finite)
     non_nan=[];non_nan_value=_choose(non_nan,ident,is_pos_inf,pos_inf_result,non_pos_value,'bool',no_body=non_pos)
     return _choose(region,ident,is_nan,true if operator=='ne' else false,non_nan_value,'bool',no_body=non_nan)
+
+
+def f64_to_i64_checked(region, ident, value, *, invalid_body):
+    """Truncate binary64 to i64; use invalid_body for NaN and out-of-range."""
+    lower, upper, above, below, false = (ident() for _ in range(5))
+    region.extend([
+        {'op':'f64','id':lower,'bits':'c3e0000000000000'},
+        {'op':'f64','id':upper,'bits':'43e0000000000000'},
+        {'op':'f64Ge','id':above,'left':value,'right':lower},
+        {'op':'f64Lt','id':below,'left':value,'right':upper},
+        {'op':'const','id':false,'type':{'kind':'bool'},'value':False},
+    ])
+    valid=_choose(region,ident,above,below,false,'bool')
+    invalid=ident();region.extend([{'op':'not','id':invalid,'value':valid},{'op':'if','condition':invalid,'then':invalid_body,'else':[]}])
+    fzero, izero, itwo, ftwo, negative, step = (ident() for _ in range(6))
+    region.extend([
+        {'op':'f64','id':fzero,'bits':'0000000000000000'},
+        {'op':'const','id':izero,'type':{'kind':'i64'},'value':'0'},
+        {'op':'const','id':itwo,'type':{'kind':'i64'},'value':'2'},
+        {'op':'f64','id':ftwo,'bits':'4000000000000000'},
+        {'op':'f64Lt','id':negative,'left':value,'right':fzero},
+        {'op':'const','id':step,'type':{'kind':'i64'},'value':'-9223372036854775808'},
+    ])
+    negated=ident();magnitude=_choose(region,ident,negative,negated,value,'f64',[{'op':'f64Neg','id':negated,'value':value}])
+    rem, power, weight, acc, final_rem, final_power, final_weight, result = (ident() for _ in range(8))
+    active, sufficient, reduced, incremented, halfpower, halfweight = (ident() for _ in range(6))
+    body=[{'op':'f64Ge','id':sufficient,'left':rem,'right':power}]
+    next_rem=_choose(body,ident,sufficient,reduced,rem,'f64',[{'op':'f64Sub','id':reduced,'left':rem,'right':power}])
+    next_acc=_choose(body,ident,sufficient,incremented,acc,'i64',[{'op':'add','id':incremented,'left':acc,'right':weight}])
+    body.extend([{'op':'f64DivIEEE','id':halfpower,'left':power,'right':ftwo},{'op':'div','id':halfweight,'left':weight,'right':itwo}])
+    region.append({'op':'loop','state':[{'id':rem,'initial':magnitude,'result':final_rem},{'id':power,'initial':upper,'result':final_power},{'id':weight,'initial':step,'result':final_weight},{'id':acc,'initial':izero,'result':result}],'condition':[{'op':'lt','id':active,'left':weight,'right':izero}],'test':active,'body':body,'next':[next_rem,halfpower,halfweight,next_acc]})
+    positive=ident();return _choose(region,ident,negative,result,positive,'i64',no_body=[{'op':'sub','id':positive,'left':izero,'right':result}])
