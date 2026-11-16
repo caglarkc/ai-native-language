@@ -726,5 +726,18 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             line=line.replace('return Dynamic('+text(repr(Type('text')))+',("[object "+labels[rk]!+"]").codeUnits);', 'var label=labels[rk]!; if(rk=="jsobject") { final o=receiver.value as JSObj; label=o.intrinsic ?? (o.boxed!=null ? labels[jsKind(o.boxed!)]! : label); } return Dynamic('+text(repr(Type('text')))+',("[object "+label+"]").codeUnits);',1)
             line=line.replace('final o=receiver.value as JSObj; log(["js_property_has",o.id]);', 'final o=receiver.value as JSObj; jsVisible(o); log(["js_property_has",o.id]);',1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'Dynamic jsIntrinsicCallable(String name)' in line:
+            line=line.replace('name!="Object" && name!="Symbol"', 'name!="Object" && name!="Symbol" && name!="Object.defineProperty"')
+        if 'JSObj jsFunctionOwnBacking(Dynamic fn)' in line:
+            line=line.replace('"global.Date.parse":["parse",1]', '"global.Object":["Object",1],"global.Object.defineProperty":["defineProperty",3],"global.Date.parse":["parse",1]')
+            marker='if(builtin.name=="ThrowTypeError") b.nonExtensible=true;'
+            setup='if(builtin.name=="global.Object") { jsObjectDefineDataDescriptor(b,"prototype".codeUnits,Dynamic('+text(repr(Type('jsobject')))+',jsObjectDefaultPrototype()),false,false,false); jsObjectDefineDataDescriptor(b,"defineProperty".codeUnits,jsIntrinsicCallable("Object.defineProperty"),true,false,true); } '
+            line=line.replace(marker,setup+marker,1)
+        if 'Dynamic jsCallBuiltin(' in line:
+            marker='if(name=="global.Reflect.apply")'
+            setup='if(name=="global.Object.defineProperty") { final result=jsCallBuiltin(jsIntrinsicCallable("Reflect.defineProperty"),Dynamic('+text(repr(Type('jsundefined')))+',null),args); if(result.value!=true) throw VMThrow("javascript.TypeError"); return args[0]; } '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     if global_manifest is not None: lines=[line.replace('List.of(_heap.events)', 'List.of(_heap.events.sublist(eventStart))') for line in lines]
     return '\n'.join(lines)+'\n'

@@ -582,4 +582,17 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             line=line.replace('return Dynamic.new('+text(repr(Type('text')))+',("[object "+labels.fetch(rk)+"]").bytes.freeze).freeze;', 'label=labels.fetch(rk); if rk=="jsobject"; o=receiver.value; label=o.intrinsic || (o.boxed ? labels.fetch(js_kind(o.boxed)) : label); end; return Dynamic.new('+text(repr(Type('text')))+',("[object "+label+"]").bytes.freeze).freeze;',1)
             line=line.replace('o=receiver.value; log("js_property_has",o.id);', 'o=receiver.value; js_visible(o); log("js_property_has",o.id);',1)
         lines[i]=line
+    for i,line in enumerate(lines):
+        if 'def js_intrinsic_callable(name)' in line:
+            line=line.replace('["Object","Symbol"].include?(name)', '["Object","Symbol","Object.defineProperty"].include?(name)')
+        if 'def js_function_own_backing(fn)' in line:
+            line=line.replace('static={"global.Date.parse"', 'static={"global.Object"=>["Object",1],"global.Object.defineProperty"=>["defineProperty",3],"global.Date.parse"')
+            marker='b.non_extensible=true if fn.value.name=="ThrowTypeError";'
+            setup='if fn.value.name=="global.Object"; js_object_define_data_descriptor(b,"prototype".bytes,Dynamic.new('+text(repr(Type('jsobject')))+',js_object_default_prototype).freeze,false,false,false); js_object_define_data_descriptor(b,"defineProperty".bytes,js_intrinsic_callable("Object.defineProperty"),true,false,true); end; '
+            line=line.replace(marker,setup+marker,1)
+        if 'def js_call_builtin(fn,receiver,args)' in line:
+            marker='if name=="global.Reflect.apply"'
+            setup='if name=="global.Object.defineProperty"; result=js_call_builtin(js_intrinsic_callable("Reflect.defineProperty"),Dynamic.new('+text(repr(Type('jsundefined')))+',nil).freeze,args); raise VMThrow.new("javascript.TypeError") unless result.value==true; return args[0]; end; '
+            line=line.replace(marker,setup+marker,1)
+        lines[i]=line
     return '\n'.join(lines)+'\n'
