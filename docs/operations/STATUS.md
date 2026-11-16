@@ -2897,3 +2897,5 @@ Java and Go now emit the explicit callable own-property backing operations and r
 Ruby now emits callable own-property backing and modeled function-property reads; a generated script project returned true for prototype.constructor identity. Full accessor definition, Function.prototype inheritance and broader execution remain open.
 
 Dart now emits callable own-property backing and modeled reads; analysis reported warnings but no errors, and a generated project executed prototype.constructor identity successfully. General Function.prototype, accessors and constructor calls remain open.
+
+Swift now emits callable own-property backing and modeled reads; a generated project compiled and returned true for prototype.constructor identity. Ruby, Dart and Swift sloppy function receivers now retain callable identity instead of primitive boxing. General Function.prototype inheritance, function accessor descriptors and constructor calls remain open.
