@@ -609,31 +609,64 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':condition,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':missing_body,'term':{'kind':'yield','value':missing_value}},{'id':no,'params':[],'body':present,'term':{'kind':'yield','value':value}}]
                 blocks.sort(key=lambda block:block['id']);body.append({'op':'cfg','id':result,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks});return result
             return chain_segment(0,current,kind,None,region),'dynamic'
+        if k=='AssignmentExpression' and node.get('operator') in ('+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^='):
+            target=node.get('left',{})
+            if target.get('type')!='Identifier': fail('UNSUPPORTED_FEATURE','JavaScript compound expression reference')
+            rewritten={'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'BinaryExpression','operator':node['operator'][:-1],'left':target,'right':node['right']}}
+            return expression(rewritten,region,scope,depth+1)
         if k=='SequenceExpression':
             parts=node.get('expressions')
             if not isinstance(parts,list) or not parts or len(parts)>4096: fail('UNSUPPORTED_FEATURE','JavaScript sequence expression')
             for part in parts: value,kind=expression(part,region,scope,depth+1)
             return value,kind
+        if k=='UpdateExpression' and node.get('operator') in ('++','--') and node.get('argument',{}).get('type')=='Identifier':
+            target=node['argument'];name=target['name'];binding=scope.get(name)
+            if binding is not None and (not binding[1].startswith('cell:') or not mutable.get(name,False)): fail('UNSUPPORTED_FEATURE','JavaScript local update binding')
+            if binding is None and name not in global_bindings: fail('UNRESOLVED_BINDING','JavaScript update binding')
+            old,kind=expression(target,region,scope,depth+1)
+            if kind not in ('f64','bigint'): fail('UNSUPPORTED_FEATURE','JavaScript local update requires f64 or bigint binding')
+            one=ident();region.append({'op':'const','id':one,'type':{'kind':'bigint' if kind=='bigint' else 'i32'},'value':'1'})
+            if kind=='f64': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':one});one=converted
+            value=ident();region.append({'op':('add' if node['operator']=='++' else 'sub') if kind=='bigint' else ('f64Add' if node['operator']=='++' else 'f64Sub'),'id':value,'left':old,'right':one})
+            temp='@update-value:'+ident();local=dict(scope);local[temp]=(value,kind);local_mutable=dict(mutable);local_mutable[temp]=False
+            source={'type':'ExpressionStatement','expression':{'type':'AssignmentExpression','operator':'=','left':target,'right':{'type':'Identifier','name':temp}}};region.extend(statements([source],local,local_mutable,depth+1))
+            return (value if node.get('prefix') else old),kind
         if (k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='MemberExpression') or (k=='UpdateExpression' and node.get('operator') in ('++','--') and node.get('argument',{}).get('type')=='MemberExpression'):
             target=node['left'] if k=='AssignmentExpression' else node['argument'];base=target.get('object',{});prop=target.get('property',{})
-            if target.get('optional') or prop.get('type')=='PrivateIdentifier' or base.get('type')=='Super': fail('UNSUPPORTED_FEATURE','JavaScript property assignment expression reference')
-            receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
-            if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
-            else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
-            key=dynamic_value(key,key_kind,region)
+            private_key='@private:'+prop.get('name','') if prop.get('type')=='PrivateIdentifier' else None;super_target=base.get('type')=='Super'
+            if target.get('optional') or k=='AssignmentExpression' and (private_key or super_target): fail('UNSUPPORTED_FEATURE','JavaScript property assignment expression reference')
+            if super_target:
+                if '@home' not in scope or '@this' not in scope: fail('UNSUPPORTED_FEATURE','JavaScript super update reference')
+                receiver,receiver_kind=scope['@this'];receiver=dynamic_value(receiver,receiver_kind,region);key,key_kind=object_property_key(target,region,scope,depth+1)
+                if key_kind not in ('property','symbol'): key=dynamic_value(key,key_kind,region)
+            else:
+                receiver,receiver_kind=expression(base,region,scope,depth+1);receiver=dynamic_value(receiver,receiver_kind,region)
+                if private_key:
+                    if private_key not in scope: fail('UNSUPPORTED_FEATURE','JavaScript private update reference')
+                else:
+                    if target.get('computed'): key,key_kind=expression(prop,region,scope,depth+1)
+                    else: key=js_property_key(target,region,scope,depth+1);key_kind='text'
+                    key=dynamic_value(key,key_kind,region)
             # Assignment resolves the property key after evaluating its RHS;
             # update reads the reference first, then performs ToNumeric once.
             if k=='AssignmentExpression':
                 value,value_kind=expression(node['right'],region,scope,depth+1);result=value;result_kind=value_kind;value=dynamic_value(value,value_kind,region)
-            obj=ident();converted=ident();region.extend([{'op':'jsPropertyBase','id':obj,'value':receiver},{'op':'jsToPropertyKeyValue','id':converted,'value':key}]);key=converted
+            if not private_key and not super_target:
+                obj=ident();converted=ident();region.extend([{'op':'jsPropertyBase','id':obj,'value':receiver},{'op':'jsToPropertyKeyValue','id':converted,'value':key}]);key=converted
             if k=='UpdateExpression':
-                old=ident();numeric=ident();is_big=ident();region.extend([{'op':'jsObjectGetPropertyReceiver','id':old,'object':obj,'key':key,'receiver':receiver},{'op':'jsToNumeric','id':numeric,'value':old},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
+                old=ident();numeric=ident();is_big=ident()
+                if private_key: region.append({'op':'jsPrivateGet','id':old,'object':receiver,'name':scope[private_key][0]})
+                elif super_target: region.append({'op':'jsSuperGet','id':old,'home':scope['@home'][0],'receiver':receiver,'key':key})
+                else: region.append({'op':'jsObjectGetPropertyReceiver','id':old,'object':obj,'key':key,'receiver':receiver})
+                region.extend([{'op':'jsToNumeric','id':numeric,'value':old},{'op':'dynamicIs','id':is_big,'value':numeric,'type':{'kind':'bigint'}}])
                 entry,yes,no,one=(ident() for _ in range(4));big,bb,small,sf,fb=(ident() for _ in range(5))
                 blocks=[{'id':entry,'params':[],'body':[],'term':{'kind':'branch','condition':is_big,'trueTarget':yes,'trueArgs':[],'falseTarget':no,'falseArgs':[]}},{'id':yes,'params':[],'body':[{'op':'const','id':big,'type':{'kind':'bigint'},'value':'1'},{'op':'dynamicBox','id':bb,'value':big}],'term':{'kind':'yield','value':bb}},{'id':no,'params':[],'body':[{'op':'const','id':small,'type':{'kind':'i32'},'value':'1'},{'op':'i32ToF64','id':sf,'value':small},{'op':'dynamicBox','id':fb,'value':sf}],'term':{'kind':'yield','value':fb}}];blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':one,'type':{'kind':'dynamic'},'entry':entry,'args':[],'blocks':blocks})
                 value=dynamic_numeric_arithmetic(numeric,one,'+' if node['operator']=='++' else '-',region);result=value if node.get('prefix') else numeric;result_kind='dynamic'
-            applied=ident();region.append({'op':'jsObjectSetPropertyReceiver','id':applied,'object':obj,'receiver':receiver,'key':key,'value':value})
-            if fn_strict:
-                failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
+            if private_key: region.append({'op':'jsPrivateSet','object':receiver,'name':scope[private_key][0],'value':value})
+            else:
+                applied=ident();region.append({'op':'jsSuperSet' if super_target else 'jsObjectSetPropertyReceiver','id':applied,'home' if super_target else 'object':scope['@home'][0] if super_target else obj,'receiver':receiver,'key':key,'value':value})
+                if fn_strict or super_target:
+                    failed=ident();region.extend([{'op':'not','id':failed,'value':applied},{'op':'if','condition':failed,'then':[{'op':'throw','type':'javascript.TypeError'}],'else':[]}])
             return result,result_kind
         if k=='AssignmentExpression' and node.get('operator')=='=' and node.get('left',{}).get('type')=='Identifier':
             target=node['left'];name=target['name'];binding=scope.get(name)
@@ -2441,7 +2474,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             if isinstance(part,list): pending_logical.extend((child,parent) for child in part);continue
             if not isinstance(part,dict): continue
             if part.get('type') in ('ArrowFunctionExpression','FunctionExpression','FunctionDeclaration','ClassExpression','ClassDeclaration'): continue
-            if part.get('type')=='AssignmentExpression' and part.get('operator')=='=' and parent!='ExpressionStatement':
+            if part.get('type')=='UpdateExpression':
+                target=part.get('argument',{})
+                if target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
+            if part.get('type')=='AssignmentExpression' and part.get('operator') in ('=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=') and parent!='ExpressionStatement':
                 target=part.get('left',{})
                 if target.get('type')=='Identifier' and target.get('name') in let_names: captured_mutables.add(target['name'])
             if part.get('type')=='AssignmentExpression' and part.get('operator') in ('&&=','||=','??='):
@@ -3057,7 +3093,7 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                         else: fail('UNSUPPORTED_FEATURE','JavaScript for initializer')
                     if update is not None:
                         parts=update.get('expressions',[]) if update.get('type')=='SequenceExpression' else [update]
-                        if not parts or any(part.get('type')!='AssignmentExpression' and not (part.get('type')=='UpdateExpression' and part.get('argument',{}).get('type')=='MemberExpression') for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for update')
+                        if not parts or any(part.get('type')!='AssignmentExpression' and not (part.get('type')=='UpdateExpression' and part.get('argument',{}).get('type') in ('MemberExpression','Identifier')) for part in parts): fail('UNSUPPORTED_FEATURE','JavaScript for update')
                         post={'kind':'sequence','items':[{'kind':'local','source':{'type':'ExpressionStatement','expression':part}} for part in parts]}
                     if captured_for:
                         post={'kind':'sequence','items':[{'kind':'local','synthetic':'forCloneBindings','bindings':captured_for},post]}

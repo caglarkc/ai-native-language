@@ -405,7 +405,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsIntrinsicCallable':
                 record(op,('op','id','name'))
-                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'Number', 'Boolean', 'parseInt', 'parseFloat', 'Map', 'Set', 'JSON.parse', 'JSON.stringify', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
+                if op['name'] not in ('Object', 'Symbol', 'Array', 'String', 'Number', 'Boolean', 'BigInt', 'parseInt', 'parseFloat', 'Map', 'Set', 'JSON.parse', 'JSON.stringify', 'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'Reflect.apply', 'Reflect.construct', 'Reflect.defineProperty', 'Reflect.deleteProperty', 'Reflect.get', 'Reflect.getOwnPropertyDescriptor', 'Reflect.getPrototypeOf', 'Reflect.has', 'Reflect.isExtensible', 'Reflect.ownKeys', 'Reflect.preventExtensions', 'Reflect.set', 'Reflect.setPrototypeOf'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic callable')
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsPrimitivePrototype':
                 record(op,('op','id','category'))
@@ -768,6 +768,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
         heap=Heap(max_objects=max_objects)
         for name,fields in classes.items(): heap.define_class(name,fields,parents.get(name))
     else: heap=_shared_state.heap
+    heap._js_bigint_limit=max_bigint_digits
     for t,value in zip(input_types,arguments):
         if t.kind=='dynamic':
             if _shared_state is not None: _shared_state._check_value(t,value)

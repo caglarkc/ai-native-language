@@ -34,7 +34,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
     if result.returncode or len(result.stdout)>8*1024*1024: fail('UNSUPPORTED_FEATURE','JavaScript script syntax')
     try: tree=json.loads(result.stdout)
     except (ValueError,UnicodeError,RecursionError): fail('INVALID_FORMAT','JavaScript parser response')
-    error_intrinsics=('Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String','JSON','Map','Set','Number','Boolean','parseInt','parseFloat');used_errors=set()
+    error_intrinsics=('Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError','Array','String','JSON','Map','Set','Number','Boolean','BigInt','parseInt','parseFloat');used_errors=set()
     pending_date=[tree];date_used=False
     while pending_date:
         item=pending_date.pop()

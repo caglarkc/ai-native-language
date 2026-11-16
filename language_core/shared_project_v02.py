@@ -113,7 +113,7 @@ class SharedProject:
                     elif isinstance(node,list): stack.extend(node)
         self._internal_global_names={name for name in self._types if name.startswith(('script::lexical::','script::lexical-init::'))} if self._internal_entries else set()
         self._initialization='open';self._used=False
-        self.heap=Heap(max_objects=max_objects,max_events=max_events,symbol_agent=symbol_agent)
+        self.heap=Heap(max_objects=max_objects,max_events=max_events,symbol_agent=symbol_agent);self.heap._js_bigint_limit=max_bigint_digits
         for name,fields in classes.items(): self.heap.define_class(name,fields,parents.get(name))
         for name,t in self._types.items():
             if t.kind=='ref' and t.nominal not in classes: fail('UNRESOLVED_BINDING','global class')
@@ -181,7 +181,7 @@ class SharedProject:
         from .values_v02 import Float64
         for name,bits in (('NaN',0x7ff8000000000000),('Infinity',0x7ff0000000000000)):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),DynamicValue(Type('f64'),Float64(bits)),False,False,False)
-        for name in ('Object','Symbol','Array','String','Number','Boolean','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
+        for name in ('Object','Symbol','Array','String','Number','Boolean','BigInt','parseInt','parseFloat','Map','Set','Error','TypeError','RangeError','ReferenceError','SyntaxError','URIError','EvalError','AggregateError'):
             self.heap.js_object_define_data_descriptor(value.value,Text.from_string(name),self.heap.js_intrinsic_callable(name),True,False,True)
         json_object=self.new_javascript_object()
         self.heap.js_object_set_prototype(json_object.value,DynamicValue(Type('jsobject'),self.heap.js_object_default_prototype()))
