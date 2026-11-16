@@ -4628,3 +4628,5 @@ Ruby generated heaps now implement generic Date.prototype.toJSON using ToObject,
 Dart generated heaps now implement generic Date.prototype.toJSON using ToObject, number-hint ToPrimitive, non-finite Number null and dynamic toISOString lookup/call. A generated Dart heap smoke covered valid/invalid Date and an overridden method. Getter/side-effect cases, source integration and remaining targets are unverified or explicitly unsupported.
 
 Swift source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Generated Swift passed syntax parsing only; type checking, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
+
+Kotlin source now generates generic Date.prototype.toJSON conversion and dynamic method dispatch. Only source generation was checked; compilation, runtime behavior, source integration, getter effects and remaining targets are unverified or incomplete.
