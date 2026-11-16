@@ -509,8 +509,30 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
             cid=object_shapes[shape];result=ident();region.append({'op':'alloc','id':result,'class':cid,'fields':dict(sorted(fields.items()))});return result,'object:'+cid
         if k=='ArrayExpression':
             elements=node.get('elements')
-            if id(node) in dynamic_literal_ids:
-                if not isinstance(elements,list) or len(elements)>1000000 or any(x is not None and x.get('type')=='SpreadElement' for x in elements): fail('UNSUPPORTED_FEATURE','JavaScript dynamic array literal')
+            if id(node) in dynamic_literal_ids or isinstance(elements,list) and any(x is not None and x.get('type')=='SpreadElement' for x in elements):
+                if not isinstance(elements,list) or len(elements)>1000000: fail('UNSUPPORTED_FEATURE','JavaScript dynamic array literal')
+                if any(x is not None and x.get('type')=='SpreadElement' for x in elements):
+                    result=ident();index=ident();one=ident()
+                    region.extend([{'op':'jsArrayNew','id':result},{'op':'const','id':index,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'}])
+                    for item in elements:
+                        if item is not None and item.get('type')=='SpreadElement':
+                            source=item.get('argument',{})
+                            if source.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(source))
+                            obj,kind=object_global(*expression(source,region,scope,depth+1),source,region,scope)
+                            if kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript array spread iterable type')
+                            receiver=dynamic_value(obj,kind,region);method=ident();called=ident();iterator_obj=ident();iterator=ident()
+                            region.extend([{'op':'jsObjectGetIteratorSymbol','id':method,'object':obj},{'op':'jsCall','id':called,'function':method,'receiver':receiver,'args':[]},{'op':'jsRequireObject','id':iterator_obj,'value':called},{'op':'jsIteratorFromObject','id':iterator,'object':iterator_obj}])
+                            current=ident();last=ident();value=ident();done=ident();test=ident();boxed=ident();key=ident();next_index=ident()
+                            region.append({'op':'loop','state':[{'id':current,'initial':index,'result':last}],'condition':[{'op':'jsIteratorNext','id':value,'iterator':iterator},{'op':'jsIteratorDone','id':done,'iterator':iterator},{'op':'not','id':test,'value':done}],'test':test,'body':[{'op':'dynamicBox','id':boxed,'value':current},{'op':'jsToPropertyKey','id':key,'value':boxed},{'op':'jsObjectDefineData','object':result,'key':key,'value':value},{'op':'add','id':next_index,'left':current,'right':one}],'next':[next_index]})
+                            index=last
+                        else:
+                            if item is not None:
+                                if item.get('type') in ('ArrayExpression','ObjectExpression'): dynamic_literal_ids.add(id(item))
+                                value,kind=expression(item,region,scope,depth+1);value=dynamic_value(value,kind,region);boxed=ident();key=ident()
+                                region.extend([{'op':'dynamicBox','id':boxed,'value':index},{'op':'jsToPropertyKey','id':key,'value':boxed},{'op':'jsObjectDefineData','object':result,'key':key,'value':value}])
+                            next_index=ident();region.append({'op':'add','id':next_index,'left':index,'right':one});index=next_index
+                    key=ident();boxed=ident();region.extend([{'op':'text','id':key,'units':list(map(ord,'length'))},{'op':'dynamicBox','id':boxed,'value':index},{'op':'jsObjectSet','object':result,'key':key,'value':boxed}])
+                    return result,'jsobject'
                 result=ident();region.append({'op':'jsArrayNew','id':result})
                 for index,item in enumerate(elements):
                     if item is None: continue

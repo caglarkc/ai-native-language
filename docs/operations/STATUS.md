@@ -3223,3 +3223,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - PHP array length source conversion also handles primitive numeric strings including radix prefixes and whitespace; object coercion remains explicitly unsupported. PHP is unavailable locally, so generated conversion code has not been compiled or executed.
 
 - Kotlin and C# array length source conversion also handles primitive numeric strings including radix prefixes and whitespace; object coercion remains explicitly unsupported. Only source generation was checked; compilation and execution remain unverified.
+
+- JavaScript AST array-literal spread now lowers supported object iterables through their runtime Symbol.iterator and iterator protocol, appending into a sparse JS array in source order. Mixed fixed elements and holes were exercised once through P and Node. Primitive iterable spread, unrestricted abrupt completion/IteratorClose, overflow/resource edges and other targets remain unverified or rejected; this is not full spread support.
