@@ -4850,3 +4850,5 @@ Swift source now emits `jsFunctionNewVariadic`, retaining weak heap/project life
 Kotlin source now emits `jsFunctionNewVariadic` with active-heap argument allocation and the existing shared callback graph check. A rest example generated source; Kotlin compiler/runtime were unavailable, so syntax, execution, lifetime and resource behavior are unverified.
 
 C# source now emits `jsFunctionNewVariadic` with heap-owned actual arguments and the existing shared callback graph check. One rest example generated source; C# compiler/runtime were unavailable, so syntax, execution, lifecycle and resource behavior remain unverified.
+
+C/C++ and AMD64 now lower `jsFunctionNewVariadic` through an internal heap-owned actual-argument array and existing callback graph guard. Three narrow generated C cases passed for rest length, fixed plus rest and captured rest; C++ syntax checked and AMD64 assembly generated. C++/AMD64 execution, cross-entry heap lifetime, resource boundaries and wider semantics remain unverified.
