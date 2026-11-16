@@ -3608,3 +3608,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - The closed C# switch path now accepts default-only bool or i32 selectors while still evaluating the selector. A bool/default P smoke passed; native C# and target parity remain unverified.
 
 - Closed Rust scalar source now supports value-producing match expressions using literal/or patterns with a final wildcard, or source-proven exhaustive bool patterns. Each arm is evaluated only on selection. Basic P checks covered tail match and assignment, and one generated JavaScript check passed; guards, complex patterns, statementful arm blocks, ownership and native Rust/other target parity remain open.
+
+- The closed Kotlin source profile now supports value-producing scalar `when` expressions with supported literal patterns or Boolean subjectless conditions, final else or proven exhaustive Boolean cases. Tests were limited to basic P examples and one generated JavaScript result. Multi-statement arm blocks, complex patterns, nullable/custom equality and native target parity remain open.

@@ -598,6 +598,49 @@ def import_syntax(source,*,language,entry_name=None,signature=None,program_id=No
                 equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
                 blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
             result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(result_type),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
+        if language=='kotlin' and kind=='when_expression':
+            parts=children(node);subjects=[part for part in parts if part['type']=='when_subject'];entries=[part for part in parts if part['type']=='when_entry']
+            if len(subjects)>1 or len(subjects)+len(entries)!=len(parts) or subjects and len(children(subjects[0]))!=1: fail('UNSUPPORTED_FEATURE','Kotlin when value subject')
+            selector=None;selector_type=None
+            if subjects:
+                selector,selector_type=expression(children(subjects[0])[0],region,scope,depth+1)
+                if selector_type not in ('bool','i32','i64','text'): fail('UNSUPPORTED_FEATURE','Kotlin when value selector type')
+            tests=[];blocks=[];default=None;result_type=None;bool_patterns=set();only_bool=True
+            for entry_index,entry in enumerate(entries):
+                labels=[part['node'] for part in entry['children'] if part['field']=='condition'];bodies=[part['node'] for part in entry['children'] if part['field'] is None]
+                if len(bodies)!=1: fail('UNSUPPORTED_FEATURE','Kotlin when value arm')
+                target=bodies[0]
+                if target['type']=='block':
+                    contents=children(target)
+                    if len(contents)!=1: fail('UNSUPPORTED_FEATURE','Kotlin when value block')
+                    target=contents[0]
+                arm_region=[];arm_value,t=expression(target,arm_region,dict(scope),depth+1)
+                if t not in ('bool','i32','i64','text') or result_type is not None and t!=result_type: fail('UNSUPPORTED_FEATURE','Kotlin when value result type')
+                result_type=t;arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':arm_value}})
+                if not labels:
+                    if default is not None or entry_index+1!=len(entries) or not text(entry).lstrip().startswith('else'): fail('UNSUPPORTED_FEATURE','Kotlin when value else')
+                    default=arm_id;continue
+                for label in labels:
+                    if selector is not None:
+                        if label['type'] not in ('number_literal','boolean_literal','identifier','unary_expression','string_literal') or label['type']=='identifier' and text(label) not in ('true','false') or label['type']=='unary_expression' and not re.fullmatch(r'-(?:0|[1-9][0-9]*)',text(label)): fail('UNSUPPORTED_FEATURE','Kotlin when value pattern')
+                        if text(label) in ('true','false'): bool_patterns.add(text(label))
+                        else: only_bool=False
+                    tests.append((label,arm_id))
+            if default is None and selector_type=='bool' and only_bool and bool_patterns=={'true','false'} and tests:
+                default=tests[-1][1];tests=tests[:-1]
+            if default is None: fail('UNSUPPORTED_FEATURE','Kotlin when value exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(label,arm_id) in enumerate(tests):
+                test_region=[];right,t=expression(label,test_region,scope,depth+1)
+                if selector is None:
+                    if t!='bool': fail('UNSUPPORTED_FEATURE','Kotlin when value condition')
+                    condition=right
+                else:
+                    if t!=selector_type: fail('UNSUPPORTED_FEATURE','Kotlin when value pattern type')
+                    condition=ident();test_region.append({'op':'eq','id':condition,'left':selector,'right':right})
+                other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':condition,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(result_type),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,result_type
         if language=='rust' and kind=='unit_expression':
             return None,'rustunit'
         if language=='rust' and kind=='array_expression':
