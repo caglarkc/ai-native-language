@@ -66,11 +66,11 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         item=pending.pop();pending.extend(item.get('inner',[]))
         parts=item.get('inner',[])
         if item.get('kind')=='UnaryOperator' and item.get('opcode')=='&' and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
-        if language=='cpp' and item.get('kind')=='VarDecl' and item.get('type',{}).get('qualType') in ('int &','long &','bool &','double &') and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
+        if language=='cpp' and item.get('kind')=='VarDecl' and item.get('type',{}).get('qualType') in ('int &','long &','bool &','double &','float &') and len(parts)==1 and parts[0].get('kind')=='MemberExpr': addressed_fields.add(parts[0].get('referencedMemberDecl'))
         if language=='cpp' and item.get('kind')=='CallExpr' and parts:
             callee=parts[0].get('inner',[]);decl=callee[0].get('referencedDecl',{}).get('id') if len(callee)==1 else None
             for source,typ in zip(parts[1:],parameter_types.get(decl,[])):
-                if typ in ('int &','long &','bool &','double &') and source.get('kind')=='MemberExpr': addressed_fields.add(source.get('referencedMemberDecl'))
+                if typ in ('int &','long &','bool &','double &','float &') and source.get('kind')=='MemberExpr': addressed_fields.add(source.get('referencedMemberDecl'))
         typ=item.get('type',{}).get('qualType','');match=re.fullmatch(r'(int|long|_Bool|bool|double|float)\[(\d+)\]',typ)
         if match:
             length=int(match.group(2))
@@ -82,9 +82,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         while pending:
             item=pending.pop();pending.extend(item.get('inner',[]))
             typ=item.get('type',{}).get('qualType')
-            if typ in ('int *','long *','_Bool *','bool *','double *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool','bool *':'bool','double *':'f64'}[typ])
-            if language=='cpp' and typ in ('int &','long &','bool &','double &'):
-                scalar_references=True;cell_kinds.add({'int &':'i32','long &':'i64','bool &':'bool','double &':'f64'}[typ])
+            if typ in ('int *','long *','_Bool *','bool *','double *','float *'): cell_kinds.add({'int *':'i32','long *':'i64','_Bool *':'bool','bool *':'bool','double *':'f64','float *':'f32'}[typ])
+            if language=='cpp' and typ in ('int &','long &','bool &','double &','float &'):
+                scalar_references=True;cell_kinds.add({'int &':'i32','long &':'i64','bool &':'bool','double &':'f64','float &':'f32'}[typ])
         forced_kinds={};found_forced=set()
         for record in tree.get('inner',[]):
             if record.get('kind') not in ('RecordDecl','CXXRecordDecl') or not record.get('completeDefinition'): continue
@@ -92,16 +92,16 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 key=str(record.get('name'))+'.'+str(member.get('name'))
                 if key not in forced_fields: continue
                 kind=mapping.get(member.get('type',{}).get('qualType'))
-                if member.get('kind')!='FieldDecl' or kind not in ('bool','i32','i64','f64'): fail('UNSUPPORTED_FEATURE','C boxed field type')
+                if member.get('kind')!='FieldDecl' or kind not in ('bool','i32','i64','f32','f64'): fail('UNSUPPORTED_FEATURE','C boxed field type')
                 forced_kinds[key]=kind;found_forced.add(key)
         if found_forced!=forced_fields: fail('UNRESOLVED_BINDING','C boxed field declaration')
         cell_kinds.update(forced_kinds.values())
-        if scalar_references: cell_kinds.update(('i32','i64','bool','f64'))
+        if scalar_references: cell_kinds.update(('i32','i64','bool','f32','f64'))
         for kind in sorted(cell_kinds): cell_classes[kind]=nominal_id('cell',kind)
-        for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool'),('bool *','bool'),('double *','f64')):
+        for typename,kind in (('int *','i32'),('long *','i64'),('_Bool *','bool'),('bool *','bool'),('double *','f64'),('float *','f32')):
             if kind in cell_classes: mapping[typename]='scalarptr:'+kind
         if language=='cpp':
-            for typename,kind in (('int &','i32'),('long &','i64'),('bool &','bool'),('double &','f64')):
+            for typename,kind in (('int &','i32'),('long &','i64'),('bool &','bool'),('double &','f64'),('float &','f32')):
                 if kind in cell_classes: mapping[typename]='scalarref:'+kind
     # Use one coherent pointer representation for a translation unit when it
     # declares scalar pointers alongside bounded local arrays.  Unsupported
@@ -110,7 +110,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     while pending:
         item=pending.pop();pending.extend(item.get('inner',[]));typ=item.get('type',{}).get('qualType','')
         if item.get('kind') in ('VarDecl','ParmVarDecl') and mapping.get(typ,'').startswith('scalarptr:'): has_scalar_pointer=True
-        if item.get('kind')=='FunctionDecl' and re.match(r'^(?:int|long|_Bool|bool|double) \*\s*\(',typ): has_scalar_pointer=True
+        if item.get('kind')=='FunctionDecl' and re.match(r'^(?:int|long|_Bool|bool|double|float) \*\s*\(',typ): has_scalar_pointer=True
     array_pointer_mode=has_scalar_pointer
     if array_pointer_mode and scalar_references: fail('UNSUPPORTED_FEATURE','C++ array pointers with scalar references')
     frame_classes=[]
@@ -124,7 +124,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         for member in members:
             field_name=member.get('name');typ=member.get('type',{}).get('qualType')
             if member.get('kind')!='FieldDecl' or member.get('isBitfield') or member.get('inner') or not isinstance(field_name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',field_name) or typ not in mapping or mapping[typ] not in ('bool','i32','i64','f32','f64') and not mapping[typ].startswith(('struct:','array:')) or any(f[0]==field_name for f in fields): fail('UNSUPPORTED_FEATURE','C struct field')
-            boxed=(member['id'] in addressed_fields or name+'.'+field_name in forced_fields) and mapping[typ] in ('bool','i32','i64','f64')
+            boxed=(member['id'] in addressed_fields or name+'.'+field_name in forced_fields) and mapping[typ] in ('bool','i32','i64','f32','f64')
             fields.append((field_name,mapping[typ],member['id'],boxed))
         kind='struct:'+name;structs[name]=(nominal_id('struct',name),fields);mapping['struct '+name]=kind
         mapping['struct '+name+' *']='ptr:'+name
@@ -141,7 +141,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         if kind.startswith('array:'): return {'kind':'array','element':descriptor(kind.split(':')[1]),'nullable':False}
         if kind.startswith('cellarray:'): return {'kind':'array','element':{'kind':'ref','nominal':cell_classes[kind.split(':')[1]],'nullable':True},'nullable':False}
         if array_pointer_mode and kind.startswith('scalarptr:'):
-            return {'kind':'address','element':{'kind':kind.split(':',1)[1]},'nullable':True}
+            return {'kind':'address','element':descriptor(kind.split(':',1)[1]),'nullable':True}
         if kind.startswith(('scalarptr:','scalarref:','cell:')):
             return {'kind':'ref','nominal':cell_classes[kind.split(':',1)[1]],'nullable':kind.startswith('scalarptr:')}
         return {'kind':'ref','nominal':structs[kind.split(':',1)[1]][0],'nullable':kind.startswith('ptr:')} if kind.startswith(('struct:','ptr:','refalias:')) else {'kind':kind}
@@ -171,6 +171,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
     if len(entries)!=1: fail('UNSUPPORTED_FEATURE','choose one C entry')
     entry_signature=signatures[entries[0]['id']]
     def unsupported_entry(kind,*,result=False):
+        if kind=='scalarptr:f32': return True
         if kind.startswith(('array:','refalias:','scalarref:')): return True
         if kind.startswith('struct:'): return not project_handles
         if kind.startswith('ptr:'): return not project_handles
@@ -250,9 +251,9 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
         frame_locals.update(param['id'] for param,t in zip(parameters,kinds) if t in cell_classes)
         addressed=set();addressed_arrays=set();pending=[body]
         if scalar_references:
-            addressed.update(param['id'] for param,t in zip(parameters,kinds) if t in ('i32','i64','bool','f64'))
+            addressed.update(param['id'] for param,t in zip(parameters,kinds) if t in ('i32','i64','bool','f32','f64'))
             for stmt in body.get('inner',[]):
-                if stmt.get('kind')=='DeclStmt': addressed.update(item['id'] for item in stmt.get('inner',[]) if mapping.get(item.get('type',{}).get('qualType')) in ('i32','i64','bool','f64'))
+                if stmt.get('kind')=='DeclStmt': addressed.update(item['id'] for item in stmt.get('inner',[]) if mapping.get(item.get('type',{}).get('qualType')) in ('i32','i64','bool','f32','f64'))
         def address_array_element(node):
             subs=node.get('inner',[]) if node.get('kind')=='ArraySubscriptExpr' else [];base=subs[0] if subs else {};parts=base.get('inner',[])
             if base.get('castKind')=='ArrayToPointerDecay' and len(parts)==1 and parts[0].get('kind')=='DeclRefExpr':
@@ -294,7 +295,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             pid=ident();scope[param['id']]=(pid,t);params.append({'id':pid,'type':descriptor(t)})
             if t=='f32': rounded=ident();prelude.append({'op':'f64RoundF32','id':rounded,'value':pid});scope[param['id']]=(rounded,t)
             if param['id'] in addressed:
-                cell=ident();prelude.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':pid}});scope[param['id']]=(cell,'cell:'+t)
+                cell=ident();prelude.append({'op':'alloc','id':cell,'class':cell_classes[t],'fields':{'value':scope[param['id']][0]}});scope[param['id']]=(cell,'cell:'+t)
                 if param['id'] in frame_fields: prelude.append({'op':'store','object':frame_id,'field':frame_fields[param['id']][0],'value':cell})
             elif param['id'] in frame_fields: prelude.append({'op':'store','object':frame_id,'field':frame_fields[param['id']][0],'value':pid})
         current=[scope]
@@ -491,7 +492,7 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
             region.extend([{'op':'const','id':size,'type':{'kind':'i32'},'value':length},{'op':'arrayNew','id':out,'element':storage,'length':size}])
             if boxed:
                 zero_index=ident();one=ident();zero=ident();cursor=ident();final=ident();test=ident();cell=ident();next_index=ident()
-                region.extend([{'op':'const','id':zero_index,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'const','id':zero,'type':{'kind':element},'value':False if element=='bool' else '0'},{'op':'loop','state':[{'id':cursor,'initial':zero_index,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'alloc','id':cell,'class':cell_classes[element],'fields':{'value':zero}},{'op':'arrayStore','array':out,'index':cursor,'value':cell},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]}])
+                region.extend([{'op':'const','id':zero_index,'type':{'kind':'i32'},'value':'0'},{'op':'const','id':one,'type':{'kind':'i32'},'value':'1'},{'op':'f64','id':zero,'bits':'0000000000000000'} if element in ('f32','f64') else {'op':'const','id':zero,'type':descriptor(element),'value':False if element=='bool' else '0'},{'op':'loop','state':[{'id':cursor,'initial':zero_index,'result':final}],'condition':[{'op':'lt','id':test,'left':cursor,'right':size}],'test':test,'body':[{'op':'alloc','id':cell,'class':cell_classes[element],'fields':{'value':zero}},{'op':'arrayStore','array':out,'index':cursor,'value':cell},{'op':'add','id':next_index,'left':cursor,'right':one}],'next':[next_index]}])
             for i,child in enumerate(children):
                 value,t=expr(child,region,depth+1)
                 if t!=element: fail('UNSUPPORTED_FEATURE','C array initializer conversion')
