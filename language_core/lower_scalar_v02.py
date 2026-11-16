@@ -216,6 +216,31 @@ def lower_scalar(nodes,*,entry_name,program_id=None,symbol_metadata=None,allow_i
             fid,expected,returns=signatures[node['callee']];args=[expression(x,region,scope,depth+1) for x in node['args']]
             if [t for _,t in args]!=expected or returns!=t: fail('INVALID_PROGRAM','Scalar call signature')
             out=ident();region.append({'op':'call','id':out,'callee':fid,'args':[x for x,_ in args]});return out,returns
+        if k=='matchExpr':
+            selector,selector_type=expression(node['selector'],region,scope,depth+1)
+            if selector_type not in ('bool','i32','i64'): fail('UNSUPPORTED_FEATURE','Scalar match selector')
+            tests=[];blocks=[];default=None
+            for index,case in enumerate(node['cases']):
+                arm_region=[];value,kind=expression(case['value'],arm_region,scope,depth+1)
+                if kind!=t: fail('INVALID_PROGRAM','Scalar match arm type')
+                arm_id=ident();blocks.append({'id':arm_id,'params':[],'body':arm_region,'term':{'kind':'yield','value':value}})
+                labels=case['tests']
+                if not labels:
+                    if default is not None or index+1!=len(node['cases']): fail('INVALID_PROGRAM','Scalar match default')
+                    default=arm_id
+                else: tests.extend((label,arm_id) for label in labels)
+            if default is None and node.get('exhaustiveBool') and selector_type=='bool' and tests:
+                values={label.get('value') for label,_ in tests if label.get('kind')=='literal' and label.get('type')=='bool'}
+                if values!={True,False} or any(label.get('kind')!='literal' or label.get('type')!='bool' or type(label.get('value')) is not bool for label,_ in tests): fail('INVALID_PROGRAM','Scalar match exhaustiveness')
+                default=tests[-1][1];tests=tests[:-1]
+            if default is None: fail('UNSUPPORTED_FEATURE','Scalar match exhaustiveness')
+            test_ids=[ident() for _ in tests]
+            for index,(label,arm_id) in enumerate(tests):
+                test_region=[];right,rt=expression(label,test_region,scope,depth+1)
+                if rt!=selector_type: fail('INVALID_PROGRAM','Scalar match pattern type')
+                equal=ident();test_region.append({'op':'eq','id':equal,'left':selector,'right':right});other=test_ids[index+1] if index+1<len(tests) else default
+                blocks.append({'id':test_ids[index],'params':[],'body':test_region,'term':{'kind':'branch','condition':equal,'trueTarget':arm_id,'trueArgs':[],'falseTarget':other,'falseArgs':[]}})
+            result=ident();blocks.sort(key=lambda block:block['id']);region.append({'op':'cfg','id':result,'type':descriptor(t),'entry':test_ids[0] if test_ids else default,'args':[],'blocks':blocks});return result,t
         if k=='conditional':
             condition,ct=expression(node['condition'],region,scope,depth+1)
             if ct!='bool': fail('INVALID_PROGRAM','Scalar conditional type')

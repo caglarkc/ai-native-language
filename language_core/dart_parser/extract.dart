@@ -19,6 +19,34 @@ Map<String,Object?> expression(Expression expr,Map<Object,String> vars,Map<Objec
   if(depth>64) reject();
   if(expr is ParenthesizedExpression) return expression(expr.expression,vars,functions,depth+1);
   final type=kind(expr.staticType);
+  if(expr is SwitchExpression) {
+    final selector=expression(expr.expression,vars,functions,depth+1),selectorType=selector['type'];
+    if(selectorType!='bool' && selectorType!='i64') reject();
+    final cases=<Map<String,Object?>>[];var hasDefault=false;final boolPatterns=<bool>{};
+    List<Expression> literals(DartPattern pattern) {
+      if(pattern is LogicalOrPattern) return [...literals(pattern.leftOperand),...literals(pattern.rightOperand)];
+      if(pattern is! ConstantPattern) reject();
+      final value=(pattern as ConstantPattern).expression;
+      if(value is! BooleanLiteral && value is! IntegerLiteral && !(value is PrefixExpression && value.operator.lexeme=='-' && value.operand is IntegerLiteral)) reject();
+      return [value];
+    }
+    for(var index=0;index<expr.cases.length;index++) {
+      final arm=expr.cases[index],guard=arm.guardedPattern;if(guard.whenClause!=null) reject();
+      final value=expression(arm.expression,vars,functions,depth+1);if(value['type']!=type) reject();
+      final pattern=guard.pattern,tests=<Map<String,Object?>>[];
+      if(pattern is WildcardPattern) {
+        if(pattern.type!=null || pattern.keyword!=null || hasDefault || index+1!=expr.cases.length) reject();hasDefault=true;
+      } else {
+        for(final literal in literals(pattern)) {
+          if(literal is BooleanLiteral) boolPatterns.add(literal.value);
+          final test=expression(literal,vars,functions,depth+1);if(test['type']!=selectorType) reject();tests.add(test);
+        }
+      }
+      cases.add({'tests':tests,'value':value});
+    }
+    if(!hasDefault && !(selectorType=='bool' && boolPatterns.length==2)) reject();
+    return {'kind':'matchExpr','type':type,'selector':selector,'cases':cases,'exhaustiveBool':!hasDefault};
+  }
   if(expr is SimpleIdentifier) {
     final name=vars[expr.element]; if(name==null) reject();
     return {'kind':'variable','type':type,'name':name};

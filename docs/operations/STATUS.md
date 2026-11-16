@@ -3618,3 +3618,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Javac-resolved Java scalar switch expressions now support literal int/String labels, expression rules and a final default, with selector evaluated once and null String selector throwing before dispatch. Basic P checks covered grouped int labels, String match and null. Block/yield rules, computed constants, other selector types and target parity remain open.
 
 - The closed C# source profile now supports scalar switch expressions with integer/Boolean constant and `or` patterns plus a discard arm, or proven exhaustive Boolean patterns. Basic P checks covered grouped integers/default and both Boolean values. Guards, other patterns, richer result typing, native C# and target parity remain open.
+
+- Dart analyzer-backed scalar switch expressions now support literal and logical-or patterns, a final wildcard or exhaustive bool cases, through shared scalar CFG values. Basic P checks covered grouped integers/default and both Boolean values. Guards, typed wildcards, richer patterns, native target behavior and all-target parity remain open.
