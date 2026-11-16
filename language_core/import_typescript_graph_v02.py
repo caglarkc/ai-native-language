@@ -10,8 +10,10 @@ from .import_javascript_graph_v02 import import_javascript_graph
 
 
 def import_typescript_graph(manifest,sources,*,program_id=None,node=None,_collection=False):
-    required={'format','entryModule','entry','sources'};optional={'runtimeInitialization','runtimeRoot'}
+    required={'format','entryModule','entry','sources'};optional={'runtimeInitialization','runtimeRoot','numberProfile'}
     if not isinstance(manifest,dict) or not required<=set(manifest) or set(manifest)-required-optional or manifest['format']!='0.1': fail('INVALID_FORMAT','TypeScript graph manifest')
+    number_profile=manifest.get('numberProfile','i32')
+    if number_profile not in ('i32','f64'): fail('INVALID_FORMAT','TypeScript number profile')
     records=manifest['sources']
     if not isinstance(records,list) or not 1<=len(records)<=100 or not isinstance(sources,dict): fail('INVALID_FORMAT','TypeScript graph sources')
     payload=[];names=[];total=0
@@ -35,6 +37,11 @@ def import_typescript_graph(manifest,sources,*,program_id=None,node=None,_collec
     try: output=json.loads(result.stdout);js={x['path']:x['source'].encode('utf-8') for x in output};signatures={x['path']:x['signatures'] for x in output}
     except (KeyError,ValueError,TypeError,UnicodeError,RecursionError): fail('INVALID_FORMAT','TypeScript graph response')
     if sorted(js)!=names or sorted(signatures)!=names: fail('INVALID_FORMAT','TypeScript source result')
+    if number_profile=='f64':
+        for table in signatures.values():
+            for item in table.values():
+                item['params']=['f64' if kind=='i32' else kind for kind in item['params']]
+                if item['returns']=='i32': item['returns']='f64'
     transformed={'format':'0.1','entryModule':manifest['entryModule'],'entry':manifest['entry'],'sources':[{'path':p,'sha256':hashlib.sha256(js[p]).hexdigest()} for p in names],'signatures':signatures}
     for key in ('runtimeInitialization','runtimeRoot'):
         if key in manifest: transformed[key]=manifest[key]
