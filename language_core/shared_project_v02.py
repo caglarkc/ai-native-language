@@ -191,6 +191,16 @@ class SharedProject:
         if install_date: self.heap.js_object_define_data_descriptor(value.value,Text.from_string('Date'),self.heap.js_date_constructor(),True,False,True)
         self.configure_javascript_global_this(value)
         return value
+    def configure_javascript_clock(self,manifest,artifacts,adapters,permissions):
+        """Install an explicitly authorized, project-lifetime millisecond clock."""
+        if self._used or self.heap._js_clock_adapter is not None: fail('CONFLICT','JavaScript clock already used or configured')
+        if not isinstance(manifest,dict) or set(manifest)!={'format','effects'} or manifest.get('format')!='0.1' or not isinstance(manifest.get('effects'),list) or len(manifest['effects'])!=1: fail('INVALID_FORMAT','JavaScript clock contract')
+        item=manifest['effects'][0]
+        if not isinstance(item,dict) or set(item)!={'symbol','params','returns','artifactSha256','permission'} or item['symbol']!='clock.nowMillis' or item['params']!=[] or item['returns']!={'kind':'i64'}: fail('INCOMPATIBLE_BUNDLE','JavaScript clock signature')
+        if not isinstance(item['permission'],str) or not item['permission'] or len(item['permission'].encode('utf-8'))>4096 or not isinstance(item['artifactSha256'],str) or len(item['artifactSha256'])!=64 or any(c not in '0123456789abcdef' for c in item['artifactSha256']): fail('INVALID_FORMAT','JavaScript clock authorization')
+        from .effects_v02 import bind_effects
+        self.heap._js_clock_adapter=bind_effects(manifest,artifacts,adapters,permissions)['clock.nowMillis']
+
     def new_javascript_symbol(self,description=None):
         """Create an opaque Symbol in this project's heap."""
         from .values_v02 import DynamicValue, Text

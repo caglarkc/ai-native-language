@@ -293,6 +293,7 @@ class Heap:
         if type(max_objects) is not int or not 0<=max_objects<=1000000 or type(max_events) is not int or not 0<=max_events<=1000000: fail('RESOURCE_LIMIT','heap limits')
         self._heap_id=secrets.token_hex(16); self._max_objects=max_objects; self._max_events=max_events; self._classes={}; self._parents={}; self._objects={}; self._arrays={}; self._dicts={}; self._js_objects={}; self._js_symbols={}; self._js_symbol_iterator=None; self._js_well_known_symbols={}; self._js_symbol_units=0; self._js_default_prototype=None; self._js_array_prototype=None; self._js_date_prototype=None; self._js_date_setters_enabled=False; self._js_array_iterator_prototype=None; self._js_primitive_prototypes={}; self._js_builtin_functions={}; self._js_user_functions={}; self._js_function_backings={}; self._js_function_backing_values={}; self._js_function_prototype=None; self._js_function_accessors={}; self._js_function_units=0; self._js_iterators={}; self._js_iterator_key_units=0; self._js_accessor_units=0; self._js_callable_active=False; self._js_shared_dispatch=None; self._js_global_this=None; self._dict_key_units=0; self._array_elements=0; self._events=[]; self._addresses={}; self._address_epoch={}; self._address_dead=set(); self._owned_roots={}; self._owned_graphs={}; self._owned_edges=set()
         self._unsigned_slice_headers=set();self._unsigned_array_ranges={};self._unsigned_range_count=0
+        self._js_clock_adapter=None
     def define_class(self, nominal, fields, parent=None):
         if not isinstance(nominal,str) or not nominal or len(nominal)>4096 or not isinstance(fields,dict): fail('INVALID_PROGRAM','class definition')
         if nominal in self._classes: fail('CONFLICT','class already defined')
@@ -746,7 +747,9 @@ class Heap:
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
         if name.startswith('global.Reflect.'):
             fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
-        if name=='global.Date.now': fail('UNSUPPORTED_FEATURE','Date.now requires an authorized clock adapter')
+        if name=='global.Date.now':
+            if self._js_clock_adapter is None: fail('UNSUPPORTED_FEATURE','Date.now requires an authorized clock adapter')
+            return DynamicValue(Type('f64'),Float64.from_float(float(self._js_clock_adapter())))
         if name=='global.Date.UTC':
             values=[self.js_to_number(value).to_float() for value in args[:7]]
             result=utc_components_timestamp(values)
@@ -888,7 +891,9 @@ class Heap:
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder):
             if target.name!='global.Date': fail('UNSUPPORTED_FEATURE','JavaScript builtin constructor')
-            if not args: fail('UNSUPPORTED_FEATURE','Date constructor requires explicit clock')
+            if not args:
+                if self._js_clock_adapter is None: fail('UNSUPPORTED_FEATURE','Date constructor requires an authorized clock adapter')
+                return DynamicValue(Type('jsobject'),self.js_date_new(Float64.from_float(float(self._js_clock_adapter()))))
             if len(args)!=1: fail('UNSUPPORTED_FEATURE','Date constructor multiple arguments')
             value=args[0];value_kind,raw=self._js_value(value)
             if value_kind=='jsobject' and 'date_time' in self._js_object(raw):
