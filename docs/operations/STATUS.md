@@ -4588,3 +4588,5 @@ Swift source now generates Date builtin function name and length descriptors, in
 Kotlin source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; compilation, execution and other target metadata remain unverified or incomplete.
 
 C# source now generates Date builtin function name and length descriptors, including UTC setter arities, alias name, static methods and constructor linkage. Only source generation was checked; compilation, execution and other target metadata remain unverified or incomplete.
+
+Rust source now generates Date method and static builtin name/length descriptors, including UTC setter arities and the toGMTString alias name. The Date constructor metadata still requires its realm backing to have been initialized. Only source generation was checked; rustc, borrow checking, execution and other target metadata remain unverified or incomplete.
