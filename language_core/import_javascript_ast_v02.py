@@ -276,7 +276,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 if 'scriptProperty' in binding:
                     prop=binding['scriptProperty']
                     if binding.get('kind')!='dynamic' or not isinstance(prop,str) or not prop: fail('INVALID_FORMAT','JavaScript script global binding')
-                    raw=prop.encode('utf-16-le');obj=ident();key=ident();present=ident();missing=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]},{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]},{'op':'jsObjectGet','id':out,'object':obj,'key':key}]);return out,'dynamic'
+                    raw=prop.encode('utf-16-le');obj=ident();key=ident();out=ident();region.extend([{'op':'jsGlobalObject','id':obj},{'op':'text','id':key,'units':[raw[i] | raw[i+1]<<8 for i in range(0,len(raw),2)]}])
+                    if not binding.get('scriptInstantiated'):
+                        present=ident();missing=ident();region.extend([{'op':'jsObjectHas','id':present,'object':obj,'key':key},{'op':'not','id':missing,'value':present},{'op':'if','condition':missing,'then':[{'op':'throw','type':'javascript.ReferenceError'}],'else':[]}])
+                    region.append({'op':'jsObjectGet','id':out,'object':obj,'key':key});return out,'dynamic'
                 if 'lexicalFlag' in binding:
                     flag=binding['lexicalFlag']
                     if binding.get('kind')!='dynamic' or not isinstance(flag,str) or not flag: fail('INVALID_FORMAT','JavaScript lexical binding')

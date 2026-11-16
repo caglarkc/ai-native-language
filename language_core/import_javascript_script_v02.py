@@ -115,7 +115,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             pending.extend(x.values())
         elif isinstance(x,list): pending.extend(x)
     bindings={name:{'kind':'dynamic','mutable':True,'scriptProperty':name} for name in names}
-    bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True} for name in fn_names})
+    bindings.update({name:{'kind':'dynamic','mutable':True,'scriptProperty':name,'scriptFunction':True,'scriptInstantiated':True} for name in fn_names})
     bindings.update({name:{'name':'script::lexical::'+name,'kind':'dynamic','mutable':kind=='let','lexicalFlag':'script::lexical-init::'+name} for name,kind in lexical.items()})
     source_tree={'type':'Program','sourceType':'module' if strict else 'script','body':functions}
     seed=hashlib.sha256(canonical({'source':hashlib.sha256(raw).hexdigest(),'signatures':signatures,'profile':'javascript-script-vars-0.1'})).digest()
