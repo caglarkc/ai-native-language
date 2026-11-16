@@ -3622,3 +3622,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Dart analyzer-backed scalar switch expressions now support literal and logical-or patterns, a final wildcard or exhaustive bool cases, through shared scalar CFG values. Basic P checks covered grouped integers/default and both Boolean values. Guards, typed wildcards, richer patterns, native target behavior and all-target parity remain open.
 
 - Java switch expression default is no longer restricted to the final source position; remaining case labels are checked before fallback. One default-first example passed in P with local JDK 17; richer switch rules and target parity remain open.
+
+- Python scalar match now supports string literal patterns and Unicode subjects; disjoint built-in scalar kinds compare as nonmatching while bool/int numeric matching remains intact. P matched/mismatched examples and one generated JavaScript result passed. Dynamic subclasses, other pattern types and target parity remain open.

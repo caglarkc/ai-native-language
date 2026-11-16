@@ -931,6 +931,8 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                             bool_patterns.add(part.value);condition={'synthetic':'pythonMatchBool','name':name,'value':part.value}
                         elif isinstance(part,ast.MatchValue) and (isinstance(part.value,ast.Constant) and type(part.value.value) is int or isinstance(part.value,ast.UnaryOp) and isinstance(part.value.op,ast.USub) and isinstance(part.value.operand,ast.Constant) and type(part.value.operand.value) is int):
                             only_bool=False;condition={'synthetic':'pythonMatchInt','name':name,'value':part.value}
+                        elif isinstance(part,ast.MatchValue) and isinstance(part.value,ast.Constant) and isinstance(part.value.value,str):
+                            only_bool=False;condition={'synthetic':'pythonMatchText','name':name,'value':part.value}
                         else: fail('UNSUPPORTED_FEATURE','Python match pattern')
                         cases.append({'condition':condition,'body':body if position+1==len(patterns) else {'kind':'sequence','items':[]}})
                 operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False}
@@ -1031,7 +1033,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
         if use_cfg:
             record={'kind':'sequence','items':[cfg_record(item) for item in fn.body]}
             def cfg_expression(node,region,local):
-                if isinstance(node,dict) and node.get('synthetic') in ('pythonMatchBool','pythonMatchInt'):
+                if isinstance(node,dict) and node.get('synthetic') in ('pythonMatchBool','pythonMatchInt','pythonMatchText'):
                     left,t=local[node['name']]
                     if node['synthetic']=='pythonMatchBool':
                         if t!='bool':
@@ -1039,9 +1041,10 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                         right=ident();region.append({'op':'const','id':right,'type':{'kind':'bool'},'value':node['value']})
                     else:
                         right,rt=expr(node['value'],region,local)
-                        if t=='bool': left=bool_as_integer(left,rt,region);t=rt
-                        if t!=rt: fail('UNSUPPORTED_FEATURE','Python match numeric type')
-                    result=ident();region.append({'op':'eq','id':result,'left':left,'right':right});return result,'bool'
+                        if node['synthetic']=='pythonMatchInt' and t=='bool': left=bool_as_integer(left,rt,region);t=rt
+                        if t!=rt:
+                            result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':False});return result,'bool'
+                    result=ident();region.append({'op':'unicodeEquals' if node['synthetic']=='pythonMatchText' else 'eq','id':result,'left':left,'right':right});return result,'bool'
                 if isinstance(node,dict) and node.get('synthetic')=='listCondition':
                     obj,kind=local[node['list']];index,index_kind=local[node['counter']]
                     if not (kind.startswith(('list:','map:')) or kind=='unicode') or index_kind!='i32': fail('INVALID_PROGRAM','Python iteration state')
@@ -1051,7 +1054,7 @@ def import_python(source,*,program_id=None,entry_name=None,symbol_metadata=None,
                 synthetic=item.get('synthetic');region=[]
                 if synthetic=='pythonMatchInit':
                     value,t=expr(item['source'],region,local,depth)
-                    if t not in ('bool','i32','bigint'): fail('UNSUPPORTED_FEATURE','Python match subject type')
+                    if t not in ('bool','i32','bigint','unicode'): fail('UNSUPPORTED_FEATURE','Python match subject type')
                     if t=='bool' and item['exhaustive']: item['operation']['exhaustiveLast']=len(item['operation']['cases'])-1
                     local[item['name']]=(value,t);return region
                 if synthetic=='rangeValidate':
