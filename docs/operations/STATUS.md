@@ -2519,3 +2519,5 @@ P/Python/JavaScript and JS/TS import now support Symbol-keyed partial data descr
 Java, Go and Ruby now lower the current own-enumerability check used by spread in the defineProperty profile. Small compiled/executed non-enumerable text spread examples returned true in all three. Symbol data descriptor operation is still unsupported by these targets, and Symbol/accessor attributes and broader tests remain open.
 
 Dart and Swift now lower the current own-enumerability check used by spread in the defineProperty profile. Small non-enumerable text spread examples returned true in Dart and compiled Swift. Symbol data descriptor operation is still unsupported by these targets, and Symbol/accessor attributes and broader tests remain open.
+
+C/C++ now lower the current own-enumerability check used by spread; compiled non-enumerable text examples returned true in both. AMD64 assembly was generated but not linked or executed, and try regions containing the operation explicitly reject. Symbol data descriptor lowering and broader tests remain open.
