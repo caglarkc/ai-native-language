@@ -4222,3 +4222,5 @@ Go now emits `jsDateEnableSetters` and uses the actual property/call path for th
 Java now emits the experimental dynamic Date setter bootstrap and property/call dispatch. Generated Java compiled and ran focused custom own-override and Date-mutating `valueOf` examples, preserving the saved pre-coercion timestamp. Mutable Date global/constructor and broad shared-realm conformance remain open.
 
 Ruby now emits the experimental dynamic Date setter bootstrap and lookup/call path. Generated Ruby executed a custom own override and a `valueOf` callback that mutated the Date while the setter preserved its captured timestamp. Broad realm behavior and target conformance remain unverified.
+
+Dart now emits dynamic Date setter bootstrap and dispatch. Generated Dart executed focused own-override and Date-mutating `valueOf` cases with expected results; broader source, shared-realm and target behavior remains unverified.
