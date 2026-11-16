@@ -277,6 +277,10 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind in ('jsUndefined','jsNull','jsObjectNew','jsObjectDefaultPrototype','jsArrayNew'):
                 record(op,('op','id'));new_id(op['id']);scope[op['id']]=Type('jsobject' if kind in ('jsObjectNew','jsObjectDefaultPrototype','jsArrayNew') else 'dynamic')
+            elif kind=='jsOrdinaryToPrimitive':
+                record(op,('op','id','value','hint'))
+                if op['hint'] not in ('number','string') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','ordinary JavaScript primitive hint')
+                new_id(op['id']);scope[op['id']]=Type('dynamic')
             elif kind=='jsToPrimitiveHint':
                 record(op,('op','id','value','hint'))
                 if op['hint'] not in ('default','number','string') or resolve(scope,op['value'])!=Type('dynamic'): fail('INVALID_PROGRAM','JavaScript primitive hint')
@@ -823,6 +827,7 @@ def evaluate(classes, instructions, *, max_steps=100000, max_objects=10000, vali
                 elif kind=='jsToNumeric': scope[op['id']]=heap.js_to_numeric(scope[op['value']])
                 elif kind=='jsToPrimitive': scope[op['id']]=heap.js_to_primitive(scope[op['value']])
                 elif kind=='jsToPrimitiveHint': scope[op['id']]=heap.js_to_primitive(scope[op['value']],op['hint'])
+                elif kind=='jsOrdinaryToPrimitive': scope[op['id']]=heap.js_ordinary_to_primitive(scope[op['value']],op['hint'])
                 elif kind=='jsPrimitiveToString': scope[op['id']]=heap.js_primitive_to_string(scope[op['value']])
                 elif kind=='jsToPropertyKey': scope[op['id']]=heap.js_to_property_key(scope[op['value']])
                 elif kind=='jsStrictEqual': scope[op['id']]=heap.js_strict_equal(scope[op['left']],scope[op['right']])

@@ -929,6 +929,19 @@ class Heap:
             except OverflowError: return float('inf')
         if re.fullmatch(r'[+-]?(?:Infinity|(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))',text): return float(text)
         return float('nan')
+    def js_ordinary_to_primitive(self, value, hint):
+        """Invoke ordinary conversion methods without consulting @@toPrimitive."""
+        if hint not in ('number','string'): fail('INVALID_PROGRAM','ordinary JavaScript primitive hint')
+        kind,raw=self._js_value(value)
+        if kind not in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
+        obj=self._js_function_own_backing(value) if kind=='jsfunction' else raw
+        for name in (('toString','valueOf') if hint=='string' else ('valueOf','toString')):
+            method=self.js_object_get_property_receiver(obj,DynamicValue(Type('text'),Text.from_string(name)),value)
+            if self._js_value(method)[0]!='jsfunction': continue
+            result=self.js_call(method,value,[])
+            if self._js_value(result)[0] not in ('jsobject','jsfunction'): return result
+        raise VMThrow('javascript.TypeError')
+
     def js_to_primitive(self, value, hint="default"):
         """Ordinary ToPrimitive with an explicit hint and original receiver."""
         if hint not in ("default","number","string"): fail("INVALID_PROGRAM","JavaScript primitive hint")
@@ -942,12 +955,7 @@ class Heap:
             result=self.js_call(exotic,value,[DynamicValue(Type('text'),Text.from_string(hint))])
             if self._js_value(result)[0] in ('jsobject','jsfunction'): raise VMThrow('javascript.TypeError')
             return result
-        for name in (('toString','valueOf') if hint=='string' else ('valueOf','toString')):
-            method=self.js_object_get_property_receiver(obj,DynamicValue(Type('text'),Text.from_string(name)),value)
-            if self._js_value(method)[0]!='jsfunction': continue
-            result=self.js_call(method,value,[])
-            if self._js_value(result)[0] not in ('jsobject','jsfunction'): return result
-        raise VMThrow('javascript.TypeError')
+        return self.js_ordinary_to_primitive(value,'string' if hint=='string' else 'number')
 
     def js_primitive_to_string(self, value):
         kind,raw=self._js_value(value)
