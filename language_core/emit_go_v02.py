@@ -513,6 +513,9 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
     dynamic_kinds=['bool','i32','i64','unicode']+(['bigint'] if has_bigint else [])+(['f64'] if has_f64 else [])
     dynamic_switch='; '.join('case '+go_string(repr(Type(kind)))+': return Dynamic{tag:d.tag,value:_dictionaryValue('+go_string(kind)+',d.value)}' for kind in dynamic_kinds)
     dynamic_switch+='; '+ '; '.join('case '+go_string(repr(Type('ref',cid,nullable)))+': if o,ok:=d.value.(*Obj); ok && o!=nil && _classAllowed(o.kind,[]string{'+', '.join(go_string(child) for child in classes if cid in classes.mro[child])+'}) { return d }; panic("invalid dynamic reference")' for cid in classes for nullable in (False,True)) if classes else ''
+    if has_js:
+        dynamic_switch+='; case '+go_string(repr(Type('jssymbol')))+': if symbol,ok:=d.value.(*JSSymbol); ok && symbol!=nil { return d }; panic("invalid symbol")'
+        lines=[line.replace('v=_dictionaryValue(d.kind,v); h.log("dict_set",d.id,', 'v=_dictionaryValue(d.kind,v); if dy,ok:=v.(Dynamic); ok { if symbol,ok:=dy.value.(*JSSymbol); ok && symbol.owner!=h { panic("foreign symbol") } }; h.log("dict_set",d.id,').replace('h.arrayIndex(a,i); h.log("array_store",a.id,i);', 'h.arrayIndex(a,i); if dy,ok:=value.(Dynamic); ok { if symbol,ok:=dy.value.(*JSSymbol); ok && symbol.owner!=h { panic("foreign symbol") } }; h.log("array_store",a.id,i);').replace('h.log("array_append",a.id,len(a.values));', 'if dy,ok:=value.(Dynamic); ok { if symbol,ok:=dy.value.(*JSSymbol); ok && symbol.owner!=h { panic("foreign symbol") } }; h.log("array_append",a.id,len(a.values));') for line in lines]
     if global_manifest is not None:
         for cid in classes:
             allowed=[child for child in classes if cid in classes.mro[child]]
@@ -564,6 +567,8 @@ def emit_go(program, *, effect_manifest=None, global_manifest=None, _shared_js=F
           'func DynamicJSUndefined() *DynamicHandle { return &DynamicHandle{value:Dynamic{tag:'+go_string(repr(Type('jsundefined')))+',value:nil}} }',
           'func _globalRead(h *Heap,name string) any { value,ok:=h.globals[name]; if !ok { panic("unknown global") }; h.log("global_load",name); return _globalCheck(h,name,value) }',
           'func _globalWrite(h *Heap,name string,value any) { value=_globalCheck(h,name,value); h.log("global_store",name); h.globals[name]=value }'])
+    if has_js:
+        lines=[line.replace('if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") } }; checked=append(checked,DictionaryEntry', 'if o,ok:=d.value.(*Obj); ok && o.owner!=h { panic("foreign dynamic object") }; if symbol,ok:=d.value.(*JSSymbol); ok && symbol.owner!=h { panic("foreign symbol") } }; checked=append(checked,DictionaryEntry') for line in lines]
     if has_js:
         for i,line in enumerate(lines):
             if 'func (h *Heap) jsSetPrototype(' in line: line=line.replace('h.jsObjectCheck(o);','h.jsObjectCheck(o); if o.intrinsic!="" { panic("UNSUPPORTED_FEATURE: JavaScript intrinsic prototype mutation") };',1)
