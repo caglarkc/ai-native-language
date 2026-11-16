@@ -4574,3 +4574,5 @@ Because all Date prototype setters are now installed at initial prototype creati
 The P heap now materializes Date builtin function name and length data descriptors, including UTC setter arities, the toGMTString alias name, static Date methods and the constructor. A basic heap smoke checked a setter length, alias name and constructor length. Generated targets have not yet received this metadata, and Date method execution remains incomplete.
 
 JavaScript/TypeScript generated heaps now materialize Date builtin function name and length data descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated JS heap smoke checked a setter length, alias name and constructor length. TypeScript compilation and other target metadata remain unverified or incomplete.
+
+Go generated heaps now materialize Date builtin function name and length data descriptors, including UTC setter arities, the toGMTString alias name, static methods and the constructor. A generated Go heap smoke checked a setter length, alias name and constructor length. Other target metadata and broader source behavior remain unverified or incomplete.
