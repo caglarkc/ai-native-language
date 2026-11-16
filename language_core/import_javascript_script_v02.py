@@ -126,7 +126,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name') in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
             if x.get('type')=='MemberExpression' and x.get('object',{}).get('type')=='Identifier' and x['object'].get('name')=='Reflect':
                 prop=x.get('property',{});name=prop.get('name') if not x.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                if name not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')
+                if name not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply','getOwnPropertyDescriptor'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')
                 pending.extend(value for key,value in x.items() if key!='object');continue
             if x.get('type')=='Identifier' and x.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript Reflect object escape')
             if x.get('type')=='Identifier' and x.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script global object escape')
@@ -194,7 +194,7 @@ def import_javascript_script_collection(source, *, signatures, entries, node=Non
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name') in ('Object','Symbol'): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic function properties')
                     if item.get('type')=='MemberExpression' and item.get('object',{}).get('type')=='Identifier' and item['object'].get('name')=='Reflect':
                         prop=item.get('property',{});key=prop.get('name') if not item.get('computed') else prop.get('value') if prop.get('type')=='Literal' else None
-                        if key not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')
+                        if key not in ('get','set','has','deleteProperty','getPrototypeOf','setPrototypeOf','defineProperty','isExtensible','preventExtensions','apply','getOwnPropertyDescriptor'): fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic property')
                         pending.extend(value for key,value in item.items() if key!='object');continue
                     if item.get('type')=='Identifier' and item.get('name')=='Reflect': fail('UNSUPPORTED_FEATURE','JavaScript Reflect object escape')
                     if item.get('type')=='Identifier' and item.get('name')=='globalThis': fail('UNSUPPORTED_FEATURE','JavaScript script initializer global object escape')

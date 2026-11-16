@@ -552,7 +552,7 @@ class Heap:
             if count>1000000: fail('RESOURCE_LIMIT','JavaScript argument-list length')
             values=[get_argument_property(str(i)) for i in range(count)]
             return self.js_call(target,receiver,values)
-        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
+        if name in ('global.Reflect.get','global.Reflect.set','global.Reflect.has','global.Reflect.deleteProperty','global.Reflect.getPrototypeOf','global.Reflect.setPrototypeOf','global.Reflect.defineProperty','global.Reflect.getOwnPropertyDescriptor','global.Reflect.isExtensible','global.Reflect.preventExtensions'):
             undefined=DynamicValue(Type('jsundefined'),None);target=args[0] if args else undefined
             target_kind,target_ref=self._js_value(target)
             function_target=target_kind=='jsfunction'
@@ -575,6 +575,7 @@ class Heap:
                     return DynamicValue(Type('bool'),False)
                 return DynamicValue(Type('bool'),True)
             key=self.js_to_property_key_value(args[1] if len(args)>1 else undefined)
+            if name=='global.Reflect.getOwnPropertyDescriptor': return self.js_object_own_property_descriptor(target_ref,key)
             if name=='global.Reflect.defineProperty':
                 descriptor=args[2] if len(args)>2 else undefined;kind,raw=self._js_value(descriptor)
                 if kind=='jsfunction': fail('UNSUPPORTED_FEATURE','JavaScript function descriptor object')
@@ -1171,6 +1172,33 @@ class Heap:
         replacement=JSForwardAccessor(target if mode=='get' else descriptor.getter,target if mode=='set' else descriptor.setter)
         if iterator: obj['iterator_symbol']=replacement
         else: obj['symbol_properties'][raw]=replacement
+    def js_object_own_property_descriptor(self,ref,key):
+        kind,raw=self._js_property_key_value(key); obj=self._js_object(ref)
+        if kind=='text':
+            self._js_check_intrinsic_key(obj,raw); old=obj['properties'].get(raw.units)
+            attrs=obj['data_descriptors'].get(raw.units,(True,raw.units not in obj['non_enumerable'],True))
+        else:
+            self._js_check_intrinsic_symbol(obj,raw)
+            old=obj['iterator_symbol'] if raw==self._js_symbol_iterator else obj['symbol_properties'].get(raw)
+            attrs=obj['symbol_descriptors'].get(raw,(True,True,True))
+        if old is None: return DynamicValue(Type('jsundefined'),None)
+        if isinstance(old,JSProtoAccessor): fail('UNSUPPORTED_FEATURE','JavaScript intrinsic accessor identity')
+        fields=[]
+        if isinstance(old,JSForwardAccessor):
+            def accessor_value(accessor):
+                if accessor is None: return DynamicValue(Type('jsundefined'),None)
+                if isinstance(accessor,JSFunctionAccessor): return accessor.function
+                fail('UNSUPPORTED_FEATURE','JavaScript legacy accessor identity')
+            fields.extend((('get',accessor_value(old.getter)),('set',accessor_value(old.setter))))
+        else:
+            value=DynamicValue(Type('jsfunction'),old) if isinstance(old,JSBuiltinPlaceholder) else old
+            self._check(Type('dynamic'),value)
+            fields.extend((('value',value),('writable',DynamicValue(Type('bool'),attrs[0]))))
+        fields.extend((('enumerable',DynamicValue(Type('bool'),attrs[1])),('configurable',DynamicValue(Type('bool'),attrs[2]))))
+        result=self.js_object_new()
+        self.js_object_set_prototype(result,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
+        for name,value in fields: self.js_object_define_data(result,Text.from_string(name),value)
+        return DynamicValue(Type('jsobject'),result)
     def js_object_descriptor_fields(self,descriptor):
         self._js_object(descriptor);fields={}
         for name in ('enumerable','configurable','value','writable','get','set'):
