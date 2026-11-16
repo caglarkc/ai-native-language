@@ -3590,3 +3590,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - Source-proven true/false exhaustiveness now also covers supported Rust statement matches, Kotlin when and Python bool singleton matches. Python only applies the proof when the lowered subject is actually bool, preserving integer singleton behavior. Basic P checks passed for all three and generated JavaScript for Python; general pattern exhaustiveness and other targets remain unverified.
 
 - Closed Ruby scalar cases covering literal true/false now use the proven Boolean dispatch path when the subject is bool, allowing all-explicit-return branches without a default. Both values passed a basic P check. General implicit case values, monkey-patched matchers and target parity remain open.
+
+- Closed Ruby scalar subjectless `case` now evaluates supported when expressions in order using Ruby truthiness, including zero as truthy. A boolean/zero example passed in P. Nil, dynamic objects, general pattern semantics and target parity remain unsupported or unverified.

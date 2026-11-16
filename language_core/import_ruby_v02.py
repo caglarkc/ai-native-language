@@ -171,7 +171,6 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                 if kind=='void_stmt' or not implicit and kind=='var_ref' and item[1][:2]==['@kw','nil']: continue
                 if kind=='case':
                     name='@case_'+ident();subject=item[1]
-                    if subject is None: fail('UNSUPPORTED_FEATURE','Ruby subjectless case')
                     clause=item[2];cases=[];bool_patterns=set();only_bool=True;has_default=False
                     while clause is not None:
                         if not isinstance(clause,list) or not clause: fail('UNSUPPORTED_FEATURE','Ruby case clause')
@@ -182,13 +181,15 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
                         body={'kind':'sequence','items':[cfg_items(clause[2],depth+1),{'kind':'switchExit'}]}
                         for position,value in enumerate(clause[1]):
                             literal=isinstance(value,list) and (value[0]=='@int' or value[0]=='var_ref' and value[1][:2] in (['@kw','true'],['@kw','false']))
-                            if not literal: fail('UNSUPPORTED_FEATURE','Ruby case matcher')
-                            if value[0]=='var_ref': bool_patterns.add(value[1][1])
+                            if subject is not None and not literal: fail('UNSUPPORTED_FEATURE','Ruby case matcher')
+                            if literal and value[0]=='var_ref': bool_patterns.add(value[1][1])
                             else: only_bool=False
-                            cases.append({'condition':{'synthetic':'rubyCaseEq','name':name,'value':value},'body':body if position+1==len(clause[1]) else {'kind':'sequence','items':[]}})
+                            condition={'synthetic':'rubyCaseTruthy','value':value} if subject is None else {'synthetic':'rubyCaseEq','name':name,'value':value}
+                            cases.append({'condition':condition,'body':body if position+1==len(clause[1]) else {'kind':'sequence','items':[]}})
                         clause=clause[3]
-                    operation={'kind':'switch','cases':cases,'dropNames':[name],'unlabeledBreak':False};exhaustive=not has_default and only_bool and bool_patterns=={'true','false'}
-                    output.extend([{'kind':'local','source':{'synthetic':'rubyCaseInit','name':name,'value':subject,'exhaustive':exhaustive,'operation':operation}},operation]);continue
+                    operation={'kind':'switch','cases':cases,'dropNames':[name] if subject is not None else [],'unlabeledBreak':False};exhaustive=subject is not None and not has_default and only_bool and bool_patterns=={'true','false'}
+                    if subject is not None: output.append({'kind':'local','source':{'synthetic':'rubyCaseInit','name':name,'value':subject,'exhaustive':exhaustive,'operation':operation}})
+                    output.append(operation);continue
                 if kind in ('while','until','while_mod','until_mod'):
                     if implicit and index==len(items)-1: fail('UNSUPPORTED_FEATURE','Ruby implicit loop result')
                     condition=['unary','!',item[1]] if kind in ('until','until_mod') else item[1]
@@ -229,6 +230,11 @@ def import_ruby(source,*,signature,entry_name=None,program_id=None,ruby=None,tim
             if t!=local[name][1]: fail('UNSUPPORTED_FEATURE','Ruby CFG assignment type')
             local[name]=(value,t);return region
         def cfg_expression(node,region,local):
+            if isinstance(node,dict) and node.get('synthetic')=='rubyCaseTruthy':
+                value,t=expression(node['value'],region,local)
+                if t=='bool': return value,'bool'
+                if t=='i32': result=ident();region.append({'op':'const','id':result,'type':{'kind':'bool'},'value':True});return result,'bool'
+                fail('UNSUPPORTED_FEATURE','Ruby case truthiness')
             if isinstance(node,dict) and node.get('synthetic')=='rubyCaseEq':
                 left,t=local[node['name']];right,rt=expression(node['value'],region,local)
                 value=ident();region.append({'op':'eq','id':value,'left':left,'right':right} if t==rt else {'op':'const','id':value,'type':{'kind':'bool'},'value':False});return value,'bool'
