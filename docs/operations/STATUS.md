@@ -4250,3 +4250,5 @@ The experimental `realm-utc` profile now has `jsDateParseExtended` for runtime t
 Go and Java now emit the bounded extended Date ISO parser. Focused generated Go and Java runs accepted an explicit +01:00 offset and produced -1,800,000 ms; Go also checked a year-only form. Other parser forms and target conformance remain unverified.
 
 Ruby and Dart now emit the bounded extended Date ISO parser; generated programs executed the +01:00 offset example and returned the expected -1,800,000 ms. Additional forms and general parsing semantics remain unverified.
+
+The generated JavaScript bounded Date parsers now require the regex match to consume the full input, preventing JavaScript `$` matching before a trailing newline. A focused generated-JS rejection check passed.
