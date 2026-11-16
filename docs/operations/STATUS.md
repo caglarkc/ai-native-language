@@ -3087,3 +3087,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C runtime now shares a callable Function.prototype for backed functions and supports prototype identity, calling and cycle checks. Basic C project identity/call and cycle examples passed, C++ source compiled and AMD64 source was generated; intrinsic methods/mutations, C++/AMD64 execution and broader verification remain open.
 
 - Kotlin runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; compiler execution, intrinsic methods/mutations and broader verification remain open.
+
+- C# runtime source now models a shared callable Function.prototype for backed functions, including prototype identity, call dispatch and cycle checks. Only source generation was checked; compiler execution, intrinsic methods/mutations and broader verification remain open.
