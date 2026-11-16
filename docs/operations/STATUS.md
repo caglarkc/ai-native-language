@@ -4316,3 +4316,5 @@ Java shared Date constructors now expose `Date.UTC` with ordered numeric convers
 Ruby shared Date constructors now expose `Date.UTC`; a generated shared project ran one expected-result example. Argument coercion and calendar edge cases remain unverified.
 
 Dart shared Date constructors now expose `Date.UTC`, with arbitrary-precision calendar normalization. A generated shared project ran an expected-result example; wider semantics remain unverified.
+
+Kotlin shared Date constructor source now includes `Date.UTC`; a shared source was generated. No Kotlin compilation or execution was performed, and the previously observed full-source parsing errors remain unresolved.
