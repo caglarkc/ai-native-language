@@ -14,7 +14,7 @@ from pathlib import Path
 from .codec import CoreError, fail
 from .numeric_lower_v02 import trunc_bigint_divmod, bigint_power
 from .float_lower_v02 import i64_to_f64
-from .javascript_date_v02 import locked_date_iso_millis, UTC_SETTERS
+from .javascript_date_v02 import locked_date_iso_millis, extended_date_iso_millis, UTC_SETTERS
 from .bitwise_lower_v02 import bit_not, bit_binary, bit_shift, masked_shift_count, bigint_shift_constant, bigint_bit_binary, bigint_shift_dynamic, unsigned_i32_f64
 from .schema_v02 import validate
 from .lower_cfg_v02 import lower_cfg
@@ -866,10 +866,10 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 arguments=node.get('arguments',[])
                 if len(arguments)!=1: fail('UNSUPPORTED_FEATURE','JavaScript Date.parse arguments')
                 if arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
-                    millis=locked_date_iso_millis(arguments[0]['value']);out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',float(millis)).hex()});return out,'f64'
+                    millis=(extended_date_iso_millis if date_profile=='realm-utc' else locked_date_iso_millis)(arguments[0]['value']);out=ident();region.append({'op':'f64','id':out,'bits':struct.pack('>d',float(millis)).hex()});return out,'f64'
                 value,kind=expression(arguments[0],region,scope,depth+1)
                 if kind!='text': fail('UNSUPPORTED_FEATURE','JavaScript Date.parse text type')
-                out=ident();region.append({'op':'jsDateParseIso','id':out,'value':value});return out,'f64'
+                out=ident();region.append({'op':'jsDateParseExtended' if date_profile=='realm-utc' else 'jsDateParseIso','id':out,'value':value});return out,'f64'
             if date_profile=='locked-utc-clock' and not node.get('optional') and not callee.get('optional') and not callee.get('computed') and callee.get('object',{}).get('type')=='Identifier' and callee['object'].get('name')=='Date' and prop.get('type')=='Identifier' and prop.get('name')=='now' and unshadowed_builtin('Date',scope):
                 if node.get('arguments'): fail('UNSUPPORTED_FEATURE','JavaScript Date.now arguments')
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
@@ -1093,11 +1093,11 @@ def import_javascript(source,*,signature,entry_name=None,program_id=None,node=No
                 clock=ident();region.append({'op':'effectCall','id':clock,'symbol':'clock.nowMillis','args':[],'params':[],'type':{'kind':'i64'}})
                 value,kind=i64_to_f64(region,ident,clock),'f64'
             elif len(arguments)==1 and arguments[0].get('type')=='Literal' and isinstance(arguments[0].get('value'),str):
-                millis=locked_date_iso_millis(arguments[0]['value']);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
+                millis=(extended_date_iso_millis if date_profile=='realm-utc' else locked_date_iso_millis)(arguments[0]['value']);value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',float(millis)).hex()});kind='f64'
             elif len(arguments)==1 and arguments[0].get('type')!='SpreadElement': value,kind=expression(arguments[0],region,scope,depth+1)
             else: fail('UNSUPPORTED_FEATURE','JavaScript Date requires one numeric timestamp or authorized clock')
             if kind=='i32': converted=ident();region.append({'op':'i32ToF64','id':converted,'value':value});value=converted
-            elif kind=='text': converted=ident();region.append({'op':'jsDateParseIso','id':converted,'value':value});value=converted
+            elif kind=='text': converted=ident();region.append({'op':'jsDateParseExtended' if date_profile=='realm-utc' else 'jsDateParseIso','id':converted,'value':value});value=converted
             elif kind!='f64': fail('UNSUPPORTED_FEATURE','JavaScript Date timestamp must be numeric or text')
             result=ident();region.append({'op':'jsDateNew','id':result,'value':value});return result,'jsobject'
         if k in ('CallExpression','NewExpression') and node.get('callee',{}).get('type')=='Identifier' and node['callee'].get('name')=='Object' and not node.get('optional') and unshadowed_builtin('Object',scope):

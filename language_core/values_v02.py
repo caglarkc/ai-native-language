@@ -9,7 +9,7 @@ import secrets
 import math
 import re
 from .codec import fail
-from .javascript_date_v02 import locked_date_iso_millis, utc_set_timestamp, UTC_SETTERS
+from .javascript_date_v02 import locked_date_iso_millis, extended_date_iso_millis, utc_set_timestamp, UTC_SETTERS
 from .javascript_intrinsics_v02 import PRIMITIVE_PROTOTYPE_KEYS
 from .javascript_array_v02 import array_index, length_after_index_definition, plan_length_shrink
 
@@ -838,6 +838,9 @@ class Heap:
             self.js_object_update_property_data_descriptor(ref,self.js_symbol_well_known('toPrimitive'),DynamicValue(Type('jsfunction'),builtin),True,False,False,True)
             obj['intrinsic']='Date';self._js_date_prototype=ref
         return self._js_date_prototype
+    def js_date_parse_extended(self, value):
+        if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
+        return Float64.from_float(float(extended_date_iso_millis(''.join(map(chr,value.units)))))
     def js_date_parse_iso(self, value):
         if not isinstance(value,Text): fail('INVALID_PROGRAM','Date ISO text')
         return Float64.from_float(float(locked_date_iso_millis(''.join(map(chr,value.units)))))

@@ -41,3 +41,22 @@ def utc_set_timestamp(timestamp, method, arguments, fields):
         days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
         value=((days*24+hour)*60+minute)*60000+second*1000+ms
     return value if abs(value)<=8640000000000000 else None
+
+def extended_date_iso_millis(text):
+    """Parse a deterministic UTC/offset ISO subset; reject ambiguous forms."""
+    if not isinstance(text,str): fail('INVALID_PROGRAM','Date ISO text')
+    m=re.fullmatch(r'(?P<year>[0-9]{4}|[+-][0-9]{6})(?:-(?P<month>[0-9]{2})(?:-(?P<day>[0-9]{2}))?)?(?:T(?P<hour>[0-9]{2}):(?P<minute>[0-9]{2})(?::(?P<second>[0-9]{2})(?:\.(?P<ms>[0-9]{3}))?)?(?P<zone>Z|[+-][0-9]{2}:[0-9]{2}))?',text)
+    if m is None or m['year']=='-000000' or m['hour'] is not None and m['day'] is None: fail('UNSUPPORTED_FEATURE','Date ISO form')
+    year=int(m['year']);month=int(m['month'] or '1');day=int(m['day'] or '1');hour=int(m['hour'] or '0');minute=int(m['minute'] or '0');second=int(m['second'] or '0');ms=int(m['ms'] or '0')
+    leap=year%4==0 and (year%100!=0 or year%400==0)
+    if not 1<=month<=12 or not 1<=day<=(31,29 if leap else 28,31,30,31,30,31,31,30,31,30,31)[month-1] or hour>24 or minute>59 or second>59 or hour==24 and (minute or second or ms): fail('UNSUPPORTED_FEATURE','Date ISO range')
+    zone=m['zone'];offset=0
+    if zone and zone!='Z':
+        zh=int(zone[1:3]);zm=int(zone[4:6])
+        if zh>23 or zm>59: fail('UNSUPPORTED_FEATURE','Date ISO offset')
+        offset=(zh*60+zm)*(1 if zone[0]=='+' else -1)
+    y=year-(month<=2);era=y//400;yoe=y-era*400;mp=month+(-3 if month>2 else 9)
+    days=era*146097+yoe*365+yoe//4-yoe//100+(153*mp+2)//5+day-1-719468
+    result=((days*24+hour)*60+minute-offset)*60000+second*1000+ms
+    if abs(result)>8640000000000000: fail('UNSUPPORTED_FEATURE','Date ISO TimeClip')
+    return result
