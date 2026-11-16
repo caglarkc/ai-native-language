@@ -87,7 +87,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
                 else: expr=a+' '+{'eq':'==','lt':'<'}[kind]+' '+b
             elif kind=='f64': t=Type('f64');expr='FloatValue.new('+str(int(op['bits'],16))+')'
             elif kind=='f64Neg': t=Type('f64');expr='FloatValue.new('+v(op['value'])+'.bits ^ (1 << 63))'
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expr='_float_op('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expr='('+v(op['value'])+' < -2147483648 || '+v(op['value'])+' > 2147483647 ? (raise VMThrow.new("python.IndexError")) : '+v(op['value'])+')'
             elif kind=='i64ToI32': t=Type('i32');expr='_wrap('+v(op['value'])+', 32)'
@@ -427,7 +427,7 @@ def emit_ruby(program, *, effect_manifest=None, global_manifest=None, _owned_agg
            '  def _float_value(x); raise ArgumentError unless x.instance_of?(FloatValue); FloatValue.new(x.bits); end',
            '  def _float_number(x); [_float_value(x).bits].pack("Q>").unpack1("G"); end',
            '  def _float_from(x); FloatValue.new([x].pack("G").unpack1("Q>")); end',
-           '  def _float_op(a,b,k); a=_float_number(a); b=_float_number(b); raise VMThrow.new("python.ZeroDivisionError") if k=="f64Div" && b==0.0; return a==b if k=="f64Eq"; return a<b if k=="f64Lt"; return a<=b if k=="f64Le"; return a>b if k=="f64Gt"; return a>=b if k=="f64Ge"; _float_from(k=="f64Add" ? a+b : k=="f64Sub" ? a-b : k=="f64Mul" ? a*b : a/b); end',
+           '  def _float_op(a,b,k); a=_float_number(a); b=_float_number(b); raise VMThrow.new("python.ZeroDivisionError") if k=="f64Div" && b==0.0; return a==b if k=="f64Eq"; return a<b if k=="f64Lt"; return a<=b if k=="f64Le"; return a>b if k=="f64Gt"; return a>=b if k=="f64Ge"; z=(k=="f64Add" ? a+b : k=="f64Sub" ? a-b : k=="f64Mul" ? a*b : a/b); k=="f64DivIEEE" && z.nan? ? FloatValue.new(0x7ff8000000000000) : _float_from(z); end',
            '  def _big(x); raise "RESOURCE_LIMIT" unless x.instance_of?(Integer) && x.abs.to_s.length<=4096; x; end',
            '  def _big_div(a,b,kind); raise VMThrow.new("python.ZeroDivisionError") if b==0; _big(kind=="floorDiv" ? a.div(b) : a % b); end',
            '  def _wrap(x,b); (x+(1 << (b-1))) % (1 << b) - (1 << (b-1)); end',

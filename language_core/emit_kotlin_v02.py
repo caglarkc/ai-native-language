@@ -213,7 +213,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
             elif kind=='text': t=Type('text');expression='String(charArrayOf('+', '.join(str(x)+'.toChar()' for x in op['units'])+'))'
             elif kind=='f64': t=Type('f64');expression='F64(java.lang.Long.parseUnsignedLong("'+op['bits']+'",16))'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.bits xor Long.MIN_VALUE)'
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i64ToI32': t=Type('i32');expression=v(op['value'])+'.toInt()'
@@ -402,7 +402,7 @@ def emit_kotlin(program, *, effect_manifest=None, global_manifest=None, _owned_a
         return out
     lines=['object Program {',
            '  data class F64(val bits:Long)',
-           '  private fun _f64Op(a:F64,b:F64,k:String):F64 { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); val z=when(k) { "f64Add" -> x+y; "f64Sub" -> x-y; "f64Mul" -> x*y; "f64Div" -> x/y; else -> error("INVALID_PROGRAM") }; return F64(java.lang.Double.doubleToRawLongBits(z)) }',
+           '  private fun _f64Op(a:F64,b:F64,k:String):F64 { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); val z=when(k) { "f64Add" -> x+y; "f64Sub" -> x-y; "f64Mul" -> x*y; "f64Div", "f64DivIEEE" -> x/y; else -> error("INVALID_PROGRAM") }; return F64(if(k=="f64DivIEEE" && z.isNaN()) 0x7ff8000000000000L else java.lang.Double.doubleToRawLongBits(z)) }',
            '  private fun _f64Compare(a:F64,b:F64,k:String):Boolean { val x=java.lang.Double.longBitsToDouble(a.bits); val y=java.lang.Double.longBitsToDouble(b.bits); return when(k) { "f64Eq" -> x==y; "f64Lt" -> x<y; "f64Le" -> x<=y; "f64Gt" -> x>y; "f64Ge" -> x>=y; else -> error("INVALID_PROGRAM") } }','  data class Result(val kind: String, val value: Any?, val events: List<Any>)',
            '  class PException(val type:String, ancestors:List<String>, message:IntArray) { private val parents=ancestors.toList(); private val text=message.clone(); fun ancestors():List<String> = parents.toList(); fun message():IntArray = text.clone() }',
            '  private class VMThrow(val type: String,val payload:PException?=null): RuntimeException()',

@@ -224,6 +224,18 @@ class Address:
     heap_id: str
     handle_id: str
 
+
+def f64_ieee_div(a,b):
+    """Binary64 division with non-trapping zero behavior and canonical NaN."""
+    import math
+    if math.isnan(a) or math.isnan(b) or (a==0.0 and b==0.0) or (math.isinf(a) and math.isinf(b)):
+        return Float64(0x7ff8000000000000)
+    if b==0.0:
+        negative=(math.copysign(1.0,a)!=math.copysign(1.0,b))
+        return Float64(0xfff0000000000000 if negative else 0x7ff0000000000000)
+    value=a/b
+    return Float64(0x7ff8000000000000) if math.isnan(value) else Float64.from_float(value)
+
 class Heap:
     """Bounded in-memory object store; identity and mutation are explicit."""
     def __init__(self, *, max_objects=10000, max_events=100000):

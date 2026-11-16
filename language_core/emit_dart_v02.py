@@ -200,7 +200,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
             elif kind=='text': t=Type('text');expression='List<int>.unmodifiable(['+', '.join(str(x) for x in op['units'])+'])'
             elif kind=='f64': t=Type('f64');expression='F64(0x'+op['bits'][:8]+',0x'+op['bits'][8:]+')'
             elif kind=='f64Neg': t=Type('f64');expression='F64('+v(op['value'])+'.hi ^ 0x80000000,'+v(op['value'])+'.lo)'
-            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
+            elif kind in ('f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'):
                 t=Type('bool' if kind in ('f64Eq','f64Lt','f64Le','f64Gt','f64Ge') else 'f64');expression=('_f64Compare' if t.kind=='bool' else '_f64Op')+'('+v(op['left'])+', '+v(op['right'])+', '+text(kind)+')'
             elif kind=='bigintToIndex': t=Type('i32');expression='_bigIndex('+v(op['value'])+')'
             elif kind=='i64ToI32': t=Type('i32');expression=v(op['value'])+'.toSigned(32)'
@@ -401,7 +401,7 @@ def emit_dart(program, *, effect_manifest=None, global_manifest=None, _owned_agg
         return out
     lines=['import "dart:typed_data";',
            'class F64 { final int hi,lo; const F64(this.hi,this.lo); double get value { final b=ByteData(8); b.setUint32(0,hi); b.setUint32(4,lo); return b.getFloat64(0); } static F64 fromDouble(double x) { final b=ByteData(8); b.setFloat64(0,x); return F64(b.getUint32(0),b.getUint32(4)); } }',
-           'F64 _f64Op(F64 a,F64 b,String k) { final x=a.value,y=b.value; if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); switch(k) { case "f64Add": return F64.fromDouble(x+y); case "f64Sub": return F64.fromDouble(x-y); case "f64Mul": return F64.fromDouble(x*y); case "f64Div": return F64.fromDouble(x/y); default: throw StateError("INVALID_PROGRAM"); } }',
+           'F64 _f64Op(F64 a,F64 b,String k) { final x=a.value,y=b.value; if(k=="f64Div" && y==0.0) throw VMThrow("python.ZeroDivisionError"); switch(k) { case "f64Add": return F64.fromDouble(x+y); case "f64Sub": return F64.fromDouble(x-y); case "f64Mul": return F64.fromDouble(x*y); case "f64Div": return F64.fromDouble(x/y); case "f64DivIEEE": final z=x/y; return z.isNaN ? F64(0x7ff80000,0) : F64.fromDouble(z); default: throw StateError("INVALID_PROGRAM"); } }',
            'bool _f64Compare(F64 a,F64 b,String k) { final x=a.value,y=b.value; switch(k) { case "f64Eq": return x==y; case "f64Lt": return x<y; case "f64Le": return x<=y; case "f64Gt": return x>y; case "f64Ge": return x>=y; default: throw StateError("INVALID_PROGRAM"); } }',
            'class Dynamic { final String tag; final Object? value; const Dynamic(this.tag,this.value); }',
            'class JSSymbol { final int id; final Heap owner; final List<int>? description; JSSymbol(this.id,this.owner,this.description); }',

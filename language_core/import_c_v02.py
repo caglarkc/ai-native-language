@@ -7,6 +7,8 @@ import json
 import hashlib
 import re
 import secrets
+import struct
+import math
 import shutil
 import subprocess
 from .codec import fail
@@ -459,6 +461,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     nested=ident();region.append({'op':'load','id':nested,'object':target,'field':name});assign_struct(nested,loaded,field_type,region)
                 else: region.append({'op':'store','object':target,'field':name,'value':loaded})
         def zero_value(kind,region):
+            if kind=='f64':
+                out=ident();region.append({'op':'f64','id':out,'bits':'0000000000000000'});return out
             if kind in ('bool','i32','i64'):
                 out=ident();region.append({'op':'const','id':out,'type':descriptor(kind),'value':False if kind=='bool' else '0'});return out
             if kind.startswith('array:'):
@@ -731,6 +735,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                     left,right=pair;wide_left=ident();wide_right=ident();out=ident()
                     region.extend([{'op':'i32ToI64','id':wide_left,'value':left},{'op':'i32ToI64','id':wide_right,'value':right},{'op':'sub','id':out,'left':wide_left,'right':wide_right}]);return out,'i64'
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt==rt=='f64' and mapping.get(typename)=='f64':
+                    value=ident();region.append({'op':'f64Add' if n['opcode']=='+' else 'f64Sub','id':value,'left':left,'right':right});return value,'f64'
                 if array_pointer_mode and n['opcode']=='-' and lt==rt and lt.startswith('scalarptr:'):
                     if mapping.get(typename)!='i64': fail('UNSUPPORTED_FEATURE','C pointer difference type')
                     result=ident();region.append({'op':'addressDiff','id':result,'left':left,'right':right});return result,'i64'
@@ -738,6 +744,8 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 return checked_signed(left,right,lt,n['opcode'],region)
             if kind=='BinaryOperator' and n.get('opcode') in ('*','/','%') and len(children)==2:
                 left,lt=expr(children[0],region,depth+1);right,rt=expr(children[1],region,depth+1)
+                if lt==rt=='f64' and mapping.get(typename)=='f64' and n['opcode'] in ('*','/'):
+                    value=ident();region.append({'op':'f64Mul' if n['opcode']=='*' else 'f64DivIEEE','id':value,'left':left,'right':right});return value,'f64'
                 if lt!=rt or lt not in ('i32','i64') or mapping.get(typename)!=lt: fail('UNSUPPORTED_FEATURE','C arithmetic conversion')
                 return checked_product_or_division(left,right,lt,n['opcode'],region)
             if kind=='ConditionalOperator' and len(children)==3 and typename in mapping:
@@ -774,11 +782,19 @@ def import_c(source,*,language='c',entry_name=None,program_id=None,clang=None,ti
                 n=dict(children[0]);n['value']='-'+n['value'];kind='IntegerLiteral';typename=n.get('type',{}).get('qualType')
             elif kind=='UnaryOperator' and n.get('opcode') in ('+','-') and len(children)==1:
                 value,t=expr(children[0],region,depth+1)
+                if t=='f64' and mapping.get(typename)=='f64':
+                    if n['opcode']=='+': return value,t
+                    result=ident();region.append({'op':'f64Neg','id':result,'value':value});return result,'f64'
                 if t not in ('i32','i64') or mapping.get(typename)!=t: fail('UNSUPPORTED_FEATURE','C unary arithmetic')
                 if n['opcode']=='+': return value,t
                 zero=ident();region.append({'op':'const','id':zero,'type':{'kind':t},'value':'0'});return checked_signed(zero,value,t,'-',region)
             if kind=='CXXBoolLiteralExpr' and typename=='bool':
                 value=ident();region.append({'op':'const','id':value,'type':{'kind':'bool'},'value':n['value']});return value,'bool'
+            if kind=='FloatingLiteral' and typename=='double':
+                try: number=float(n['value'])
+                except (KeyError,ValueError,OverflowError): fail('UNSUPPORTED_FEATURE','C floating literal')
+                if not math.isfinite(number): fail('UNSUPPORTED_FEATURE','C nonfinite floating literal')
+                value=ident();region.append({'op':'f64','id':value,'bits':struct.pack('>d',number).hex()});return value,'f64'
             if kind=='IntegerLiteral' and typename in ('int','long'):
                 t=mapping[typename];value=n['value'];bits=32 if t=='i32' else 64
                 if not -(1<<(bits-1))<=int(value)<(1<<(bits-1)): fail('INVALID_PROGRAM','C literal range')

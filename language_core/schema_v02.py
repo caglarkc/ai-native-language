@@ -191,7 +191,7 @@ def reject_f64(program):
     while stack:
         item=stack.pop()
         if isinstance(item,dict):
-            if item.get('kind')=='f64' or item.get('op') in ('f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'): fail('UNSUPPORTED_FEATURE','binary64 unsupported by target')
+            if item.get('kind')=='f64' or item.get('op') in ('f64','f64Neg','f64Add','f64Sub','f64Mul','f64Div','f64DivIEEE','f64Eq','f64Lt','f64Le','f64Gt','f64Ge'): fail('UNSUPPORTED_FEATURE','binary64 unsupported by target')
             stack.extend(item.values())
         elif isinstance(item,list): stack.extend(item)
 
