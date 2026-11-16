@@ -746,6 +746,7 @@ class Heap:
             return DynamicValue(Type('bool'),self.js_object_set_property_receiver(target_ref,key,value,receiver))
         if name.startswith('global.Reflect.'):
             fail('UNSUPPORTED_FEATURE','JavaScript Reflect intrinsic call')
+        if name=='global.Date.now': fail('UNSUPPORTED_FEATURE','Date.now requires an authorized clock adapter')
         if name=='global.Date.UTC':
             values=[self.js_to_number(value).to_float() for value in args[:7]]
             result=utc_components_timestamp(values)
@@ -879,7 +880,8 @@ class Heap:
             self.js_object_define_data_descriptor(backing,Text.from_string('parse'),DynamicValue(Type('jsfunction'),parse_builtin),True,False,True)
             utc_builtin=JSBuiltinPlaceholder('global.Date.UTC',self._heap_id);self._js_builtin_functions[utc_builtin.name]=utc_builtin
             self.js_object_define_data_descriptor(backing,Text.from_string('UTC'),DynamicValue(Type('jsfunction'),utc_builtin),True,False,True)
-            self._js_object(backing)['intrinsic']='DateConstructor'
+            now_builtin=JSBuiltinPlaceholder('global.Date.now',self._heap_id);self._js_builtin_functions[now_builtin.name]=now_builtin
+            self.js_object_define_data_descriptor(backing,Text.from_string('now'),DynamicValue(Type('jsfunction'),now_builtin),True,False,True)
         return DynamicValue(Type('jsfunction'),builtin)
     def js_construct(self,function,args):
         kind,target=self._js_value(function)
