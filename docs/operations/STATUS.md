@@ -4288,3 +4288,5 @@ Swift now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstra
 PHP now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate`. Generated source passed tree-sitter syntax parsing; PHP/GMP runtime, user constructors and shared bootstrap remain unverified locally.
 
 Lua now generates experimental `jsDateConstructor`/`jsConstruct` and exposes `bootstrapJSGlobalThisWithDate` for shared projects. Generated source passed tree-sitter syntax parsing; Lua runtime, bint dependency, local-variable limit and shared bootstrap/constructor behavior remain unverified.
+
+R now generates experimental `jsDateConstructor`/`jsConstruct` and `bootstrapJSGlobalThisWithDate` for shared projects. Source generation succeeded, but no local R parser/runtime is available; constructor, GMP, host dispatcher and shared-realm behavior remain unverified.
