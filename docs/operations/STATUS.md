@@ -4526,3 +4526,5 @@ Kotlin source now generates Date prototype method descriptors and the toGMTStrin
 C# source now generates Date prototype method descriptors and the toGMTString/toUTCString identity alias, with unsupported calls guarded before receiver checks. Only source generation was checked; C# compilation, execution, source integration and remaining Date semantics are unverified or incomplete.
 
 Rust source now generates Date prototype method descriptors and a shared toGMTString/toUTCString builtin identity, with unsupported calls guarded before receiver checks. Only source generation was checked; rustc, borrow checking, alias behavior, execution, source integration and remaining Date semantics are unverified or incomplete.
+
+Lua source now generates Date prototype method descriptors and the toGMTString/toUTCString identity alias, with unsupported calls guarded before receiver checks. Only source generation was checked; Lua parsing, local-variable limits, execution, source integration and remaining Date semantics are unverified or incomplete.
