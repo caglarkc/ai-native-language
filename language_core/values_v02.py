@@ -580,13 +580,13 @@ class Heap:
             self.js_object_set_prototype(backing,DynamicValue(Type('jsobject'),self.js_object_default_prototype()))
             self.js_object_define_data_descriptor(backing,Text.from_string('length'),DynamicValue(Type('i32'),0),False,False,True)
             self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string('')),False,False,True)
-            for method in ('call','apply'):
+            for method in ('call','apply','bind'):
                 function=JSBuiltinPlaceholder('Function.prototype.'+method,self._heap_id)
                 self._js_builtin_functions[function.name]=function
                 method_value=DynamicValue(Type('jsfunction'),function); method_backing=self.js_object_new()
                 self._js_function_backings[function]=method_backing; self._js_function_backing_values[method_backing]=method_value
                 self.js_object_set_prototype(method_backing,value)
-                self.js_object_define_data_descriptor(method_backing,Text.from_string('length'),DynamicValue(Type('i32'),1 if method=='call' else 2),False,False,True)
+                self.js_object_define_data_descriptor(method_backing,Text.from_string('length'),DynamicValue(Type('i32'),2 if method=='apply' else 1),False,False,True)
                 self.js_object_define_data_descriptor(method_backing,Text.from_string('name'),DynamicValue(Type('text'),Text.from_string(method)),False,False,True)
                 self.js_object_define_data_descriptor(backing,Text.from_string(method),method_value,True,False,True)
             method=JSBuiltinPlaceholder('Function.prototype.hasInstance',self._heap_id)
@@ -594,6 +594,36 @@ class Heap:
             self.js_object_update_property_data_descriptor(backing,self.js_symbol_well_known('hasInstance'),DynamicValue(Type('jsfunction'),method),True,False,False,False)
             self._js_object(backing)['intrinsic']='Function'; self._js_function_prototype=value
         return self._js_function_prototype
+    def js_function_bind(self,target,this_arg,bound_args):
+        kind,raw=self._js_value(target)
+        if kind!='jsfunction': raise VMThrow('javascript.TypeError')
+        if len(bound_args)>62: fail('RESOURCE_LIMIT','bound function capture limit')
+        self._js_value(this_arg)
+        for arg in bound_args: self._js_value(arg)
+        original=self._js_function_own_backing(target)
+        parent=self.js_object_get_prototype(original)
+        length_key=Text.from_string('length')
+        length=0
+        if self.js_object_has(original,length_key,own=True):
+            value=self.js_object_get_receiver(original,length_key,target);number_kind,number=self._js_value(value)
+            if number_kind=='i32': length=max(0,number-len(bound_args))
+            elif number_kind=='f64':
+                number=number.to_float()
+                if math.isinf(number) and number>0 or math.isfinite(number) and number>2147483647: fail('UNSUPPORTED_FEATURE','bound function length outside i32')
+                length=max(0,math.trunc(number)-len(bound_args)) if math.isfinite(number) else 0
+        name=self.js_object_get_receiver(original,Text.from_string('name'),target)
+        name_kind,name_value=self._js_value(name)
+        name_units=Text.from_string('bound ').units+(name_value.units if name_kind=='text' else ())
+        if len(name_units)>4096: fail('RESOURCE_LIMIT','bound function name')
+        function=self.js_function_new(0,lambda *_: DynamicValue(Type('jsundefined'),None),(target,this_arg,*bound_args),'strict')
+        info=self._js_user_functions[function.value.object_id]
+        info['bound_target']=target;info['bound_this']=this_arg;info['bound_args']=tuple(bound_args)
+        info['constructible']=raw.name in ('global.Object','global.Date') if isinstance(raw,JSBuiltinPlaceholder) else self._js_user_functions[raw.object_id].get('constructible',False)
+        backing=self.js_object_new();self._js_function_backings[function.value]=backing;self._js_function_backing_values[backing]=function
+        self.js_object_set_prototype(backing,parent)
+        self.js_object_define_data_descriptor(backing,length_key,DynamicValue(Type('i32'),length),False,False,True)
+        self.js_object_define_data_descriptor(backing,Text.from_string('name'),DynamicValue(Type('text'),Text(name_units)),False,False,True)
+        return function
     def js_function_new_object(self,arity,callback,captures,this_mode,name,constructible):
         if not isinstance(name,str) or len(name)>4096 or type(constructible) is not bool: fail('INVALID_PROGRAM','JavaScript function object metadata')
         function=self.js_function_new(arity,callback,captures,this_mode)
@@ -735,9 +765,11 @@ class Heap:
         kind,target=self._js_value(function)
         if kind!='jsfunction': raise VMThrow('javascript.TypeError')
         if isinstance(target,JSBuiltinPlaceholder): return self.js_call_builtin(function,receiver,args)
+        info=self._js_user_functions[target.object_id]
+        if 'bound_target' in info: return self.js_call(info['bound_target'],info['bound_this'],list(info['bound_args'])+args)
         if not self._js_callable_active: fail('UNSUPPORTED_FEATURE','expired JavaScript function frame')
         receiver_kind,receiver_value=self._js_value(receiver)
-        info=self._js_user_functions[target.object_id];mode=info.get('this_mode')
+        mode=info.get('this_mode')
         if mode is None:
             if receiver_kind!='jsobject': fail('UNSUPPORTED_FEATURE','JavaScript user function receiver')
             actual=receiver_value
@@ -787,6 +819,10 @@ class Heap:
         return 0 if math.isnan(n) or n<=0 else 1000001 if math.isinf(n) or n>1000000 else int(n)
     def js_ordinary_has_instance(self,receiver,argument):
         if self._js_value(receiver)[0]!='jsfunction': return DynamicValue(Type('bool'),False)
+        _,raw=self._js_value(receiver)
+        if isinstance(raw,JSUserFunction):
+            info=self._js_user_functions[raw.object_id]
+            if 'bound_target' in info: return DynamicValue(Type('bool'),self.js_instanceof(argument,info['bound_target']))
         argument_kind,_=self._js_value(argument)
         if argument_kind not in ('jsobject','jsfunction'): return DynamicValue(Type('bool'),False)
         constructor=self._js_function_own_backing(receiver)
@@ -920,6 +956,8 @@ class Heap:
         if name=='String.prototype.iterator': return self.js_string_iterator_new(receiver)
         if name=='StringIterator.prototype.next': return self.js_string_iterator_next(receiver)
         if name=='Iterator.prototype.iterator': return receiver
+        if name=='Function.prototype.bind':
+            return self.js_function_bind(receiver,args[0] if args else DynamicValue(Type('jsundefined'),None),args[1:])
         if name in ('Function.prototype.call','Function.prototype.apply'):
             undefined=DynamicValue(Type('jsundefined'),None)
             if self._js_value(receiver)[0]!='jsfunction': raise VMThrow('javascript.TypeError')
@@ -1424,6 +1462,9 @@ class Heap:
                 number=self.js_date_parse_extended(raw) if primitive_kind=='text' else self.js_to_number(primitive)
             return DynamicValue(Type('jsobject'),self.js_date_new(number))
         info=self._js_user_functions[target.object_id]
+        if 'bound_target' in info:
+            if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
+            return self.js_construct(info['bound_target'],list(info['bound_args'])+args)
         if not info.get('constructible',False): raise VMThrow('javascript.TypeError')
         key=DynamicValue(Type('text'),Text.from_string('prototype'));prototype=self.js_function_own_get(function,key)
         proto_kind,proto_value=self._js_value(prototype)
