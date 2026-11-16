@@ -3035,3 +3035,5 @@ Java and Go now split Reflect.defineProperty descriptor conversion from property
 - C runtime now generates modeled object-to-primitive Reflect.apply length conversion; a generated C/C++ example compiled. String and function-object conversions remain unsupported; object conversion execution, AMD64 and comprehensive verification remain open.
 
 - C length coercion now preserves getter/callback errors before any subsequent kind checks; this source correction has only Python syntax checking, not full target execution.
+
+- C runtime now converts integer and unsigned radix string lengths for Reflect.apply with ECMAScript whitespace; other string numeric forms remain explicitly unsupported. One generated C project with a hexadecimal string length compiled and ran. C++/AMD64 execution and comprehensive verification remain open.
